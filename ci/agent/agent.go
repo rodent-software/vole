@@ -1230,9 +1230,15 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		s.step(job, stepEventFor(job, i+1, runs.StatusSuccess, result))
 		steps = append(steps, result)
 	}
-	// The steps are done. Stop the container before reading artifacts or deploying a
-	// site, so a process the workflow left in the background cannot change the files
-	// while the runner is publishing them.
+	// The steps are done. A guest that copied the tree in has to return it before
+	// the runner reads artifacts; a bind-mounted container has nothing to do.
+	if err := jobBox.CopyOut(ctx); err != nil {
+		fail("could not copy the job tree back: %v", err)
+		return
+	}
+	// Stop the environment before reading artifacts or deploying a site, so a
+	// process the workflow left in the background cannot change the files while the
+	// runner is publishing them.
 	jobBox.StopJob()
 	arts, releaseArts, err := publishArtifacts(remote, co.Work, job, log)
 	if err != nil {

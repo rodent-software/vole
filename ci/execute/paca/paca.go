@@ -244,13 +244,15 @@ func (e *Executor) findImage(ctx context.Context, ref string) (string, bool) {
 	return "", false
 }
 
-// Start creates one prepared macOS VM with the job's workspace, cache and run
-// shares mounted at the paths Vole's steps expect.
+// Start creates one prepared macOS VM, copies the job tree in, and mounts the
+// cache and run shares at the paths Vole's steps expect. The checkout is copy-in,
+// not a live virtiofs mount: the benchmark measured the share ~80x slower on a
+// small-file tree. CopyOut returns it before artifacts are read.
 func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbox, error) {
 	if spec.SecretsFile != "" && !strings.HasPrefix(spec.SecretsFile, "/") {
 		return nil, fmt.Errorf("paca executor: secrets file %q is not a path in the guest", spec.SecretsFile)
 	}
-	shares := append([]execute.Share{spec.Work}, spec.Shares...)
+	shares := append([]execute.Share{}, spec.Shares...)
 	network := strings.TrimSpace(spec.Network)
 	if network == "" {
 		network = "none"
@@ -293,9 +295,25 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 		e.remove(spec.Name)
 		return nil, fmt.Errorf("paca create %s: %w: %s", spec.Image, err, strings.TrimSpace(stderr.String()))
 	}
-	return &sandbox{
+	workPath := spec.Work.Path
+	if workPath == "" {
+		workPath = "/workspace"
+	}
+	sb := &sandbox{
 		executor: e, name: spec.Name, env: spec.Env, secrets: spec.SecretsFile,
-	}, nil
+		workHost: spec.Work.Host, workPath: workPath,
+	}
+	if spec.Work.Host != "" {
+		var copyErr bytes.Buffer
+		copy := exec.CommandContext(ctx, e.binary, "cp", spec.Work.Host, spec.Name+":"+workPath)
+		copy.Stdout, copy.Stderr = io.Discard, &copyErr
+		if err := copy.Run(); err != nil {
+			e.remove(spec.Name)
+			return nil, fmt.Errorf("paca cp %s -> %s: %w: %s",
+				spec.Work.Host, workPath, err, strings.TrimSpace(copyErr.String()))
+		}
+	}
+	return sb, nil
 }
 
 // memoryMiB converts a Vole/Podman-style size to the MiB Paca's create flag
@@ -354,11 +372,17 @@ type sandbox struct {
 	name     string
 	env      map[string]string
 	secrets  string
+	workHost string
+	workPath string
 }
 
 func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 	script = execute.StepScript(script, s.secrets)
-	args := []string{"exec", s.name, "--cwd", "/workspace", "--user", "admin"}
+	work := s.workPath
+	if work == "" {
+		work = "/workspace"
+	}
+	args := []string{"exec", s.name, "--cwd", work, "--user", "admin"}
 	for _, key := range []string{"CI", "VOLE_CI", "GIT_TERMINAL_PROMPT", "HOME", "TMPDIR"} {
 		value := map[string]string{
 			"CI":                  "true",
@@ -379,6 +403,22 @@ func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 	}
 	args = append(args, "--", "/bin/sh", "-c", script)
 	return exec.CommandContext(ctx, s.executor.binary, args...)
+}
+
+// CopyOut returns the job tree to the host before artifacts are read.
+func (s *sandbox) CopyOut(ctx context.Context) error {
+	if s.workHost == "" {
+		return nil
+	}
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, s.executor.binary, "cp",
+		s.name+":"+s.workPath, s.workHost)
+	cmd.Stdout, cmd.Stderr = io.Discard, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("paca cp %s:%s -> %s: %w: %s",
+			s.name, s.workPath, s.workHost, err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 func (s *sandbox) StopJob()                                                { _ = s.executor.stop(s.name) }

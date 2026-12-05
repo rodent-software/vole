@@ -390,6 +390,9 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 	succeeded := false
 	defer func() {
 		if !succeeded {
+			// A copy-in backend still has the failed step's files, and a local run is
+			// for the developer's next attempt: return them before stopping.
+			_ = sandbox.CopyOut(context.Background())
 			// The job stops before the services, and a failed run keeps their output in
 			// the terminal: that is where a reader looks for why the database never came
 			// up.
@@ -427,6 +430,9 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		if err := runStep(target.job.ID, step, sandbox, limit, output); err != nil {
 			return err
 		}
+	}
+	if err := sandbox.CopyOut(context.Background()); err != nil {
+		return err
 	}
 	succeeded = true
 	return nil

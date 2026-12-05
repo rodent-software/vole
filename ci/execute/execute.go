@@ -202,6 +202,7 @@ func Nothing() Sandbox { return nothing{} }
 type nothing struct{}
 
 func (nothing) Exec(context.Context, string) *exec.Cmd          { return nil }
+func (nothing) CopyOut(context.Context) error                   { return nil }
 func (nothing) StopJob()                                        {}
 func (nothing) Stop()                                           {}
 func (nothing) ServiceLogs(context.Context, int64) []ServiceLog { return nil }
@@ -294,6 +295,10 @@ type Sandbox interface {
 	// lease alive and kills the process group on a timeout. Its output is the step's
 	// log.
 	Exec(ctx context.Context, script string) *exec.Cmd
+	// CopyOut copies the job tree back from the environment to the host before
+	// artifacts and a site are read. A bind-mounted backend has nothing to do; a
+	// guest that copied the tree in must return it, or the job's output is missing.
+	CopyOut(ctx context.Context) error
 	// StopJob ends the job and leaves the services and the network for Stop. It is
 	// called before artifacts and a site are read, so a background step cannot change
 	// the tree while it is being published.

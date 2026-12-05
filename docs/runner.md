@@ -134,7 +134,8 @@ already-prepared local image, and the job must carry the runner's `runs-on`
 label. A registry reference is pulled and prepared on first use. Paca #34 and
 the Vole Paca backend establish the guest contract:
 
-- `/workspace` is the checkout;
+- `/workspace` is the checkout, copied in before the first step and copied back
+  before artifacts are read;
 - `/cache` is the reusable job cache;
 - `/run/vole` contains the run's event and secrets;
 - each step runs as the guest's `admin` user through `paca exec`.

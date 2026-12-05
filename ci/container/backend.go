@@ -384,6 +384,9 @@ func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 	return cmd
 }
 
+// CopyOut implements execute.Sandbox. A bind mount already shares the tree.
+func (s *sandbox) CopyOut(context.Context) error { return nil }
+
 // Stop implements execute.Sandbox.
 func (s *sandbox) Stop() { s.StopJob(); s.StopServices(); s.removeNetwork() }
 

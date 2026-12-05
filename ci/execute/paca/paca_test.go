@@ -188,6 +188,9 @@ func TestStartExecAndCleanup(t *testing.T) {
 			t.Fatalf("exec args %q missing %q", args, want)
 		}
 	}
+	if err := sandbox.CopyOut(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := exec.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +203,8 @@ func TestStartExecAndCleanup(t *testing.T) {
 		"--network none",
 		"--memory 2048",
 		"--cpu 2",
-		"--share /tmp/work:workspace:/workspace",
+		"cp /tmp/work vole-job-1:/workspace",
+		"cp vole-job-1:/workspace /tmp/work",
 		"--share /tmp/cache:cache:/cache",
 		"--share /tmp/run:run:/run/vole",
 		"rm vole-old",
