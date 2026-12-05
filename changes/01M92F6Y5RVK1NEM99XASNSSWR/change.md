@@ -1,11 +1,15 @@
 ---
 title: "Queue only the workflow a manual dispatch names"
-state: open
+state: merged
 author: keenan
 base: main
 head: 2b2d44de3030b67dc0a4edb1672c4d6d5fd4ec8c
 head_ref: fix/dispatch-workflow
 created: 2026-12-05T06:45:36Z
+merged_base: 43db2dfd9196c1458b9f989c5b2534cee6471fd6
+merged_head: 2b2d44de3030b67dc0a4edb1672c4d6d5fd4ec8c
+merged_by: keenan
+merged_at: 2026-12-05T16:00:24Z
 ---
 Fixes manual dispatch fan-out.
 
