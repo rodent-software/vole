@@ -34,12 +34,11 @@ Implementation:
 
 Verification:
 
-- `go test ./...` (includes the streaming integration test, now asserting a
-  queued page's rendered version equals the endpoint's answer)
-- `go vet ./...` and `gofmt -l server/`
-- `vole workflow check`
+- `vole workflow run verify` passes locally, including the race test suite, the
+  generated CLI reference, the docs build, licenses, and govulncheck. The
+  branch's own run on the instance is queued for a runner.
+- `go test ./...` includes the streaming integration test, now asserting a
+  queued page's rendered version equals the endpoint's answer.
 - Exercised the real `app.js` in headless Chromium and Firefox against a stub
   endpoint: no navigation over seven seconds of an unchanged run, then exactly
   one reload after the version changed.
-
-The full `vole workflow run verify` has not been run locally.
