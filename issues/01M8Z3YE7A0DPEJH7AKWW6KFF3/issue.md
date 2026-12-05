@@ -10,36 +10,38 @@ labels:
 assignees:
   - keenan
 ---
-The runner can now be built for a VM as well as a container: #421 landed
+The runner can run a job in a container or in a macOS guest: #421 landed
 `ci/execute.Executor` (#422), so `ci/agent` and `vole workflow run` ask a backend
 for an environment instead of starting a container, and a backend states what it
 can honour through `Capabilities`. Everything around a job — the lease, the saved
 checkout, the cache, the log stream, the artifact publish, the record — is
 unchanged by which backend runs it.
 
-This is the tracker for the backends themselves. It exists so the decision about
-*which* virtual machines Vole supports is made once, before three packages are
-written against three hypervisors, rather than one package at a time.
+Paca is the first non-container backend: `ci/execute/paca` and
+`vole runner --executor paca` landed in #429, and it runs a real unsigned Xcode
+build ([Paca #37](https://rodent.software/paca/n/37)). This is the tracker for the rest — a Linux microVM and a
+Windows guest — and for the decisions that belong to every backend.
 
 The rule from #356 still holds and is not up for renegotiation here: **repository
 code never runs on the runner host.** A VM job means the steps run in a guest, not
 on the machine. The VM is the isolation boundary, exactly as the container is
 today.
 
-## What a backend would be for
+## What a backend is for
 
 Two different reasons, which is why the ordering below is not by difficulty:
 
 1. **A job that needs an OS no container can provide.** Xcode, codesign and a
    `.pkg` need macOS. MSVC and a Windows installer need Windows. There is no OCI
-   image of either, so the guest *is* the job environment.
+   image of either, so the guest *is* the job environment. The macOS half of this
+   is done.
 2. **A stronger boundary for a Linux job.** A per-job kernel instead of a shared
    one, no dependency on a container runtime on the host, and no `docker` group
    that is effectively root. The job still runs its OCI image inside the guest, so
    no workflow changes.
 
-Reason 1 is what #356 is about. Reason 2 is the microVM part of this issue, and it
-is the half that does not need a new image or workflow concept at all.
+Reason 2 is the microVM part of this issue, and it is the half that does not need
+a new image or workflow concept at all.
 
 ## The host/guest matrix
 
@@ -50,7 +52,7 @@ pair".
 | Host | Linux guest | macOS guest | Windows guest |
 |---|---|---|---|
 | Linux, with `/dev/kvm` | firecracker, cloud-hypervisor, qemu/KVM | — | qemu/KVM, or a cloud instance |
-| Apple silicon | vz (Tart), qemu/HVF | **vz only** (Tart), Apple hardware, SLA-capped | vz cannot: it runs Arm guests, and a Windows Arm guest is not MSVC CI |
+| Apple silicon | vz, qemu/HVF | **vz only**, Apple hardware, SLA-capped — Paca | vz cannot: it runs Arm guests, and a Windows Arm guest is not MSVC CI |
 | Intel Mac | vz, qemu/HVF | vz cannot run a macOS guest on Intel | qemu/HVF, slow |
 | Windows | WSL2/Hyper-V (which is the container path) | — | Hyper-V |
 
@@ -59,6 +61,14 @@ Consequences worth stating on the record:
 - **firecracker is not an option on a Mac or a Windows host.** It needs KVM. A
   macOS host runs Linux guests through vz or qemu, which is a different code path
   from a Linux host's.
+- **Tart is not an option for the macOS guest.** Tart moved to `openai/tart`
+  under FSL-1.1-ALv2, whose Permitted Purpose excludes making it available in a
+  commercial product or service offering substantially similar functionality — a
+  forge shipping a macOS runner is that product. Vole cannot depend on it, so the
+  macOS backend is Paca. The image format is not the locked part: Paca reads and
+  writes Tart's OCI media types, so `ghcr.io/cirruslabs/macos-*` images assemble
+  without a conversion step. Parity is [Paca #25](https://rodent.software/paca/n/25) and `docs/tart-parity.md` there;
+  the Vole side of the remaining gaps is #434.
 - **A macOS guest is only possible on Apple silicon.** Not on Intel Macs, not on a
   Linux host, not on AWS. Apple's SLA confines it to Apple hardware, in practice to
   two guests per host. The macOS backend is therefore a statement about the
@@ -72,24 +82,25 @@ Consequences worth stating on the record:
 
 ## Order
 
-### 1. macOS guest, via Tart — #356
+### 1. macOS guest — done, with Paca
 
-First because it is the reason the interface exists and because the spike already
-verified the primitives: `tart pull` from an OCI registry (so image pinning by
-digest carries over), `tart run --no-graphics`, `tart exec` with faithful
-stdout/stderr/exit status, and `--dir` as the virtiofs share. #356 holds the spike
-notes and the decision that jobs never run on the host.
+Implemented in `ci/execute/paca`; `docs/runner.md` documents the runner side. The
+original plan here assumed Tart, and what replaced it should be recorded plainly:
 
-Open questions for it, which this tracker inherits:
+- `tart pull` by digest became Paca's own OCI pull, in the Tart media types, so
+  image pinning carried over.
+- `tart run --no-graphics` became a prepared guest booting headless with the agent
+  on vsock, with no SSH or DHCP once an image is prepared.
+- `tart exec` became `paca exec`, with environment, cwd, user, streaming output,
+  signals, timeout and exit status.
+- `--dir` became `--share` (virtiofs). The benchmark says a live share is the
+  wrong default for a small-file working tree: copy-in is the target, tracked in
+  [Paca #25](https://rodent.software/paca/n/25).
+- `--cpu`/`--memory` are accepted at create. Advertising them to the lease as
+  `Limits` is still open (#434).
 
-- `Capabilities`: `Services` almost certainly false (a service would need a second
-  guest and a network with DNS aliases), `Network` probably false for the first
-  cut, `Limits` true at boot (`--cpu`/`--memory`), `Root` true as provisioned.
-- Boot cost is tens of seconds, so `Start` has to beat while it boots, or the
-  backend keeps a warm guest. `Runner.Beat` is the hook for the first; decide
-  between it and snapshot/warm-pool before writing the code.
-- The `/cache` share is virtiofs, which is much slower than a bind mount. That is
-  a documented cost of a Mac runner, not a bug to hide.
+What is left on this path is parity, not new architecture: #434 is the list and
+[Paca #25](https://rodent.software/paca/n/25) is the work.
 
 ### 2. Linux microVM
 
@@ -134,57 +145,10 @@ each:
   capability negotiated in `runs.LeaseRequest`; the guest OS is a stronger case for
   the same treatment. Related: the attempt record's `OS` is the *host* OS
   (`runtime.GOOS`), which is misleading for a Linux host running a macOS guest.
-- **What selects a backend?** `--container-runtime` names a CLI whose sibling
-  flags (`--container-user`, `--container-pids`, `--container-tmpfs`,
-  `--container-userns`) mean nothing for a guest. #356 recommended
-  `--container-runtime tart`; the landed interface makes that read badly now that
-  the backend is not a container runtime. Decide `--executor <name>` (or similar)
-  and keep the `--container-*` flags where they belong.
-- **Where do VM images come from?** A container image is a registry reference
-  pinned by digest and nothing else is needed. A guest needs a disk image Vole
-  distributes or provisions, with a pinning rule, an update path, and a size
-  budget. For macOS, Tart's OCI-hosted images keep the existing model. For
-  everything else, say who provides the base image.
-- **What does the isolation claim become?** `docs/runner.md` describes the
-  container's boundary ("no host mounts other than…", "no Docker socket…"). With a
-  guest, the boundary is the VM and the shares are the only channel, so the same
-  guarantees have to be restated per backend rather than assumed.
-- **Heterogeneous fleets are permanent.** Three host platforms and up to three
-  hypervisors means three CI matrices and three failure modes, in a project whose
-  stated goal is staying understandable. Every backend added here should be able to
-  name the site that needs it.
-
-## Non-goals
-
-- Running steps on the runner host. Decided in #356, unchanged.
-- A second workflow schema. `image:`/`image-file:` either keeps working or the
-  backend is not ready; a VM job is still a job with an image.
-- Containers inside a macOS or Windows guest. The guest is the environment there.
-- A hosted runner service. Each backend is something a site runs on hardware it
-  owns.
-
-## Done when
-
-- A runner of each implemented kind completes a job from a real repository, and the
-  attempt record says which backend and which guest OS ran it.
-- `docs/runner.md` states, for each backend, what it can and cannot honour, and
-  what the isolation boundary is.
-- No backend silently runs a job with less than it asked for: a capability it does
-  not have is a refusal, not a downgrade.
-- `vole workflow check` and `vole workflow run verify` pass with the interface
-  unchanged. A backend that needs the interface changed is a signal the seam was
-  wrong, not that the backend is special.
-
-## Subtasks
-
-- [ ] #356 — macOS guest backend (Tart); the first implementation of the seam.
-- [ ] Decide the flag surface that selects a backend (`--executor` vs. the
-      `--container-runtime` allowlist).
-- [ ] Decide whether the job's OS becomes a scheduling capability, and record the
-      guest OS in the attempt record rather than the host's.
-- [ ] Scope the Linux microVM backend as its own issue: hypervisor choice, kernel
-      and rootfs supply chain, share transport, `Exec` transport.
-- [ ] Scope the Windows guest backend as its own issue: step runner, base image and
-      licensing, and the qemu-or-Hyper-V answer for Windows hosts.
-- [ ] Document VM image distribution, pinning, and the hardware a macOS runner
-      requires, before anyone buys the machine.
+- **What selects a backend?** Decided and landed: `--executor <name>`, with the
+  `--container-*` flags staying with the container backend. A second backend must
+  not add its own sibling flags to `--container-runtime`.
+- **Where do VM images come from?** For macOS, Paca's OCI images in the Tart media
+  types, so the registry-and-digest model carries over unchanged. For a microVM or
+  a Windows guest, still open: say who provides the base image, how it is pinned
+  and updated, and what its size budget is.
