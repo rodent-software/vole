@@ -1,6 +1,6 @@
 ---
 title: "Paca executor: prune pulled images by age"
-state: open
+state: closed
 author: keenan
 base: feat/paca-copy-in
 head: 0e2f59586708af4d30787e7d74df7f9935776aac
