@@ -7,6 +7,7 @@ package web
 // way it is plain text: a log is not markup and must never be rendered as any.
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net/http"
@@ -333,6 +334,37 @@ func defaultStepLogURL(steps []runStepView, repo, runID string, attempt int, all
 	return ""
 }
 
+// runLiveVersion is what a queued or running run page polls for. It names every
+// part of the page the browser cannot bring up to date itself: the status and
+// the facts around it, and the step rows a reload would draw. The page's clocks
+// tick from the timestamps rendered into it, so elapsed time is deliberately
+// absent — a wait for a runner, or a step that has not started yet, answers the
+// same version and leaves the page where it is. A running step's duration is
+// its clock too; its start and its log range are what the row is drawn from.
+func runLiveVersion(run *runs.Run, steps []runStepView, logs []runs.LogRef) string {
+	h := sha256.New()
+	write := func(format string, args ...any) { fmt.Fprintf(h, format, args...) }
+	write("%s\n%d\n%t\n%s\n%d\n%d\n%s\n%s\n%s\n", run.Status, run.Attempts,
+		run.CancelRequested, run.CancelActor, run.Started.UnixNano(),
+		run.Finished.UnixNano(), run.OS, run.Arch, run.Runtime)
+	for _, step := range steps {
+		duration := step.Duration
+		if step.Status == runs.StatusRunning {
+			duration = 0
+		}
+		write("%d\n%s\n%s\n%s\n%d\n%d\n%s\n%d\n", step.Number, step.Name,
+			step.Status, step.Label, step.Started.UnixNano(), duration,
+			step.LogURL, step.LogOffset)
+	}
+	// The log bar names an attempt, not its size. The size moves while a step
+	// streams, and a page that reloaded for every byte count would be the loop
+	// this poll exists to avoid.
+	for _, log := range logs {
+		write("log\n%d\n", log.Attempt)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
 // hasStepLog reports whether any step recorded a byte range worth showing. The
 // run page uses it to decide between the step accordion and the one full log.
 func hasStepLog(steps []runStepView) bool {
@@ -383,23 +415,7 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 	}
 	// The attempt is where the step timings and per-step log ranges live. It is
 	// stored with the result, so the page needs no tree walk.
-	rec, recErr := w.Runs.NewestAttempt(run.ID)
-	if recErr != nil {
-		w.Logger("run page %s: record: %v", run.ID, recErr)
-	}
-	if rec != nil && rec.Attempt != run.Attempts {
-		// A requeued run is on a newer attempt; the previous attempt's step results
-		// are history, reachable through its log link, not the current step list.
-		rec = nil
-	}
-	var live []runs.StepEvent
-	if run.Status == runs.StatusRunning {
-		if list, liveErr := w.Runs.LiveSteps(run.ID, run.Attempts); liveErr != nil {
-			w.Logger("run page %s: live steps: %v", run.ID, liveErr)
-		} else {
-			live = list
-		}
-	}
+	rec, live := w.liveRunState(run)
 	// Whether this result counts as a check, by the same rule the gate applies.
 	// Only a green run that does not gate a branch needs an explanation: the page
 	// is where somebody asks that, so the answer belongs here rather than only in
@@ -440,6 +456,11 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		logAttempt = logs[len(logs)-1].Attempt
 	}
 	steps := runSteps(run, rec, live, m.Name)
+	refresh := run.Status == runs.StatusRunning || run.Status == runs.StatusQueued
+	liveVersion := ""
+	if refresh {
+		liveVersion = runLiveVersion(run, steps, logs)
+	}
 	defaultLogURL := defaultStepLogURL(steps, m.Name, run.ID, logAttempt, run.Status != runs.StatusRunning)
 	// A record written before runs captured per-step byte ranges has no step
 	// logs. Fall back to the attempt's full log, so those runs are still readable
@@ -464,7 +485,13 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		// Refresh keeps a queued or running page current: queued because that
 		// is how it learns it started, running because that is how it learns it
 		// finished. A finished run has nothing left to learn.
-		Refresh     bool
+		Refresh bool
+		// LiveURL and LiveVersion are the page's own poll. The page compares the
+		// version it was rendered with against the run's current one and reloads
+		// only when it moved, so a wait for a runner or between steps does not
+		// reload the reader's page over and over.
+		LiveURL     string
+		LiveVersion string
 		LogAttempt  int
 		Attestation *runs.Attestation
 		Signer      string
@@ -484,7 +511,9 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		Logs:          logs,
 		HasLog:        len(logs) > 0 || run.Status == runs.StatusRunning,
 		Live:          run.Status == runs.StatusRunning,
-		Refresh:       run.Status == runs.StatusRunning || run.Status == runs.StatusQueued,
+		Refresh:       refresh,
+		LiveURL:       fmt.Sprintf("/%s/runs/%s/live", m.Name, run.ID),
+		LiveVersion:   liveVersion,
 		LogAttempt:    logAttempt,
 		Attestation:   att,
 		Signer:        signer,
@@ -492,6 +521,61 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		CanCancel:     canManage && (run.Status == runs.StatusQueued || (run.Status == runs.StatusRunning && !run.CancelRequested)),
 		CanRerun:      canManage && run.Status != runs.StatusQueued && run.Status != runs.StatusRunning,
 	}, 0)
+}
+
+// RunLive answers the poll behind a queued or running run page. The page has
+// already drawn what it could; this says whether anything it would draw has
+// moved since. It is the run page's own version of the runs list's in-place
+// refresh: without it the page could only stay current by reloading on a timer,
+// which turns a long wait for a runner, or the gap between two steps, into a
+// browser that looks stuck in a refresh loop.
+func (w *Web) RunLive(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	if w.Runs == nil {
+		w.notFound(rw, r)
+		return
+	}
+	run, err := w.Runs.Get(r.PathValue("id"))
+	if err != nil || run == nil || run.Repo != m.Name {
+		w.notFound(rw, r)
+		return
+	}
+	logs, err := w.Runs.AttemptLogs(run.ID)
+	if err != nil {
+		w.Logger("run live %s: logs: %v", run.ID, err)
+	}
+	rec, live := w.liveRunState(run)
+	version := runLiveVersion(run, runSteps(run, rec, live, m.Name), logs)
+	rw.Header().Set("Cache-Control", "no-store")
+	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	rw.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.WriteString(rw, version)
+}
+
+// liveRunState loads the two views of an attempt that can exist while a run is
+// live: the finish record, or the runner's step events. A requeued run is on a
+// newer attempt, so the previous attempt's record is history, reachable through
+// its log link rather than the current step list.
+func (w *Web) liveRunState(run *runs.Run) (*runs.Record, []runs.StepEvent) {
+	rec, err := w.Runs.NewestAttempt(run.ID)
+	if err != nil {
+		w.Logger("run page %s: record: %v", run.ID, err)
+	}
+	if rec != nil && rec.Attempt != run.Attempts {
+		rec = nil
+	}
+	var live []runs.StepEvent
+	if run.Status == runs.StatusRunning {
+		if list, err := w.Runs.LiveSteps(run.ID, run.Attempts); err != nil {
+			w.Logger("run page %s: live steps: %v", run.ID, err)
+		} else {
+			live = list
+		}
+	}
+	return rec, live
 }
 
 // RunArtifact serves one of a run's published files. The bytes are already in the

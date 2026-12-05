@@ -3370,7 +3370,23 @@ jobs:
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
-	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	queued := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	// A queued run has no step to tail, so its page polls the run's live version
+	// instead of reloading on a timer. Nothing about a queued run moves while it
+	// waits, so the endpoint must answer exactly the version the page embedded.
+	_, queuedPage := f.get("/" + f.repo + "/runs/" + queued.ID)
+	const versionAttr = `data-live-version="`
+	at := strings.Index(queuedPage, versionAttr)
+	if at < 0 {
+		t.Fatalf("the queued run page carries no live version:\n%s", queuedPage)
+	}
+	version, _, ok := strings.Cut(queuedPage[at+len(versionAttr):], `"`)
+	if !ok || version == "" {
+		t.Fatalf("the queued run page's live version is malformed:\n%s", queuedPage)
+	}
+	if code, live := f.get("/" + f.repo + "/runs/" + queued.ID + "/live"); code != 200 || live != version {
+		t.Fatalf("queued run live version = %d %q, want the page's %q", code, live, version)
+	}
 
 	cmd := f.runnerCmd(t, "--once", "--dir", t.TempDir())
 	cmd.Env = f.ciEnv()

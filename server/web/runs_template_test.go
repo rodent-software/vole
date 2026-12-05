@@ -187,7 +187,9 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 			"Run": run, "Duration": run.Duration(), "Wait": run.Wait(),
 			"Steps": []runStepView{}, "Logs": []runs.LogRef{{Attempt: 1, Size: 1}},
 			"LogAttempt": 1, "HasLog": true, "Live": run.Status == runs.StatusRunning,
-			"Refresh": run.Status == runs.StatusRunning || run.Status == runs.StatusQueued,
+			"Refresh":     run.Status == runs.StatusRunning || run.Status == runs.StatusQueued,
+			"LiveURL":     "/demo/runs/" + run.ID + "/live",
+			"LiveVersion": "version-1",
 		}
 		var out strings.Builder
 		if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
@@ -209,6 +211,11 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 		if !strings.Contains(body, fmt.Sprintf(`data-clock-from="%d"`, now.Add(-5*time.Minute).Unix())) {
 			t.Fatalf("the queued run page does not carry a live clock:\n%s", body)
 		}
+		// A queued page has no step to tail, so its poll is the only thing that
+		// notices the runner picking the job up.
+		if !strings.Contains(body, `data-live-url="/demo/runs/queued/live"`) {
+			t.Fatalf("the queued run page does not carry its live poll:\n%s", body)
+		}
 	})
 
 	t.Run("running", func(t *testing.T) {
@@ -229,6 +236,14 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 		if !strings.Contains(body, "data-live-run") {
 			t.Fatalf("the running run page does not keep itself current:\n%s", body)
 		}
+		for _, want := range []string{
+			`data-live-url="/demo/runs/running/live"`,
+			`data-live-version="version-1"`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the running run page does not carry its live poll (%q):\n%s", want, body)
+			}
+		}
 	})
 
 	t.Run("finished", func(t *testing.T) {
@@ -242,6 +257,9 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 		}
 		if strings.Contains(body, "data-live-run") {
 			t.Fatalf("a finished run page still polls for a status that cannot change:\n%s", body)
+		}
+		if strings.Contains(body, "data-live-url") || strings.Contains(body, "data-live-version") {
+			t.Fatalf("a finished run page still carries a live poll:\n%s", body)
 		}
 		if !strings.Contains(body, fmt.Sprintf(`data-since="%d"`, finished.Unix())) {
 			t.Fatalf("the finished age does not carry a live marker:\n%s", body)
@@ -373,7 +391,7 @@ func TestLiveRunTailsTheRunningStep(t *testing.T) {
 		"Run": run, "Duration": run.Duration(), "Wait": run.Wait(),
 		"Steps": steps, "DefaultLogURL": steps[0].LogURL,
 		"Logs": []runs.LogRef{}, "LogAttempt": 1, "HasLog": true, "Live": true,
-		"Refresh": true,
+		"Refresh": true, "LiveURL": "/demo/runs/r/live", "LiveVersion": "version-1",
 	}
 	var out strings.Builder
 	if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
@@ -382,6 +400,8 @@ func TestLiveRunTailsTheRunningStep(t *testing.T) {
 	body := out.String()
 	for _, want := range []string{
 		"data-live-run",
+		`data-live-url="/demo/runs/r/live"`,
+		`data-live-version="version-1"`,
 		"data-live-step-log",
 		`data-log-url="/demo/runs/r/log?attempt=1&amp;step=1"`,
 		`data-log-offset="148"`,
@@ -426,6 +446,68 @@ func TestRunStepsKeepsTheLiveStepOffset(t *testing.T) {
 	}
 	if steps[0].LogURL != "/demo/runs/r/log?attempt=1&step=1" {
 		t.Fatalf("live step log URL = %q", steps[0].LogURL)
+	}
+}
+
+// The poll compares the version the page was drawn from with the run's current
+// one. It has to move when a reload would draw something different, and stay put
+// when only the clock moved, or the fix for the reload loop would be a page that
+// quietly stopped following the run.
+func TestRunLiveVersionFollowsTheRunNotTheClock(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	run := runs.Run{ID: "r", Repo: "demo", Status: runs.StatusRunning, Attempts: 1, Started: now}
+	running := func() []runStepView {
+		return []runStepView{{
+			Number: 1, Name: "build", Status: runs.StatusRunning, Label: "running",
+			Started: now, LogURL: "/demo/runs/r/log?attempt=1&step=1", LogOffset: 10,
+		}}
+	}
+	log := []runs.LogRef{{Attempt: 1, Size: 10}}
+	base := runLiveVersion(&run, running(), log)
+
+	ticking := running()
+	ticking[0].Duration = 41 * time.Second
+	if got := runLiveVersion(&run, ticking, log); got != base {
+		t.Fatal("a duration the page ticks changed the version; the page would keep reloading")
+	}
+
+	finishedStep := running()
+	finishedStep[0].Status, finishedStep[0].Label = runs.StatusSuccess, "ok"
+	if got := runLiveVersion(&run, finishedStep, log); got == base {
+		t.Fatal("a finished step did not change the version; the page would not follow it")
+	}
+
+	nextStep := append(running(), runStepView{Number: 2, Name: "test", Status: "pending", Label: "waiting"})
+	if got := runLiveVersion(&run, nextStep, log); got == base {
+		t.Fatal("a new step row did not change the version")
+	}
+
+	withEnv := run
+	withEnv.OS, withEnv.Arch, withEnv.Runtime = "linux", "amd64", "podman"
+	if got := runLiveVersion(&withEnv, running(), log); got == base {
+		t.Fatal("the runner reporting its environment did not change the version")
+	}
+
+	stopping := run
+	stopping.CancelRequested = true
+	if got := runLiveVersion(&stopping, running(), log); got == base {
+		t.Fatal("a stop request did not change the version")
+	}
+
+	done := run
+	done.Status = runs.StatusSuccess
+	if got := runLiveVersion(&done, running(), log); got == base {
+		t.Fatal("the run ending did not change the version")
+	}
+
+	// The log bar names an attempt, not its size. A size moves while a step
+	// streams, and reloading for it would be the refresh loop again.
+	if got := runLiveVersion(&run, running(), []runs.LogRef{{Attempt: 1, Size: 10}}); got != base {
+		t.Fatal("a growing log size changed the version")
+	}
+	if got := runLiveVersion(&run, running(), []runs.LogRef{{Attempt: 1}, {Attempt: 2}}); got == base {
+		t.Fatal("a second attempt did not change the version")
 	}
 }
 

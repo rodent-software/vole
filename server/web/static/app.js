@@ -580,6 +580,13 @@ const fitTextarea = (area) => {
 // repeating every step in a separate job-output pane. When that step ends the
 // page reloads, which opens the next running step or shows the finished run. A
 // reader who opens another step has taken over, so the page stays put.
+//
+// Between steps, and before the first one starts, there is no range to follow.
+// The page does not reload on a timer to find the next one: that made a wait for
+// a runner, or the gap between two steps, look like a page stuck in a refresh
+// loop. It asks the run's own live endpoint for the version it was drawn from
+// and reloads only when that version has moved, which is exactly when a reload
+// would draw something different.
 (() => {
   const card = document.querySelector('[data-live-run]');
   if (!card) return;
@@ -600,14 +607,60 @@ const fitTextarea = (area) => {
 
   const pane = document.querySelector('pre[data-live-step-log]');
   if (!pane) {
-    // Between steps there is no range to follow yet. Reload until the next step
-    // starts or the run finishes, unless the reader is reading another step.
-    const later = () => {
-      if (!detached) location.reload();
+    // Between steps there is no range to follow yet. Ask whether the run still
+    // says what this page shows; only a version that moved is worth a reload,
+    // and a reader who opened a step has taken over either way.
+    const url = card.dataset.liveUrl;
+    const version = card.dataset.liveVersion;
+    if (!url || !version) return;
+    let checking = false;
+    let timer = 0;
+    // One poll chain only. A refocus asks for a check immediately, and without
+    // clearing the pending tick that would add a second chain that never ends.
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(check, 2000);
     };
-    if (focused()) setTimeout(later, 2000);
+    async function check() {
+      if (detached) return;
+      if (!focused()) {
+        stale();
+        return;
+      }
+      if (checking) return;
+      checking = true;
+      try {
+        let res;
+        try {
+          res = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+        } catch (_) {
+          schedule();
+          return;
+        }
+        if (!res.ok) {
+          schedule();
+          return;
+        }
+        let now;
+        try {
+          now = (await res.text()).trim();
+        } catch (_) {
+          schedule();
+          return;
+        }
+        if (now === version) {
+          fresh();
+          schedule();
+          return;
+        }
+        location.reload();
+      } finally {
+        checking = false;
+      }
+    }
+    if (focused()) schedule();
     else stale();
-    document.body.addEventListener('vole-refresh', later);
+    document.body.addEventListener('vole-refresh', check);
     return;
   }
 

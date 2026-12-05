@@ -31,8 +31,10 @@
 
 {{/* The summary is the live region while the run is queued or running: the
      page keeps itself current until the run finishes, and a queued run's page
-     picks up the start it was only waiting for. */}}
-<div class="run-summary"{{if .Refresh}} data-live data-live-run{{end}}>
+     picks up the start it was only waiting for. The version is what the page
+     was drawn from; while no step is running there is nothing to tail, so the
+     script asks /live whether the version moved before reloading anything. */}}
+<div class="run-summary"{{if .Refresh}} data-live data-live-run data-live-url="{{.LiveURL}}" data-live-version="{{.LiveVersion}}"{{end}}>
   <div class="card">
     <span class="run-summary-label">{{icon "history"}}Duration</span>
     {{if .Run.Started.IsZero}}
