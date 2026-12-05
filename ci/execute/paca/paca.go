@@ -11,10 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,15 +55,16 @@ func New(binary string) (*Executor, error) {
 	return &Executor{binary: path, home: home}, nil
 }
 
-// Capabilities reports what this backend can honour. Paca runs a whole macOS
-// VM: there is no container network or service sidecars, no cgroup limits, and
-// steps run as the guest's admin user.
+// Capabilities reports what this backend can honour. A Paca VM can be created
+// with no network device or with its NAT device, and its CPU and memory are VM
+// settings, so those are real limits rather than container approximations. It
+// still has no service sidecars, and steps run as the guest's admin user.
 func (e *Executor) Capabilities() execute.Capabilities {
 	return execute.Capabilities{
 		Backend:  "paca",
-		Network:  false,
+		Network:  true,
 		Services: false,
-		Limits:   false,
+		Limits:   true,
 		Root:     false,
 	}
 }
@@ -131,8 +134,29 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 		return nil, fmt.Errorf("paca executor: secrets file %q is not a path in the guest", spec.SecretsFile)
 	}
 	shares := append([]execute.Share{spec.Work}, spec.Shares...)
+	network := strings.TrimSpace(spec.Network)
+	if network == "" {
+		network = "none"
+	}
+	if network != "none" && network != "bridge" {
+		return nil, fmt.Errorf("paca executor: network %q is not none or bridge", spec.Network)
+	}
 	args := []string{"create", spec.Image, "--name", spec.Name,
-		"--boot-timeout", defaultBootTimeout}
+		"--boot-timeout", defaultBootTimeout, "--network", network}
+	if spec.Memory != "" {
+		limit, err := memoryMiB(spec.Memory)
+		if err != nil {
+			return nil, fmt.Errorf("paca executor: memory limit %q: %w", spec.Memory, err)
+		}
+		args = append(args, "--memory", strconv.Itoa(limit))
+	}
+	if spec.CPUs != "" {
+		cpus, err := strconv.Atoi(strings.TrimSpace(spec.CPUs))
+		if err != nil || cpus < 1 {
+			return nil, fmt.Errorf("paca executor: CPU limit %q is not a positive whole number", spec.CPUs)
+		}
+		args = append(args, "--cpu", strconv.Itoa(cpus))
+	}
 	seen := map[string]bool{}
 	for _, share := range shares {
 		if share.Host == "" || share.Path == "" {
@@ -155,6 +179,41 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	return &sandbox{
 		executor: e, name: spec.Name, env: spec.Env, secrets: spec.SecretsFile,
 	}, nil
+}
+
+// memoryMiB converts a Vole/Podman-style size to the MiB Paca's create flag
+// takes. Binary suffixes are the ones the container runtimes use for --memory;
+// a bare number is bytes.
+func memoryMiB(value string) (int, error) {
+	text := strings.ToLower(strings.TrimSpace(value))
+	if text == "" {
+		return 0, errors.New("empty size")
+	}
+	multipliers := []struct {
+		suffix string
+		bytes  float64
+	}{
+		{"gib", 1 << 30}, {"mib", 1 << 20}, {"kib", 1 << 10},
+		{"gb", 1e9}, {"mb", 1e6}, {"kb", 1e3},
+		{"g", 1 << 30}, {"m", 1 << 20}, {"k", 1 << 10},
+	}
+	multiplier := float64(1)
+	for _, candidate := range multipliers {
+		if strings.HasSuffix(text, candidate.suffix) {
+			text = strings.TrimSpace(strings.TrimSuffix(text, candidate.suffix))
+			multiplier = candidate.bytes
+			break
+		}
+	}
+	number, err := strconv.ParseFloat(text, 64)
+	if err != nil || number <= 0 {
+		return 0, fmt.Errorf("not a positive size")
+	}
+	mib := int(math.Ceil(number * multiplier / (1 << 20)))
+	if mib < 1 {
+		mib = 1
+	}
+	return mib, nil
 }
 
 func shareTag(path string) string {

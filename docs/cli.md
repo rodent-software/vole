@@ -567,9 +567,11 @@ fails.
 
 macOS execution. --executor paca runs steps in a prepared macOS guest through
 Paca. It needs no container runtime; the workflow image must be a local,
-prepared Paca image, and the job's runs-on label must match the runner. No
-network, services or per-job limits are offered. The guest paths are
-/workspace, /cache and /run/vole.
+prepared Paca image, and the job's runs-on label must match the runner.
+Network none omits the VM network device; network bridge uses the VM's NAT.
+Memory and CPU limits from --container-memory/--container-cpus become VM
+settings. Services are not available. The guest paths are /workspace,
+/cache and /run/vole.
 
 Job cache. Each job gets a writable directory at /cache, kept under --dir/cache
 and reused by later jobs of the same repository and image. The runner mounts it

@@ -73,9 +73,11 @@ var runnerGroup = &group{
 			"fails.",
 		"macOS execution. --executor paca runs steps in a prepared macOS guest through\n" +
 			"Paca. It needs no container runtime; the workflow image must be a local,\n" +
-			"prepared Paca image, and the job's runs-on label must match the runner. No\n" +
-			"network, services or per-job limits are offered. The guest paths are\n" +
-			"/workspace, /cache and /run/vole.\n" +
+			"prepared Paca image, and the job's runs-on label must match the runner.\n" +
+			"Network none omits the VM network device; network bridge uses the VM's NAT.\n" +
+			"Memory and CPU limits from --container-memory/--container-cpus become VM\n" +
+			"settings. Services are not available. The guest paths are /workspace,\n" +
+			"/cache and /run/vole.\n" +
 			"\n" +
 			"Job cache. Each job gets a writable directory at /cache, kept under --dir/cache\n" +
 			"and reused by later jobs of the same repository and image. The runner mounts it\n" +

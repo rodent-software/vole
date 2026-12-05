@@ -59,8 +59,26 @@ func TestProbeAndPrepare(t *testing.T) {
 	if name != "tahoe" {
 		t.Fatalf("name = %q", name)
 	}
-	if exec.Capabilities().Backend != "paca" {
-		t.Fatalf("caps = %+v", exec.Capabilities())
+	caps := exec.Capabilities()
+	if caps.Backend != "paca" || !caps.Network || !caps.Limits || caps.Services {
+		t.Fatalf("caps = %+v", caps)
+	}
+}
+
+func TestMemoryMiB(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want int
+	}{
+		{"2G", 2048}, {"2048MiB", 2048}, {"1.5g", 1536}, {"512m", 512}, {"1GB", 954},
+	} {
+		got, err := memoryMiB(c.in)
+		if err != nil || got != c.want {
+			t.Fatalf("memoryMiB(%q) = %d, %v; want %d", c.in, got, err, c.want)
+		}
+	}
+	if _, err := memoryMiB("nope"); err == nil {
+		t.Fatal("garbage memory limit was accepted")
 	}
 }
 
@@ -77,6 +95,9 @@ func TestStartExecAndCleanup(t *testing.T) {
 		},
 		Env:         map[string]string{"FOO": "bar"},
 		SecretsFile: "/run/vole/secrets.env",
+		Network:     "none",
+		Memory:      "2G",
+		CPUs:        "2",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -100,6 +121,9 @@ func TestStartExecAndCleanup(t *testing.T) {
 	}
 	for _, want := range []string{
 		"create tahoe --name vole-job-1",
+		"--network none",
+		"--memory 2048",
+		"--cpu 2",
 		"--share /tmp/work:workspace:/workspace",
 		"--share /tmp/cache:cache:/cache",
 		"--share /tmp/run:run:/run/vole",

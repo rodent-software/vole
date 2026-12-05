@@ -56,7 +56,11 @@ func newRunnerBox(opts Options, cache string) (runnerBox, error) {
 		}
 		return runnerBox{
 			exec: exec, caps: exec.Capabilities(),
-			cfg: container.Config{Network: "none"}, id: id,
+			cfg: container.Config{
+				Network: "none",
+				Memory:  strings.TrimSpace(opts.ContainerMemory),
+				CPUs:    strings.TrimSpace(opts.ContainerCPUs),
+			}, id: id,
 		}, nil
 	default:
 		return runnerBox{}, fmt.Errorf("--executor %q is not supported; use container or paca",
