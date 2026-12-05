@@ -536,7 +536,7 @@ See [Sites](sites.md).
 ### runner
 
 ```sh
-vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
+vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--executor <name>] [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
 ```
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH
@@ -586,6 +586,7 @@ the job.
 | `--label <name>` | — | a label this machine carries, such as linux or arm64; repeatable |
 | `--once` | — | run one job, then exit |
 | `--jobs <n>` | — | how many jobs to run at once (default 1) |
+| `--executor <name>` | — | job backend: container (default) or paca for prepared macOS guests |
 | `--container-runtime <name>` | — | docker (default), podman, or nerdctl |
 | `--container-network <mode>` | — | none (default) or bridge: the most this machine offers a job |
 | `--container-pull <mode>` | — | missing (default), always, or never |

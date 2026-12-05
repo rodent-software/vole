@@ -1,0 +1,266 @@
+// Package paca implements execute.Executor for Paca's prepared macOS guests.
+//
+// Paca owns the VM, the guest agent and the shares; this package maps Vole's
+// job contract onto Paca's CLI. A job's image is a prepared Paca image name,
+// not an OCI layer stack, and its steps run through `paca exec`.
+package paca
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"rodent.software/vole/ci/execute"
+)
+
+const defaultBootTimeout = "180"
+
+// Executor drives one Paca installation.
+type Executor struct {
+	binary string
+	home   string
+}
+
+// New returns an executor using binary (empty means PACA_BIN or "paca") and the
+// Paca home from PACA_HOME (empty means ~/.paca).
+func New(binary string) (*Executor, error) {
+	if binary == "" {
+		binary = os.Getenv("PACA_BIN")
+	}
+	if binary == "" {
+		binary = "paca"
+	}
+	path, err := exec.LookPath(binary)
+	if err != nil {
+		return nil, fmt.Errorf("paca executor: %w", err)
+	}
+	home := os.Getenv("PACA_HOME")
+	if home == "" {
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("paca executor: cannot find the home directory: %w", err)
+		}
+		home = filepath.Join(userHome, ".paca")
+	}
+	return &Executor{binary: path, home: home}, nil
+}
+
+// Capabilities reports what this backend can honour. Paca runs a whole macOS
+// VM: there is no container network or service sidecars, no cgroup limits, and
+// steps run as the guest's admin user.
+func (e *Executor) Capabilities() execute.Capabilities {
+	return execute.Capabilities{
+		Backend:  "paca",
+		Network:  false,
+		Services: false,
+		Limits:   false,
+		Root:     false,
+	}
+}
+
+// Probe proves the CLI is installed and can talk to the local Paca state.
+func (e *Executor) Probe(ctx context.Context) error {
+	out, err := e.output(ctx, "version")
+	if err != nil {
+		return fmt.Errorf("paca executor: %w", err)
+	}
+	if !strings.Contains(out, "paca") {
+		return fmt.Errorf("paca executor: %s does not look like paca", e.binary)
+	}
+	return nil
+}
+
+// Prepare resolves image to a local prepared Paca image. Image-file definitions
+// and remote pulls are not part of the first cut; a workflow must name an image
+// that `paca image prepare` has already installed.
+func (e *Executor) Prepare(
+	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
+) (string, func(), error) {
+	if in.Ref == "" {
+		return "", nil, errors.New("paca executor: image-file definitions are not supported; name a prepared paca image")
+	}
+	name, err := e.resolveImage(ctx, in.Ref)
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := os.Stat(filepath.Join(e.home, "vms", name, "agent.json")); err != nil {
+		return "", nil, fmt.Errorf(
+			"paca executor: image %q has no agent; run `paca image prepare %s`", name, name)
+	}
+	if out != nil {
+		fmt.Fprintf(out, "using prepared paca image %s\n", name)
+	}
+	return name, func() {}, nil
+}
+
+func (e *Executor) resolveImage(ctx context.Context, ref string) (string, error) {
+	if _, err := os.Stat(filepath.Join(e.home, "vms", ref, "agent.json")); err == nil {
+		return ref, nil
+	}
+	out, err := e.output(ctx, "image", "list")
+	if err != nil {
+		return "", fmt.Errorf("paca executor: cannot list images: %w", err)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) < 2 {
+			continue
+		}
+		name := strings.TrimSpace(fields[0])
+		reference := strings.Split(strings.TrimSpace(fields[1]), "@")[0]
+		if ref == name || ref == reference {
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf(
+		"paca executor: image %q is not installed; pull and prepare it first", ref)
+}
+
+// Start creates one prepared macOS VM with the job's workspace, cache and run
+// shares mounted at the paths Vole's steps expect.
+func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbox, error) {
+	shares := append([]execute.Share{spec.Work}, spec.Shares...)
+	args := []string{"create", spec.Image, "--name", spec.Name,
+		"--boot-timeout", defaultBootTimeout}
+	seen := map[string]bool{}
+	for _, share := range shares {
+		if share.Host == "" || share.Path == "" {
+			continue
+		}
+		tag := shareTag(share.Path)
+		if seen[tag] {
+			tag = tag + "-2"
+		}
+		seen[tag] = true
+		args = append(args, "--share", share.Host+":"+tag+":"+share.Path)
+	}
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, e.binary, args...)
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		e.remove(spec.Name)
+		return nil, fmt.Errorf("paca create %s: %w: %s", spec.Image, err, strings.TrimSpace(stderr.String()))
+	}
+	return &sandbox{executor: e, name: spec.Name, env: spec.Env}, nil
+}
+
+func shareTag(path string) string {
+	switch path {
+	case "/workspace":
+		return "workspace"
+	case "/cache":
+		return "cache"
+	case "/run/vole":
+		return "run"
+	}
+	tag := strings.Trim(strings.ReplaceAll(path, "/", "-"), "-")
+	if tag == "" {
+		tag = "share"
+	}
+	return tag
+}
+
+type sandbox struct {
+	executor *Executor
+	name     string
+	env      map[string]string
+}
+
+func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
+	args := []string{"exec", s.name, "--cwd", "/workspace", "--user", "admin"}
+	for _, key := range []string{"CI", "VOLE_CI", "GIT_TERMINAL_PROMPT", "HOME", "TMPDIR"} {
+		value := map[string]string{
+			"CI":                  "true",
+			"VOLE_CI":             "1",
+			"GIT_TERMINAL_PROMPT": "0",
+			"HOME":                "/tmp",
+			"TMPDIR":              "/tmp",
+		}[key]
+		args = append(args, "--env", key+"="+value)
+	}
+	keys := make([]string, 0, len(s.env))
+	for key := range s.env {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		args = append(args, "--env", key+"="+s.env[key])
+	}
+	args = append(args, "--", "/bin/sh", "-c", script)
+	return exec.CommandContext(ctx, s.executor.binary, args...)
+}
+
+func (s *sandbox) StopJob()                                                { _ = s.executor.stop(s.name) }
+func (s *sandbox) Stop()                                                   { s.executor.remove(s.name) }
+func (s *sandbox) ServiceLogs(context.Context, int64) []execute.ServiceLog { return nil }
+
+func (e *Executor) stop(name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, e.binary, "stop", name).Run()
+}
+
+func (e *Executor) remove(name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	_ = exec.CommandContext(ctx, e.binary, "rm", name).Run()
+}
+
+// Reconcile removes runs left by a killed runner. They are identified by the
+// vole- prefix the runner puts on every attempt name.
+func (e *Executor) Reconcile(ctx context.Context) error {
+	out, err := e.output(ctx, "ps", "--format", "json")
+	if err != nil {
+		return nil // a backend that cannot list must not block startup
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.Contains(line, `"id":"vole-`) {
+			continue
+		}
+		id := between(line, `"id":"`, `"`)
+		if id != "" {
+			e.remove(id)
+		}
+	}
+	return nil
+}
+
+func (e *Executor) Prune(context.Context, time.Duration) (int64, error) {
+	return 0, nil
+}
+
+func (e *Executor) output(ctx context.Context, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, e.binary, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%s %s: %w: %s", e.binary,
+			strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return string(out), nil
+}
+
+func between(s, prefix, suffix string) string {
+	start := strings.Index(s, prefix)
+	if start < 0 {
+		return ""
+	}
+	start += len(prefix)
+	end := strings.Index(s[start:], suffix)
+	if end < 0 {
+		return ""
+	}
+	return s[start : start+end]
+}
+
+var _ execute.Executor = (*Executor)(nil)
+var _ execute.Sandbox = (*sandbox)(nil)

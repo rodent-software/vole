@@ -26,6 +26,7 @@ var runnerGroup = &group{
 		{long: "label", arg: "<name>", desc: "a label this machine carries, such as linux or arm64; repeatable"},
 		{long: "once", boolean: true, desc: "run one job, then exit"},
 		{long: "jobs", arg: "<n>", desc: "how many jobs to run at once (default 1)"},
+		{long: "executor", arg: "<name>", desc: "job backend: container (default) or paca for prepared macOS guests"},
 		{long: "container-runtime", arg: "<name>", desc: "docker (default), podman, or nerdctl"},
 		{long: "container-network", arg: "<mode>", desc: "none (default) or bridge: the most this machine offers a job"},
 		{long: "container-pull", arg: "<mode>", desc: "missing (default), always, or never"},
@@ -44,8 +45,8 @@ var runnerGroup = &group{
 		{long: "insecure-host-key", boolean: true, desc: "accept any host key; for tests and throwaway instances only"},
 	},
 	Subs: []subcommand{{
-		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
-		Flags:    []string{"remote", "dir", "repos", "label", "once", "jobs", "container-runtime", "container-network", "container-pull", "container-user", "container-userns", "container-memory", "container-cpus", "container-pids", "container-tmpfs", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
+		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--executor <name>] [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
+		Flags:    []string{"remote", "dir", "repos", "label", "once", "jobs", "executor", "container-runtime", "container-network", "container-pull", "container-user", "container-userns", "container-memory", "container-cpus", "container-pids", "container-tmpfs", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
 	}},
 	Notes: []string{
 		"Leases CI jobs from a Vole instance and runs them. Authentication is the SSH\n" +
@@ -204,6 +205,7 @@ func cmdRunner(args []string) error {
 		Labels:           f.all("label"),
 		Once:             f.has("once"),
 		Jobs:             jobs,
+		Executor:         f.one("executor"),
 		ContainerRuntime: f.one("container-runtime"),
 		ContainerNetwork: f.one("container-network"),
 		ContainerPull:    f.one("container-pull"),

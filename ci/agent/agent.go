@@ -271,8 +271,11 @@ type Options struct {
 	// machine has to carry this many times what --container-memory and the rest
 	// allow.
 	Jobs int
+	// Executor selects the job backend: "container" (default) or "paca" for a
+	// prepared macOS guest. A container runner uses ContainerRuntime below.
+	Executor string
 	// ContainerRuntime is the CLI used to run containers: docker, podman, or nerdctl.
-	// A runner always requires one; the image itself comes from each job's workflow.
+	// A container runner requires one; the image itself comes from each job's workflow.
 	ContainerRuntime string
 	// ContainerNetwork is the network mode: none (the default) or bridge.
 	ContainerNetwork string

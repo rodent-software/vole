@@ -20,6 +20,7 @@ import (
 	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/container"
 	"rodent.software/vole/ci/execute"
+	"rodent.software/vole/ci/execute/paca"
 )
 
 // runnerBox is the executor this runner leases for, the settings it was started
@@ -42,6 +43,25 @@ type runnerBox struct {
 // execute.Executor; the flags that describe it, the capability check below, and
 // nothing else in the runner has to change for it.
 func newRunnerBox(opts Options, cache string) (runnerBox, error) {
+	// One stable id per cache directory: the cache belongs to a runner, and the id
+	// lets a restarted runner find what a killed predecessor left behind.
+	sum := sha256.Sum256([]byte(cache + "\x00" + opts.Remote))
+	id := fmt.Sprintf("%x", sum[:6])
+	switch strings.TrimSpace(opts.Executor) {
+	case "", "container":
+	case "paca":
+		exec, err := paca.New("")
+		if err != nil {
+			return runnerBox{}, err
+		}
+		return runnerBox{
+			exec: exec, caps: exec.Capabilities(),
+			cfg: container.Config{Network: "none"}, id: id,
+		}, nil
+	default:
+		return runnerBox{}, fmt.Errorf("--executor %q is not supported; use container or paca",
+			opts.Executor)
+	}
 	cfg, err := container.Validate(container.Config{
 		Runtime: strings.TrimSpace(opts.ContainerRuntime),
 		Network: strings.TrimSpace(opts.ContainerNetwork),
@@ -56,10 +76,6 @@ func newRunnerBox(opts Options, cache string) (runnerBox, error) {
 	if err != nil {
 		return runnerBox{}, err
 	}
-	// One stable id per cache directory: the cache belongs to a runner, and the id
-	// lets a restarted runner find what a killed predecessor left behind.
-	sum := sha256.Sum256([]byte(cache + "\x00" + opts.Remote))
-	id := fmt.Sprintf("%x", sum[:6])
 	b := container.New(cfg, id)
 	return runnerBox{exec: b, caps: b.Capabilities(), cfg: cfg, id: id}, nil
 }
