@@ -1,6 +1,6 @@
 ---
 title: "Implement a Paca executor backend for macOS jobs"
-state: open
+state: closed
 author: keenan
 created: 2026-12-05T03:28:44Z
 labels:
