@@ -555,8 +555,8 @@ security boundary. The SSH host key is verified against your known_hosts, and an
 unknown or changed host is refused. Populate the file with
 `ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.
 
-Container execution. A runner always needs an OCI runtime. Each job names its
-image in the workflow, and the runner starts one container per job and removes
+Container execution. A container runner needs an OCI runtime. Each job names
+its image in the workflow, and the runner starts one container per job and removes
 it afterward; the runner's key and trusted checkout stay outside the container.
 The image must have /bin/sh and a POSIX sleep, because Vole runs shell steps and
 keeps the container alive between them. A workflow image-file definition is
@@ -564,6 +564,12 @@ built locally before the job starts and cached by definition digest; the build
 uses the runtime's own network, not --container-network. The runtime is checked
 at startup with `<runtime> info`, and the runner refuses to serve when that
 fails.
+
+macOS execution. --executor paca runs steps in a prepared macOS guest through
+Paca. It needs no container runtime; the workflow image must be a local,
+prepared Paca image, and the job's runs-on label must match the runner. No
+network, services or per-job limits are offered. The guest paths are
+/workspace, /cache and /run/vole.
 
 Job cache. Each job gets a writable directory at /cache, kept under --dir/cache
 and reused by later jobs of the same repository and image. The runner mounts it

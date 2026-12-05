@@ -62,8 +62,8 @@ var runnerGroup = &group{
 			"security boundary. The SSH host key is verified against your known_hosts, and an\n" +
 			"unknown or changed host is refused. Populate the file with\n" +
 			"`ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.",
-		"Container execution. A runner always needs an OCI runtime. Each job names its\n" +
-			"image in the workflow, and the runner starts one container per job and removes\n" +
+		"Container execution. A container runner needs an OCI runtime. Each job names\n" +
+			"its image in the workflow, and the runner starts one container per job and removes\n" +
 			"it afterward; the runner's key and trusted checkout stay outside the container.\n" +
 			"The image must have /bin/sh and a POSIX sleep, because Vole runs shell steps and\n" +
 			"keeps the container alive between them. A workflow image-file definition is\n" +
@@ -71,7 +71,13 @@ var runnerGroup = &group{
 			"uses the runtime's own network, not --container-network. The runtime is checked\n" +
 			"at startup with `<runtime> info`, and the runner refuses to serve when that\n" +
 			"fails.",
-		"Job cache. Each job gets a writable directory at /cache, kept under --dir/cache\n" +
+		"macOS execution. --executor paca runs steps in a prepared macOS guest through\n" +
+			"Paca. It needs no container runtime; the workflow image must be a local,\n" +
+			"prepared Paca image, and the job's runs-on label must match the runner. No\n" +
+			"network, services or per-job limits are offered. The guest paths are\n" +
+			"/workspace, /cache and /run/vole.\n" +
+			"\n" +
+			"Job cache. Each job gets a writable directory at /cache, kept under --dir/cache\n" +
 			"and reused by later jobs of the same repository and image. The runner mounts it\n" +
 			"and sets no variables: a job opts in by pointing its own at /cache, in the\n" +
 			"image's env: (for example GOCACHE=/cache/go-build) or in the step. Namespaces\n" +

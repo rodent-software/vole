@@ -1,15 +1,16 @@
 # Runners
 
-A runner leases jobs over SSH and executes repository code in containers on its
-own host. Keep the runner separate from the forge server: the forge queues and
-records work, while the runner owns the container runtime, job caches, and
-trusted checkouts.
+A runner leases jobs over SSH and executes repository code in containers, or in
+prepared macOS VMs through Paca, on its own host. Keep the runner separate from
+the forge server: the forge queues and records work, while the runner owns the
+container runtime or VM backend, job caches, and trusted checkouts.
 
 ## Set up a runner {: #start-a-runner }
 
 You need:
 
-- Docker, rootless Podman, or nerdctl on the runner host;
+- Docker, rootless Podman, or nerdctl on a container runner host, or Paca on
+  Apple silicon for macOS jobs;
 - network access to the instance's SSH listener;
 - an SSH key readable only by the runner's service user;
 - a bot account with the `runner` role on each repository it builds.
@@ -92,9 +93,9 @@ vole runner --remote ssh://git@forge.example.com:2222 \
 
 With sshd on port 22, use `--remote ssh://git@forge.example.com` instead.
 
-At startup, the runner executes `<runtime> info` and refuses to serve if the
-runtime cannot run containers. The probe does not pull an image and runs again
-when the runner restarts.
+At startup, a container runner executes `<runtime> info` and refuses to serve
+if the runtime cannot run containers. The probe does not pull an image and runs
+again when the runner restarts. A Paca runner probes `paca version` instead.
 
 Useful variations:
 
@@ -115,6 +116,35 @@ access the account already has. The default network offering is `none`; bridge
 networking lets repository code reach anything the runner can reach.
 `--dir` selects checkout and cache storage. The
 [CLI reference](cli.md#runner) lists every runtime and resource option.
+
+### macOS jobs with Paca
+
+`--executor paca` runs jobs in prepared macOS guests through
+[Paca](https://paca.rodent.software) instead of containers. It is for Apple
+silicon hosts and does not need Docker, Podman or nerdctl:
+
+```sh
+vole runner --remote ssh://git@forge.example.com:2222 \
+  --executor paca --jobs 2 --label macos --repos demo \
+  --known-hosts ~/.ssh/known_hosts
+```
+
+The workflow still names an `image`, but it must be an already-prepared local
+Paca image, and the job must carry the runner's `runs-on` label. Paca #34 and
+the Vole Paca backend establish the guest contract:
+
+- `/workspace` is the checkout;
+- `/cache` is the reusable job cache;
+- `/run/vole` contains the run's event and secrets;
+- each step runs as the guest's `admin` user through `paca exec`.
+
+The backend reports no job network, services or per-job resource limits; a
+workflow asking for one of those is refused before the VM starts. Image-file
+definitions and registry pulls are not wired yet. Use `--jobs 2` to match the
+tested two-concurrent-VM budget; the runner removes stale `vole-*` runs on
+startup. The image must provide `/bin/sh` and the toolchain the steps need; for
+Xcode, build and prepare an image that has Xcode, not just the Command Line
+Tools.
 
 ### Verify the runner
 
