@@ -10,7 +10,7 @@
 // An Executor is one way to do that. ci/container is the OCI implementation: one
 // container per job, started by docker, podman, or nerdctl. A second implementation
 // is the reason this package exists — a job whose steps run in a virtual machine
-// (Tart for macOS, or a Linux microVM), where the "image" is a VM disk rather than
+// (Paca for macOS, or a Linux microVM), where the "image" is a VM disk rather than
 // a layer stack and there is no container runtime on the host at all. That backend
 // implements the same interface, so the lease, the log, the cache, the secrets, and
 // the record do not learn that anything changed.
@@ -101,7 +101,7 @@ type Executor interface {
 // machine.
 type Capabilities struct {
 	// Backend names the implementation, for the run record and the log header:
-	// "podman" or "docker" for a container runtime, "tart" for a macOS guest.
+	// "podman" or "docker" for a container runtime, "paca" for a macOS guest.
 	Backend string
 	// Network reports whether a job that asks for network: bridge can be served. A
 	// job that asks for none is always servable.

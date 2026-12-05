@@ -252,14 +252,16 @@ behind, and bounding its own storage. A runner reports the backend it used in th
 attempt record.
 
 This is what a job that needs a macOS or Windows guest is built on: a virtual
-machine is another executor rather than a second workflow or a second runner. The
-same seam is what makes a Linux microVM possible, where the safety of the job
-rests on a guest kernel rather than on the container's mount set.
+machine is another executor rather than a second workflow or a second runner.
+Paca is the first one — `--executor paca`, above — and the same seam is what makes
+a Windows guest or a Linux microVM possible, where the safety of the job rests on
+a guest kernel rather than on the container's mount set.
 
 Nothing guarantees feature parity across backends, and the interface does not hide
 that. A backend without a network, or without service containers, refuses such a
-job; it does not run it with less. [Run CI on a Mac](https://rodent.software/vole/n/356)
-tracks the first guest backend.
+job; it does not run it with less. The remaining Paca gaps are tracked in
+[workflow parity across executors](https://rodent.software/vole/n/434), and the
+other backends in [VM execution backends](https://rodent.software/vole/n/423).
 
 ## Network
 
