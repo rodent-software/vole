@@ -127,6 +127,9 @@ func (e *Executor) resolveImage(ctx context.Context, ref string) (string, error)
 // Start creates one prepared macOS VM with the job's workspace, cache and run
 // shares mounted at the paths Vole's steps expect.
 func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbox, error) {
+	if spec.SecretsFile != "" && !strings.HasPrefix(spec.SecretsFile, "/") {
+		return nil, fmt.Errorf("paca executor: secrets file %q is not a path in the guest", spec.SecretsFile)
+	}
 	shares := append([]execute.Share{spec.Work}, spec.Shares...)
 	args := []string{"create", spec.Image, "--name", spec.Name,
 		"--boot-timeout", defaultBootTimeout}
@@ -149,7 +152,9 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 		e.remove(spec.Name)
 		return nil, fmt.Errorf("paca create %s: %w: %s", spec.Image, err, strings.TrimSpace(stderr.String()))
 	}
-	return &sandbox{executor: e, name: spec.Name, env: spec.Env}, nil
+	return &sandbox{
+		executor: e, name: spec.Name, env: spec.Env, secrets: spec.SecretsFile,
+	}, nil
 }
 
 func shareTag(path string) string {
@@ -172,9 +177,11 @@ type sandbox struct {
 	executor *Executor
 	name     string
 	env      map[string]string
+	secrets  string
 }
 
 func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
+	script = execute.StepScript(script, s.secrets)
 	args := []string{"exec", s.name, "--cwd", "/workspace", "--user", "admin"}
 	for _, key := range []string{"CI", "VOLE_CI", "GIT_TERMINAL_PROMPT", "HOME", "TMPDIR"} {
 		value := map[string]string{
