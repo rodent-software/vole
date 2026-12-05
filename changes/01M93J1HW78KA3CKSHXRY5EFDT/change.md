@@ -1,6 +1,6 @@
 ---
 title: "Paca executor: network modes and VM limits"
-state: open
+state: closed
 author: keenan
 base: main
 head: 0c256fcfbbc4663dd0fb3f718e72ee5ce29bbe36
