@@ -15,6 +15,7 @@ import (
 	jobcache "rodent.software/vole/ci/cache"
 	"rodent.software/vole/ci/container"
 	"rodent.software/vole/ci/execute"
+	"rodent.software/vole/ci/execute/paca"
 	"rodent.software/vole/ci/redact"
 	"rodent.software/vole/client"
 	"rodent.software/vole/internal/format"
@@ -64,14 +65,31 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := localContainerConfig(f)
-	if err != nil {
-		return err
-	}
 	// A local run uses the same executor a runner does, so the environment a step sees
 	// here is the environment CI gives it. The backend is the one a second
 	// implementation replaces; nothing below asks what it is.
-	backend := container.New(cfg, "workflow-run")
+	var backend execute.Executor
+	var network, memory, cpus string
+	switch strings.TrimSpace(f.one("executor")) {
+	case "", "container":
+		cfg, err := localContainerConfig(f)
+		if err != nil {
+			return err
+		}
+		backend = container.New(cfg, "workflow-run")
+		network, memory, cpus = cfg.Network, cfg.Memory, cfg.CPUs
+	case "paca":
+		var err error
+		backend, err = paca.New("")
+		if err != nil {
+			return err
+		}
+		// A VM has no container bridge to offer; a job that asks for one is
+		// refused by localNetwork rather than silently given less.
+		network = ci.NetworkNone
+	default:
+		return fmt.Errorf("--executor %q is not supported; use container or paca", f.one("executor"))
+	}
 	// The run is about to build and start an environment, so find out now whether this
 	// machine can, rather than at the first step with the runtime's exit code.
 	if err := backend.Probe(context.Background()); err != nil {
@@ -85,7 +103,7 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	if err != nil {
 		return err
 	}
-	return runWorkflowJobs(root, targets, backend, cacheRoot, reuse)
+	return runWorkflowJobs(root, targets, backend, cacheRoot, reuse, network, memory, cpus)
 }
 
 // localContainerConfig reads the container flags. The default network is bridge
@@ -113,19 +131,19 @@ func localContainerConfig(f *flags) (container.Config, error) {
 // says nothing. A job that asks for the bridge is refused here when this run was
 // started without one, because a local run that silently has less than CI does is
 // the difference this command exists to remove.
-func localNetwork(cfg container.Config, job ci.Job) (string, error) {
+func localNetwork(network string, job ci.Job) (string, error) {
 	if len(job.Services) > 0 && job.Network != ci.NetworkBridge {
 		return "", fmt.Errorf("%s declares services but not network: bridge", job.ID)
 	}
 	if job.Network == "" {
-		return cfg.Network, nil
+		return network, nil
 	}
 	if err := ci.ValidNetwork(job.Network); err != nil {
 		return "", fmt.Errorf("%s.network: %w", job.ID, err)
 	}
-	if job.Network == ci.NetworkBridge && cfg.Network != ci.NetworkBridge {
-		return "", fmt.Errorf("%s asks for network: bridge, but this run was started with "+
-			"--container-network %s; run it again with --container-network bridge", job.ID, cfg.Network)
+	if job.Network == ci.NetworkBridge && network != ci.NetworkBridge {
+		return "", fmt.Errorf("%s asks for network: bridge, but this run offers "+
+			"network %q; use a container run with --container-network bridge", job.ID, network)
 	}
 	return job.Network, nil
 }
@@ -250,10 +268,10 @@ func jobMatches(job ci.Job, filters []string) bool {
 // runWorkflowJobs runs the selected jobs in declaration order. It stops at the
 // first failing step: a local run is for finding the problem, not for collecting
 // every failure.
-func runWorkflowJobs(root string, targets []workflowJob, backend *container.Backend, cacheRoot string, cacheReuse bool) error {
+func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executor, cacheRoot string, cacheReuse bool, network, memory, cpus string) error {
 	for _, target := range targets {
 		fmt.Fprintf(os.Stderr, "=== %s · %s\n", target.workflow.Path, target.job.ID)
-		if err := runJobInContainer(root, target, backend, cacheRoot, cacheReuse); err != nil {
+		if err := runJobLocally(root, target, backend, cacheRoot, cacheReuse, network, memory, cpus); err != nil {
 			return err
 		}
 		if len(target.job.Artifacts) > 0 {
@@ -267,11 +285,11 @@ func runWorkflowJobs(root string, targets []workflowJob, backend *container.Back
 	return nil
 }
 
-// runJobInContainer runs the job's steps in the image the workflow names. The
-// working tree is bound into the container, so the run sees uncommitted edits and
-// leaves its outputs where the steps would have put them.
-func runJobInContainer(root string, target workflowJob, backend *container.Backend, cacheRoot string, cacheReuse bool) error {
-	network, err := localNetwork(backend.Config(), target.job)
+// runJobLocally runs the job's steps in the environment the workflow names. The
+// working tree is bound in, so the run sees uncommitted edits and leaves its
+// outputs where the steps would have put them.
+func runJobLocally(root string, target workflowJob, backend execute.Executor, cacheRoot string, cacheReuse bool, defaultNetwork, memory, cpus string) error {
+	network, err := localNetwork(defaultNetwork, target.job)
 	if err != nil {
 		return err
 	}
@@ -358,8 +376,8 @@ func runJobInContainer(root string, target workflowJob, backend *container.Backe
 		Env:         target.job.Env,
 		SecretsFile: secretsFile,
 		Network:     network,
-		Memory:      backend.Config().Memory,
-		CPUs:        backend.Config().CPUs,
+		Memory:      memory,
+		CPUs:        cpus,
 		Services:    localServices(target.job),
 		Labels:      map[string]string{"vole.workflowrun": "1"},
 	})

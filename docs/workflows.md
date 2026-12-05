@@ -18,8 +18,10 @@ default, limit, and validation rule.
 Start on the `main` branch of a Go module with tests. For another toolchain,
 replace the image and test command in the example.
 
-!!! note "Local runs need a container runtime"
-    Docker, rootless Podman, or nerdctl are only needed for `vole workflow run`.
+!!! note "Local runs need an environment"
+    Docker, rootless Podman, or nerdctl are needed for a container local run.
+    On Apple silicon, `--executor paca` runs a local job in a prepared macOS VM
+    instead; the image must already exist locally and the job gets `network: none`.
     A pushed job runs on a runner; see [Set up a runner](deploy/linux.md#set-up-a-runner-on-linux).
 
 ### 1. Create `.vole/workflows/verify.yaml`
@@ -66,7 +68,8 @@ vole workflow run verify -j test
 Vole executes the steps in the named image, not directly on your machine. It
 mounts your uncommitted files, stops at the first failure, and returns that step's
 exit status. Use `--container-runtime podman` to select Podman instead of the
-default Docker.
+default Docker. On Apple silicon, `--executor paca` uses a prepared macOS image
+instead of a container runtime.
 
 Local runs ignore triggers and `runs-on`, and do not publish artifacts or sites.
 Jobs run in declaration order and share the working tree; pushed jobs are

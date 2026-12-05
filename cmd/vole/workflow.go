@@ -20,6 +20,7 @@ var workflowGroup = &group{
 		{long: "ref", arg: "<branch>", desc: "the branch to run it on; default the default branch"},
 		{long: "input", arg: "<k=v>", desc: "a declared input; repeatable"},
 		{long: "job", short: "j", arg: "<id>", desc: "only jobs with this id; repeatable"},
+		{long: "executor", arg: "<name>", desc: "job backend: container (default) or paca for prepared macOS guests"},
 		{long: "container-runtime", arg: "<name>", desc: "docker (default), podman, or nerdctl"},
 		{long: "container-network", arg: "<mode>", desc: "none, or bridge (the default for a local run)"},
 		{long: "container-pull", arg: "<mode>", desc: "missing (default), always, or never"},
@@ -31,15 +32,16 @@ var workflowGroup = &group{
 	Subs: []subcommand{
 		{Name: "check", Synopsis: "workflow check [--dir <path>]", Flags: []string{"config", "dir"}, Notes: []string{"The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents."}},
 		{Name: "list", Synopsis: "workflow list [--dir <path>]", Flags: []string{"config", "dir"}, Notes: []string{"Shows what each workflow in the tree runs on."}},
-		{Name: "run", Synopsis: "workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--cache-size <size>] [--no-cache]", Flags: []string{"config", "dir", "job", "container-runtime", "container-network", "container-pull", "container-user", "container-userns", "cache-size", "no-cache"}, Notes: []string{"Runs workflows locally, without a server: the steps run in the job's container against this checkout, and it stops at the first failure."}},
+		{Name: "run", Synopsis: "workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--executor <name>] [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--cache-size <size>] [--no-cache]", Flags: []string{"config", "dir", "job", "executor", "container-runtime", "container-network", "container-pull", "container-user", "container-userns", "cache-size", "no-cache"}, Notes: []string{"Runs workflows locally, without a server: the steps run in the job's environment against this checkout, and it stops at the first failure."}},
 		{Name: "dispatch", Synopsis: "workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...", Flags: []string{"config", "dir", "remote", "workflow", "ref", "input"}, Notes: []string{"Queues a manual run on the instance; the workflow must declare `on.workflow-dispatch`. Only a maintainer or instance admin may dispatch."}},
 	},
 	Notes: []string{
-		"A local run executes the steps in the image the workflow names, bound to this\n" +
-			"working tree, and stops at the first failure. That makes it the run CI performs,\n" +
-			"not a rehearsal on whatever this machine has installed, so it needs a container\n" +
-			"runtime. It ignores trigger filters and runs-on, publishes no artifacts, and\n" +
-			"deploys no site.",
+		"A local run executes the steps in the environment the workflow names, bound to\n" +
+			"this working tree, and stops at the first failure. That makes it the run CI\n" +
+			"performs, not a rehearsal on whatever this machine has installed. A container\n" +
+			"run needs a container runtime; --executor paca uses a prepared macOS image and\n" +
+			"needs no container runtime. It ignores trigger filters and runs-on, publishes no\n" +
+			"artifacts, and deploys no site.",
 		"Each job gets a cache at /cache, kept under the user cache directory and reused\n" +
 			"by later runs of the same repository and image. As on a runner, nothing is\n" +
 			"cached until the image's env: (or the step) points a tool at /cache; --no-cache\n" +
