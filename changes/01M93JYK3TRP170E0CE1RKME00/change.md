@@ -1,6 +1,6 @@
 ---
 title: "Paca executor: force cleanup of wedged runs"
-state: open
+state: closed
 author: keenan
 base: feat/paca-prune
 head: 0a3e89e206f69e9a31ab9d68892b56e483be48fb
