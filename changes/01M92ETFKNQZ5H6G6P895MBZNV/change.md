@@ -1,11 +1,15 @@
 ---
 title: "Run local workflows through Paca"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6828367af22ad72bb5f1770e8c6b9e292085a978
 head_ref: feat/local-paca-run
 created: 2026-12-05T06:38:48Z
+merged_base: 2b2d44de3030b67dc0a4edb1672c4d6d5fd4ec8c
+merged_head: 5f27d00dc4f49e31fe0b57ae10f2b240e1624d79
+merged_by: keenan
+merged_at: 2026-12-05T16:12:49Z
 ---
 Makes `vole workflow run` use the same backend seam as a runner.
 
