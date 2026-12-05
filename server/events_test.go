@@ -321,3 +321,52 @@ jobs:
 			strings.Contains(r.EventPayload, `"assignees_added":["wilbur"]`)
 	})
 }
+
+func TestWorkflowDispatchQueuesOnlyTheNamedWorkflow(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{
+		".vole/workflows/a.yaml": `version: 1
+on:
+  workflow-dispatch:
+jobs:
+  a:
+    image: alpine:3.22
+    steps:
+      - run: echo a
+`,
+		".vole/workflows/b.yaml": `version: 1
+on:
+  workflow-dispatch:
+jobs:
+  b:
+    image: alpine:3.22
+    steps:
+      - run: echo b
+`,
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+	out, errs, err := f.cli(work, "workflow", "dispatch", "--remote", f.sshURL(f.repo),
+		"--workflow", ".vole/workflows/a.yaml")
+	if err != nil {
+		t.Fatalf("dispatch: %v\n%s", err, errs)
+	}
+	if !strings.Contains(out, "queued 1 run") {
+		t.Fatalf("dispatch output = %q", out)
+	}
+	f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "workflow_dispatch" && r.Workflow == ".vole/workflows/a.yaml"
+	})
+	list, err := f.srv.Runs.Recent(f.repo, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range list {
+		if r.Trigger == "workflow_dispatch" && r.Workflow == ".vole/workflows/b.yaml" {
+			t.Fatalf("dispatching a.yaml also queued b.yaml: %+v", r)
+		}
+	}
+}

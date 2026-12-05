@@ -155,6 +155,10 @@ type queueSpec struct {
 	push    bool
 	trigger string
 	action  string
+	// workflow, when set, pins a manual dispatch to one workflow path. An event
+	// otherwise applies to every workflow that declares that trigger, which is
+	// what a pushed commit or a collaboration event owes.
+	workflow string
 	// event carries the filters a non-push trigger is evaluated against. Kind and
 	// Action are filled from trigger and action in queue, so a caller only supplies
 	// what the event payload says about its body, sender and assignees.
@@ -194,6 +198,9 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 	}
 	var owing []owedRun
 	for _, wf := range wfs {
+		if spec.workflow != "" && wf.Path != spec.workflow {
+			continue
+		}
 		if spec.push {
 			if !wf.AppliesToPush(spec.branch, spec.tag, spec.changed) {
 				continue

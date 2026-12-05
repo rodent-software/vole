@@ -713,7 +713,7 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	n := s.queue(m, m.Name, queueSpec{
 		ref: ref, branch: refName, commit: commit, deployPages: true,
 		trigger: "workflow_dispatch", action: "dispatched", payload: mustJSON(payload),
-		occurrence: "dispatch:" + runID,
+		occurrence: "dispatch:" + runID, workflow: workflowPath,
 	})
 	return n, nil
 }
