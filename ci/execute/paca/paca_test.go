@@ -75,7 +75,8 @@ func TestStartExecAndCleanup(t *testing.T) {
 			{Host: "/tmp/cache", Path: "/cache"},
 			{Host: "/tmp/run", Path: "/run/vole"},
 		},
-		Env: map[string]string{"FOO": "bar"},
+		Env:         map[string]string{"FOO": "bar"},
+		SecretsFile: "/run/vole/secrets.env",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +85,7 @@ func TestStartExecAndCleanup(t *testing.T) {
 	args := strings.Join(cmd.Args, " ")
 	for _, want := range []string{
 		"exec vole-job-1", "--cwd /workspace", "--user admin",
-		"--env FOO=bar", "-- /bin/sh -c echo hi",
+		"--env FOO=bar", ". /run/vole/secrets.env", "-- /bin/sh -c . /run/vole/secrets.env",
 	} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("exec args %q missing %q", args, want)
