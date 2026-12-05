@@ -1,6 +1,6 @@
 ---
 title: "A live run page reloads itself every two seconds while no step is running"
-state: open
+state: closed
 author: keenan
 created: 2026-12-05T16:27:43Z
 labels:

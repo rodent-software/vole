@@ -1,6 +1,6 @@
 ---
 title: "Poll a live run page's version instead of reloading it every two seconds"
-state: open
+state: merged
 author: keenan
 base: main
 head: cf02122853a3b1399939b6664ae6c35967fbdbb5
@@ -8,6 +8,10 @@ head_ref: live-run-version-poll
 closes:
   - 01M93GGTGY46TY1JFYWJ4KDWZG
 created: 2026-12-05T16:28:26Z
+merged_base: fa74a1327279b918d365876b2a9397c651fa9e32
+merged_head: 6d811c8dc2250e24aa882d55dca2402d6c8089fe
+merged_by: keenan
+merged_at: 2026-12-05T16:45:49Z
 ---
 Fixes #436.
 
