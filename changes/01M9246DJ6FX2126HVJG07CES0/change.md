@@ -1,11 +1,15 @@
 ---
 title: "Add a Paca executor backend for macOS jobs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 9b3d7b4a2222b0607b0cdbc5f0067669a3361131
 head_ref: feat/paca-executor
 created: 2026-12-05T03:33:05Z
+merged_base: 3d0e3b9a32248026aad14e11bf5dc4e59a338063
+merged_head: 9b3d7b4a2222b0607b0cdbc5f0067669a3361131
+merged_by: keenan
+merged_at: 2026-12-05T03:46:23Z
 ---
 Implements the Paca backend against the landed `ci/execute.Executor` seam.
 
