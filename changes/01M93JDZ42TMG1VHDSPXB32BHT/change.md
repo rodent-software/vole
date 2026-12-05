@@ -1,6 +1,6 @@
 ---
 title: "Paca executor: image-file recipes as VM snapshots"
-state: open
+state: closed
 author: keenan
 base: feat/paca-image-pull
 head: 69acde977739f2df78f29de90cfaf3f5f32ee0e0
