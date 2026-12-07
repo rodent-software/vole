@@ -3,7 +3,7 @@ title: "Document Paca's PACA_STORE environment variables"
 state: open
 author: keenan
 base: main
-head: 9e6a5a7f0ad11e21ed64990bb940ca0c3bc57e8c
+head: 4df0a2dc619f41f80ce65e5a309abf7ee99a0d89
 head_ref: paca-store-env
 created: 2026-12-07T02:45:50Z
 ---
