@@ -1,6 +1,6 @@
 ---
 title: "Use the yellow-cheeked meadow mouse plate for the README header"
-state: closed
+state: open
 author: keenan
 created: 2026-12-07T17:31:21Z
 labels:
