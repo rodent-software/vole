@@ -21,6 +21,10 @@ the warm-pool checkout.
   adopts an idle pre-booted guest. `PACA_POOL=0` disables it and
   `PACA_POOL_TARGET` changes the target. A missing or incompatible slot falls
   back to a cold boot inside `paca create`.
+- A pre-booted guest cannot attach the job's virtiofs shares at checkout, so a
+  pooled run copies `/cache` and `/run/vole` in before the steps and back out in
+  `CopyOut`, as it already does for `/workspace`. `PACA_POOL=0` keeps the live
+  share path.
 
 The Paca side is in paca #75. With a filled two-slot pool, Paca measured
 claim + first exec at 273 ms p95 for one job and 185 ms for two concurrent
