@@ -129,10 +129,10 @@ vole runner --remote ssh://git@forge.example.com:2222 \
   --known-hosts ~/.ssh/known_hosts
 ```
 
-The workflow still names an `image`, as a Paca OCI reference or an
+The workflow still names an `image`, as a Paca artifact reference or an
 already-prepared local image, and the job must carry the runner's `runs-on`
-label. A registry reference is pulled and prepared on first use. Paca #34 and
-the Vole Paca backend establish the guest contract:
+label. A reference is resolved in Paca's store and prepared on first use. Paca
+#34 and the Vole Paca backend establish the guest contract:
 
 - `/workspace` is the checkout, copied in before the first step and copied back
   before artifacts are read;
@@ -150,6 +150,20 @@ tested two-concurrent-VM budget; the runner removes stale `vole-*` runs on
 startup. The image must provide `/bin/sh` and the toolchain the steps need; for
 Xcode, build and prepare an image that has Xcode, not just the Command Line
 Tools.
+
+Paca's warm pool is enabled by default. `prepare` the image, then fill two idle
+slots once so the first jobs of a burst do not pay a cold boot:
+
+```sh
+paca pool fill --image tahoe-base --network none --slots 2
+paca pool status
+```
+
+`paca create --pool` adopts a matching idle guest in milliseconds and starts a
+background refill; a missing or incompatible slot is a normal cold boot.
+`PACA_POOL=0` disables the pool and `PACA_POOL_TARGET` changes the idle target
+(the executor passes `--pool-target 2`). `paca pool drain` removes idle slots
+on shutdown; a leased slot is removed with its job.
 
 ### Verify the runner
 

@@ -262,6 +262,16 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	}
 	args := []string{"create", spec.Image, "--name", spec.Name,
 		"--boot-timeout", defaultBootTimeout, "--network", network}
+	// A warm pool removes macOS boot from the interactive path. A missing or
+	// incompatible slot falls back to a cold boot inside paca create; the target
+	// is the host's two-guest cap so a runner with --jobs 2 can keep both ready.
+	if os.Getenv("PACA_POOL") != "0" {
+		target := os.Getenv("PACA_POOL_TARGET")
+		if target == "" {
+			target = "2"
+		}
+		args = append(args, "--pool", "--pool-target", target)
+	}
 	if spec.Memory != "" {
 		limit, err := memoryMiB(spec.Memory)
 		if err != nil {

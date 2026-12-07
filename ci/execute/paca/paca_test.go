@@ -225,6 +225,7 @@ func TestStartExecAndCleanup(t *testing.T) {
 	for _, want := range []string{
 		"create tahoe --name vole-job-1",
 		"--network none",
+		"--pool --pool-target 2",
 		"--memory 2048",
 		"--cpu 2",
 		"cp /tmp/work vole-job-1:/workspace",
