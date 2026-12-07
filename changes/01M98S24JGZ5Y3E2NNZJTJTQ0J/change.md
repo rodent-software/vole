@@ -1,6 +1,6 @@
 ---
 title: "Use the yellow-cheeked meadow mouse plate for the README header"
-state: open
+state: merged
 author: keenan
 base: main
 head: c639e746b0b98cf675275e5e17db22750e1c6e78
@@ -8,6 +8,10 @@ head_ref: docs/xanthognathus-header
 closes:
   - 01M98RYS8YT5WPAGWA9E4AK7WF
 created: 2026-12-07T17:33:11Z
+merged_base: 4df0a2dc619f41f80ce65e5a309abf7ee99a0d89
+merged_head: c639e746b0b98cf675275e5e17db22750e1c6e78
+merged_by: keenan
+merged_at: 2026-12-07T17:35:21Z
 ---
 Replace the Wilson's meadow mouse header with Audubon's yellow-cheeked meadow
 mouse plate from the same series.
