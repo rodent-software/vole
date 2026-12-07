@@ -14,8 +14,9 @@ https://rodent.software/paca/changes/01M9768VYNGPR096YF3PNPGW3T
 Runner documentation now uses the renamed Paca remote-store variables:
 
 - `PACA_STORE_URL`
-- `PACA_STORE_PREFIX`
 - `PACA_STORE_CONFIG`
 
-Paca's Git LFS repository remains the transport; the variable prefix now names
-the artifact store instead of the implementation. Docs only.
+`PACA_STORE_PREFIX` is gone: Paca derives the one-repository reference prefix
+from `PACA_STORE_URL`; `PACA_STORE_CONFIG` handles aliases and multiple
+repositories. Paca Git LFS remains the transport; the variable prefix names the
+artifact store instead of the implementation. Docs only.
