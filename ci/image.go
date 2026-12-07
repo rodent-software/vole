@@ -28,6 +28,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -46,16 +47,103 @@ const (
 	MaxImageValue     = 8 << 10
 )
 
+const pacaRefScheme = "paca://"
+
 var (
-	imageNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	imageRefRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@+~-]*$`)
-	envNameRE   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	imageNameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	imageRefRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@+~-]*$`)
+	pacaDigestRE = regexp.MustCompile(`^sha256:[0-9a-fA-F]{64}$`)
+	envNameRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
-// ValidImageRef reports whether s is a plausible OCI image reference. It is
-// deliberately narrower than the distribution grammar: it accepts the spellings
-// people use in workflows and refuses whitespace, shell metacharacters, and a
-// leading dash that a runtime CLI would read as an option.
+// PacaImageRef is a parsed paca:// image reference:
+//
+//	paca://forge.example.com/acme/images/macos:latest
+//	paca://forge.example.com/acme/images/macos@sha256:...
+//
+// Name is everything after the scheme and before the tag and digest, including
+// the host and any repository path. Tag is empty when the reference names no tag.
+// Digest is empty when the reference is not pinned.
+type PacaImageRef struct {
+	Name   string
+	Tag    string
+	Digest string
+}
+
+// ParsePacaImageRef parses s as a paca:// reference. ok is false when s uses a
+// different scheme or none; err reports a paca:// reference that is malformed.
+func ParsePacaImageRef(s string) (ref PacaImageRef, ok bool, err error) {
+	if len(s) < len(pacaRefScheme) || !strings.EqualFold(s[:len(pacaRefScheme)], pacaRefScheme) {
+		return PacaImageRef{}, false, nil
+	}
+	bad := func(format string, args ...any) (PacaImageRef, bool, error) {
+		return PacaImageRef{}, true, fmt.Errorf(format, args...)
+	}
+	rest := s[len(pacaRefScheme):]
+	switch {
+	case rest == "":
+		return bad("paca image reference %q has no name", s)
+	case strings.Contains(rest, "://"):
+		return bad("paca image reference %q contains a second scheme", s)
+	}
+
+	var digest string
+	if index := strings.Index(rest, "@"); index >= 0 {
+		digest = rest[index+1:]
+		rest = rest[:index]
+		if !pacaDigestRE.MatchString(digest) {
+			return bad("paca image reference %q has an invalid digest; want sha256:<64 hex characters>", s)
+		}
+	}
+
+	var tag string
+	lastSlash := strings.LastIndex(rest, "/")
+	lastColon := strings.LastIndex(rest, ":")
+	if lastColon > lastSlash {
+		tag = rest[lastColon+1:]
+		rest = rest[:lastColon]
+		if tag == "" {
+			return bad("paca image reference %q has an empty tag", s)
+		}
+		if !imageRefRE.MatchString(tag) {
+			return bad("paca image tag %q is not a tag (letters, digits, '.', '_', and '-', starting with a letter or digit)", tag)
+		}
+	}
+	switch {
+	case rest == "":
+		return bad("paca image reference %q has no name", s)
+	case strings.HasPrefix(rest, "/") || strings.HasSuffix(rest, "/"):
+		return bad("paca image name %q must not start or end with '/'", rest)
+	case path.Clean(rest) != rest:
+		return bad("paca image name %q has an empty, '.', or '..' segment", rest)
+	case !imageRefRE.MatchString(rest):
+		return bad("paca image name %q is not a name (letters, digits, '.', '_', '/', ':', '+', '~' and '-')", rest)
+	}
+	return PacaImageRef{Name: rest, Tag: tag, Digest: digest}, true, nil
+}
+
+// String returns the reference in canonical form. The scheme and digest are
+// lowercased so two spellings of one digest identify the same image.
+func (r PacaImageRef) String() string {
+	var b strings.Builder
+	b.WriteString(pacaRefScheme)
+	b.WriteString(r.Name)
+	if r.Tag != "" {
+		b.WriteString(":")
+		b.WriteString(r.Tag)
+	}
+	if r.Digest != "" {
+		b.WriteString("@")
+		b.WriteString(strings.ToLower(r.Digest))
+	}
+	return b.String()
+}
+
+// ValidImageRef reports whether s is a plausible image reference. It accepts an
+// OCI reference, a paca:// remote reference, or a local image name. It is
+// deliberately narrower than either distribution grammar: it accepts the
+// spellings people use in workflows and refuses whitespace, shell metacharacters,
+// and a leading dash that a runtime CLI would read as an option.
 func ValidImageRef(s string) error {
 	switch {
 	case s == "":
@@ -69,6 +157,9 @@ func ValidImageRef(s string) error {
 	case strings.Contains(s, ".."):
 		return fmt.Errorf("%q contains '..'", s)
 	case strings.Contains(s, "://"):
+		if _, ok, err := ParsePacaImageRef(s); ok {
+			return err
+		}
 		return fmt.Errorf("%q is a URL, not an image reference", s)
 	case !imageRefRE.MatchString(s):
 		return fmt.Errorf("%q is not an image reference (letters, digits, '.', '_', '/', ':', '@', '+', '~' and '-')", s)

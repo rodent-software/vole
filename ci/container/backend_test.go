@@ -188,6 +188,21 @@ func TestPrepareUsesARegistryReferenceAsWritten(t *testing.T) {
 	}
 }
 
+// A paca:// reference is valid in a workflow but only a Paca executor can run
+// it, so a container runner refuses it instead of handing it to the runtime.
+func TestPrepareRefusesAPacaReference(t *testing.T) {
+	fakeImageRuntime(t, "0", false)
+	b := testBackend(t, "missing")
+	ref := "paca://forge.example.com/paca/acme/images/macos:latest"
+	if _, release, err := b.Prepare(context.Background(), execute.Image{Ref: ref}, &strings.Builder{}, execute.Direct{}); err == nil {
+		t.Fatal("a paca:// reference was accepted by the container backend")
+	} else if !strings.Contains(err.Error(), "--executor paca") {
+		t.Fatalf("error = %v", err)
+	} else if release != nil {
+		t.Fatal("a refused reference returned a release")
+	}
+}
+
 // A failed Prepare must not leave the image in flight, or a prune pass would give
 // way to a job that is not running.
 func TestPrepareReleasesTheImageWhenItFails(t *testing.T) {

@@ -208,8 +208,10 @@ job shapes rather than first-run steps. Each section below is one worked example
 
 ## Images
 
-Each job uses exactly one registry `image:` or repository `image-file:`. Pin a
-registry image by digest when the build must be reproducible:
+Each job uses exactly one `image:` or repository `image-file:`. An `image:` is an
+OCI registry reference on a container runner, or a `paca://` remote reference on
+a Paca runner. Pin a registry image by digest when the build must be
+reproducible:
 
 ```yaml
 jobs:
@@ -888,7 +890,8 @@ The description is trimmed and must be one line of text, at most 500 bytes.
 
 #### `image`
 
-An OCI image reference used exactly as written:
+An image reference used exactly as written. On a container runner this is an OCI
+registry reference:
 
 ```yaml
 jobs:
@@ -899,10 +902,23 @@ jobs:
 The runner pulls and runs this image. Pin it by digest when reproducibility
 matters; a mutable tag can change between runs.
 
+On a Paca runner the reference may be a `paca://` remote image instead:
+
+```yaml
+jobs:
+  build:
+    image: paca://forge.example.com/paca/acme/images/macos@sha256:...
+```
+
+Paca pulls that image on the runner the first time a job needs it. A digest
+names the exact image; a tag is only an alias. See
+[macOS jobs with Paca](runner.md#macos-jobs-with-paca) for the runner's remote
+configuration and authentication.
+
 References are limited to 255 bytes and must start with a letter or digit. They may
 contain letters, digits, `.`, `_`, `/`, `:`, `@`, `+`, `~` and `-`. A leading `-`,
-`..`, `://`, or a `file:` prefix is rejected. `file:` is reserved for
-`image-file:`.
+`..`, or a `file:` prefix is rejected, as is any URL scheme other than `paca://`.
+`file:` is reserved for `image-file:`.
 
 #### `image-file`
 
@@ -1492,7 +1508,7 @@ rejected as ambiguous.
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `version` | integer | yes | — | Schema version. Must be `1`. |
-| `from` | string | yes | — | Base OCI image. A tag works; a digest (`image@sha256:...`) makes the build reproducible. |
+| `from` | string | yes | — | Base image. A container recipe uses an OCI reference; a Paca recipe may also use a `paca://` reference. A tag works; a digest (`image@sha256:...`) makes the build reproducible. |
 | `env` | mapping | no | none | Environment variables set in the image. |
 | `run` | list of strings | no | none | Build commands, applied in order. |
 
@@ -1522,7 +1538,8 @@ The base image for the definition. It uses the same image-reference validation a
 - Must be non-empty and at most 255 bytes.
 - Must start with a letter or digit.
 - May contain letters, digits, `.`, `_`, `/`, `:`, `@`, `+`, `~` and `-`.
-- A leading `-`, `..`, `://`, or a `file:` prefix is rejected.
+- A leading `-`, `..`, or a `file:` prefix is rejected. `paca://` is accepted; any
+  other `://` is not.
 
 ```yaml
 from: golang:1.27-bookworm@sha256:...

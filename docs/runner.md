@@ -129,10 +129,12 @@ vole runner --remote ssh://git@forge.example.com:2222 \
   --known-hosts ~/.ssh/known_hosts
 ```
 
-The workflow still names an `image`, as a Paca artifact reference or an
-already-prepared local image, and the job must carry the runner's `runs-on`
-label. A reference is resolved in Paca's store and prepared on first use. Paca
-#34 and the Vole Paca backend establish the guest contract:
+The workflow names an `image` as a `paca://` remote reference, a registry
+reference, or an already-prepared local image, and the job must carry the
+runner's `runs-on` label. A bare local name that is prepared runs as-is and is
+never pulled. A remote reference is pulled with `paca image pull` on first use
+and must already contain `agent.json`; a registry reference is then prepared on
+the runner. Paca #34 and the Vole Paca backend establish the guest contract:
 
 - `/workspace` is the checkout, copied in before the first step and copied back
   before artifacts are read;
@@ -150,6 +152,40 @@ tested two-concurrent-VM budget; the runner removes stale `vole-*` runs on
 startup. The image must provide `/bin/sh` and the toolchain the steps need; for
 Xcode, build and prepare an image that has Xcode, not just the Command Line
 Tools.
+
+#### Paca remote images and authentication
+
+A job can name a prepared image in a Paca Git LFS repository:
+
+```yaml
+jobs:
+  test:
+    runs-on: [macos]
+    image: paca://forge.example.com/paca/acme/images/macos:latest
+```
+
+Paca resolves the reference against its own remote configuration and pulls it
+with the runner's SSH identity. Vole adds no second credential, token, or SSH
+helper: the key and known-hosts file the runner already uses are the auth path,
+and Paca verifies host keys strictly by default.
+
+| Variable | Meaning |
+|---|---|
+| `PACA_BIN` | Paca binary. Default: `paca` on `PATH`. |
+| `PACA_HOME` | Paca state directory. Default: `~/.paca`. |
+| `PACA_GITLFS_REMOTE` and `PACA_GITLFS_PREFIX` | One remote Git LFS repository and the reference prefix it serves. |
+| `PACA_GITLFS_CONFIG` | A `remotes.json` mapping reference prefixes to repositories. Default: `<PACA_HOME>/remotes.json`. |
+
+Use `PACA_GITLFS_REMOTE` with `PACA_GITLFS_PREFIX` for one repository, or
+`PACA_GITLFS_CONFIG` when the runner serves more than one. Paca's own
+`PACA_KNOWN_HOSTS` and `PACA_SSH_COMMAND` override its SSH settings when the
+runner's defaults differ.
+
+A digest-pinned reference (`paca://...@sha256:...`) is the image's identity, so
+two tags for one digest share the local copy. A tag is only an alias and can move
+between runs. A missing remote configuration, an authentication or host-key
+failure, a missing repository, or an image without `agent.json` fails the job
+before the VM starts, with Paca's message in the run log.
 
 Paca's warm pool is enabled by default. `prepare` the image, then fill two idle
 slots once so the first jobs of a burst do not pay a cold boot:

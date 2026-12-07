@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/execute"
 )
 
@@ -36,6 +37,11 @@ case "$1" in
       while [ "$#" -gt 0 ]; do
         if [ "$1" = "--name" ]; then name="$2"; shift 2; else shift; fi
       done
+      if [ -n "$PACA_TEST_PULL_STDERR" ]; then printf '%s\n' "$PACA_TEST_PULL_STDERR" >&2; fi
+      if [ -n "$PACA_TEST_PULL_EXIT" ] && [ "$PACA_TEST_PULL_EXIT" != "0" ]; then
+        exit "$PACA_TEST_PULL_EXIT"
+      fi
+      if [ "$PACA_TEST_NO_AGENT" = "1" ]; then exit 0; fi
       mkdir -p "$PACA_HOME/vms/$name"
       : > "$PACA_HOME/vms/$name/agent.json"
       echo "pulled"
@@ -67,7 +73,7 @@ exit 0
 }
 
 func TestProbeAndPrepare(t *testing.T) {
-	exec, _ := fakePaca(t)
+	exec, log := fakePaca(t)
 	ctx := context.Background()
 	if err := exec.Probe(ctx); err != nil {
 		t.Fatal(err)
@@ -81,10 +87,146 @@ func TestProbeAndPrepare(t *testing.T) {
 	if name != "tahoe" {
 		t.Fatalf("name = %q", name)
 	}
+	if calls, err := os.ReadFile(log); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(string(calls), "image pull") {
+		t.Fatalf("a local image was pulled:\n%s", calls)
+	}
 	caps := exec.Capabilities()
 	if caps.Backend != "paca" || !caps.Network || !caps.Limits || caps.Services {
 		t.Fatalf("caps = %+v", caps)
 	}
+}
+
+func TestPreparePullsPacaReference(t *testing.T) {
+	exec, log := fakePaca(t)
+	ctx := context.Background()
+	ref := pacaRef(t, "paca://forge.example.com/paca/acme/images/tahoe:latest")
+
+	name, release, err := exec.Prepare(ctx, execute.Image{Ref: ref.String()}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if want := imageNameForPacaRef(ref); name != want {
+		t.Fatalf("name = %q, want %q", name, want)
+	}
+	calls := readCalls(t, log)
+	if want := "image pull " + ref.String() + " --name " + name; !strings.Contains(calls, want) {
+		t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+	}
+	if strings.Contains(calls, "image prepare ") {
+		t.Fatalf("a published image was prepared again:\n%s", calls)
+	}
+
+	// The second job with the same reference reuses the pulled image.
+	if _, release, err := exec.Prepare(ctx, execute.Image{Ref: ref.String()}, io.Discard, execute.Direct{}); err != nil {
+		t.Fatal(err)
+	} else {
+		release()
+	}
+	if got := strings.Count(readCalls(t, log), "image pull "); got != 1 {
+		t.Fatalf("pull count = %d, want 1:\n%s", got, readCalls(t, log))
+	}
+}
+
+func TestPreparePrefersDigestPinnedPacaReference(t *testing.T) {
+	exec, log := fakePaca(t)
+	ctx := context.Background()
+	digest := "sha256:" + strings.Repeat("a", 64)
+	latest := pacaRef(t, "paca://forge.example.com/paca/acme/images/tahoe:latest@"+digest)
+	stable := pacaRef(t, "paca://forge.example.com/paca/acme/images/tahoe:stable@"+digest)
+
+	first, release, err := exec.Prepare(ctx, execute.Image{Ref: latest.String()}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	second, release, err := exec.Prepare(ctx, execute.Image{Ref: stable.String()}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if first != second {
+		t.Fatalf("two tags for one digest resolved to %q and %q", first, second)
+	}
+	if got := strings.Count(readCalls(t, log), "image pull "); got != 1 {
+		t.Fatalf("pull count = %d, want 1:\n%s", got, readCalls(t, log))
+	}
+}
+
+func TestPrepareFailsClosedWhenPacaPullFails(t *testing.T) {
+	exec, log := fakePaca(t)
+	t.Setenv("PACA_TEST_PULL_EXIT", "1")
+	t.Setenv("PACA_TEST_PULL_STDERR", "no Git LFS remote configured")
+	ref := pacaRef(t, "paca://forge.example.com/paca/acme/images/tahoe:latest")
+	var out bytes.Buffer
+	name, release, err := exec.Prepare(context.Background(), execute.Image{Ref: ref.String()}, &out, execute.Direct{})
+	if err == nil {
+		t.Fatal("a failed pull was reported as success")
+	}
+	if release != nil {
+		t.Fatal("a failed pull returned a release")
+	}
+	if name != "" {
+		t.Fatalf("name = %q", name)
+	}
+	if !strings.Contains(err.Error(), "pull "+ref.String()) {
+		t.Fatalf("error = %v", err)
+	}
+	if !strings.Contains(out.String(), "no Git LFS remote configured") {
+		t.Fatalf("log = %q", out.String())
+	}
+	if !strings.Contains(readCalls(t, log), "image pull "+ref.String()) {
+		t.Fatal("pull was not attempted")
+	}
+}
+
+func TestPrepareFailsClosedWhenPulledImageHasNoAgent(t *testing.T) {
+	exec, _ := fakePaca(t)
+	t.Setenv("PACA_TEST_NO_AGENT", "1")
+	ref := pacaRef(t, "paca://forge.example.com/paca/acme/images/tahoe:latest")
+	_, release, err := exec.Prepare(context.Background(), execute.Image{Ref: ref.String()}, io.Discard, execute.Direct{})
+	if err == nil || !strings.Contains(err.Error(), "no agent.json") {
+		t.Fatalf("error = %v", err)
+	}
+	if release != nil {
+		t.Fatal("a failed pull returned a release")
+	}
+}
+
+func TestPrepareRejectsMalformedPacaReference(t *testing.T) {
+	exec, log := fakePaca(t)
+	_, release, err := exec.Prepare(context.Background(),
+		execute.Image{Ref: "paca://forge.example.com/paca/acme/images/tahoe@sha256:abc"},
+		io.Discard, execute.Direct{})
+	if err == nil || !strings.Contains(err.Error(), "invalid digest") {
+		t.Fatalf("error = %v", err)
+	}
+	if release != nil {
+		t.Fatal("a malformed reference returned a release")
+	}
+	if calls, err := os.ReadFile(log); err == nil && strings.Contains(string(calls), "image pull") {
+		t.Fatalf("a malformed reference was pulled:\n%s", calls)
+	}
+}
+
+func pacaRef(t *testing.T, s string) ci.PacaImageRef {
+	t.Helper()
+	ref, ok, err := ci.ParsePacaImageRef(s)
+	if !ok || err != nil {
+		t.Fatalf("ParsePacaImageRef(%q): ok=%v err=%v", s, ok, err)
+	}
+	return ref
+}
+
+func readCalls(t *testing.T, log string) string {
+	t.Helper()
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func TestMemoryMiB(t *testing.T) {

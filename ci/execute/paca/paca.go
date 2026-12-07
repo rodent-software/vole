@@ -84,15 +84,21 @@ func (e *Executor) Probe(ctx context.Context) error {
 	return nil
 }
 
-// Prepare resolves a local prepared Paca image, pulls a registry reference, or
-// builds an image-file recipe into a new prepared image. The recipe is the same
-// `from`/`env`/`run` shape a container definition uses, but its commands run in
-// a macOS guest and the result is a VM snapshot, not a Docker image.
+// Prepare resolves a local prepared Paca image, pulls a registry or paca://
+// reference, or builds an image-file recipe into a new prepared image. The
+// recipe is the same `from`/`env`/`run` shape a container definition uses, but
+// its commands run in a macOS guest and the result is a VM snapshot, not a
+// Docker image.
 func (e *Executor) Prepare(
 	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
 	if in.Ref == "" {
 		return e.prepareDefinition(ctx, in, out, run)
+	}
+	if ref, ok, err := ci.ParsePacaImageRef(in.Ref); err != nil {
+		return "", nil, fmt.Errorf("paca executor: %w", err)
+	} else if ok {
+		return e.prepareRemote(ctx, ref, out, run)
 	}
 	name, local := e.findImage(ctx, in.Ref)
 	if !local {
@@ -124,6 +130,40 @@ func (e *Executor) Prepare(
 	}
 	if !prepared(e.home, name) {
 		return "", nil, fmt.Errorf("paca executor: image %q is still not prepared after prepare", name)
+	}
+	return name, func() {}, nil
+}
+
+// prepareRemote pulls a paca:// reference from the configured Paca remote and
+// returns the prepared local image. The runner's SSH identity and Paca's own
+// remote configuration are the only auth path: Vole passes no credential of its
+// own. A digest-pinned reference is named by its digest, so two tags for one
+// image share a pull; a tag is only an alias and is not treated as identity.
+func (e *Executor) prepareRemote(
+	ctx context.Context, ref ci.PacaImageRef, out io.Writer, run execute.Runner,
+) (string, func(), error) {
+	reference := ref.String()
+	name := imageNameForPacaRef(ref)
+	if prepared(e.home, name) {
+		if out != nil {
+			fmt.Fprintf(out, "using prepared paca image %s\n", name)
+		}
+		return name, func() {}, nil
+	}
+	if out != nil {
+		fmt.Fprintf(out, "pulling paca image %s as %s\n", reference, name)
+	}
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+		"image", "pull", reference, "--name", name), out); code != 0 {
+		return "", nil, prepareError("pull "+reference, code, lost, canceled)
+	}
+	if !prepared(e.home, name) {
+		return "", nil, fmt.Errorf(
+			"paca executor: pulled image %q but it has no agent.json; the image must be prepared before it is published",
+			reference)
+	}
+	if out != nil {
+		fmt.Fprintf(out, "using prepared paca image %s\n", name)
 	}
 	return name, func() {}, nil
 }
@@ -217,6 +257,20 @@ func prepareError(what string, code int, lost, canceled bool) error {
 func imageNameForRef(ref string) string {
 	sum := sha256.Sum256([]byte(ref))
 	return fmt.Sprintf("vole-%x", sum[:16])
+}
+
+// imageNameForPacaRef names the local image a paca:// reference materializes as.
+// A digest pin is the identity, so tags for the same digest share one image; a
+// reference with no digest is identified by its canonical form.
+func imageNameForPacaRef(ref ci.PacaImageRef) string {
+	key := ref.Digest
+	if key == "" {
+		key = ref.String()
+	} else {
+		key = strings.ToLower(key)
+	}
+	sum := sha256.Sum256([]byte(key))
+	return fmt.Sprintf("vole-paca-%x", sum[:16])
 }
 
 // findImage looks for a local image by name or registry reference. The returned

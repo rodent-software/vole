@@ -97,6 +97,63 @@ func TestWorkflowRequiresExactlyOneImage(t *testing.T) {
 	}
 }
 
+func TestPacaImageReferences(t *testing.T) {
+	t.Parallel()
+	digest := "sha256:" + strings.Repeat("a", 64)
+	valid := []string{
+		"paca://forge.example.com/paca/acme/images/macos:latest",
+		"paca://forge.example.com/paca/acme/images/macos@" + digest,
+		"paca://forge.example.com/paca/acme/images/macos:v1@" + digest,
+		"paca://images/macos",
+		"paca://forge.example.com:2222/paca/acme/images/macos",
+	}
+	for _, ref := range valid {
+		if err := ValidImageRef(ref); err != nil {
+			t.Errorf("ValidImageRef(%q) = %v", ref, err)
+		}
+	}
+
+	invalid := []struct{ ref, want string }{
+		{"paca://", "no name"},
+		{"paca://host//images/macos", "empty, '.', or '..'"},
+		{"paca://host/repo/images/", "must not start or end"},
+		{"paca://host/repo/images/macos:", "empty tag"},
+		{"paca://host/repo/images/macos@sha256:abc", "invalid digest"},
+		{"paca://host/repo/images/macos@" + strings.Repeat("a", 63), "invalid digest"},
+		{"paca://host/repo/images/macos://other", "second scheme"},
+		{"https://host/repo/image", "URL"},
+		{"paca://host/../macos", "contains '..'"},
+	}
+	for _, tc := range invalid {
+		err := ValidImageRef(tc.ref)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("ValidImageRef(%q) = %v, want %q", tc.ref, err, tc.want)
+		}
+	}
+
+	ref, ok, err := ParsePacaImageRef("paca://forge.example.com/paca/acme/images/macos:v1@" + digest)
+	if !ok || err != nil {
+		t.Fatalf("ParsePacaImageRef: ok=%v err=%v", ok, err)
+	}
+	if ref.Name != "forge.example.com/paca/acme/images/macos" || ref.Tag != "v1" || ref.Digest != digest {
+		t.Fatalf("ref = %+v", ref)
+	}
+	if ref.String() != "paca://forge.example.com/paca/acme/images/macos:v1@"+digest {
+		t.Fatalf("canonical ref = %q", ref.String())
+	}
+	if _, ok, err := ParsePacaImageRef("golang:1.27"); ok || err != nil {
+		t.Fatalf("a non-paca reference was parsed: ok=%v err=%v", ok, err)
+	}
+
+	wf, problems := Parse("ci.yaml", "version: 1\njobs:\n  build:\n    image: paca://forge.example.com/paca/acme/images/macos:latest\n    steps:\n      - run: true\n")
+	if len(problems) > 0 {
+		t.Fatalf("paca image rejected: %v", problems)
+	}
+	if wf.Jobs[0].Image != "paca://forge.example.com/paca/acme/images/macos:latest" {
+		t.Fatalf("job = %+v", wf.Jobs[0])
+	}
+}
+
 func TestCheckResolvesImageFile(t *testing.T) {
 	t.Parallel()
 	content := "version: 1\nfrom: golang:1.27-bookworm\nrun:\n  - go version\n"

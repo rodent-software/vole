@@ -123,6 +123,11 @@ func (b *Backend) Prepare(ctx context.Context, in execute.Image, out io.Writer, 
 			release()
 			return "", nil, fmt.Errorf("the job image: %w", err)
 		}
+		if _, paca, _ := ci.ParsePacaImageRef(in.Ref); paca {
+			release()
+			return "", nil, fmt.Errorf(
+				"the job image: %q is a paca:// reference, which this container executor cannot run; use --executor paca", in.Ref)
+		}
 		return in.Ref, release, nil
 	}
 	if in.Definition == "" {
