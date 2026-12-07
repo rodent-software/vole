@@ -1,5 +1,5 @@
 ---
-title: "Document Paca's PACA_STORE environment variables"
+title: "Match Paca runner variables to the CLI flags"
 state: open
 author: keenan
 base: main
