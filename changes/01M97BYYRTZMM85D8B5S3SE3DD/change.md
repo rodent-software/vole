@@ -1,6 +1,6 @@
 ---
 title: "Fit the README header to the shared template"
-state: open
+state: closed
 author: keenan
 base: main
 head: 29845385ebe9f7155246cab310a34d3d5981db32
