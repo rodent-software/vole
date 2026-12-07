@@ -1,11 +1,15 @@
 ---
 title: "Use the Paca warm pool and re-land the Paca executor lifecycle work"
-state: open
+state: merged
 author: keenan
 base: main
 head: 93c53635723b176e48c8adc2b6e6051aa6243111
 head_ref: feat/paca-warm-pool
 created: 2026-12-07T01:33:47Z
+merged_base: 6d811c8dc2250e24aa882d55dca2402d6c8089fe
+merged_head: 93c53635723b176e48c8adc2b6e6051aa6243111
+merged_by: keenan
+merged_at: 2026-12-07T01:40:47Z
 ---
 This branch re-lands the Paca executor work that was closed as a stack and adds
 the warm-pool checkout.
