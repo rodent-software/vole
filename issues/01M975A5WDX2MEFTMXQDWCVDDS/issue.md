@@ -5,6 +5,8 @@ author: keenan
 created: 2026-12-07T02:28:49Z
 labels:
   - ci
+assignees:
+  - keenan
 ---
 The Paca executor currently requires an already-prepared local image. Paca now
 supports remote Git + LFS references and `paca image pull`, so jobs should be
