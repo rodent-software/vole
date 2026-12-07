@@ -1,8 +1,8 @@
-![Two voles on a grassy bank, from Audubon's Viviparous Quadrupeds of North America](docs/assets/vole-folio-header.webp)
+![Three yellow-cheeked voles in a grassy landscape, from Audubon's Viviparous Quadrupeds of North America](docs/assets/vole-folio-header.webp)
 
-*After J. J. Audubon, "Wilson's Meadow Mouse", Plate XLV of* The Viviparous
-Quadrupeds of North America *(1846). Public domain, courtesy Missouri Historical
-Society.*
+*After J. W. Audubon, "Yellow-cheeked Meadow Mouse", Plate CXV of* The
+Viviparous Quadrupeds of North America *(1847). Public domain, courtesy Missouri
+Historical Society.*
 
 # Vole
 
