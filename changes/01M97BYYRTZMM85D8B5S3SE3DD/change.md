@@ -3,7 +3,7 @@ title: "Crop the README header tighter, to 1.75:1"
 state: open
 author: keenan
 base: main
-head: 6738b731193339e540c5169e239ddb8d51813718
+head: 29845385ebe9f7155246cab310a34d3d5981db32
 head_ref: docs/tighter-header
 created: 2026-12-07T04:25:01Z
 ---
