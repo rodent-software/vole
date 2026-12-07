@@ -182,6 +182,40 @@ func TestPruneImagesByAge(t *testing.T) {
 	}
 }
 
+func TestStartUsesSharesWhenPoolIsDisabled(t *testing.T) {
+	t.Setenv("PACA_POOL", "0")
+	exec, log := fakePaca(t)
+	_, err := exec.Start(context.Background(), execute.Spec{
+		Name:  "vole-job-1",
+		Image: "tahoe",
+		Work:  execute.Share{Host: "/tmp/work", Path: "/workspace"},
+		Shares: []execute.Share{
+			{Host: "/tmp/cache", Path: "/cache"},
+			{Host: "/tmp/run", Path: "/run/vole"},
+		},
+		Network: "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(calls)
+	for _, want := range []string{
+		"--share /tmp/cache:cache:/cache",
+		"--share /tmp/run:run:/run/vole",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("calls:\n%s\nmissing %q", text, want)
+		}
+	}
+	if strings.Contains(text, "cp /tmp/cache vole-job-1:/cache") {
+		t.Fatalf("pool-disabled run copied a shared cache:\n%s", text)
+	}
+}
+
 func TestStartExecAndCleanup(t *testing.T) {
 	exec, log := fakePaca(t)
 	ctx := context.Background()
@@ -229,9 +263,11 @@ func TestStartExecAndCleanup(t *testing.T) {
 		"--memory 2048",
 		"--cpu 2",
 		"cp /tmp/work vole-job-1:/workspace",
+		"cp /tmp/cache vole-job-1:/cache",
+		"cp /tmp/run vole-job-1:/run/vole",
 		"cp vole-job-1:/workspace /tmp/work",
-		"--share /tmp/cache:cache:/cache",
-		"--share /tmp/run:run:/run/vole",
+		"cp vole-job-1:/cache /tmp/cache",
+		"cp vole-job-1:/run/vole /tmp/run",
 		"rm --force vole-old",
 	} {
 		if !strings.Contains(string(calls), want) {

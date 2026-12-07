@@ -161,9 +161,13 @@ paca pool status
 
 `paca create --pool` adopts a matching idle guest in milliseconds and starts a
 background refill; a missing or incompatible slot is a normal cold boot.
-`PACA_POOL=0` disables the pool and `PACA_POOL_TARGET` changes the idle target
-(the executor passes `--pool-target 2`). `paca pool drain` removes idle slots
-on shutdown; a leased slot is removed with its job.
+Because a pre-booted guest cannot gain a new virtiofs device at checkout, the
+executor copies `/cache` and `/run/vole` in and back out with `paca cp` while the
+pool is enabled, just as it already does for `/workspace`. A large cache
+therefore costs copy time; `PACA_POOL=0` switches back to live shares.
+`PACA_POOL_TARGET` changes the idle target (the executor passes
+`--pool-target 2`). `paca pool drain` removes idle slots on shutdown; a leased
+slot is removed with its job.
 
 ### Verify the runner
 

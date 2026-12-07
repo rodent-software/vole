@@ -244,10 +244,13 @@ func (e *Executor) findImage(ctx context.Context, ref string) (string, bool) {
 	return "", false
 }
 
-// Start creates one prepared macOS VM, copies the job tree in, and mounts the
-// cache and run shares at the paths Vole's steps expect. The checkout is copy-in,
-// not a live virtiofs mount: the benchmark measured the share ~80x slower on a
-// small-file tree. CopyOut returns it before artifacts are read.
+// Start creates one prepared macOS VM, copies the job tree in, and makes the
+// cache and run directories available at the paths Vole's steps expect. The
+// checkout is copy-in, not a live virtiofs mount: the benchmark measured the
+// share ~80x slower on a small-file tree. With the warm pool enabled the cache
+// and run shares are copied in and back out too, because a pre-booted guest
+// cannot have a new virtiofs device attached at checkout. CopyOut returns them
+// and the job tree before artifacts are read.
 func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbox, error) {
 	if spec.SecretsFile != "" && !strings.HasPrefix(spec.SecretsFile, "/") {
 		return nil, fmt.Errorf("paca executor: secrets file %q is not a path in the guest", spec.SecretsFile)
@@ -260,12 +263,13 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	if network != "none" && network != "bridge" {
 		return nil, fmt.Errorf("paca executor: network %q is not none or bridge", spec.Network)
 	}
+	usePool := os.Getenv("PACA_POOL") != "0"
 	args := []string{"create", spec.Image, "--name", spec.Name,
 		"--boot-timeout", defaultBootTimeout, "--network", network}
 	// A warm pool removes macOS boot from the interactive path. A missing or
 	// incompatible slot falls back to a cold boot inside paca create; the target
 	// is the host's two-guest cap so a runner with --jobs 2 can keep both ready.
-	if os.Getenv("PACA_POOL") != "0" {
+	if usePool {
 		target := os.Getenv("PACA_POOL_TARGET")
 		if target == "" {
 			target = "2"
@@ -286,17 +290,19 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 		}
 		args = append(args, "--cpu", strconv.Itoa(cpus))
 	}
-	seen := map[string]bool{}
-	for _, share := range shares {
-		if share.Host == "" || share.Path == "" {
-			continue
+	if !usePool {
+		seen := map[string]bool{}
+		for _, share := range shares {
+			if share.Host == "" || share.Path == "" {
+				continue
+			}
+			tag := shareTag(share.Path)
+			if seen[tag] {
+				tag = tag + "-2"
+			}
+			seen[tag] = true
+			args = append(args, "--share", share.Host+":"+tag+":"+share.Path)
 		}
-		tag := shareTag(share.Path)
-		if seen[tag] {
-			tag = tag + "-2"
-		}
-		seen[tag] = true
-		args = append(args, "--share", share.Host+":"+tag+":"+share.Path)
 	}
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, e.binary, args...)
@@ -312,18 +318,36 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	sb := &sandbox{
 		executor: e, name: spec.Name, env: spec.Env, secrets: spec.SecretsFile,
 		workHost: spec.Work.Host, workPath: workPath,
+		copyShares: usePool, shares: shares,
 	}
 	if spec.Work.Host != "" {
-		var copyErr bytes.Buffer
-		copy := exec.CommandContext(ctx, e.binary, "cp", spec.Work.Host, spec.Name+":"+workPath)
-		copy.Stdout, copy.Stderr = io.Discard, &copyErr
-		if err := copy.Run(); err != nil {
+		if err := e.copyIn(ctx, spec.Work.Host, spec.Name+":"+workPath); err != nil {
 			e.remove(spec.Name)
-			return nil, fmt.Errorf("paca cp %s -> %s: %w: %s",
-				spec.Work.Host, workPath, err, strings.TrimSpace(copyErr.String()))
+			return nil, fmt.Errorf("paca cp %s -> %s: %w", spec.Work.Host, workPath, err)
+		}
+	}
+	if usePool {
+		for _, share := range shares {
+			if share.Host == "" || share.Path == "" {
+				continue
+			}
+			if err := e.copyIn(ctx, share.Host, spec.Name+":"+share.Path); err != nil {
+				e.remove(spec.Name)
+				return nil, fmt.Errorf("paca cp %s -> %s: %w", share.Host, share.Path, err)
+			}
 		}
 	}
 	return sb, nil
+}
+
+func (e *Executor) copyIn(ctx context.Context, source, destination string) error {
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, e.binary, "cp", source, destination)
+	cmd.Stdout, cmd.Stderr = io.Discard, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 // memoryMiB converts a Vole/Podman-style size to the MiB Paca's create flag
@@ -378,12 +402,14 @@ func shareTag(path string) string {
 }
 
 type sandbox struct {
-	executor *Executor
-	name     string
-	env      map[string]string
-	secrets  string
-	workHost string
-	workPath string
+	executor   *Executor
+	name       string
+	env        map[string]string
+	secrets    string
+	workHost   string
+	workPath   string
+	copyShares bool
+	shares     []execute.Share
 }
 
 func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
@@ -415,18 +441,34 @@ func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 	return exec.CommandContext(ctx, s.executor.binary, args...)
 }
 
-// CopyOut returns the job tree to the host before artifacts are read.
+// CopyOut returns the job tree and, when the warm pool is in use, the copied
+// cache and run directories to the host before artifacts are read.
 func (s *sandbox) CopyOut(ctx context.Context) error {
-	if s.workHost == "" {
-		return nil
+	if s.workHost != "" {
+		if err := s.copyOut(ctx, s.name+":"+s.workPath, s.workHost); err != nil {
+			return err
+		}
 	}
+	if s.copyShares {
+		for _, share := range s.shares {
+			if share.Host == "" || share.Path == "" {
+				continue
+			}
+			if err := s.copyOut(ctx, s.name+":"+share.Path, share.Host); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *sandbox) copyOut(ctx context.Context, source, destination string) error {
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, s.executor.binary, "cp",
-		s.name+":"+s.workPath, s.workHost)
+	cmd := exec.CommandContext(ctx, s.executor.binary, "cp", source, destination)
 	cmd.Stdout, cmd.Stderr = io.Discard, &stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("paca cp %s:%s -> %s: %w: %s",
-			s.name, s.workPath, s.workHost, err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("paca cp %s -> %s: %w: %s",
+			source, destination, err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
 }
