@@ -9,14 +9,12 @@ assignees:
   - keenan
 ---
 Replace the README header's Wilson's meadow mouse plate with the same series'
-yellow-cheeked meadow mouse plate.
+yellow-cheeked meadow mouse plate, and crop it so the edges match.
 
-The Wilson's plate is cropped to 2.33:1, which cuts the painted vignette to a
-band. The yellow-cheeked plate's painted area is only 1.37:1, so it cannot make
-a wide banner without losing some of the scene. Use a 2:1 crop at 1600×800,
-centered on the animals: it keeps all three voles, the rock and the mountains,
-cuts only the tips of the tallest grass and the empty foreground, and stays
-close to the previous 687-high banner.
+The plate's paint fades into the paper on the left, right and bottom. The
+original 1600×1143 crop stopped at x=4537, before the right fade ended, so the
+right border was a hard cut through the tall grass while the other borders
+faded out.
 
 ## Source
 
@@ -25,17 +23,18 @@ close to the previous 687-high banner.
   coloured by J. T. Bowen, 1847.
 - Public domain. Missouri Historical Society, record N08830, contributed via
   DPLA. The archival scan is 5584×5113.
-- Crop the painted vignette and export at 1600×800.
+- Extend the crop to the right fade at x≈4800 and add matching paper at the top
+  to keep the 1600×1143 output. The scene is about 6% smaller.
 
 ## Scope
 
 - Replace `docs/assets/vole-folio-header.webp`.
-- Update the alt text and credit line in `README.md`.
-- No `NOTICE` or `licenses.toml` change: the plate is public domain and nothing
-  vendored is added.
+- Keep the README alt text and credit line.
+- No `NOTICE` or `licenses.toml` change.
 
 ## Acceptance criteria
 
-- The repository front page renders the new plate above the title.
-- The credit names Plate CXV, the 1847 date, and the Missouri Historical Society.
+- All four image borders sit in the plate's fade or paper; no hard cut on one
+  side.
+- The image stays 1600×1143.
 - `vole workflow check` and the Markdown link check pass.
