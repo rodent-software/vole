@@ -3,7 +3,7 @@ title: "Tighten the README header to a 2:1 crop"
 state: open
 author: keenan
 base: main
-head: 13a1bd075ba21b1ac53852f372363a6ddcbdb1ac
+head: c5ee4f5b7f61befcebdca3166f2f808ec58aaaca
 head_ref: docs/xanthognathus-header
 closes:
   - 01M98RYS8YT5WPAGWA9E4AK7WF
