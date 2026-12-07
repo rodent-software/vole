@@ -1,6 +1,6 @@
 ---
 title: "Keep the README header edges soft"
-state: open
+state: merged
 author: keenan
 base: main
 head: c5ee4f5b7f61befcebdca3166f2f808ec58aaaca
@@ -8,6 +8,10 @@ head_ref: docs/xanthognathus-header
 closes:
   - 01M98RYS8YT5WPAGWA9E4AK7WF
 created: 2026-12-07T17:39:10Z
+merged_base: c639e746b0b98cf675275e5e17db22750e1c6e78
+merged_head: c5ee4f5b7f61befcebdca3166f2f808ec58aaaca
+merged_by: keenan
+merged_at: 2026-12-07T17:42:46Z
 ---
 The 1600×1143 header crop cut the right side through the tall grass. The plate's
 paint fades out toward the right margin, but the crop stopped at x=4537 while
