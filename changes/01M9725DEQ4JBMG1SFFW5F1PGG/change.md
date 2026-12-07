@@ -3,7 +3,7 @@ title: "Use the Paca warm pool and re-land the Paca executor lifecycle work"
 state: open
 author: keenan
 base: main
-head: 8a34ade59a5e835413f76801836c3fb23ce0812d
+head: 2db4c8f7a38784a5b60d81545fc38e96e8ed3d06
 head_ref: feat/paca-warm-pool
 created: 2026-12-07T01:33:47Z
 ---
