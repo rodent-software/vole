@@ -1,6 +1,6 @@
 ---
 title: "Paca executor: pull remote image: references from Git + LFS"
-state: open
+state: closed
 author: keenan
 created: 2026-12-07T02:28:49Z
 labels:

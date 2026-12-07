@@ -1,6 +1,6 @@
 ---
 title: "Pull paca:// remote images in the Paca executor"
-state: open
+state: merged
 author: keenan
 base: main
 head: 9aa319e7728dfb2c6131fe946b30d55418006059
@@ -8,6 +8,10 @@ head_ref: paca-remote-images
 closes:
   - 01M975A5WDX2MEFTMXQDWCVDDS
 created: 2026-12-07T02:36:40Z
+merged_base: 93c53635723b176e48c8adc2b6e6051aa6243111
+merged_head: 9aa319e7728dfb2c6131fe946b30d55418006059
+merged_by: keenan
+merged_at: 2026-12-07T02:43:21Z
 ---
 ## Why
 
