@@ -1,5 +1,5 @@
 ---
-title: "Tighten the README header to a 2:1 crop"
+title: "Keep the README header edges soft"
 state: open
 author: keenan
 base: main
@@ -9,17 +9,16 @@ closes:
   - 01M98RYS8YT5WPAGWA9E4AK7WF
 created: 2026-12-07T17:39:10Z
 ---
-#450 landed the swap with the full 1.37:1 vignette at 1600×1143. That leaves a
-band of empty sky above the hills and foreground below the voles.
+The 1600×1143 header crop cut the right side through the tall grass. The plate's
+paint fades out toward the right margin, but the crop stopped at x=4537 while
+the wash continues to about x=4800, leaving a hard cut on the right and natural
+fades on the left and bottom.
 
-Center a 2:1 crop at 1600×800 instead: it keeps all three voles, the rock and
-the mountains, and cuts only the tips of the tallest grass and the empty
-foreground. It is close to the previous 1600×687 banner height, so the front
-page does not grow much taller.
+Extend the crop to the right fade and add the matching paper at the top to keep
+the 1600×1143 output. The scene is about 6% smaller, but the left, right and
+bottom borders all fade into the paper now. The output dimensions and the
+README text are unchanged.
 
-The plate has no more width to give. Its painted area is 1.37:1, so a 2.33:1
-banner would cut more of the tall grass, and the paper margins beside the
-vignette are empty cream. Only the asset changes; the README alt text and
-credit are already correct.
-
-Verified with `python3 scripts/check-links.py` and `vole workflow check`.
+The previous #450 landed the swap with the old crop; this request only replaces
+the asset. Verified with `python3 scripts/check-links.py` and
+`vole workflow check`.
