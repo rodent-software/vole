@@ -173,11 +173,11 @@ and Paca verifies host keys strictly by default.
 |---|---|
 | `PACA_BIN` | Paca binary. Default: `paca` on `PATH`. |
 | `PACA_HOME` | Paca state directory. Default: `~/.paca`. |
-| `PACA_STORE_URL` and `PACA_STORE_PREFIX` | One remote Git LFS repository and the reference prefix it serves. |
+| `PACA_STORE_URL` | One remote Git LFS repository; its reference prefix is derived from the SSH URL. |
 | `PACA_STORE_CONFIG` | A `remotes.json` mapping reference prefixes to repositories. Default: `<PACA_HOME>/remotes.json`. |
 
-Use `PACA_STORE_URL` with `PACA_STORE_PREFIX` for one repository, or
-`PACA_STORE_CONFIG` when the runner serves more than one. Paca's own
+Use `PACA_STORE_URL` for one repository, or `PACA_STORE_CONFIG` when the runner
+serves more than one or needs a short reference alias. Paca's own
 `PACA_KNOWN_HOSTS` and `PACA_SSH_COMMAND` override its SSH settings when the
 runner's defaults differ.
 
