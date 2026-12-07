@@ -13,7 +13,8 @@ able to name a `paca://` image directly.
 Paca side:
 
 - store: https://rodent.software/paca/issues/01M97071WPGYMRD8TBBBYDE2WW
-- CLI push/pull: https://rodent.software/paca/issues/01M97071WPGYMRD8TBBBYDE2WW
+- CLI push/pull change request:
+  https://rodent.software/paca/changes/01M974CRM06ET2JWYJNBNH42HZ
 - final distribution change request:
   https://rodent.software/paca/changes/01M974STJG4FBP5BPP21WYMBFR
 
