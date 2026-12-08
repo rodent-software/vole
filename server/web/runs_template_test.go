@@ -283,6 +283,7 @@ func TestFinishedRunUsesStepAccordion(t *testing.T) {
 		ID: "r", Repo: "demo", Job: "verify", JobName: "verify",
 		Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
 		Status: runs.StatusFailed, Attempts: 1, Created: now, Started: now, Finished: now.Add(3 * time.Second),
+		Platform: "linux", Architecture: "amd64",
 		OS: "linux", Arch: "amd64", Image: "verify", Runtime: "paca", Network: "bridge",
 	}
 	page := map[string]any{
@@ -301,6 +302,9 @@ func TestFinishedRunUsesStepAccordion(t *testing.T) {
 	body := out.String()
 	if !strings.Contains(body, "via paca") {
 		t.Errorf("the environment card does not name the runtime:\n%s", body)
+	}
+	if !strings.Contains(body, "linux/amd64") || !strings.Contains(body, "built on linux/amd64") {
+		t.Errorf("the environment card does not name the requested and actual guest:\n%s", body)
 	}
 	if strings.Contains(body, "network bridge") {
 		t.Errorf("the environment card still names the network:\n%s", body)

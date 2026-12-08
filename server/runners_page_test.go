@@ -40,7 +40,7 @@ func TestAdminRunnersTabShowsAHeldJobAndTheQueueDepth(t *testing.T) {
 	}
 	// A runner connected as the owner, holding the second job — the state the page
 	// exists to show.
-	if err := f.srv.Runs.TouchSession("session-1", f.ownerID, nil, now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-1", f.ownerID, nil, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.srv.Runs.SessionWorking("session-1", f.repo, building.ID, now); err != nil {
@@ -115,18 +115,19 @@ func TestRunnersRedirectsToAdmin(t *testing.T) {
 }
 
 // A job waiting for a machine that is not connected is invisible from the queue side:
-// the depth says one is waiting, and nothing says why nobody took it. The runner's own
-// labels are the missing half, so the page shows them next to the agent.
+// the depth says one is waiting, and nothing says why nobody took it. The guest pairs
+// and labels a runner advertises are the missing half, so the page shows them next to
+// the agent.
 func TestAdminRunnersTabShowsWhatEachRunnerTakes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	now := time.Now().UTC()
 
-	if err := f.srv.Runs.TouchSession("session-linux", f.ownerID, []string{"linux", "arm64"}, now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-linux", f.ownerID, []string{"gpu", "fast"}, []string{"linux/amd64"}, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.srv.Runs.TouchSession("session-plain", f.ownerID, nil, now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-plain", f.ownerID, nil, nil, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -134,10 +135,13 @@ func TestAdminRunnersTabShowsWhatEachRunnerTakes(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("GET /admin?tab=runners = %d\n%s", code, body)
 	}
-	if !strings.Contains(body, "linux, arm64") {
+	if !strings.Contains(body, "linux/amd64") {
+		t.Fatalf("the page does not show the guest a runner offers:\n%s", body)
+	}
+	if !strings.Contains(body, "gpu, fast") {
 		t.Fatalf("the page does not show the labels a runner carries:\n%s", body)
 	}
-	if !strings.Contains(body, "any job") {
-		t.Fatalf("the page does not say an unlabelled runner takes any job:\n%s", body)
+	if !strings.Contains(body, "any guest") {
+		t.Fatalf("the page does not say a runner with no guest set takes any guest:\n%s", body)
 	}
 }

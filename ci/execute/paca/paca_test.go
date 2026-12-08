@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,20 @@ func fakePaca(t *testing.T) (*Executor, string) {
 	}
 	if err := os.WriteFile(filepath.Join(home, "vms", "linux-base", "agent.json"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	// The guest assets and the hypervisor are what makes the Linux pair real. The
+	// capability test reads the same files the start path does.
+	for _, path := range []string{
+		filepath.Join(home, "assets", "linux", "vmlinuz"),
+		filepath.Join(home, "assets", "linux", "initramfs.cpio.gz"),
+		filepath.Join(home, "bin", "cloud-hypervisor"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	log := filepath.Join(dir, "calls")
 	script := filepath.Join(dir, "paca")
@@ -475,4 +490,82 @@ func TestStartExecAndCleanup(t *testing.T) {
 		}
 	}
 	sandbox.Stop()
+}
+
+// An image records the guest it boots, and a job that asks for another pair is
+// refused before the VM starts. Paca writes the macOS guest as darwin; the
+// workflow spelling is macos, and the comparison goes through that mapping.
+func TestCheckImageGuestRefusesAMismatch(t *testing.T) {
+	e, _ := fakePaca(t)
+	write := func(name, config string) {
+		dir := filepath.Join(e.home, "vms", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(config), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "agent.json"), []byte(`{}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("mac-arm", `{"os":"darwin","arch":"arm64"}`)
+	write("linux-arm", `{"os":"linux","arch":"arm64"}`)
+
+	cases := []struct {
+		name, image, platform, arch string
+		ok                          bool
+	}{
+		{"mac match", "mac-arm", "macos", "arm64", true},
+		{"manifest spelling matches", "mac-arm", "darwin", "arm64", false},
+		{"mac wrong arch", "mac-arm", "macos", "amd64", false},
+		{"linux match", "linux-arm", "linux", "arm64", true},
+		{"linux on mac image", "mac-arm", "linux", "arm64", false},
+		{"no pair is not checked", "mac-arm", "", "", true},
+	}
+	for _, tc := range cases {
+		err := e.checkImageGuest(tc.image, execute.Image{Platform: tc.platform, Architecture: tc.arch})
+		if tc.ok && err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if !tc.ok && err == nil {
+			t.Fatalf("%s: the mismatch was accepted", tc.name)
+		}
+		if !tc.ok && err != nil && !strings.Contains(err.Error(), "boots") {
+			t.Fatalf("%s: the error does not say what the image boots: %v", tc.name, err)
+		}
+	}
+}
+
+// The advertised guest set is what this Paca installation can actually boot, not
+// the host's own pair alone. Every pair must be one the schema accepts.
+func TestCapabilitiesAdvertisesBootableGuests(t *testing.T) {
+	e, _ := fakePaca(t)
+	guests := e.Capabilities().Guests
+	if len(guests) == 0 {
+		t.Fatalf("no guest was advertised on %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	for _, raw := range guests {
+		if _, err := ci.ParseGuest(raw); err != nil {
+			t.Fatalf("advertised guest %q: %v", raw, err)
+		}
+	}
+	switch runtime.GOOS {
+	case "linux":
+		for _, raw := range guests {
+			if !strings.HasPrefix(raw, "linux/") {
+				t.Fatalf("a Linux host advertised %q", raw)
+			}
+		}
+	case "darwin":
+		if runtime.GOARCH == "arm64" {
+			want := map[string]bool{"macos/arm64": true, "linux/arm64": true}
+			for _, raw := range guests {
+				delete(want, raw)
+			}
+			if len(want) > 0 {
+				t.Fatalf("a macOS arm64 host did not advertise %v: %v", want, guests)
+			}
+		}
+	}
 }

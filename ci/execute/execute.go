@@ -108,6 +108,11 @@ type Capabilities struct {
 	// or Administrator in a Windows guest), so the environment's own files are
 	// writable by the job. It is a warning at startup, not a refusal.
 	Root bool
+	// Guests is the set of platform/architecture pairs this executor can actually
+	// boot, as `linux/arm64` strings. It is the truth a runner publishes unless an
+	// operator overrides it, and it is not the host's own pair alone: a macOS arm64
+	// host can boot a macOS arm64 guest and a Linux arm64 one.
+	Guests []string
 }
 
 // Image is what a job asked to run in, before the executor has made it available.
@@ -129,6 +134,12 @@ type Image struct {
 	// Digest is the definition's pinned digest. It is the identity of the image, so a
 	// changed definition is a different image and an unchanged one is reused.
 	Digest string
+	// Platform and Architecture are the guest the workflow asked for. The backend
+	// checks them against the image's own guest once the image is available, and
+	// refuses a mismatch before it starts an environment. Empty means the caller did
+	// not name a pair, which a queued job always does.
+	Platform     string
+	Architecture string
 }
 
 // Runner runs one host-side command while keeping the job's lease alive.

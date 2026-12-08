@@ -256,10 +256,18 @@ type Job struct {
 	// Description is an optional one-line summary of what the job does.
 	Description string
 	Steps       []Step
-	// Labels are the runner labels this job requires (`runs-on`). Empty means any
-	// runner: a workflow that says nothing about where it runs keeps the behaviour it
-	// had before targeting existed. A job is only leased to a runner carrying every
-	// label here, so this is a filter on machines, not a preference among them.
+	// Platform and Architecture are the guest the job runs in, from `platform:` and
+	// `architecture:`. They are required: the scheduler only leases the job to a
+	// runner advertising the same pair, and the executor refuses an image whose own
+	// guest is different. Platform is one of linux, macos or windows; Architecture
+	// is amd64 or arm64.
+	Platform     string
+	Architecture string
+	// Labels are the runner labels this job requires (`runs-on`). They describe a
+	// machine or a pool, not a platform: `gpu`, `metal`, or a named runner pool.
+	// Empty means any runner of the right platform. A job is only leased to a runner
+	// carrying every label here, so this is a filter on machines, not a preference
+	// among them.
 	Labels []string
 	// Network is the isolation the job asks for with `network:`, or empty when the
 	// workflow does not say. Empty is not "no network": it is "whatever the runner
@@ -859,20 +867,22 @@ type rawService struct {
 }
 
 type rawJob struct {
-	Name        string                `yaml:"name"`
-	Description string                `yaml:"description"`
-	Steps       []rawStep             `yaml:"steps"`
-	RunsOn      rawLabels             `yaml:"runs-on"`
-	Network     string                `yaml:"network"`
-	Services    map[string]rawService `yaml:"services"`
-	Timeout     string                `yaml:"timeout"`
-	ActsAs      string                `yaml:"acts-as"`
-	Image       string                `yaml:"image"`
-	ImageFile   string                `yaml:"image-file"`
-	Artifacts   []rawArtifact         `yaml:"artifacts"`
-	Pages       *rawPages             `yaml:"pages"`
-	Secrets     rawSecretNames        `yaml:"secrets"`
-	Env         map[string]string     `yaml:"env"`
+	Name         string                `yaml:"name"`
+	Description  string                `yaml:"description"`
+	Steps        []rawStep             `yaml:"steps"`
+	Platform     string                `yaml:"platform"`
+	Architecture string                `yaml:"architecture"`
+	RunsOn       rawLabels             `yaml:"runs-on"`
+	Network      string                `yaml:"network"`
+	Services     map[string]rawService `yaml:"services"`
+	Timeout      string                `yaml:"timeout"`
+	ActsAs       string                `yaml:"acts-as"`
+	Image        string                `yaml:"image"`
+	ImageFile    string                `yaml:"image-file"`
+	Artifacts    []rawArtifact         `yaml:"artifacts"`
+	Pages        *rawPages             `yaml:"pages"`
+	Secrets      rawSecretNames        `yaml:"secrets"`
+	Env          map[string]string     `yaml:"env"`
 }
 
 // rawSecretNames accepts one name or a list, the same way runs-on takes one label
@@ -1193,6 +1203,22 @@ func Parse(file string, content string) (*Workflow, []string) {
 				job.Image = "file:" + name
 			}
 		}
+		// The guest is a contract field, not a label a workflow author has to remember
+		// to spell from a list. It is required so a missing pair can never silently mean
+		// "any machine", which would put a macOS job on Linux because the author forgot
+		// a line.
+		platform := strings.TrimSpace(jr.Platform)
+		if err := ValidPlatform(platform); err != nil {
+			bad("jobs.%s.platform: %v", id, err)
+		} else {
+			job.Platform = platform
+		}
+		arch := strings.TrimSpace(jr.Architecture)
+		if err := ValidArchitecture(arch); err != nil {
+			bad("jobs.%s.architecture: %v", id, err)
+		} else {
+			job.Architecture = arch
+		}
 		// runs-on is validated here rather than at lease time: a label a job asks for and
 		// no runner can ever carry leaves the job queued forever, which looks like a busy
 		// pool rather than a mistake. A typo fails the push that introduced it.
@@ -1208,6 +1234,15 @@ func Parse(file string, content string) (*Workflow, []string) {
 			}
 			if err := ValidLabel(label); err != nil {
 				bad("jobs.%s.runs-on: %v", id, err)
+				continue
+			}
+			if PlatformLabel(label) {
+				switch label {
+				case PlatformLinux, PlatformMacOS, PlatformWindows, "darwin", "osx":
+					bad("jobs.%s.runs-on: %q is a platform, not a runner label; write platform: %s and architecture: <amd64|arm64>, and keep runs-on for machine labels such as gpu", id, label, NormalizePlatform(label))
+				default:
+					bad("jobs.%s.runs-on: %q is an architecture, not a runner label; write architecture: <amd64|arm64> and platform: <linux|macos|windows>, and keep runs-on for machine labels such as gpu", id, label)
+				}
 				continue
 			}
 			if seenLabels[label] {

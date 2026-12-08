@@ -26,6 +26,8 @@ jobs:
     name: Unit tests
     description: Runs the test suite.
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - name: build
         run: go build ./...

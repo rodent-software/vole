@@ -33,6 +33,8 @@ on:
 jobs:
   tick:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: echo tick
 `

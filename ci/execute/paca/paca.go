@@ -91,8 +91,59 @@ func (e *Executor) Capabilities() execute.Capabilities {
 		Limits:   true,
 		// A Linux agent runs as root, so the step's environment is writable by
 		// the job. A macOS agent runs as admin. The warning is advisory.
-		Root: runtime.GOOS == "linux",
+		Root:   runtime.GOOS == "linux",
+		Guests: e.hostGuests(),
 	}
+}
+
+// hostGuests is what this Paca installation can boot, derived from the host and
+// from the assets the runtime needs. Paca's macOS host runs an arm64 macOS disk
+// image and an arm64 Linux rootfs image; a Linux host runs Linux guests of its
+// own architecture. Windows is not a guest Paca can start yet, so it advertises
+// nothing. A host whose architecture the schema does not name advertises nothing
+// rather than a pair no workflow can ask for.
+//
+// A Linux pair is only advertised when the guest assets are actually installed: a
+// runner that claims a guest it cannot boot takes the job and fails it, which is
+// worse than waiting for a machine that can.
+func (e *Executor) hostGuests() []string {
+	arch := runtime.GOARCH
+	if arch != ci.ArchAMD64 && arch != ci.ArchARM64 {
+		return nil
+	}
+	var guests []string
+	if runtime.GOOS == "darwin" && arch == ci.ArchARM64 {
+		guests = append(guests, ci.PlatformMacOS+"/"+arch)
+	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		if e.checkLinuxAssets() == nil {
+			guests = append(guests, ci.PlatformLinux+"/"+arch)
+		}
+	}
+	return guests
+}
+
+// checkImageGuest refuses an image whose own guest is not the one the job asked
+// for. The image is the ground truth: a manifest annotation, a Paca config, or a
+// recipe's base all say what the image actually boots, and a workflow that asks
+// for linux/amd64 while naming a linux/arm64 image should fail here rather than
+// halfway through a build in the wrong guest. An image that does not record its
+// guest is left to the executor's own start path, which will report a boot
+// failure with the image's name in it.
+func (e *Executor) checkImageGuest(name string, in execute.Image) error {
+	if strings.TrimSpace(in.Platform) == "" && strings.TrimSpace(in.Architecture) == "" {
+		return nil
+	}
+	facts := e.facts(name)
+	platform := ci.NormalizePlatform(facts.OS)
+	if platform == "" || facts.Arch == "" {
+		return nil
+	}
+	if platform == in.Platform && facts.Arch == in.Architecture {
+		return nil
+	}
+	return fmt.Errorf("paca executor: image %q boots %s/%s, but the job asks for %s/%s",
+		name, platform, facts.Arch, in.Platform, in.Architecture)
 }
 
 // Probe proves the CLI is installed and can talk to the local Paca state.
@@ -146,6 +197,24 @@ func (e *Executor) checkLinuxAssets() error {
 // pull, flatten, or import OCI images, so an OCI reference is refused here even
 // if a caller got past the workflow and runner validators.
 func (e *Executor) Prepare(
+	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
+) (string, func(), error) {
+	ref, release, err := e.prepare(ctx, in, out, run)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := e.checkImageGuest(ref, in); err != nil {
+		if release != nil {
+			release()
+		}
+		return "", nil, err
+	}
+	return ref, release, nil
+}
+
+// prepare does the work Prepare wraps: resolve, pull, or build the image, then
+// check that what it made is the guest the job asked for.
+func (e *Executor) prepare(
 	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
 	if in.Ref == "" {

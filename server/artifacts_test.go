@@ -24,6 +24,8 @@ func artifactWorkflow() map[string]string {
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - name: build two files
         run: mkdir -p dist && printf 'binary bytes\n' > dist/tool-linux && printf 'notes\n' > dist/NOTES.txt
@@ -109,6 +111,8 @@ func nestedArtifactWorkflow() map[string]string {
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - name: build a tree
         run: |

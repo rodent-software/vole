@@ -116,7 +116,7 @@
   {{range .RunnerSessions}}
   <tr>
     <td>{{.Account}}</td>
-    <td class="muted">{{if .Labels}}{{.Labels}}{{else}}any job{{end}}</td>
+    <td class="muted">{{if .Guests}}{{.Guests}}{{else}}any guest{{end}}{{if .Labels}} · {{.Labels}}{{end}}</td>
     <td>{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
     <td class="muted">{{since .Seen.Unix}}</td>
   </tr>
@@ -126,7 +126,7 @@
 </div>
 {{else}}
 <div class="empty-state">
-  <p>No runner is connected: none has been seen in the last {{.RunnerWindow}}. Start one with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. If a job asks for a machine with <code>runs-on</code>, the runner has to carry that label with <code>--label</code>.</p>
+  <p>No runner is connected: none has been seen in the last {{.RunnerWindow}}. Start one with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. A job waits for a runner that offers its <code>platform</code>/<code>architecture</code> pair; one that also asks with <code>runs-on</code> needs a runner carrying that label with <code>--label</code>.</p>
 </div>
 {{end}}
 

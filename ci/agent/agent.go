@@ -131,6 +131,11 @@ type runnerJob struct {
 	ImageFile       string `json:"image_file,omitempty"`
 	ImageDefinition string `json:"image_definition,omitempty"`
 	ImageSHA        string `json:"image_sha,omitempty"`
+	// Platform and Architecture are the guest the run declared. The runner refuses
+	// a pair it does not advertise, and the executor checks the image's own guest
+	// against it before a VM starts.
+	Platform     string `json:"platform"`
+	Architecture string `json:"architecture"`
 	// Env is the job's declared environment, pinned when the run was queued.
 	Env map[string]string `json:"env,omitempty"`
 	// Services are the containers started beside the job, in declaration order. A job
@@ -222,6 +227,10 @@ type runnerRequest struct {
 	// Labels are what this machine is, sent with every lease so the server can match
 	// them against the runs-on a job asked for.
 	Labels []string `json:"labels,omitempty"`
+	// Guests are the platform/architecture pairs this runner can execute, sent with
+	// every lease so the server only hands it a job whose platform and architecture
+	// it advertises.
+	Guests []string `json:"guests,omitempty"`
 	// Network is the network this machine can give, sent with every lease so the
 	// server can match it against a job's `network:`. A runner started without
 	// --network bridge says none, which is the truth: it cannot provide one.
@@ -265,6 +274,10 @@ type Options struct {
 	// Labels describe the machine. A job is only leased to a runner carrying every
 	// label the job asked for with runs-on.
 	Labels []string
+	// Guests are the platform/architecture pairs this runner advertises, such as
+	// linux/arm64. Empty derives them from what the executor can boot; a non-empty
+	// list is the operator's deliberate restriction or expansion of that set.
+	Guests []string
 	// Once runs one job per slot and exits, which is what a scheduled runner wants.
 	Once bool
 	// Jobs is how many jobs one process may run at once, one per session. Zero or
@@ -407,6 +420,12 @@ func Run(ctx context.Context, opts Options) error {
 		if err := ci.ValidLabel(label); err != nil {
 			return fmt.Errorf("--label %w", err)
 		}
+		if ci.PlatformLabel(label) {
+			return fmt.Errorf("--label %q: platform and architecture are not labels; use --guest %s/<amd64|arm64> and keep --label for machine labels such as gpu", label, ci.NormalizePlatform(label))
+		}
+	}
+	if len(box.guests) == 0 {
+		return fmt.Errorf("this runner advertises no guest platform/architecture pair; pass --guest <platform>/<arch> (for example linux/arm64) if this machine can run one")
 	}
 
 	jobs := opts.Jobs
@@ -516,6 +535,7 @@ func (sl *slot) connect() error {
 	}
 	sess.name = who.Name
 	sess.repos, sess.labels = sl.opts.Repos, sl.opts.Labels
+	sess.guests = ci.GuestStrings(sl.box.guests)
 	sess.network = sl.box.cfg.Network
 	sess.cacheRoot, sess.cacheReuse = sl.cacheRoot, !sl.opts.NoCache
 	sess.diskRoot, sess.diskReserve = sl.cache, sl.opts.DiskReserve
@@ -603,7 +623,7 @@ func (sl *slot) serve(ctx context.Context) error {
 		// is queued, not on a fixed beat, so an idle slot costs one open channel
 		// instead of a query every couple of seconds. A one-shot runner asks once and
 		// leaves.
-		req := runnerRequest{Op: "lease", Repos: s.repos, Labels: s.labels, Network: s.network}
+		req := runnerRequest{Op: "lease", Repos: s.repos, Labels: s.labels, Guests: s.guests, Network: s.network}
 		if !sl.opts.Once {
 			req.Wait = int(leaseWait.Seconds())
 		}
@@ -736,6 +756,10 @@ type runnerSession struct {
 	// carries every label the job asked for, so an unlabelled runner only sees jobs
 	// that ask for nothing.
 	labels []string
+	// guests is the platform/architecture set this runner advertised when it
+	// connected. It is what the server matches a job's platform and architecture
+	// against before a lease, and it is sent with every request.
+	guests []string
 	// network is the network this runner can give, sent with every lease so the server
 	// only hands it a job whose `network:` it can satisfy.
 	network string
@@ -752,8 +776,11 @@ type runnerSession struct {
 // short line.
 func (s *runnerSession) describe(name string, jobs int) string {
 	out := "connected as " + name
+	if len(s.guests) > 0 {
+		out += ", taking " + strings.Join(s.guests, ", ") + " jobs"
+	}
 	if len(s.labels) > 0 {
-		out += ", taking jobs that ask for " + strings.Join(s.labels, ", ")
+		out += ", asking for " + strings.Join(s.labels, ", ")
 	}
 	if len(s.repos) > 0 {
 		out += ", only in " + strings.Join(s.repos, ", ")
@@ -977,7 +1004,19 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fail("%s", err)
 		return
 	}
-	fmt.Fprintf(log, "environment: %s via %s, network %s\n", job.Image, box.caps.Backend, network)
+	// The platform contract is checked before the image is touched. A job the
+	// scheduler should not have handed this runner is refused with the pair it
+	// wanted and the pairs this runner offers, not a boot failure later.
+	guest, err := box.guestFor(job)
+	if err != nil {
+		fail("%s", err)
+		return
+	}
+	if guest.IsZero() {
+		fmt.Fprintf(log, "environment: %s via %s, network %s\n", job.Image, box.caps.Backend, network)
+	} else {
+		fmt.Fprintf(log, "environment: %s via %s, guest %s, network %s\n", job.Image, box.caps.Backend, guest, network)
+	}
 	// A declared secret the repository does not have is not a failure: the variable
 	// is left unset and the log says which one, because a workflow is allowed an
 	// optional secret and a required one is ${NAME:?} in the step.
@@ -996,9 +1035,11 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	// two. A running job already protects its image from the runtime's own prune; this
 	// closes the gap before one exists.
 	wanted := execute.Image{
-		File:       job.ImageFile,
-		Definition: job.ImageDefinition,
-		Digest:     job.ImageSHA,
+		File:         job.ImageFile,
+		Definition:   job.ImageDefinition,
+		Digest:       job.ImageSHA,
+		Platform:     job.Platform,
+		Architecture: job.Architecture,
 	}
 	if job.ImageFile == "" {
 		// An image-file job also carries a `file:` reference in Image; it is the

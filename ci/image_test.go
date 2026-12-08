@@ -61,7 +61,7 @@ func TestImageDefinitionProblems(t *testing.T) {
 
 func TestWorkflowRequiresExactlyOneImage(t *testing.T) {
 	t.Parallel()
-	base := "version: 1\njobs:\n  build:\n    %s\n    steps:\n      - run: true\n"
+	base := "version: 1\njobs:\n  build:\n    %s\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n"
 	cases := []struct {
 		name, field, want string
 	}{
@@ -142,7 +142,7 @@ func TestPacaImageReferences(t *testing.T) {
 		t.Fatalf("a non-paca reference was parsed: ok=%v err=%v", ok, err)
 	}
 
-	wf, problems := Parse("ci.yaml", "version: 1\njobs:\n  build:\n    image: paca://forge.example.com/paca/acme/images/macos:latest\n    steps:\n      - run: true\n")
+	wf, problems := Parse("ci.yaml", "version: 1\njobs:\n  build:\n    image: paca://forge.example.com/paca/acme/images/macos:latest\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n")
 	if len(problems) > 0 {
 		t.Fatalf("paca image rejected: %v", problems)
 	}
@@ -155,7 +155,7 @@ func TestCheckResolvesImageFile(t *testing.T) {
 	t.Parallel()
 	content := "version: 1\nfrom: paca://forge.example.com/paca/images/golang:1.27-bookworm\nrun:\n  - go version\n"
 	files := map[string]string{
-		".vole/workflows/ci.yaml": "version: 1\njobs:\n  build:\n    image-file: go\n    steps:\n      - run: go test ./...\n",
+		".vole/workflows/ci.yaml": "version: 1\njobs:\n  build:\n    image-file: go\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: go test ./...\n",
 	}
 	images := map[string]string{".vole/images/go.yaml": content}
 	wfs, problems := CheckWithImages(files, images)
@@ -205,7 +205,7 @@ func TestCheckDirReadsImages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(".vole/workflows/ci.yaml", "version: 1\njobs:\n  build:\n    image-file: go\n    steps:\n      - run: true\n")
+	write(".vole/workflows/ci.yaml", "version: 1\njobs:\n  build:\n    image-file: go\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n")
 	write(".vole/images/go.yaml", "version: 1\nfrom: paca://forge.example.com/paca/images/golang:1.27\n")
 	wfs, problems, err := CheckDir(root)
 	if err != nil {

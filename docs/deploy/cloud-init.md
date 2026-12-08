@@ -204,7 +204,8 @@ fingerprint through a trusted channel. Replace the file if it does not match.
 | `PACA_ASSETS_URL` | required | Tarball of Paca's Linux guest assets, with `assets/linux/` and `bin/` relative to `PACA_HOME` |
 | `RUNNER_NETWORK` | `bridge` | Maximum network offered to jobs |
 | `RUNNER_DIR` | `/var/lib/vole-runner` | Checkouts, caches, and runner home |
-| `RUNNER_LABEL_NAMES` | `linux` | Space-separated labels matched by `runs-on` |
+| `RUNNER_LABEL_NAMES` | empty | Space-separated machine or pool labels matched by `runs-on` |
+| `RUNNER_GUEST_NAMES` | derived | Space-separated `platform/architecture` pairs this runner advertises, such as `linux/amd64` |
 | `RUNNER_JOBS` | `1` | Concurrent job slots |
 | `RUNNER_MEMORY` | `4G` | Memory limit per VM |
 | `RUNNER_CPUS` | `2` | CPU count per VM |

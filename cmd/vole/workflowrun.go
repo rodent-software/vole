@@ -103,7 +103,56 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	if err != nil {
 		return err
 	}
-	return runWorkflowJobs(root, targets, backend, cacheRoot, reuse, network, memory, cpus)
+	guests, err := localGuests(backend, f)
+	if err != nil {
+		return err
+	}
+	return runWorkflowJobs(root, targets, backend, cacheRoot, reuse, guests, network, memory, cpus)
+}
+
+// localGuests is the platform/architecture set this local run accepts. With no
+// flags it is everything the executor can boot; naming a pair is a deliberate
+// override for a machine whose real capability the operator knows better than the
+// binary does.
+func localGuests(backend execute.Executor, f *flags) ([]ci.Guest, error) {
+	platform := strings.TrimSpace(f.one("platform"))
+	arch := strings.TrimSpace(f.one("architecture"))
+	if platform == "" && arch == "" {
+		guests, err := ci.ParseGuests(backend.Capabilities().Guests)
+		if err != nil {
+			return nil, fmt.Errorf("this executor advertises an invalid guest: %w", err)
+		}
+		return guests, nil
+	}
+	if platform == "" || arch == "" {
+		return nil, usagef("--platform and --architecture must be given together")
+	}
+	guest, err := ci.ParseGuest(platform + "/" + arch)
+	if err != nil {
+		return nil, usagef("--platform %s --architecture %s: %v", platform, arch, err)
+	}
+	return []ci.Guest{guest}, nil
+}
+
+// localGuestFor refuses a job this run cannot host before the image is pulled. A
+// job for another platform is a different machine, not a slower one, and running
+// it in the wrong guest would test something the workflow never asked for.
+func localGuestFor(job ci.Job, guests []ci.Guest) error {
+	want := ci.Guest{Platform: job.Platform, Arch: job.Architecture}
+	if want.IsZero() {
+		return nil // a workflow from before the fields existed
+	}
+	for _, guest := range guests {
+		if guest == want {
+			return nil
+		}
+	}
+	offered := ci.GuestStrings(guests)
+	if len(offered) == 0 {
+		offered = []string{"none"}
+	}
+	return fmt.Errorf("job %s runs on %s, but this run offers %s; use --platform %s --architecture %s to override",
+		job.ID, want, strings.Join(offered, ", "), want.Platform, want.Arch)
 }
 
 // localNetwork applies the job's `network:` to a local run the way a runner applies
@@ -248,8 +297,11 @@ func jobMatches(job ci.Job, filters []string) bool {
 // runWorkflowJobs runs the selected jobs in declaration order. It stops at the
 // first failing step: a local run is for finding the problem, not for collecting
 // every failure.
-func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executor, cacheRoot string, cacheReuse bool, network, memory, cpus string) error {
+func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executor, cacheRoot string, cacheReuse bool, guests []ci.Guest, network, memory, cpus string) error {
 	for _, target := range targets {
+		if err := localGuestFor(target.job, guests); err != nil {
+			return err
+		}
 		fmt.Fprintf(os.Stderr, "=== %s · %s\n", target.workflow.Path, target.job.ID)
 		if err := runJobLocally(root, target, backend, cacheRoot, cacheReuse, network, memory, cpus); err != nil {
 			return err
@@ -274,9 +326,11 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		return err
 	}
 	wanted := execute.Image{
-		File:       target.job.ImageFile,
-		Definition: target.job.ImageDefinition,
-		Digest:     target.job.ImageSHA,
+		File:         target.job.ImageFile,
+		Definition:   target.job.ImageDefinition,
+		Digest:       target.job.ImageSHA,
+		Platform:     target.job.Platform,
+		Architecture: target.job.Architecture,
 	}
 	if target.job.ImageFile == "" {
 		// An image-file job also carries a `file:` reference in Image; it is the

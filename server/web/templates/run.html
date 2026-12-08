@@ -67,7 +67,7 @@
   </div>
   <div class="card">
     <span class="run-summary-label">{{icon "server"}}Environment</span>
-    {{if .Run.OS}}<strong>{{.Run.OS}}/{{.Run.Arch}}</strong>{{else}}<strong class="muted">not reported</strong>{{end}}
+    {{if .Run.Platform}}<strong>{{.Run.Platform}}/{{.Run.Architecture}}</strong>{{if .Run.OS}}<span class="status-note">built on {{.Run.OS}}/{{.Run.Arch}}</span>{{end}}{{else if .Run.OS}}<strong>{{.Run.OS}}/{{.Run.Arch}}</strong>{{else}}<strong class="muted">not reported</strong>{{end}}
     {{if .Run.Runtime}}<span class="status-note">via {{.Run.Runtime}}</span>{{end}}
     {{if .Run.Services}}<span class="status-note">services: {{range $i, $s := .Run.Services}}{{if $i}}, {{end}}{{$s.ID}} · <code>{{$s.Image}}</code>{{end}}</span>{{end}}
   </div>

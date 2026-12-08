@@ -50,7 +50,8 @@ SAMPLE = {
     "runner_memory": "4G",
     "runner_cpus": "2",
     "runner_disk_reserve": "2G",
-    "runner_labels": "--label linux --label amd64",
+    "runner_labels": "--label gpu --label fast",
+    "runner_guests": "--guest linux/amd64",
     # The SSH port the templates render. 2222 is the built-in listener; 22 is the
     # sshd front door, and then the derived values are empty so nothing names a
     # port. check_front_door_flavour renders both.
@@ -220,6 +221,8 @@ def check_runner_template(names):
         return fail("runner.env must set VOLE_RUNNER_ARGS exactly once", where)
     if f"--remote ssh://git@{SAMPLE['forge_host']}{SAMPLE['ssh_url_port']}" not in args[0]:
         bad |= fail("VOLE_RUNNER_ARGS does not point at the instance", where)
+    if SAMPLE["runner_guests"] not in args[0]:
+        bad |= fail("VOLE_RUNNER_ARGS does not carry the advertised guest set", where)
     if SAMPLE["runner_labels"] not in args[0]:
         bad |= fail("VOLE_RUNNER_ARGS does not carry the labels", where)
     if SAMPLE["runner_jobs"] not in args[0]:

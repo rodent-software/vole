@@ -103,15 +103,19 @@ channel and Git commands; a caller-provided `GIT_SSH_COMMAND` cannot disable it.
 
 ### Start the runner
 
-Start with one job slot and a machine label:
+Start with one job slot:
 
 ```sh
 vole runner --remote ssh://git@forge.example.com:2222 \
   --network bridge \
   --memory 4G --cpus 2 \
   --known-hosts ~/.ssh/known_hosts \
-  --label linux
+  --guest linux/amd64
 ```
+
+`--guest` names the platform/architecture pairs this machine advertises. Without
+it the runner derives them from what its host and Paca can boot, so
+`--guest linux/amd64` is only needed to restrict that set or to be explicit.
 
 With sshd on port 22, use `--remote ssh://git@forge.example.com` instead.
 
@@ -127,12 +131,36 @@ Useful variations:
 # Let jobs request a NAT network for downloads.
 vole runner --remote ssh://git@forge.example.com:2222 --network bridge
 
-# Advertise an ARM machine and restrict the repositories it serves.
+# Advertise a Linux/arm64 guest and restrict the repositories it serves.
 vole runner --remote ssh://git@forge.example.com:2222 \
-  --label linux --label arm64 --repos demo --repos docs
+  --guest linux/arm64 --repos demo --repos docs
 
 # Run one job and exit.
 vole runner --remote ssh://git@forge.example.com:2222 --once
+```
+
+## Platform and architecture {: #platform-and-architecture }
+
+A workflow declares the guest it runs in with `platform:` and `architecture:`.
+A runner advertises the pairs it can actually boot; the scheduler only leases a
+job to a runner that offers its pair, before any image is pulled.
+
+The default set is derived from the host and the executor, not from the host
+alone: a Linux host offers `linux/<host arch>`, and a macOS arm64 host offers
+`macos/arm64` plus `linux/arm64`. A Linux pair is only advertised when Paca's
+Linux guest assets and hypervisor are installed, because a runner that claims a
+guest it cannot boot takes the job and fails it. `--guest` replaces the set,
+which is what an operator uses to restrict a machine or to expand it
+deliberately. The executor still checks the image's own guest against the job
+before a VM starts, so an incorrect expansion fails the job rather than silently
+running the wrong guest.
+
+```sh
+# Default: whatever this host and Paca can boot.
+vole runner --remote ssh://git@forge.example.com:2222
+
+# Restrict this machine to Linux/amd64 work.
+vole runner --remote ssh://git@forge.example.com:2222 --guest linux/amd64
 ```
 
 A job with `runs-on` must find every label it requests. `--repos` only narrows
@@ -195,7 +223,8 @@ A macOS job names an `image:` that is a prepared Paca macOS image, or an
 ```yaml
 jobs:
   test:
-    runs-on: [macos]
+    platform: macos
+    architecture: arm64
     image: paca://forge.example.com/acme/images/macos:latest
     steps:
       - run: xcodebuild -version
@@ -234,8 +263,9 @@ Tools.
    and show whether its result counts.
 3. From a clone, inspect the result with `vole run list` and
    `vole run show <run-id>`.
-4. If the job remains queued, check its `runs-on` labels and `network:` request,
-   then inspect `journalctl -u vole-runner` on the packaged host.
+4. If the job remains queued, check its `platform`/`architecture` pair, its
+   `runs-on` labels and `network:` request, then inspect
+   `journalctl -u vole-runner` on the packaged host.
 
 The first `systemctl stop vole-runner` stops new leases and waits for active jobs
 to report, up to the unit's 60-second stop timeout. See
@@ -256,11 +286,11 @@ Paca checkout after a Paca upgrade.
 
 ## Scheduling and the queue {: #scheduling-and-the-queue }
 
-The forge queues one run per job. A job with `runs-on` is only leased to a runner
-that carries every requested label, and a job with `network: bridge` only to a
-runner that offers bridge networking. A queue that never matches a runner stays
-queued; `vole run list` and the Admin → Runners page show which slots are
-connected.
+The forge queues one run per job. A job is only leased to a runner that
+advertises its `platform`/`architecture` pair; a job with `runs-on` also needs
+every requested label, and a job with `network: bridge` needs a runner that offers
+bridge networking. A queue that never matches a runner stays queued; `vole run
+list` and the Admin → Runners page show which slots are connected.
 
 ## Running several jobs at once
 
@@ -389,6 +419,8 @@ Opt in through the image or job environment:
 ```yaml
 jobs:
   test:
+    platform: linux
+    architecture: amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     env:
       GOCACHE: /cache/go-build

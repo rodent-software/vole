@@ -26,7 +26,7 @@ RuntimeDirectoryMode=0700
 Environment=XDG_RUNTIME_DIR=/run/vole-runner
 
 # The arguments live in a file so one unit serves every machine: --remote,
-# --label, --dir, --known-hosts, --network. See the example shipped as
+# --guest, --label, --dir, --known-hosts, --network. See the example shipped as
 # /etc/vole/runner.env.
 EnvironmentFile=-/etc/vole/runner.env
 ExecStartPre=/bin/sh -c 'test -n "$VOLE_RUNNER_ARGS" || { echo "runner is not configured: set VOLE_RUNNER_ARGS in /etc/vole/runner.env" >&2; exit 1; }'

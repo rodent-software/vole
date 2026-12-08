@@ -18,6 +18,8 @@ jobs:
     name: Unit tests
     description: Runs the test suite.
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - name: build
         run: go build ./...
@@ -69,7 +71,7 @@ func TestValidWorkflowParses(t *testing.T) {
 func TestNamesDefaultToTheFileAndJobID(t *testing.T) {
 	t.Parallel()
 	wf, problems := Parse(".vole/workflows/verify.yaml",
-		"version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo hi\n")
+		"version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo hi\n")
 	if len(problems) > 0 {
 		t.Fatalf("rejected: %v", problems)
 	}
@@ -86,7 +88,7 @@ func TestNamesDefaultToTheFileAndJobID(t *testing.T) {
 
 func TestBranchesDefaultToAll(t *testing.T) {
 	t.Parallel()
-	wf, problems := Parse("w.yaml", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo hi\n")
+	wf, problems := Parse("w.yaml", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo hi\n")
 	if len(problems) > 0 {
 		t.Fatalf("rejected: %v", problems)
 	}
@@ -105,19 +107,19 @@ func TestInvalidWorkflowsRejected(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"no version", "jobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo\n", "version is required"},
-		{"bad version", "version: 2\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo\n", "not supported"},
+		{"no version", "jobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n", "version is required"},
+		{"bad version", "version: 2\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n", "not supported"},
 		{"no jobs", "version: 1\njobs: {}\n", "at least one job"},
-		{"no steps", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps: []\n", "at least one step"},
-		{"no run", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - name: x\n", "run is required"},
-		{"bad job id", "version: 1\njobs:\n  Bad Job:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo\n", "job names are"},
-		{"bad timeout", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo\n        timeout: soon\n", "not a duration"},
-		{"huge timeout", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo\n        timeout: 5h\n", "exceeds"},
-		{"typo key", "version: 1\njobs:\n  j:\n    run-on: x\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo\n", "is not a known key"},
+		{"no steps", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps: []\n", "at least one step"},
+		{"no run", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - name: x\n", "run is required"},
+		{"bad job id", "version: 1\njobs:\n  Bad Job:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n", "job names are"},
+		{"bad timeout", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n        timeout: soon\n", "not a duration"},
+		{"huge timeout", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n        timeout: 5h\n", "exceeds"},
+		{"typo key", "version: 1\njobs:\n  j:\n    run-on: x\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n", "is not a known key"},
 		{"empty", "", "empty"},
-		{"bad glob", "version: 1\non:\n  push:\n    branches: [\"a b\"]\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo\n", "not a branch pattern"},
-		{"multiline description", "version: 1\ndescription: \"one\\ntwo\"\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo\n", "must be one line"},
-		{"long job description", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    description: \"" + strings.Repeat("x", MaxDescriptionBytes+1) + "\"\n    steps:\n      - run: echo\n", "limit"},
+		{"bad glob", "version: 1\non:\n  push:\n    branches: [\"a b\"]\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n", "not a branch pattern"},
+		{"multiline description", "version: 1\ndescription: \"one\\ntwo\"\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n", "must be one line"},
+		{"long job description", "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    description: \"" + strings.Repeat("x", MaxDescriptionBytes+1) + "\"\n    steps:\n      - run: echo\n", "limit"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -159,6 +161,8 @@ func TestEveryProblemIsReported(t *testing.T) {
 jobs:
   A:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - name: no command
       - run: echo
@@ -178,6 +182,8 @@ func TestArtifactsAreValidatedAtPush(t *testing.T) {
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: make dist
     artifacts:
@@ -202,7 +208,7 @@ jobs:
 		"      - pathx: dist/*\n",      // unknown key
 	}
 	for _, decl := range bad {
-		body := "version: 1\njobs:\n  build:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: true\n    artifacts:\n" + decl
+		body := "version: 1\njobs:\n  build:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n    artifacts:\n" + decl
 		if _, problems := Parse("ci.yaml", body); len(problems) == 0 {
 			t.Errorf("declaration %q was accepted", strings.TrimSpace(decl))
 		}
@@ -218,6 +224,8 @@ func TestPagesDeclarationIsValidated(t *testing.T) {
 jobs:
   site:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: make site
     pages:
@@ -239,7 +247,7 @@ jobs:
 		"      pathx: dist\n",      // unknown key
 	}
 	for _, decl := range bad {
-		body := "version: 1\njobs:\n  site:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: true\n    pages:\n" + decl
+		body := "version: 1\njobs:\n  site:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n    pages:\n" + decl
 		if _, problems := Parse("ci.yaml", body); len(problems) == 0 {
 			t.Errorf("pages declaration %q was accepted", strings.TrimSpace(decl))
 		}
@@ -250,12 +258,16 @@ jobs:
 jobs:
   a:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: true
     pages:
       path: site
   b:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: true
     pages:
@@ -278,6 +290,8 @@ on:
 jobs:
   release:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: make dist
     artifacts:
@@ -303,6 +317,8 @@ jobs:
 jobs:
   test:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: true
 `)
@@ -315,6 +331,8 @@ jobs:
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: true
     artifacts:
@@ -333,6 +351,8 @@ on:
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: true
 `)
@@ -348,6 +368,8 @@ on:
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: true
 `); len(problems) == 0 {
@@ -365,6 +387,8 @@ func TestRunsOnLabelsAreParsedAndValidated(t *testing.T) {
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: true
 `)
@@ -375,25 +399,28 @@ jobs:
 		t.Fatalf("labels = %v, want none", wf.Jobs[0].Labels)
 	}
 
-	// One label as a scalar, several as a list.
+	// One label as a scalar, several as a list. A label is a machine or a pool, not
+	// a platform: platform selection is its own pair of fields now.
 	for _, src := range []string{
-		"version: 1\njobs:\n  build:\n    runs-on: linux\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: true\n",
-		"version: 1\njobs:\n  build:\n    runs-on: [linux]\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: true\n",
+		"version: 1\njobs:\n  build:\n    runs-on: gpu\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n",
+		"version: 1\njobs:\n  build:\n    runs-on: [gpu]\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n",
 	} {
 		wf, problems := Parse("ci.yaml", src)
 		if len(problems) > 0 {
 			t.Fatalf("problems for %q: %v", src, problems)
 		}
-		if len(wf.Jobs[0].Labels) != 1 || wf.Jobs[0].Labels[0] != "linux" {
-			t.Fatalf("labels = %v, want [linux]", wf.Jobs[0].Labels)
+		if len(wf.Jobs[0].Labels) != 1 || wf.Jobs[0].Labels[0] != "gpu" {
+			t.Fatalf("labels = %v, want [gpu]", wf.Jobs[0].Labels)
 		}
 	}
 
 	wf, problems = Parse("ci.yaml", `version: 1
 jobs:
   build:
-    runs-on: [linux, arm64, linux]
+    runs-on: [gpu, metal, gpu]
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: true
 `)
@@ -401,14 +428,34 @@ jobs:
 		t.Fatalf("problems: %v", problems)
 	}
 	// A repeated label is asked for once.
-	if got := strings.Join(wf.Jobs[0].Labels, ","); got != "linux,arm64" {
-		t.Fatalf("labels = %q, want linux,arm64", got)
+	if got := strings.Join(wf.Jobs[0].Labels, ","); got != "gpu,metal" {
+		t.Fatalf("labels = %q, want gpu,metal", got)
+	}
+
+	// A platform is not a runner label. Keeping the old spelling would look healthy
+	// and leave the job queued behind a label nobody carries, so it fails the push
+	// with the field to write instead.
+	for _, bad := range []string{"linux", "macos", "darwin", "windows", "amd64", "arm64", "aarch64"} {
+		src := "version: 1\njobs:\n  build:\n    runs-on: [" + strconv.Quote(bad) + "]\n" +
+			"    image: paca://forge.example.com/paca/images/alpine:3.22\n" +
+			"    platform: linux\n    architecture: amd64\n" +
+			"    steps:\n      - run: true\n"
+		_, problems := Parse("ci.yaml", src)
+		if len(problems) == 0 {
+			t.Fatalf("platform-shaped label %q was accepted", bad)
+		}
+		joined := strings.Join(problems, " ")
+		if !strings.Contains(joined, "runs-on") || !strings.Contains(joined, "platform") {
+			t.Fatalf("the problem for %q does not explain the migration: %v", bad, problems)
+		}
 	}
 
 	// A label that can never be a runner's label is refused, and the message names the
 	// rule rather than only the value.
 	for _, bad := range []string{"Linux", "-x", "a b", ""} {
 		src := "version: 1\njobs:\n  build:\n    runs-on: [" + strconv.Quote(bad) + "]\n" +
+			"    image: paca://forge.example.com/paca/images/alpine:3.22\n" +
+			"    platform: linux\n    architecture: amd64\n" +
 			"    steps:\n      - run: true\n"
 		if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
 			t.Fatalf("runs-on label %q was accepted", bad)
@@ -439,6 +486,8 @@ func TestJobNetworkIsParsedAndValidated(t *testing.T) {
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: true
 `)
@@ -451,7 +500,7 @@ jobs:
 
 	for _, want := range []string{NetworkNone, NetworkBridge} {
 		wf, problems := Parse("ci.yaml", "version: 1\njobs:\n  build:\n    network: "+want+"\n"+
-			"    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: true\n")
+			"    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n")
 		if len(problems) > 0 {
 			t.Fatalf("network %q: %v", want, problems)
 		}
@@ -463,7 +512,7 @@ jobs:
 	// Anything else is refused, and the message names the field so a typo is findable.
 	for _, bad := range []string{"Bridge", "host", "docker", "on"} {
 		src := "version: 1\njobs:\n  build:\n    network: " + bad + "\n" +
-			"    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: true\n"
+			"    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n"
 		_, problems := Parse("ci.yaml", src)
 		if len(problems) == 0 {
 			t.Fatalf("network %s was accepted", bad)
@@ -484,6 +533,8 @@ func TestJobTimeoutIsParsedAndValidated(t *testing.T) {
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: true
 `)
@@ -498,6 +549,8 @@ jobs:
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     timeout: 90m
     steps:
       - run: true
@@ -512,7 +565,7 @@ jobs:
 
 	// A budget no runner would honour, or one that is not a duration, fails the push.
 	for _, bad := range []string{"0", "-5m", "5h", "soon", "1"} {
-		src := "version: 1\njobs:\n  build:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    timeout: " +
+		src := "version: 1\njobs:\n  build:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    timeout: " +
 			strconv.Quote(bad) + "\n    steps:\n      - run: true\n"
 		if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
 			t.Fatalf("job timeout %q was accepted", bad)
@@ -526,6 +579,8 @@ jobs:
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     timeout: 30m
     steps:
       - run: true
@@ -548,6 +603,8 @@ func TestJobActsAsIsParsedAndValidated(t *testing.T) {
 jobs:
   agent:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     acts-as: coding-agent
     steps:
       - run: true
@@ -559,7 +616,7 @@ jobs:
 		t.Fatalf("acts-as = %q", got)
 	}
 	for _, bad := range []string{"Coding-Agent", "a", "not an account", "bot!"} {
-		src := "version: 1\njobs:\n  agent:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    acts-as: " + strconv.Quote(bad) +
+		src := "version: 1\njobs:\n  agent:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    acts-as: " + strconv.Quote(bad) +
 			"\n    steps:\n      - run: true\n"
 		if _, problems := Parse("ci.yaml", src); len(problems) == 0 {
 			t.Fatalf("acts-as %q was accepted", bad)
@@ -569,7 +626,7 @@ jobs:
 	}
 	// The field was named `bot` before the account kind had a label of its own, so
 	// the old spelling is rejected rather than quietly accepted: one key, one way.
-	if _, problems := Parse("ci.yaml", "version: 1\njobs:\n  agent:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    bot: coding-agent\n    steps:\n      - run: true\n"); len(problems) == 0 {
+	if _, problems := Parse("ci.yaml", "version: 1\njobs:\n  agent:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    bot: coding-agent\n    steps:\n      - run: true\n"); len(problems) == 0 {
 		t.Fatal("the old bot key was accepted")
 	}
 	// A workflow cannot replace the variables that point at the credential.
@@ -577,6 +634,8 @@ jobs:
 jobs:
   agent:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     env:
       VOLE_SSH_COMMAND: ssh -i /tmp/other
     steps:
@@ -643,6 +702,8 @@ func TestJobEnvironment(t *testing.T) {
 jobs:
   test:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     env:
       GOCACHE: /cache/go-build
       GOFLAGS: "-mod=readonly"
@@ -671,7 +732,7 @@ func TestJobEnvironmentIsValidated(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			body := "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    env:\n      " + tc.env +
+			body := "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    env:\n      " + tc.env +
 				"\n    steps:\n      - run: echo hi\n"
 			_, problems := Parse("w.yaml", body)
 			if len(problems) == 0 {
@@ -685,7 +746,7 @@ func TestJobEnvironmentIsValidated(t *testing.T) {
 
 	// A value that is one byte over the limit is refused, not truncated.
 	big := strings.Repeat("x", MaxEnvValue+1)
-	body := "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    env:\n      BIG: " + big +
+	body := "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    env:\n      BIG: " + big +
 		"\n    steps:\n      - run: echo hi\n"
 	if _, problems := Parse("w.yaml", body); len(problems) == 0 {
 		t.Fatal("an oversized value was accepted")
@@ -698,11 +759,15 @@ func TestJobSecretsArePinnedByName(t *testing.T) {
 jobs:
   deploy:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     secrets: [DEPLOY_KEY, REGISTRY_TOKEN]
     steps:
       - run: ./deploy.sh
   publish:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     secrets: DEPLOY_KEY
     steps:
       - run: ./publish.sh
@@ -740,7 +805,7 @@ func TestJobSecretsAreValidated(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			body := "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    secrets: " + tc.secrets +
+			body := "version: 1\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    secrets: " + tc.secrets +
 				"\n    steps:\n      - run: echo hi\n"
 			_, problems := Parse("w.yaml", body)
 			if len(problems) == 0 {
@@ -774,6 +839,8 @@ func TestServicesParseInNameOrder(t *testing.T) {
 jobs:
   test:
     image: paca://forge.example.com/paca/images/golang:1.27-bookworm
+    platform: linux
+    architecture: amd64
     network: bridge
     services:
       cache:
@@ -804,6 +871,8 @@ func TestServiceProblemsAreRefused(t *testing.T) {
 jobs:
   test:
     image: paca://forge.example.com/paca/images/golang:1.27-bookworm
+    platform: linux
+    architecture: amd64
     network: bridge
     services:
       db:

@@ -51,6 +51,59 @@ func TestNewRunnerBoxIsPacaOnly(t *testing.T) {
 	}
 }
 
+// The --guest list is the operator's override of what the executor can boot. It
+// replaces the derived set, and a job whose pair is not in it is refused with both
+// pairs in the message rather than a VM failure later.
+func TestGuestForUsesTheAdvertisedPairs(t *testing.T) {
+	t.Parallel()
+	box := runnerBox{guests: []ci.Guest{
+		{Platform: ci.PlatformLinux, Arch: ci.ArchAMD64},
+		{Platform: ci.PlatformMacOS, Arch: ci.ArchARM64},
+	}}
+	for _, tc := range []struct {
+		name, platform, arch string
+		ok                   bool
+	}{
+		{"linux", ci.PlatformLinux, ci.ArchAMD64, true},
+		{"macos", ci.PlatformMacOS, ci.ArchARM64, true},
+		{"wrong arch", ci.PlatformLinux, ci.ArchARM64, false},
+		{"wrong platform", ci.PlatformWindows, ci.ArchAMD64, false},
+		{"legacy run", "", "", true},
+	} {
+		_, err := box.guestFor(&runnerJob{ID: "r1", Platform: tc.platform, Architecture: tc.arch})
+		if tc.ok && err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if !tc.ok && err == nil {
+			t.Fatalf("%s: the job was accepted", tc.name)
+		}
+		if !tc.ok && !strings.Contains(err.Error(), "offers") {
+			t.Fatalf("%s: the error does not name what the runner offers: %v", tc.name, err)
+		}
+	}
+
+	// A partial pair is a broken job, not a wildcard.
+	if _, err := box.guestFor(&runnerJob{ID: "r1", Platform: ci.PlatformLinux}); err == nil {
+		t.Fatal("a job with a platform and no architecture was accepted")
+	}
+}
+
+// A --guest on the command line replaces the executor's derived set, and a malformed
+// pair is a startup error rather than a runner that quietly takes nothing.
+func TestGuestOverrideReplacesTheDerivedSet(t *testing.T) {
+	fakePaca(t, "#!/bin/sh\nexit 0\n")
+	box, err := newRunnerBox(Options{Guests: []string{"macos/arm64"}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(box.guests) != 1 || box.guests[0].String() != "macos/arm64" {
+		t.Fatalf("guests = %v", box.guests)
+	}
+	if _, err := newRunnerBox(Options{Guests: []string{"macos"}}, t.TempDir()); err == nil {
+		t.Fatal("a malformed guest was accepted")
+	}
+}
+
 // The job's `network:` decides what the job gets, and the runner's own flag is only
 // the default for a job that says nothing. A job that asks for more than the machine
 // can give is refused before anything runs.

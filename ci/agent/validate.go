@@ -84,6 +84,16 @@ func validateJob(job *runnerJob) error {
 			add("timeout %q is not a duration between 0 and %s", job.Timeout, ci.MaxTimeout)
 		}
 	}
+	// A pair is all or nothing. A run queued before platform selection existed has
+	// neither, and stays runnable; a run that names one without the other is a bug in
+	// whoever queued it and cannot be matched against a runner safely.
+	if job.Platform == "" && job.Architecture == "" {
+		// legacy run
+	} else if err := ci.ValidPlatform(job.Platform); err != nil {
+		add("platform: %v", err)
+	} else if err := ci.ValidArchitecture(job.Architecture); err != nil {
+		add("architecture: %v", err)
+	}
 	if job.EventPayload != "" {
 		switch {
 		case len(job.EventPayload) > ci.MaxEventPayloadBytes:

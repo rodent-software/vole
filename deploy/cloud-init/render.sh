@@ -104,8 +104,12 @@ runner)
   : "${PACA_ASSETS_URL:?set PACA_ASSETS_URL to a tarball of Paca's Linux guest assets}"
   : "${RUNNER_NETWORK:=bridge}"
   : "${RUNNER_DIR:=/var/lib/vole-runner}"
-  # Labels a job's runs-on can ask for, space separated: "linux amd64".
-  : "${RUNNER_LABEL_NAMES:=linux}"
+  # Machine or pool labels a job's runs-on can ask for, space separated: "gpu".
+  # A platform is not a label; name guests with RUNNER_GUEST_NAMES instead.
+  : "${RUNNER_LABEL_NAMES:=}"
+  # Platform/architecture pairs this runner advertises, space separated:
+  # "linux/amd64". Empty derives them from what the host and Paca can boot.
+  : "${RUNNER_GUEST_NAMES:=}"
   # How many jobs this machine runs at once. Each is a Paca VM, so the machine
   # has to carry this many times the VM limits.
   : "${RUNNER_JOBS:=1}"
@@ -122,6 +126,10 @@ runner)
   for name in $RUNNER_LABEL_NAMES; do
     labels="$labels--label $name "
   done
+  guests=""
+  for name in $RUNNER_GUEST_NAMES; do
+    guests="$guests--guest $name "
+  done
 
   export runner_hostname="$RUNNER_HOSTNAME"
   export forge_host="$FORGE_HOST"
@@ -132,11 +140,12 @@ runner)
   export runner_cpus="$RUNNER_CPUS"
   export runner_disk_reserve="$RUNNER_DISK_RESERVE"
   export runner_labels="$labels"
+  export runner_guests="$guests"
   export vole_package_url="$VOLE_PACKAGE_URL"
   export paca_package_url="$PACA_PACKAGE_URL"
   export paca_assets_url="$PACA_ASSETS_URL"
 
-  render runner.yaml runner_hostname forge_host runner_network runner_dir runner_jobs runner_labels runner_memory runner_cpus runner_disk_reserve vole_package_url paca_package_url paca_assets_url ssh_port ssh_url_port ssh_scan_args
+  render runner.yaml runner_hostname forge_host runner_network runner_dir runner_jobs runner_labels runner_guests runner_memory runner_cpus runner_disk_reserve vole_package_url paca_package_url paca_assets_url ssh_port ssh_url_port ssh_scan_args
   ;;
 *)
   echo "unknown template $what; use vole or runner" >&2

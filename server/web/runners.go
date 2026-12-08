@@ -32,6 +32,10 @@ type runnerView struct {
 	// queue side: the depth says seven waiting, and only this says that nobody
 	// carrying the label the job asks for has ever connected.
 	Labels string
+	// Guests are the platform/architecture pairs it offers, joined for display. They
+	// answer the same question for a job that waits for a guest no connected runner
+	// can boot.
+	Guests string
 }
 
 type queueView struct {
@@ -61,7 +65,9 @@ func (w *Web) runnerStatus() (sessions []runnerView, queue []queueView, problems
 		for _, s := range rows {
 			v := runnerView{
 				Account: s.Name, Repo: s.Repo, RunID: s.RunID, Seen: s.LastSeen,
-				Idle: s.RunID == "", Labels: strings.Join(s.Labels, ", "),
+				Idle:   s.RunID == "",
+				Labels: strings.Join(s.Labels, ", "),
+				Guests: strings.Join(s.Guests, ", "),
 			}
 			if s.Repo != "" {
 				if w.Repos == nil {

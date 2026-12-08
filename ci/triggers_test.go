@@ -37,6 +37,8 @@ on:
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: echo hi
 `
@@ -148,6 +150,8 @@ on:
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: echo hi
 `
@@ -200,7 +204,7 @@ func TestEventFilters(t *testing.T) {
 func TestInvalidTriggersRejected(t *testing.T) {
 	t.Parallel()
 	base := "version: 1\non:\n"
-	jobs := "\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo\n"
+	jobs := "\njobs:\n  j:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n"
 	cases := []struct {
 		name string
 		on   string
@@ -248,6 +252,8 @@ on:
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: echo hi
 `)
@@ -273,6 +279,8 @@ on:
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - run: echo hi
 `)

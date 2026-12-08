@@ -23,7 +23,8 @@ var runnerGroup = &group{
 		{long: "remote", short: "r", arg: "<url>", desc: "the instance to lease jobs from, as ssh://git@host:port"},
 		{long: "dir", arg: "<path>", desc: "where checkouts and the cache live (default: the user cache directory, under vole-runner)"},
 		{long: "repos", arg: "<name>", desc: "only take jobs for this repository; repeatable, and it cannot grant access"},
-		{long: "label", arg: "<name>", desc: "a label this machine carries, such as linux or arm64; repeatable"},
+		{long: "label", arg: "<name>", desc: "a machine or pool label this runner carries, such as gpu; repeatable"},
+		{long: "guest", arg: "<platform>/<arch>", desc: "a guest this runner can boot, such as linux/arm64; repeatable, and the default comes from the executor"},
 		{long: "once", boolean: true, desc: "run one job, then exit"},
 		{long: "jobs", arg: "<n>", desc: "how many jobs to run at once (default 1)"},
 		{long: "executor", arg: "<name>", desc: "accepted for compatibility; the only backend is paca"},
@@ -42,8 +43,8 @@ var runnerGroup = &group{
 		{long: "insecure-host-key", boolean: true, desc: "accept any host key; for tests and throwaway instances only"},
 	},
 	Subs: []subcommand{{
-		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
-		Flags:    []string{"remote", "dir", "repos", "label", "once", "jobs", "executor", "network", "memory", "cpus", "container-network", "container-memory", "container-cpus", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
+		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--guest <platform>/<arch>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
+		Flags:    []string{"remote", "dir", "repos", "label", "guest", "once", "jobs", "executor", "network", "memory", "cpus", "container-network", "container-memory", "container-cpus", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
 	}},
 	Notes: []string{
 		"Leases CI jobs from a Vole instance and runs them. Authentication is the SSH\n" +
@@ -209,6 +210,7 @@ func cmdRunner(args []string) error {
 		Dir:              f.one("dir"),
 		Repos:            f.all("repos"),
 		Labels:           f.all("label"),
+		Guests:           f.all("guest"),
 		Once:             f.has("once"),
 		Jobs:             jobs,
 		Executor:         f.one("executor"),

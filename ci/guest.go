@@ -1,0 +1,144 @@
+package ci
+
+// Guest is the platform and architecture a job runs on.
+//
+// A workflow names the guest through two fields, `platform:` and
+// `architecture:`, rather than through a runs-on label. They are contract fields:
+// the scheduler only leases a job to a runner that advertises the same pair, and
+// the executor refuses an image whose own guest is something else. The values are
+// the ones Paca writes into an image manifest, with `macos` as the workflow
+// spelling of Paca's `darwin` guest.
+//
+// One spelling per value, like a secret name: `Linux` and `linux` being different
+// machines is a support question nobody wants.
+
+import (
+	"fmt"
+	"strings"
+)
+
+const (
+	PlatformLinux   = "linux"
+	PlatformMacOS   = "macos"
+	PlatformWindows = "windows"
+
+	ArchAMD64 = "amd64"
+	ArchARM64 = "arm64"
+)
+
+// Guest is one platform/architecture pair.
+type Guest struct {
+	Platform string
+	Arch     string
+}
+
+// String is the pair as a workflow, a lease and a log write it: linux/arm64.
+func (g Guest) String() string { return g.Platform + "/" + g.Arch }
+
+// IsZero reports whether the pair names nothing.
+func (g Guest) IsZero() bool { return g.Platform == "" && g.Arch == "" }
+
+// ValidPlatform reports why platform is not one a job may name. The set is the
+// guests Paca can boot today; a value outside it is a typo or a backend that does
+// not exist yet, and both are better refused at the push than left queued.
+func ValidPlatform(platform string) error {
+	switch platform {
+	case PlatformLinux, PlatformMacOS, PlatformWindows:
+		return nil
+	case "":
+		return fmt.Errorf("a platform is required (linux, macos or windows)")
+	case "darwin", "osx":
+		return fmt.Errorf("%q is the image-manifest spelling; write platform: macos", platform)
+	default:
+		return fmt.Errorf("%q is not a platform (linux, macos or windows)", platform)
+	}
+}
+
+// ValidArchitecture reports why arch is not one a job may name.
+func ValidArchitecture(arch string) error {
+	switch arch {
+	case ArchAMD64, ArchARM64:
+		return nil
+	case "":
+		return fmt.Errorf("an architecture is required (amd64 or arm64)")
+	case "aarch64":
+		return fmt.Errorf("%q is not the spelling this schema uses; write architecture: arm64", arch)
+	case "x86_64", "x86-64", "amd":
+		return fmt.Errorf("%q is not the spelling this schema uses; write architecture: amd64", arch)
+	default:
+		return fmt.Errorf("%q is not an architecture (amd64 or arm64)", arch)
+	}
+}
+
+// NormalizePlatform turns the spelling an image manifest uses into the one a
+// workflow uses. Paca writes the guest OS as the Go name, so a macOS image says
+// darwin; everything a reader sees says macos. An unknown value is returned
+// unchanged so a mismatch is reported with the image's own word.
+func NormalizePlatform(platform string) string {
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case "darwin", "osx":
+		return PlatformMacOS
+	case "linux":
+		return PlatformLinux
+	case "windows":
+		return PlatformWindows
+	default:
+		return platform
+	}
+}
+
+// ParseGuest parses a platform/architecture pair, the form a runner advertises on
+// its command line and over the lease wire.
+func ParseGuest(s string) (Guest, error) {
+	platform, arch, ok := strings.Cut(strings.TrimSpace(s), "/")
+	if !ok {
+		return Guest{}, fmt.Errorf("%q is not a platform/architecture pair (try linux/arm64)", s)
+	}
+	if err := ValidPlatform(platform); err != nil {
+		return Guest{}, err
+	}
+	if err := ValidArchitecture(arch); err != nil {
+		return Guest{}, err
+	}
+	return Guest{Platform: platform, Arch: arch}, nil
+}
+
+// ParseGuests parses a list of pairs, keeping order and dropping duplicates.
+func ParseGuests(list []string) ([]Guest, error) {
+	seen := map[Guest]bool{}
+	out := make([]Guest, 0, len(list))
+	for _, raw := range list {
+		g, err := ParseGuest(raw)
+		if err != nil {
+			return nil, err
+		}
+		if seen[g] {
+			continue
+		}
+		seen[g] = true
+		out = append(out, g)
+	}
+	return out, nil
+}
+
+// GuestStrings is the wire form of a guest set.
+func GuestStrings(guests []Guest) []string {
+	out := make([]string, 0, len(guests))
+	for _, g := range guests {
+		out = append(out, g.String())
+	}
+	return out
+}
+
+// PlatformLabel reports whether a runs-on label is really a platform or an
+// architecture. Platform selection moved to `platform:` and `architecture:`, so a
+// workflow that still writes `runs-on: [linux]` is refused with a migration
+// message instead of quietly asking for a machine label that nobody carries.
+func PlatformLabel(label string) bool {
+	switch label {
+	case PlatformLinux, PlatformMacOS, PlatformWindows, "darwin", "osx",
+		ArchAMD64, ArchARM64, "aarch64", "x86_64", "x86-64":
+		return true
+	}
+	return false
+}

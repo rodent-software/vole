@@ -915,7 +915,7 @@ func TestLabelsDecideWhichRunnerMayTakeAJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned := jobRun("2", "demo", "pinned", now)
-	if _, err := s.Enqueue(pinned, []string{"linux", "arm64"}); err != nil {
+	if _, err := s.Enqueue(pinned, []string{"gpu", "fast"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -930,30 +930,30 @@ func TestLabelsDecideWhichRunnerMayTakeAJob(t *testing.T) {
 	if again, err := s.Lease(LeaseRequest{Owner: "plain", Repos: []string{"demo"}, TTL: time.Minute}, now); err != nil {
 		t.Fatal(err)
 	} else if again != nil {
-		t.Fatalf("an unlabelled runner took %q, which asked for linux and arm64", again.Job)
+		t.Fatalf("an unlabelled runner took %q, which asked for gpu and fast", again.Job)
 	}
 
 	// One of the two labels is not enough.
 	if half, err := s.Lease(LeaseRequest{
-		Owner: "half", Repos: []string{"demo"}, Labels: []string{"linux"}, TTL: time.Minute,
+		Owner: "half", Repos: []string{"demo"}, Labels: []string{"gpu"}, TTL: time.Minute,
 	}, now); err != nil {
 		t.Fatal(err)
 	} else if half != nil {
-		t.Fatalf("a runner with only linux took a job that also asks for arm64: %q", half.Job)
+		t.Fatalf("a runner with only gpu took a job that also asks for fast: %q", half.Job)
 	}
 
 	// The wrong label is not enough either, and carrying others does not help.
 	if wrong, err := s.Lease(LeaseRequest{
-		Owner: "wrong", Repos: []string{"demo"}, Labels: []string{"darwin", "x86_64"}, TTL: time.Minute,
+		Owner: "wrong", Repos: []string{"demo"}, Labels: []string{"metal", "ssd"}, TTL: time.Minute,
 	}, now); err != nil {
 		t.Fatal(err)
 	} else if wrong != nil {
-		t.Fatalf("a runner with unrelated labels took a linux/arm64 job: %q", wrong.Job)
+		t.Fatalf("a runner with unrelated labels took a gpu/fast job: %q", wrong.Job)
 	}
 
 	// Both labels, plus one the job never asked for: extra labels are not a mismatch.
 	right, err := s.Lease(LeaseRequest{
-		Owner: "right", Repos: []string{"demo"}, Labels: []string{"linux", "arm64", "ssd"},
+		Owner: "right", Repos: []string{"demo"}, Labels: []string{"gpu", "fast", "ssd"},
 		TTL: time.Minute,
 	}, now)
 	if err != nil || right == nil {
@@ -961,6 +961,72 @@ func TestLabelsDecideWhichRunnerMayTakeAJob(t *testing.T) {
 	}
 	if right.ID != pinned.ID {
 		t.Fatalf("a matching runner took %q, want the job that asked for its labels", right.Job)
+	}
+}
+
+// A job declares its guest platform and architecture, and a runner advertises the
+// pairs it can boot. The pair is a set difference too: a macOS job must not be
+// leased to a Linux runner merely because that runner is idle and the job is old.
+func TestGuestPairDecidesWhichRunnerMayTakeAJob(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+
+	// The macOS job is older, so age alone would hand it out first.
+	mac := jobRun("1", "demo", "mac", now.Add(-time.Minute))
+	mac.Platform, mac.Architecture = "macos", "arm64"
+	if _, err := s.Enqueue(mac, nil); err != nil {
+		t.Fatal(err)
+	}
+	linux := jobRun("2", "demo", "linux", now)
+	linux.Platform, linux.Architecture = "linux", "amd64"
+	if _, err := s.Enqueue(linux, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// A Linux/amd64 runner takes the Linux job and never the older macOS one.
+	got, err := s.Lease(LeaseRequest{
+		Owner: "linux", Repos: []string{"demo"}, Guests: []string{"linux/amd64"}, TTL: time.Minute,
+	}, now)
+	if err != nil || got == nil {
+		t.Fatalf("a linux/amd64 runner found nothing: %v %v", got, err)
+	}
+	if got.ID != linux.ID {
+		t.Fatalf("a linux/amd64 runner took %q, want the linux job", got.Job)
+	}
+	if again, err := s.Lease(LeaseRequest{
+		Owner: "linux", Repos: []string{"demo"}, Guests: []string{"linux/amd64"}, TTL: time.Minute,
+	}, now); err != nil {
+		t.Fatal(err)
+	} else if again != nil {
+		t.Fatalf("a linux/amd64 runner took %q, a macOS job", again.Job)
+	}
+
+	// A macOS/arm64 runner takes the macOS job. A runner advertising the wrong
+	// architecture is not a candidate for either.
+	if wrong, err := s.Lease(LeaseRequest{
+		Owner: "wrong-arch", Repos: []string{"demo"}, Guests: []string{"linux/arm64"}, TTL: time.Minute,
+	}, now); err != nil {
+		t.Fatal(err)
+	} else if wrong != nil {
+		t.Fatalf("a linux/arm64 runner took %q", wrong.Job)
+	}
+	macRunner, err := s.Lease(LeaseRequest{
+		Owner: "mac", Repos: []string{"demo"}, Guests: []string{"macos/arm64"}, TTL: time.Minute,
+	}, now)
+	if err != nil || macRunner == nil {
+		t.Fatalf("a macos/arm64 runner found nothing: %v %v", macRunner, err)
+	}
+	if macRunner.ID != mac.ID {
+		t.Fatalf("a macos/arm64 runner took %q, want the macOS job", macRunner.Job)
+	}
+
+	// A runner that advertises no pair only sees runs queued before the fields
+	// existed; it is not a wildcard for current work.
+	if left, err := s.Lease(LeaseRequest{Owner: "legacy", Repos: []string{"demo"}, TTL: time.Minute}, now); err != nil {
+		t.Fatal(err)
+	} else if left != nil {
+		t.Fatalf("a runner with no guest took %q", left.Job)
 	}
 }
 
@@ -1066,12 +1132,12 @@ func TestLabelsArePinnedAtEnqueue(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
 	r := jobRun("1", "demo", "pinned", now)
-	if _, err := s.Enqueue(r, []string{"linux"}); err != nil {
+	if _, err := s.Enqueue(r, []string{"gpu"}); err != nil {
 		t.Fatal(err)
 	}
 	// The same push ingested twice (a spool read after a crash) must not duplicate or
 	// drop the labels.
-	if created, err := s.Enqueue(r, []string{"linux"}); err != nil || created {
+	if created, err := s.Enqueue(r, []string{"gpu"}); err != nil || created {
 		t.Fatalf("a duplicate enqueue: created=%v err=%v", created, err)
 	}
 	var n int
@@ -1083,11 +1149,11 @@ func TestLabelsArePinnedAtEnqueue(t *testing.T) {
 	}
 	// And the pin is what the lease consults, not anything re-read later.
 	if got, err := s.Lease(LeaseRequest{
-		Owner: "other", Repos: []string{"demo"}, Labels: []string{"darwin"}, TTL: time.Minute,
+		Owner: "other", Repos: []string{"demo"}, Labels: []string{"metal"}, TTL: time.Minute,
 	}, now); err != nil {
 		t.Fatal(err)
 	} else if got != nil {
-		t.Fatalf("a darwin runner took a job pinned to linux: %q", got.Job)
+		t.Fatalf("a metal runner took a job pinned to gpu: %q", got.Job)
 	}
 }
 
@@ -1314,10 +1380,10 @@ func TestRequeueRestartsAFinishedRunWithoutANewRow(t *testing.T) {
 	s := newStore(t)
 	now := time.Now().UTC()
 	r := run("1", "demo", now.Add(-time.Hour))
-	if _, err := s.Enqueue(r, []string{"linux"}); err != nil {
+	if _, err := s.Enqueue(r, []string{"gpu"}); err != nil {
 		t.Fatal(err)
 	}
-	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, Labels: []string{"linux"}, TTL: time.Minute}, now.Add(-30*time.Minute))
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, Labels: []string{"gpu"}, TTL: time.Minute}, now.Add(-30*time.Minute))
 	if err != nil || leased == nil {
 		t.Fatalf("lease = %+v, %v", leased, err)
 	}
@@ -1343,7 +1409,7 @@ func TestRequeueRestartsAFinishedRunWithoutANewRow(t *testing.T) {
 		t.Fatal("a queued run was requeued")
 	}
 	labels, err := s.Labels("1")
-	if err != nil || strings.Join(labels, ",") != "linux" {
+	if err != nil || strings.Join(labels, ",") != "gpu" {
 		t.Fatalf("labels after requeue = %v, %v", labels, err)
 	}
 }

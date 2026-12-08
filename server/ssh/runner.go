@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/core/lfs"
@@ -98,6 +99,11 @@ type runnerRequest struct {
 	// a permission: a runner that claims a label it does not have only hurts itself,
 	// which is why this is a client claim where --repos is server-enforced.
 	Labels []string `json:"labels,omitempty"`
+	// Guests are the platform/architecture pairs this runner can execute, as
+	// `linux/arm64` strings. A job is only leased to a runner advertising the pair
+	// it declared with platform: and architecture:. Like a label, this is a client
+	// claim; the executor still checks the image's own guest before it starts.
+	Guests []string `json:"guests,omitempty"`
 	// Network is the network this machine can give, derived from --network.
 	// A job that declares `network: bridge` is only leased to a runner that says it can
 	// provide one, so the job waits for a capable machine instead of running without
@@ -208,6 +214,11 @@ type runnerJob struct {
 	ImageFile       string `json:"image_file,omitempty"`
 	ImageDefinition string `json:"image_definition,omitempty"`
 	ImageSHA        string `json:"image_sha,omitempty"`
+	// Platform and Architecture are the guest the run asked for, pinned when it was
+	// queued. The runner refuses the lease if its executor cannot boot the pair, and
+	// the paca executor checks the image against it before a VM starts.
+	Platform     string `json:"platform"`
+	Architecture string `json:"architecture"`
 	// Env is the job's declared environment, pinned when the run was queued.
 	Env map[string]string `json:"env,omitempty"`
 	// Services are the containers the job asked to run beside it, pinned when the
@@ -281,7 +292,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 		_ = enc.Encode(runnerReply{Op: "error", Error: err.Error()})
 		return
 	}
-	if err := cfg.Runs.TouchSession(sessionID, user, nil, time.Now().UTC()); err != nil {
+	if err := cfg.Runs.TouchSession(sessionID, user, nil, nil, time.Now().UTC()); err != nil {
 		cfg.Log.Warn("runner: cannot record the session", "user", user, "err", err)
 	}
 	defer cfg.Runs.DropSession(sessionID)
@@ -306,6 +317,13 @@ func (s *Server) serveRunner(ch Session, user string) {
 		switch req.Op {
 		case "lease":
 			now := time.Now().UTC()
+			// A malformed guest pair would simply match nothing and leave the runner
+			// looking healthy while every job stayed queued, so it is refused here.
+			guests, err := ci.ParseGuests(req.Guests)
+			if err != nil {
+				_ = enc.Encode(runnerReply{Op: "lease", Error: fmt.Sprintf("guests: %v", err)})
+				continue
+			}
 			// A runner may only run jobs for repositories where its account holds the
 			// runner role: running a job executes that repository's code, which is a
 			// bigger power than writing to it.
@@ -326,8 +344,9 @@ func (s *Server) serveRunner(ch Session, user string) {
 			// loses exactly that race.
 			wake := cfg.Runs.Work()
 			lease := runs.LeaseRequest{
-				Owner: owner, Repos: want, Labels: req.Labels, Network: req.Network,
-				TTL: cfg.Lease, MaxPerRepo: cfg.MaxJobsPerRepo,
+				Owner: owner, Repos: want, Labels: req.Labels, Guests: ci.GuestStrings(guests),
+				Network: req.Network,
+				TTL:     cfg.Lease, MaxPerRepo: cfg.MaxJobsPerRepo,
 			}
 			run, err := cfg.Runs.Lease(lease, now)
 			if err != nil {
@@ -357,7 +376,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 				// say "waiting for work" instead of showing a runner that vanished. The
 				// labels ride along, because a runner waiting for the wrong kind of work
 				// is exactly what this row is for.
-				_ = cfg.Runs.TouchSession(sessionID, user, req.Labels, time.Now().UTC())
+				_ = cfg.Runs.TouchSession(sessionID, user, req.Labels, req.Guests, time.Now().UTC())
 				_ = enc.Encode(runnerReply{Op: "lease", OK: true})
 				continue
 			}
@@ -371,11 +390,13 @@ func (s *Server) serveRunner(ch Session, user string) {
 				StepsSHA: run.StepsSHA, Job: run.Job, Artifacts: run.Artifacts,
 				Trigger: run.Trigger, TriggerAction: run.TriggerAction, EventPayload: run.EventPayload,
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
-				ImageSHA: run.ImageSHA,
-				Network:  run.Network,
-				Timeout:  run.Timeout,
-				Env:      run.Env,
-				Secrets:  secrets, Missing: missing,
+				ImageSHA:     run.ImageSHA,
+				Platform:     run.Platform,
+				Architecture: run.Architecture,
+				Network:      run.Network,
+				Timeout:      run.Timeout,
+				Env:          run.Env,
+				Secrets:      secrets, Missing: missing,
 				Tag: run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,
 			}
 			if run.PagesPath != "" {
@@ -500,7 +521,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 			// rides the same reply rather than a new message: the runner already asks this
 			// question every few seconds, and a runner that does not know the field keeps
 			// working exactly as before.
-			_ = cfg.Runs.TouchSession(sessionID, user, nil, time.Now().UTC())
+			_ = cfg.Runs.TouchSession(sessionID, user, nil, nil, time.Now().UTC())
 			held, cancelBy, err := cfg.Runs.Heartbeat(req.Run, owner, cfg.Lease, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "heartbeat", Error: err.Error()})

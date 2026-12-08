@@ -536,7 +536,7 @@ See [Sites](sites.md).
 ### runner
 
 ```sh
-vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
+vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--guest <platform>/<arch>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
 ```
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH
@@ -584,7 +584,8 @@ the job.
 | `-r, --remote <url>` | — | the instance to lease jobs from, as ssh://git@host:port |
 | `--dir <path>` | — | where checkouts and the cache live (default: the user cache directory, under vole-runner) |
 | `--repos <name>` | — | only take jobs for this repository; repeatable, and it cannot grant access |
-| `--label <name>` | — | a label this machine carries, such as linux or arm64; repeatable |
+| `--label <name>` | — | a machine or pool label this runner carries, such as gpu; repeatable |
+| `--guest <platform>/<arch>` | — | a guest this runner can boot, such as linux/arm64; repeatable, and the default comes from the executor |
 | `--once` | — | run one job, then exit |
 | `--jobs <n>` | — | how many jobs to run at once (default 1) |
 | `--executor <name>` | — | accepted for compatibility; the only backend is paca |
@@ -650,14 +651,16 @@ See [Workflows](workflows.md), [Runners](runner.md).
 ```sh
 vole workflow check [--dir <path>]
 vole workflow list [--dir <path>]
-vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]
+vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--platform <name>] [--architecture <arch>] [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]
 vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
 ```
 
 A local run executes the steps in the Paca VM the workflow names, bound to this
 working tree, and stops at the first failure. That makes it the run CI performs,
 not a rehearsal on whatever this machine has installed. It ignores trigger
-filters and runs-on, publishes no artifacts, and deploys no site.
+filters and runs-on, publishes no artifacts, and deploys no site. A job whose
+platform and architecture this machine does not offer is refused before any
+image is pulled; --platform and --architecture name the pair deliberately.
 
 Each job gets a cache at /cache, kept under the user cache directory and reused
 by later runs of the same repository and image. As on a runner, nothing is
@@ -682,6 +685,8 @@ mounts it and empties it after every job.
 | `--input <k=v>` | dispatch | a declared input; repeatable |
 | `-j, --job <id>` | run | only jobs with this id; repeatable |
 | `--executor <name>` | run | accepted for compatibility; the only backend is paca |
+| `--platform <name>` | run | the guest platform this local run offers: linux, macos or windows |
+| `--architecture <arch>` | run | the guest architecture this local run offers: amd64 or arm64 |
 | `--network <mode>` | run | none, or bridge (the default for a local run) |
 | `--memory <size>` | run | memory limit per VM (for example 4G) |
 | `--cpus <n>` | run | CPU count per VM |

@@ -37,6 +37,9 @@ type boxConfig struct {
 type runnerBox struct {
 	exec execute.Executor
 	caps execute.Capabilities
+	// guests is the platform/architecture set this runner advertises: the executor's
+	// own answer unless --guest overrode it.
+	guests []ci.Guest
 	// cfg is the runner's own offering: the default network and the VM limits.
 	cfg boxConfig
 	// id is one stable id per cache directory, derived from the cache and the
@@ -63,8 +66,23 @@ func newRunnerBox(opts Options, cache string) (runnerBox, error) {
 	if err != nil {
 		return runnerBox{}, err
 	}
+	caps := exec.Capabilities()
+	guests, err := ci.ParseGuests(caps.Guests)
+	if err != nil {
+		return runnerBox{}, fmt.Errorf("the executor advertises an invalid guest: %w", err)
+	}
+	// An operator override replaces what the executor woke up able to do. It is a
+	// deliberate restriction, or an expansion the operator knows this machine can
+	// honour; the image's own guest is still checked before a VM starts, so a wrong
+	// expansion fails the job rather than silently running the wrong guest.
+	if len(opts.Guests) > 0 {
+		guests, err = ci.ParseGuests(opts.Guests)
+		if err != nil {
+			return runnerBox{}, fmt.Errorf("--guest %w", err)
+		}
+	}
 	return runnerBox{
-		exec: exec, caps: exec.Capabilities(),
+		exec: exec, caps: caps, guests: guests,
 		cfg: boxConfig{
 			Network: strings.TrimSpace(opts.Network),
 			Memory:  strings.TrimSpace(opts.Memory),
@@ -99,6 +117,35 @@ func (b runnerBox) networkFor(job *runnerJob) (string, error) {
 			"with %s", job.ID, b.caps.Backend)
 	}
 	return job.Network, nil
+}
+
+// guestFor is the platform contract for one job. The scheduler should only hand
+// this runner a pair it advertises, but the runner is the party that acts on the
+// lease: a pair it cannot boot is refused with a sentence at the start of the
+// attempt rather than a VM that fails to boot halfway through. A job with no pair
+// predates the field and is left to the image and the executor.
+func (b runnerBox) guestFor(job *runnerJob) (ci.Guest, error) {
+	if job.Platform == "" && job.Architecture == "" {
+		return ci.Guest{}, nil
+	}
+	if err := ci.ValidPlatform(job.Platform); err != nil {
+		return ci.Guest{}, fmt.Errorf("job %s: platform: %w", job.ID, err)
+	}
+	if err := ci.ValidArchitecture(job.Architecture); err != nil {
+		return ci.Guest{}, fmt.Errorf("job %s: architecture: %w", job.ID, err)
+	}
+	want := ci.Guest{Platform: job.Platform, Arch: job.Architecture}
+	for _, guest := range b.guests {
+		if guest == want {
+			return want, nil
+		}
+	}
+	offered := ci.GuestStrings(b.guests)
+	if len(offered) == 0 {
+		offered = []string{"none"}
+	}
+	return ci.Guest{}, fmt.Errorf("job %s asks for %s, but this runner offers %s",
+		job.ID, want, strings.Join(offered, ", "))
 }
 
 // labels say which run something belongs to. The executor adds its own machine and

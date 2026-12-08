@@ -144,9 +144,10 @@ only an alias, and a rebuild publishes a new digest. Workflows that need a
 reproducible build pin the digest.
 
 An architecture is part of the tag because a Linux guest runs the host
-architecture. Use the tag that matches the runner. Platform and architecture
-selection for `runs-on` is separate work; until it lands, a workflow that must
-run on both architectures names the reference for the runner it targets.
+architecture. Use the tag that matches the runner, and declare the pair in the
+workflow with `platform:` and `architecture:`; the scheduler will not lease a
+`linux/amd64` job to an arm64 runner, and the image's own guest is checked before
+the VM starts.
 
 macOS base images are not hosted here. A macOS guest is built from an Apple
 installer or a local disk image, and its Xcode and licensing state belong to the

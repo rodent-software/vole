@@ -311,7 +311,7 @@ instance:
 
 ```sh
 sudo tee /etc/vole/runner.env >/dev/null <<'EOF'
-VOLE_RUNNER_ARGS=--remote ssh://git@forge.example.com:2222 --network bridge --memory 4G --cpus 2 --disk-reserve 2G --dir /var/lib/vole-runner --known-hosts /etc/vole/runner_known_hosts --label linux
+VOLE_RUNNER_ARGS=--remote ssh://git@forge.example.com:2222 --network bridge --memory 4G --cpus 2 --disk-reserve 2G --dir /var/lib/vole-runner --known-hosts /etc/vole/runner_known_hosts
 PACA_REMOTE=ssh://git@forge.example.com:2222/paca.git
 EOF
 sudo systemctl daemon-reload
@@ -319,7 +319,10 @@ sudo systemctl enable --now vole-runner
 ```
 
 Add `--jobs <n>` for concurrent jobs and size the machine for that many VMs. The
-file is split at spaces, so keep all arguments on one line. `PACA_REMOTE` names
+file is split at spaces, so keep all arguments on one line. A runner derives the
+guest platform/architecture pairs it advertises from the host and Paca; use
+`--guest linux/amd64` to restrict them, and `--label gpu` for a machine label a
+workflow asks for with `runs-on`. `PACA_REMOTE` names
 the base-image store; a runner that leaves it unset can run a local image but
 cannot pull a `paca://` reference. Drop the port there too on a front-door
 instance.

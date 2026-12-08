@@ -203,6 +203,11 @@ type Run struct {
 	ImageFile       string
 	ImageDefinition string
 	ImageSHA        string
+	// Platform and Architecture are the guest the job asked for, pinned when the run
+	// was queued. The lease only hands the run to a runner advertising the pair, and
+	// the executor checks the image's own guest against it before the VM starts.
+	Platform     string
+	Architecture string
 	// Runtime is the executor backend the newest attempt ran in, mirrored from its
 	// record. Empty for records written before the environment was recorded.
 	Runtime string
@@ -215,7 +220,7 @@ type Run struct {
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
-	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, services, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, runtime, network, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
+	artifacts, release_artifacts, pages_path, tag, tag_annotated, secrets, services, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, platform, architecture, runtime, network, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
 // JobTitle is the job as a reader should see it: the declared display name, or the
@@ -447,6 +452,8 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runs ADD COLUMN image_file TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN image_definition TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN image_sha TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN platform TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN architecture TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN timeout TEXT NOT NULL DEFAULT ''`,
@@ -467,6 +474,7 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runs ADD COLUMN occurrence TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN subject TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE runner_sessions ADD COLUMN guests TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
@@ -575,6 +583,8 @@ CREATE TABLE IF NOT EXISTS runs (
   image_file       TEXT NOT NULL DEFAULT '',
   image_definition TEXT NOT NULL DEFAULT '',
   image_sha        TEXT NOT NULL DEFAULT '',
+  platform         TEXT NOT NULL DEFAULT '',
+  architecture     TEXT NOT NULL DEFAULT '',
   runtime          TEXT NOT NULL DEFAULT '',
   network          TEXT NOT NULL DEFAULT '',
   timeout          TEXT NOT NULL DEFAULT '',
@@ -743,6 +753,7 @@ CREATE TABLE IF NOT EXISTS runner_sessions (
   repo      TEXT NOT NULL DEFAULT '',
   run_id    TEXT NOT NULL DEFAULT '',
   labels    TEXT NOT NULL DEFAULT '[]',
+  guests    TEXT NOT NULL DEFAULT '[]',
   connected INTEGER NOT NULL,
   last_seen INTEGER NOT NULL
 );
@@ -887,14 +898,14 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 			(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha,
 			 workflow_name, workflow_description, job, job_name, job_description,
 			 trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
-			 image, image_file, image_definition, image_sha,
+			 image, image_file, image_definition, image_sha, platform, architecture,
 			 artifacts, release_artifacts, pages_path, secrets, services, env, network, timeout, bot, status, created)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 			r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 			r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
 			string(steps), r.StepsSHA,
-			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA,
+			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA, r.Platform, r.Architecture,
 			string(arts), string(rel), r.PagesPath, string(secrets), string(services), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix())
 		if err != nil {
 			return err
@@ -1116,29 +1127,44 @@ type Session struct {
 	// Labels are what this runner says it is (--label), so the page can answer the
 	// question targeting creates: a job waiting for a machine nobody connected has.
 	Labels []string
+	// Guests are the platform/architecture pairs this runner advertises (--guest or
+	// the executor's own set), so the same page can say that no connected runner
+	// offers the pair a queued job asks for.
+	Guests []string
 }
 
 // TouchSession records that a runner is connected and alive. One row per channel, so
 // a pool of three runners on one account shows as three rows rather than one.
 //
-// labels is the set the runner reports; nil leaves whatever the row already says, so
-// the paths that have no opinion (a heartbeat, the row created at connect) do not
-// erase what a lease request recorded. An empty but non-nil list clears them, which is
-// a runner that reported itself as unlabelled.
-func (s *Store) TouchSession(session, name string, labels []string, now time.Time) error {
-	var encoded any // nil means "leave it alone"
-	if labels != nil {
-		b, err := json.Marshal(labels)
-		if err != nil {
-			return err
+// labels and guests are the sets the runner reports; nil leaves whatever the row
+// already says, so the paths that have no opinion (a heartbeat, the row created at
+// connect) do not erase what a lease request recorded. An empty but non-nil list
+// clears them, which is a runner that reported itself as carrying nothing.
+func (s *Store) TouchSession(session, name string, labels, guests []string, now time.Time) error {
+	encode := func(list []string) (any, error) {
+		if list == nil {
+			return nil, nil
 		}
-		encoded = string(b)
+		b, err := json.Marshal(list)
+		if err != nil {
+			return nil, err
+		}
+		return string(b), nil
 	}
-	_, err := s.db.Exec(`INSERT INTO runner_sessions(session, account, labels, connected, last_seen)
-		VALUES (?,?,COALESCE(?, '[]'),?,?)
+	encodedLabels, err := encode(labels)
+	if err != nil {
+		return err
+	}
+	encodedGuests, err := encode(guests)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO runner_sessions(session, account, labels, guests, connected, last_seen)
+		VALUES (?,?,COALESCE(?, '[]'),COALESCE(?, '[]'),?,?)
 		ON CONFLICT(session) DO UPDATE SET account = excluded.account, last_seen = excluded.last_seen,
-		  labels = COALESCE(?, runner_sessions.labels)`,
-		session, name, encoded, now.Unix(), now.Unix(), encoded)
+		  labels = COALESCE(?, runner_sessions.labels),
+		  guests = COALESCE(?, runner_sessions.guests)`,
+		session, name, encodedLabels, encodedGuests, now.Unix(), now.Unix(), encodedLabels, encodedGuests)
 	return err
 }
 
@@ -1167,7 +1193,7 @@ func (s *Store) DropSession(session string) error {
 // Sessions lists the runners last heard from since the given time, busiest first —
 // somebody looking for "what is my CI doing" wants the working runners at the top.
 func (s *Store) Sessions(since time.Time) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT session, account, repo, run_id, labels, connected, last_seen
+	rows, err := s.db.Query(`SELECT session, account, repo, run_id, labels, guests, connected, last_seen
 		FROM runner_sessions WHERE last_seen >= ?
 		ORDER BY (run_id = '') , last_seen DESC`, since.Unix())
 	if err != nil {
@@ -1177,14 +1203,19 @@ func (s *Store) Sessions(since time.Time) ([]Session, error) {
 	var out []Session
 	for rows.Next() {
 		var ses Session
-		var labels string
+		var labels, guests string
 		var connected, seen int64
-		if err := rows.Scan(&ses.ID, &ses.Name, &ses.Repo, &ses.RunID, &labels, &connected, &seen); err != nil {
+		if err := rows.Scan(&ses.ID, &ses.Name, &ses.Repo, &ses.RunID, &labels, &guests, &connected, &seen); err != nil {
 			return nil, err
 		}
 		if labels != "" {
 			if err := json.Unmarshal([]byte(labels), &ses.Labels); err != nil {
 				return nil, fmt.Errorf("runs: session %s: bad label list: %w", ses.ID, err)
+			}
+		}
+		if guests != "" {
+			if err := json.Unmarshal([]byte(guests), &ses.Guests); err != nil {
+				return nil, fmt.Errorf("runs: session %s: bad guest list: %w", ses.ID, err)
 			}
 		}
 		ses.Connected = unix(connected)
@@ -1393,6 +1424,11 @@ type LeaseRequest struct {
 	// machine a job needs never sees it — the job waits for the right one instead.
 	// Empty means an unlabelled runner, which only matches jobs that ask for nothing.
 	Labels []string
+	// Guests are the platform/architecture pairs this runner can execute, as
+	// `linux/amd64` strings. A job is only leased to a runner advertising the pair it
+	// declared with `platform:` and `architecture:`. Empty matches only runs queued
+	// before those fields existed, which have no pair.
+	Guests []string
 	// Network is the network this runner can give: NetworkBridge when it was started
 	// able to provide one, otherwise NetworkNone. It is a capability rather than a
 	// setting, because the job is what decides: a bridge job is only leased to a
@@ -1438,6 +1474,25 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 			labelCond = `AND NOT EXISTS (SELECT 1 FROM run_labels l WHERE l.run_id = r.id
 			              AND l.label NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(req.Labels)), ",") + `))`
 		}
+		// The guest condition is the platform contract: a job asked for one pair, and a
+		// runner that does not advertise it is not a candidate however idle it is. A run
+		// with no pair predates the field and stays leasable by any runner.
+		guestCond := `AND r.platform = ''`
+		guestArgs := make([]any, 0, len(req.Guests)*2)
+		if len(req.Guests) > 0 {
+			pairs := make([]string, 0, len(req.Guests))
+			for _, raw := range req.Guests {
+				platform, arch, ok := strings.Cut(strings.TrimSpace(raw), "/")
+				if !ok || platform == "" || arch == "" {
+					continue
+				}
+				pairs = append(pairs, "(?,?)")
+				guestArgs = append(guestArgs, platform, arch)
+			}
+			if len(pairs) > 0 {
+				guestCond = `AND (r.platform = '' OR (r.platform, r.architecture) IN (` + strings.Join(pairs, ",") + `))`
+			}
+		}
 		// The network condition is a capability check, not a preference: a job that asked
 		// for the bridge cannot run in a container with no network, so it waits for a
 		// runner that has one instead of failing on a machine that never could. A run
@@ -1449,9 +1504,10 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		      WHERE r.status = ? AND r.repo IN (` + placeholders + `)
 		        AND (? = 0 OR COALESCE(busy.n, 0) < ?)
 		        ` + labelCond + `
+		        ` + guestCond + `
 		        AND (r.network <> 'bridge' OR ? = 'bridge')
 		      ORDER BY COALESCE(busy.n, 0), r.created, r.id LIMIT 1`
-		sel := make([]any, 0, len(req.Repos)+len(req.Labels)+5)
+		sel := make([]any, 0, len(req.Repos)+len(req.Labels)+len(guestArgs)+5)
 		sel = append(sel, StatusRunning, StatusQueued)
 		for _, repo := range req.Repos {
 			sel = append(sel, repo)
@@ -1460,6 +1516,7 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		for _, label := range req.Labels {
 			sel = append(sel, label)
 		}
+		sel = append(sel, guestArgs...)
 		sel = append(sel, req.Network)
 		if err := s.db.QueryRow(q, sel...).Scan(&id); err != nil {
 			if err == sql.ErrNoRows {
@@ -2446,7 +2503,8 @@ func scanRun(row scannable) (*Run, error) {
 		&steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath, &r.Tag, &tagAnnotated,
 		&secrets, &services, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
-		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env,
+		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Platform, &r.Architecture,
+		&r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env,
 		&cancelRequested, &r.CancelActor, &r.Failure, &r.FailureMessage, &r.HasLog); err != nil {
 		return nil, err
 	}

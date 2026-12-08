@@ -21,6 +21,8 @@ var workflowGroup = &group{
 		{long: "input", arg: "<k=v>", desc: "a declared input; repeatable"},
 		{long: "job", short: "j", arg: "<id>", desc: "only jobs with this id; repeatable"},
 		{long: "executor", arg: "<name>", desc: "accepted for compatibility; the only backend is paca"},
+		{long: "platform", arg: "<name>", desc: "the guest platform this local run offers: linux, macos or windows"},
+		{long: "architecture", arg: "<arch>", desc: "the guest architecture this local run offers: amd64 or arm64"},
 		{long: "network", arg: "<mode>", desc: "none, or bridge (the default for a local run)"},
 		{long: "memory", arg: "<size>", desc: "memory limit per VM (for example 4G)"},
 		{long: "cpus", arg: "<n>", desc: "CPU count per VM"},
@@ -33,14 +35,16 @@ var workflowGroup = &group{
 	Subs: []subcommand{
 		{Name: "check", Synopsis: "workflow check [--dir <path>]", Flags: []string{"config", "dir"}, Notes: []string{"The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents."}},
 		{Name: "list", Synopsis: "workflow list [--dir <path>]", Flags: []string{"config", "dir"}, Notes: []string{"Shows what each workflow in the tree runs on."}},
-		{Name: "run", Synopsis: "workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]", Flags: []string{"config", "dir", "job", "executor", "network", "memory", "cpus", "container-network", "container-memory", "container-cpus", "cache-size", "no-cache"}, Notes: []string{"Runs workflows locally, without a server: the steps run in the job's environment against this checkout, and it stops at the first failure."}},
+		{Name: "run", Synopsis: "workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--platform <name>] [--architecture <arch>] [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]", Flags: []string{"config", "dir", "job", "executor", "platform", "architecture", "network", "memory", "cpus", "container-network", "container-memory", "container-cpus", "cache-size", "no-cache"}, Notes: []string{"Runs workflows locally, without a server: the steps run in the job's environment against this checkout, and it stops at the first failure."}},
 		{Name: "dispatch", Synopsis: "workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...", Flags: []string{"config", "dir", "remote", "workflow", "ref", "input"}, Notes: []string{"Queues a manual run on the instance; the workflow must declare `on.workflow-dispatch`. Only a maintainer or instance admin may dispatch."}},
 	},
 	Notes: []string{
 		"A local run executes the steps in the Paca VM the workflow names, bound to this\n" +
 			"working tree, and stops at the first failure. That makes it the run CI performs,\n" +
 			"not a rehearsal on whatever this machine has installed. It ignores trigger\n" +
-			"filters and runs-on, publishes no artifacts, and deploys no site.",
+			"filters and runs-on, publishes no artifacts, and deploys no site. A job whose\n" +
+			"platform and architecture this machine does not offer is refused before any\n" +
+			"image is pulled; --platform and --architecture name the pair deliberately.",
 		"Each job gets a cache at /cache, kept under the user cache directory and reused\n" +
 			"by later runs of the same repository and image. As on a runner, nothing is\n" +
 			"cached until the image's env: (or the step) points a tool at /cache; --no-cache\n" +

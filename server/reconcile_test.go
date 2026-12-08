@@ -118,6 +118,8 @@ const testWorkflow = `version: 1
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     steps:
       - name: test
         run: printf 'ok\n'
@@ -243,7 +245,7 @@ func TestANewerTipStopsTheRunningBuildOfTheOlderOne(t *testing.T) {
 	first := h.commit(t, "refs/heads/main", testWorkflow)
 	h.s.reconcileRefs()
 	leased, err := h.runs.Lease(runs.LeaseRequest{
-		Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute,
+		Owner: "runner", Repos: []string{"demo"}, Guests: []string{"linux/amd64"}, TTL: time.Minute,
 	}, time.Now().UTC())
 	if err != nil || leased == nil || leased.SHA != first {
 		t.Fatalf("lease = %+v, %v; want the first tip", leased, err)
@@ -414,6 +416,8 @@ const pagesWorkflow = `version: 1
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
     pages:
       path: public
     steps:
