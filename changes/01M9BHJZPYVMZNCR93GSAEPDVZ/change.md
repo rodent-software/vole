@@ -3,7 +3,7 @@ title: "Use the base images published from the Paca repository"
 state: open
 author: keenan
 base: main
-head: 9621402318c3818415e3515b3193121521de9034
+head: a459872956916aabfd66e868e0323b491f9083bc
 head_ref: base-images-in-paca
 created: 2026-12-08T19:20:18Z
 ---
