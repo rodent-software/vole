@@ -193,7 +193,6 @@ func PreReceive(cfg Config) int {
 	// until that job ends. The role is still the account's and the per-path rules below
 	// are the same ones a key gets; what the credential adds is the binding: this
 	// repository, and no other.
-	var runCredential *runs.RunCredential
 	if keyID := strings.TrimSpace(cfg.KeyID); keyID != "" {
 		found, err := lookupRunCredential(cfg, keyID)
 		if err != nil {
@@ -209,13 +208,8 @@ func PreReceive(cfg Config) int {
 				reject(cfg.Out, "this job's credential is for %s, not %s", found.Repo, m.Name)
 				return 1
 			}
-			runCredential = found
 		}
 	}
-	// A job may publish the artifacts branch when its account is trusted to run this
-	// repository's code. The credential scopes the write to this run and this
-	// repository, which is what an ordinary runner key does not do.
-	artifactsWriter := runCredential != nil && role.AtLeast(access.Runner)
 
 	changes, err := readChanges(cfg.In)
 	if err != nil {
@@ -283,18 +277,19 @@ func PreReceive(cfg Config) int {
 		// access. The check is here rather than at the role gate because the gate
 		// only knows that the account may push something.
 		site := pageRef(cfg.PagesRef)
-		// The artifacts branch is a store, not source history. A maintainer may write
-		// it, and so may a job using the credential this run minted; a runner's own key
-		// may not, because that key is not scoped to one job or one branch.
-		if images.IsRef(c.ref) && !role.AtLeast(access.Maintain) && !artifactsWriter {
+		// The artifacts branch is a store, not source history. The runner role is the
+		// identity that publishes images: it already uploads the blobs and runs this
+		// repository's code, so it may also move the branch that names them. No job
+		// credential and no change request is needed. A contributor or reader may not.
+		if images.IsRef(c.ref) && !role.AtLeast(access.Runner) {
 			problems = append(problems, fmt.Sprintf(
-				"%s: only a build job's credential or a maintainer may push the Paca artifacts branch; %s is %s",
+				"%s: publishing the Paca artifacts branch needs the runner role or maintain access; %s is %s",
 				c.ref, actor, role))
 			continue
 		}
 		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actor, c.ref) &&
 			c.ref != metadata.Ref && !(role.AtLeast(access.Runner) && c.ref == site) &&
-			!(images.IsRef(c.ref) && artifactsWriter) {
+			!images.IsRef(c.ref) {
 			if role.AtLeast(access.Runner) {
 				problems = append(problems, fmt.Sprintf(
 					"%s: the runner role may push its contrib branches, the issues branch, and %s (role: %s)",

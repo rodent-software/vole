@@ -710,46 +710,50 @@ func TestPostReceiveSyncsWithoutAnIndex(t *testing.T) {
 
 // The artifacts branch is a store, not source history: a maintainer may write it,
 // and so may the credential a build job runs with, but a runner's own key may not.
-func TestArtifactsBranchNeedsAMaintainerOrAJobCredential(t *testing.T) {
+// The runner role publishes the artifacts branch with its own key, with no job
+// credential and no change request: the same account already uploads the blobs
+// and runs the code that builds the image.
+func TestArtifactsBranchIsARunnerWrite(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "hello\n")
 	f.setACL(func(a *access.ACL) { a.Entries["runner"] = "runner" })
 
-	if code, out := f.run("runner", images.Ref, 0); code == 0 {
-		t.Fatalf("a runner's own key pushed the artifacts branch: %s", out)
-	} else if !strings.Contains(out, "only a build job's credential or a maintainer") {
-		t.Fatalf("unclear refusal: %s", out)
-	}
-	if code, out := f.run("contributor", images.Ref, 0); code == 0 {
-		t.Fatalf("a contributor pushed the artifacts branch: %s", out)
+	if code, out := f.run("runner", images.Ref, 0); code != 0 {
+		t.Fatalf("the runner role could not publish the artifacts branch: %s", out)
 	}
 	if code, out := f.run("writer", images.Ref, 0); code != 0 {
-		t.Fatalf("a maintainer could not push the artifacts branch: %s", out)
+		t.Fatalf("a maintainer could not publish the artifacts branch: %s", out)
+	}
+	for _, actor := range []string{"contributor", "reader"} {
+		if code, out := f.run(actor, images.Ref, 0); code == 0 {
+			t.Fatalf("%s published the artifacts branch: %s", actor, out)
+		}
+	}
+	if code, out := f.run("contributor", images.Ref, 0); code == 0 {
+		t.Fatalf("a contributor published the artifacts branch: %s", out)
+	} else if !strings.Contains(out, "needs the runner role or maintain access") {
+		t.Fatalf("unclear refusal: %s", out)
 	}
 
-	// A job credential is the scoped write: it belongs to one run, one repository,
-	// and expires with the job.
-	store, err := runs.Open(f.instanceDB)
+	// Publishing images does not make the runner a shared-branch writer.
+	if code, out := f.run("runner", "refs/heads/main", 0); code == 0 {
+		t.Fatalf("the runner role pushed a source branch: %s", out)
+	}
+
+	// A rewrite of the store is still an admin act: the branch is content-addressed,
+	// and a rewind can orphan a digest a workflow still names.
+	g := f.m.Git()
+	tip, err := git.CommitFiles(g, images.Ref, func(files map[string][]byte) error {
+		files["index.json"] = []byte("{\"schemaVersion\":1}\n")
+		return nil
+	}, "paca: init", "runner")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
-	if err := store.SetRunCredential(runs.RunCredential{
-		Fingerprint: "SHA256:job",
-		Account:     "runner",
-		Repo:        "demo",
-		RunID:       "run-1",
-		Expires:     time.Now().Add(time.Hour),
-	}, time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
-	cfg := Config{Actor: "runner", KeyID: "SHA256:job", RunsDB: f.instanceDB}
-	if code, out := f.runUpdate(cfg, git.ZeroSHA, f.head, images.Ref); code != 0 {
-		t.Fatalf("a job credential could not push the artifacts branch: %s", out)
-	}
-	// The same credential still may not move a source branch.
-	if code, out := f.runUpdate(cfg, git.ZeroSHA, f.head, "refs/heads/main"); code == 0 {
-		t.Fatalf("the job credential wrote main: %s", out)
+	if code, out := f.runUpdate(Config{Actor: "runner"}, tip, f.head, images.Ref); code == 0 {
+		t.Fatalf("the runner role rewrote the artifacts branch: %s", out)
+	} else if !strings.Contains(out, "rewriting history requires admin access") {
+		t.Fatalf("unclear refusal: %s", out)
 	}
 }
 

@@ -66,20 +66,21 @@ cannot fetch an image either.
 
 Pushing the branch is narrower than reading it:
 
-- a **maintainer or admin** may push it with their own key, like any shared
-  branch;
-- a **workflow job** may push it when it runs with a run credential — a job that
-  names `acts-as: <bot>` whose account has the `runner` role (or above) on the
-  repository. The credential is minted for one run, one repository, and until
-  the job ends, which is the scope a shared branch write needs;
-- a **runner's own SSH key**, a **contributor**, and a **reader** may not. A
-  runner key is not scoped to a branch or a job, so allowing it would be a
-  repository-wide image write.
+- the **runner role** may publish to it with its own SSH key. That is the
+  identity that already uploads the blobs and runs the repository's code, so it
+  is also the one that may move the branch naming them. No `acts-as`, no change
+  request, and no special credential is needed;
+- a **maintainer or admin** may push it, like any shared branch;
+- a **contributor** and a **reader** may not;
+- a **job credential** (`acts-as`) is a run of the same account, so it inherits
+  the runner rule, but it is not required for image publication.
 
 Git LFS upload already needs the runner role, so a contributor or reader cannot
-upload blobs for the store either. Upload and push are decided from the same
-role, and a job that may not push `paca` gains no image write by uploading a
-blob.
+upload blobs for the store either. Upload and push are decided by the same role:
+whoever can put the bytes in the store is also who can name them in an image.
+
+The runner role does not gain any other source-branch write from this: it still
+cannot push `main`, a tag, or another account's contributor branch.
 
 ## Force-push, deletion, and history
 

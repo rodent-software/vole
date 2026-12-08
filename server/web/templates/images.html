@@ -47,7 +47,7 @@
   {{else}}
   <div class="empty-state">
     <p>No images yet.</p>
-    <p class="muted">Paca publishes an image to this repository's <code>paca</code> branch. A build job with the repository's runner role can push it; the same branch then lists the tags here.</p>
+    <p class="muted">Paca publishes an image to this repository's <code>paca</code> branch. An account with the repository's runner role can push it; the same branch then lists the tags here.</p>
     <pre>paca image push &lt;image&gt; --to paca://{{.Host}}/{{.Name}}/images/example:latest</pre>
   </div>
   {{end}}{{else}}
