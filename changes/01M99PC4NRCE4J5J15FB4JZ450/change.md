@@ -1,0 +1,14 @@
+---
+title: "Run every workflow job in a Paca VM"
+state: open
+author: keenan
+base: main
+head: 3ba9b5b786ca9111ca913da5f4bcc7bce12a0b0b
+head_ref: feat/paca-only
+created: 2026-12-08T02:05:28Z
+---
+Replace the container executor with Paca for every workflow job.
+
+A Linux job's OCI image is pulled, flattened into a rootfs, imported as a Paca image, and prepared; steps run through paca exec. Image-file recipes build in a disk-backed guest and export their merged rootfs. ci/container is removed, and the container-runtime flags are gone; the old --container-network, --container-memory, and --container-cpus names remain as deprecated aliases.
+
+The runner, cloud-init, systemd unit, and package now install Paca and its Linux guest assets instead of Podman. Linux workflows carry a linux label so a macOS runner does not take them. The Linux verify and docs workflows were run end to end in Paca on a KVM host.
