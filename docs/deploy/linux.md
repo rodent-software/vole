@@ -312,7 +312,7 @@ instance:
 ```sh
 sudo tee /etc/vole/runner.env >/dev/null <<'EOF'
 VOLE_RUNNER_ARGS=--remote ssh://git@forge.example.com:2222 --network bridge --memory 4G --cpus 2 --disk-reserve 2G --dir /var/lib/vole-runner --known-hosts /etc/vole/runner_known_hosts --label linux
-PACA_REMOTE=ssh://git@forge.example.com:2222/base-images.git
+PACA_REMOTE=ssh://git@forge.example.com:2222/paca.git
 EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now vole-runner

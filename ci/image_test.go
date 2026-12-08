@@ -10,7 +10,7 @@ import (
 func TestImageDefinitionParses(t *testing.T) {
 	t.Parallel()
 	content := `version: 1
-from: paca://forge.example.com/base-images/images/golang:1.27-bookworm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+from: paca://forge.example.com/paca/images/golang:1.27-bookworm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 env:
   CGO_ENABLED: "0"
   MESSAGE: "hello world"
@@ -22,7 +22,7 @@ run:
 	if len(problems) > 0 {
 		t.Fatalf("valid image rejected: %v", problems)
 	}
-	if def.From != "paca://forge.example.com/base-images/images/golang:1.27-bookworm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" || len(def.Run) != 2 {
+	if def.From != "paca://forge.example.com/paca/images/golang:1.27-bookworm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" || len(def.Run) != 2 {
 		t.Fatalf("definition = %+v", def)
 	}
 	if def.Env["CGO_ENABLED"] != "0" || def.Env["MESSAGE"] != "hello world" {
@@ -153,7 +153,7 @@ func TestPacaImageReferences(t *testing.T) {
 
 func TestCheckResolvesImageFile(t *testing.T) {
 	t.Parallel()
-	content := "version: 1\nfrom: paca://forge.example.com/base-images/images/golang:1.27-bookworm\nrun:\n  - go version\n"
+	content := "version: 1\nfrom: paca://forge.example.com/paca/images/golang:1.27-bookworm\nrun:\n  - go version\n"
 	files := map[string]string{
 		".vole/workflows/ci.yaml": "version: 1\njobs:\n  build:\n    image-file: go\n    steps:\n      - run: go test ./...\n",
 	}
@@ -206,7 +206,7 @@ func TestCheckDirReadsImages(t *testing.T) {
 		}
 	}
 	write(".vole/workflows/ci.yaml", "version: 1\njobs:\n  build:\n    image-file: go\n    steps:\n      - run: true\n")
-	write(".vole/images/go.yaml", "version: 1\nfrom: paca://forge.example.com/base-images/images/golang:1.27\n")
+	write(".vole/images/go.yaml", "version: 1\nfrom: paca://forge.example.com/paca/images/golang:1.27\n")
 	wfs, problems, err := CheckDir(root)
 	if err != nil {
 		t.Fatal(err)

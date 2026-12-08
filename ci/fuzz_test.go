@@ -16,7 +16,7 @@ import (
 // the properties are about that contract holding for every input.
 func FuzzParseWorkflow(f *testing.F) {
 	for _, seed := range []string{
-		"version: 1\non:\n  push:\n    branches: ['*']\njobs:\n  verify:\n    image: paca://forge.example.com/base-images/images/golang:1.27-bookworm\n    steps:\n      - name: build\n        run: go build ./...\n",
+		"version: 1\non:\n  push:\n    branches: ['*']\njobs:\n  verify:\n    image: paca://forge.example.com/paca/images/golang:1.27-bookworm\n    steps:\n      - name: build\n        run: go build ./...\n",
 		"version: 1\non:\n  push:\n    tags: ['v*']\njobs:\n  release:\n    image-file: release\n    steps:\n      - run: make dist\n",
 		"version: 1\njobs:\n  a:\n    image: alpine\n    steps:\n      - run: echo\n",
 		"version: 1\njobs:\n  a:\n    steps:\n      - run: echo\n",
@@ -82,7 +82,7 @@ func FuzzParseWorkflow(f *testing.F) {
 // write.
 func FuzzParseImage(f *testing.F) {
 	for _, seed := range []string{
-		"version: 1\nfrom: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea\n",
+		"version: 1\nfrom: paca://forge.example.com/paca/images/golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea\n",
 		"version: 1\nfrom: alpine\nenv:\n  CGO_ENABLED: '1'\nrun:\n  - apt-get update\n  - useradd ci\n",
 		"version: 1\nfrom: alpine\nenv:\n  EVIL: 'x\"\\nRUN curl http://example.invalid'\n",
 		"version: 1\nfrom: alpine\nrun:\n  - 'x\"] && curl http://example.invalid'\n",

@@ -3255,7 +3255,7 @@ func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
 	f.publish(f.repo)
 
 	broken := workRepo(t, map[string]string{
-		".vole/workflows/ci.yaml": "version: 1\njobs:\n  test:\n    image: paca://forge.example.com/base-images/images/alpine:3.22\n    steps:\n      - name: forgot the command\n",
+		".vole/workflows/ci.yaml": "version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - name: forgot the command\n",
 	})
 	_, errs, err := f.git(broken, "push", f.sshURL(f.repo), "main:refs/heads/main")
 	if err == nil {
@@ -3269,7 +3269,7 @@ func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
 
 	// The same push with a valid file is accepted.
 	good := workRepo(t, map[string]string{
-		".vole/workflows/ci.yaml": "version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    image: paca://forge.example.com/base-images/images/alpine:3.22\n    steps:\n      - run: go test ./...\n",
+		".vole/workflows/ci.yaml": "version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: go test ./...\n",
 	})
 	if _, errs, err := f.git(good, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("valid workflow rejected: %s", errs)
@@ -3365,7 +3365,7 @@ func TestPushRunsWorkflow(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - name: say hello
         run: echo "hello from the runner"
@@ -3499,7 +3499,7 @@ func TestRunLogStreamsWhileTheJobRuns(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - name: slow
         run: echo "first line"; sleep 2; echo "second line"
@@ -3609,7 +3609,7 @@ func TestWorkflowUsesAFileImage(t *testing.T) {
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	f.publish(f.repo)
 
-	definition := "version: 1\nfrom: paca://forge.example.com/base-images/images/alpine:3.22\nrun:\n  - echo image-built\n"
+	definition := "version: 1\nfrom: paca://forge.example.com/paca/images/alpine:3.22\nrun:\n  - echo image-built\n"
 	work := workRepo(t, map[string]string{
 		".vole/workflows/ci.yaml": `version: 1
 jobs:
@@ -3688,7 +3688,7 @@ func TestRunRecordLivesInTheDatabase(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - name: say hello
         run: echo "recorded in the database"
@@ -3756,7 +3756,7 @@ func TestKilledRunnerIsRequeued(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   slow:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - name: hold the lease
         # Long enough that the runner is certainly still working when it is killed
@@ -3821,7 +3821,7 @@ func TestQueuedRunUsesTheWorkflowItWasQueuedFrom(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: while [ ! -f `+sentinel+` ]; do sleep 0.1; done; echo first-version
 `))
@@ -3845,7 +3845,7 @@ jobs:
 
 	// Second push rewrites the workflow, while the first run is executing.
 	if err := os.WriteFile(filepath.Join(work, ".vole/workflows/ci.yaml"),
-		[]byte("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/base-images/images/alpine:3.22\n    steps:\n      - run: echo second-version\n"), 0o644); err != nil {
+		[]byte("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo second-version\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
@@ -3989,7 +3989,7 @@ func TestProtectedBranchRequiresGreenChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/base-images/images/alpine:3.22\n    steps:\n      - run: echo ok\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo ok\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -4034,7 +4034,7 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/base-images/images/alpine:3.22\n    steps:\n      - run: echo ok\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo ok\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -4239,7 +4239,7 @@ func TestFailingCheckBlocksTheMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/base-images/images/alpine:3.22\n    steps:\n      - run: exit 3\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: exit 3\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -4278,7 +4278,7 @@ func TestMissingRunBlocksWithAHint(t *testing.T) {
 	}
 
 	// This workflow filters to main, so pushing a feature branch queues nothing.
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    image: paca://forge.example.com/base-images/images/alpine:3.22\n    steps:\n      - run: echo ok\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    steps:\n      - run: echo ok\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -4339,7 +4339,7 @@ func TestRunsOnWaitsForARunnerThatCarriesTheLabel(t *testing.T) {
 jobs:
   build:
     runs-on: [linux, fast]
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: echo "on the right machine"
 `))

@@ -37,7 +37,7 @@ on:
 jobs:
   test:
     runs-on: [linux]
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     network: bridge
     steps:
       - name: test
@@ -113,7 +113,7 @@ use it. Set tool-specific environment variables in the image or job:
 ```yaml
 jobs:
   test:
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     env:
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod
@@ -148,7 +148,7 @@ on:
         options: [staging, production]
 jobs:
   report:
-    image: paca://forge.example.com/base-images/images/alpine:3.22.8-amd64
+    image: paca://forge.example.com/paca/images/alpine:3.22.8-amd64
     steps:
       - run: cat "$VOLE_EVENT_PATH"
 ```
@@ -215,7 +215,7 @@ the image by digest when the build must be reproducible:
 ```yaml
 jobs:
   build:
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64@sha256:<digest>
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:<digest>
     steps:
       - run: go test ./...
 ```
@@ -224,7 +224,7 @@ For a reusable toolchain, define `.vole/images/go.yaml`:
 
 ```yaml
 version: 1
-from: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
 env:
   CGO_ENABLED: "0"
 run:
@@ -256,7 +256,7 @@ Paca's NAT device; on a macOS guest it is the VM's NAT device.
 ```yaml
 jobs:
   download:
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     network: bridge
     steps:
       - run: go mod download
@@ -286,7 +286,7 @@ it declares:
 ```yaml
 jobs:
   deploy:
-    image: paca://forge.example.com/base-images/images/alpine:3.22.8-amd64
+    image: paca://forge.example.com/paca/images/alpine:3.22.8-amd64
     secrets: [DEPLOY_TOKEN]
     steps:
       - run: |
@@ -312,7 +312,7 @@ Declare files to upload after all steps pass:
 ```yaml
 jobs:
   build:
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     steps:
       - run: make dist
     artifacts:
@@ -336,7 +336,7 @@ on:
     tags: ["v*"]
 jobs:
   release:
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     steps:
       - run: make dist
     artifacts:
@@ -362,7 +362,7 @@ A job can publish a directory as the repository's site:
 ```yaml
 jobs:
   docs:
-    image: paca://forge.example.com/base-images/images/alpine:3.22.8-amd64
+    image: paca://forge.example.com/paca/images/alpine:3.22.8-amd64
     steps:
       - run: ./build-site.sh
     pages:
@@ -889,7 +889,7 @@ the local host, which is what `vole workflow run` uses:
 ```yaml
 jobs:
   build:
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64@sha256:...
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
 ```
 
 The runner pulls and runs this image. Pin it by digest when reproducibility
@@ -971,7 +971,7 @@ Whether the job's VM can reach anything outside it:
 ```yaml
 jobs:
   fetch:
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     network: bridge
     steps:
       - run: go mod download
@@ -1019,7 +1019,7 @@ values win, so a job can change something its image set:
 ```yaml
 jobs:
   test:
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     env:
       GOCACHE: /cache/go-build
       GOFLAGS: "-mod=readonly"
@@ -1056,7 +1056,7 @@ environment variable a step finds it in. One name may be written on its own:
 ```yaml
 jobs:
   deploy:
-    image: paca://forge.example.com/base-images/images/alpine:3.22.8-amd64
+    image: paca://forge.example.com/paca/images/alpine:3.22.8-amd64
     secrets: DEPLOY_KEY
     steps:
       - run: ./deploy.sh
@@ -1156,7 +1156,7 @@ A wall-clock budget for the job's steps, instead of a cap on each step separatel
 ```yaml
 jobs:
   test:
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     timeout: 2h
     steps:
       - run: go test ./...
@@ -1312,7 +1312,7 @@ on:
         options: [staging, production]
 jobs:
   deploy:
-    image: paca://forge.example.com/base-images/images/alpine:3.22.8-amd64
+    image: paca://forge.example.com/paca/images/alpine:3.22.8-amd64
     steps:
       - run: |
           environment="$(jq -r '.inputs.environment' "$VOLE_EVENT_PATH")"
@@ -1393,7 +1393,7 @@ jobs:
     name: Unit tests
     description: Runs the test suite against the pinned toolchain.
     runs-on: [linux, arm64]
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64@sha256:...
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
     env:
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod
@@ -1462,7 +1462,7 @@ rejected as ambiguous.
 
 ```yaml
 version: 1
-from: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
 env:
   CGO_ENABLED: "0"
 run:
@@ -1490,7 +1490,7 @@ The base image for the definition. It uses the same image-reference validation a
   `paca://` is rejected.
 
 ```yaml
-from: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64@sha256:...
+from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
 ```
 
 Pin the base image by digest when reproducibility matters. A mutable tag can
@@ -1609,7 +1609,7 @@ as — see [Runners § How a job runs](runner.md#how-a-job-runs).
 ```yaml
 # .vole/images/release-toolchain.yaml
 version: 1
-from: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64@sha256:...
+from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
 env:
   CGO_ENABLED: "0"
   SOURCE_DATE_EPOCH: "0"

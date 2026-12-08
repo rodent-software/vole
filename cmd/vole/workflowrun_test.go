@@ -329,11 +329,11 @@ func selectionFixture(t *testing.T) string {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   one:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: printf one > one.txt
   two:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: printf two > two.txt
 `)
@@ -343,7 +343,7 @@ on:
     tags: ['v*']
 jobs:
   ship:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: printf ship > ship.txt
 `)
@@ -384,7 +384,7 @@ jobs:
       - path: built.txt
     pages:
       path: site/
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - name: first
         run: |
@@ -498,7 +498,7 @@ func TestWorkflowRunStopsWithStepStatus(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   fail:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - name: first
         run: printf 'before\n' > before.txt
@@ -531,7 +531,7 @@ func TestWorkflowRunTimesOutAStep(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   slow:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - name: wait
         run: sleep 10
@@ -561,7 +561,7 @@ func TestWorkflowRunSharesAJobBudget(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   slow:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     timeout: 300ms
     steps:
       - name: wait
@@ -600,7 +600,7 @@ func TestWorkflowRunStopsWhenTheJobBudgetIsSpent(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   slow:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     timeout: 300ms
     steps:
       - name: wait
@@ -692,7 +692,7 @@ func TestWorkflowRunUsesTheJobImage(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   image:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - name: prove the image
         run: printf 'from-image\n' > inside.txt
@@ -707,7 +707,7 @@ jobs:
 	if got := readTestFile(t, filepath.Join(root, "inside.txt")); got != "from-image\n" {
 		t.Fatalf("inside.txt = %q; the step did not write through the working tree", got)
 	}
-	if !strings.Contains(stderr, "pulling paca image paca://forge.example.com/base-images/images/alpine:3.22") {
+	if !strings.Contains(stderr, "pulling paca image paca://forge.example.com/paca/images/alpine:3.22") {
 		t.Fatalf("output does not name the image:\n%s", stderr)
 	}
 }
@@ -747,7 +747,7 @@ func TestWorkflowRunNeedsPaca(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   image:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: printf 'never\n' > never.txt
 `)
@@ -778,7 +778,7 @@ func TestWorkflowRunUsesAJobCache(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   cached:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: printf 'ok\n' > out.txt
 `)
@@ -816,7 +816,7 @@ func TestWorkflowRunCanDisableTheCache(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   cold:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: printf 'ok\n' > out.txt
 `)
@@ -841,7 +841,7 @@ func TestWorkflowRunPassesTheJobEnvironment(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   env:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     env:
       GOCACHE: /cache/go-build
       PROBE: hello
@@ -874,12 +874,12 @@ func TestWorkflowRunAppliesTheJobsNetwork(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   closed:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     network: none
     steps:
       - run: printf 'ok\n' > closed.txt
   open:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     network: bridge
     steps:
       - run: printf 'ok\n' > open.txt
@@ -917,7 +917,7 @@ func TestWorkflowRunBuildsAnImageFile(t *testing.T) {
 	state := fakeRuntime(t)
 	root := t.TempDir()
 	writeImageFile(t, root, "go.yaml", `version: 1
-from: paca://forge.example.com/base-images/images/golang:1.27-bookworm
+from: paca://forge.example.com/paca/images/golang:1.27-bookworm
 env:
   CGO_ENABLED: "0"
 run:
@@ -958,11 +958,11 @@ func TestWorkflowRunRefusesServices(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   test:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     network: bridge
     services:
       db:
-        image: paca://forge.example.com/base-images/images/postgres:17
+        image: paca://forge.example.com/paca/images/postgres:17
     steps:
       - run: printf 'never\n' > ran.txt
 `)

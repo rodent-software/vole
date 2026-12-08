@@ -15,7 +15,7 @@ You need:
 - **Apple silicon host:** Paca, and a prepared macOS image for macOS jobs
   (`tahoe-base` or one built from it);
 - network access to the instance's SSH listener;
-- the instance's `base-images` repository, or another Paca store named by
+- the instance's `paca` repository, or another Paca store named by
   `PACA_REMOTE`;
 - an SSH key readable only by the runner's service user;
 - a bot account with the `runner` role on each repository it builds.
@@ -151,7 +151,7 @@ networking gives a Linux guest its NAT device and a macOS guest its NAT device.
 | `PACA_CLOUD_HYPERVISOR` | Override the Cloud Hypervisor binary. |
 | `PACA_POOL` | `0` disables the macOS warm pool. |
 | `PACA_POOL_TARGET` | Idle target for the macOS warm pool (default `2`). |
-| `PACA_REMOTE` | The Paca Git LFS remote for `paca://` images, usually the instance's `base-images` repository. |
+| `PACA_REMOTE` | The Paca Git LFS remote for `paca://` images, usually the instance's `paca` repository. |
 | `PACA_PREFIX` | Optional reference prefix for `PACA_REMOTE`. |
 | `PACA_KNOWN_HOSTS` | Paca's SSH known-hosts file. |
 | `PACA_SSH_COMMAND` | Paca's SSH command override. |
@@ -389,7 +389,7 @@ Opt in through the image or job environment:
 ```yaml
 jobs:
   test:
-    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     env:
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod

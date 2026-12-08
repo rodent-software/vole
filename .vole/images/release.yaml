@@ -10,7 +10,7 @@
 # which reads the bill of materials the release builds: a tag can point at a
 # commit that never passed a push.
 version: 1
-from: paca://rodent.software/base-images/images/golang:1.27.4-bookworm-amd64@sha256:88759c3f801f3937b5b8ca5acf05394daf2cc0acbc9479a76fc988848653fc3e
+from: paca://rodent.software/paca/images/golang:1.27.4-bookworm-amd64@sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a
 env:
   # The SQLite driver is pure Go, so nothing here links a system library. Keeping
   # cgo off makes the binaries static and lets both architectures, and macOS,

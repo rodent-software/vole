@@ -4,7 +4,7 @@ package ci
 //
 // A workflow can name a Paca image directly:
 //
-//	image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm@sha256:...
+//	image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm@sha256:...
 //
 // or a local prepared Paca image:
 //
@@ -17,7 +17,7 @@ package ci
 // which resolves .vole/images/go.yaml:
 //
 //	version: 1
-//	from: paca://forge.example.com/base-images/images/debian:bookworm@sha256:...
+//	from: paca://forge.example.com/paca/images/debian:bookworm@sha256:...
 //	env:
 //	  CGO_ENABLED: "0"
 //	run:

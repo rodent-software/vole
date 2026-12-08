@@ -115,27 +115,29 @@ store is already full.
 
 ## Base images {: #base-images }
 
-Vole hosts its Linux base-image set in a repository named `base-images` on the
-instance. It follows the same model as any other store: one `paca` branch, the
-same read and write rules, and the same Images tab. There is no separate
-base-image configuration, and no OCI registry in the path.
+The base-image set is published on the `paca` branch of the Paca repository, so
+it appears under that repository's Images tab. It follows the same model as any
+other store: one `paca` branch, the same read and write rules, and the same
+Images tab. There is no separate base-image configuration, and no OCI registry
+in the path.
 
 A base image is a prepared Paca artifact: a distribution rootfs, Paca's guest
 agent, and a pinned manifest. Workflows use it directly with `image:`, or as the
 `from:` of an `image-file:` recipe that installs the packages their steps need.
 
-The Vole project's instance publishes this set. The exact reference is part of
-the manifest digest, so an instance that publishes under another name gets
-another digest; use the reference and digest its pipeline printed.
+The Paca project publishes the set here; its definitions and rebuild script live
+in the Paca repository too. The exact reference is part of the manifest digest,
+so an instance that publishes under another name gets another digest; use the
+reference and digest its pipeline printed.
 
 | Reference | Platform | Digest |
 |---|---|---|
-| `paca://rodent.software/base-images/images/golang:1.27.4-bookworm-amd64` | linux/amd64 | `sha256:88759c3f801f3937b5b8ca5acf05394daf2cc0acbc9479a76fc988848653fc3e` |
-| `paca://rodent.software/base-images/images/debian:bookworm-amd64` | linux/amd64 | `sha256:c97ccc35ff300385e0c044c8913b7b51a098fe6a4cd1e90d462ed37da65051e4` |
-| `paca://rodent.software/base-images/images/alpine:3.22.8-amd64` | linux/amd64 | `sha256:3380d749b2620e0fd7204ce4376ef6e523cec3ef873d97a1fa28294b6f8593e0` |
-| `paca://rodent.software/base-images/images/golang:1.27.4-bookworm-arm64` | linux/arm64 | `sha256:09ce1e7eaca30a46d2e7890f27c7dc2745be95238b793034bb839724258ef662` |
-| `paca://rodent.software/base-images/images/debian:bookworm-arm64` | linux/arm64 | `sha256:f8b4edffa65cec47de15b5418a1a614a55da8caacc49a1092c18614995f8ac7c` |
-| `paca://rodent.software/base-images/images/alpine:3.22.8-arm64` | linux/arm64 | `sha256:81f217a3bcfd2e835139ee074a7fee976df2bb2c1cd4da617bdb3db4ee8d39eb` |
+| `paca://rodent.software/paca/images/golang:1.27.4-bookworm-amd64` | linux/amd64 | `sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a` |
+| `paca://rodent.software/paca/images/debian:bookworm-amd64` | linux/amd64 | `sha256:5e6535980b526b89e58e1bcb82207cface551d5b324904989303e8ecffdadf0c` |
+| `paca://rodent.software/paca/images/alpine:3.22.8-amd64` | linux/amd64 | `sha256:c359e92c5b31e759d4cf5a6183fb4eba5ae1624eeedc07289b94ece2971d06b2` |
+| `paca://rodent.software/paca/images/golang:1.27.4-bookworm-arm64` | linux/arm64 | `sha256:8e7e81aeef2e4a6c1301bac39dbef8d79b38da9f54d9bfc3fe0d31c28de3f5c6` |
+| `paca://rodent.software/paca/images/debian:bookworm-arm64` | linux/arm64 | `sha256:b603320fce748ba06040b5844e81bff63b57f03611a1d696413c8d791384d670` |
+| `paca://rodent.software/paca/images/alpine:3.22.8-arm64` | linux/arm64 | `sha256:f0c6d977af9ed641b272c4750fc2818665c5bff3b6f4d2e14d8a78dae2d69406` |
 
 `rodent.software` is the instance's SSH name. The digest is the image; a tag is
 only an alias, and a rebuild publishes a new digest. Workflows that need a
@@ -153,26 +155,26 @@ still pull a prepared image from the `paca` branch of any repository.
 
 ### Rebuild and publish
 
-The build pipeline is `scripts/build-base-images.sh` in the Vole repository. It
+The build pipeline is `scripts/build-base-images.sh` in the Paca repository. It
 unpacks the distributions' rootfs tarballs, imports each tree and Paca's guest
 agent, and publishes the result:
 
 ```sh
-vole admin repo create base-images --visibility public
-PACA_REMOTE=ssh://git@forge.example.com/base-images.git \
-  scripts/build-base-images.sh amd64 arm64
+PACA_REMOTE=ssh://git@forge.example.com/paca.git \
+  paca/scripts/build-base-images.sh amd64 arm64
 ```
 
 The script prints one `paca://` reference per image with its manifest digest.
 `PACA_PREFIX` overrides the prefix derived from `PACA_REMOTE`. No Docker, Podman,
 or OCI registry is used; `debugfs` extracts the Debian cloud root partition
-without mounting it, so an arm64 base can be assembled on an amd64 host.
+without mounting it, so an arm64 base can be assembled on an amd64 host. The Go
+images are also Pacafiles under Paca's `images/` directory.
 
 A runner pulls base images with its normal SSH identity. Set `PACA_REMOTE` to
 the same repository, or list it in `~/.paca/remotes.json`:
 
 ```sh
-PACA_REMOTE=ssh://git@forge.example.com/base-images.git
+PACA_REMOTE=ssh://git@forge.example.com/paca.git
 ```
 
 ## Migrating from OCI references {: #migrating-from-oci-references }
@@ -184,10 +186,10 @@ image for a job.
 
 | Old reference | Replace with |
 |---|---|
-| `golang:1.27-bookworm`, `golang:1.27-bookworm@sha256:...` | `paca://<instance>/base-images/images/golang:1.27.4-bookworm-amd64@sha256:<digest>` |
+| `golang:1.27-bookworm`, `golang:1.27-bookworm@sha256:...` | `paca://<instance>/paca/images/golang:1.27.4-bookworm-amd64@sha256:<digest>` |
 | `golang:1.27.4-bookworm@sha256:4fa7c968...` | the same pinned Go base reference |
-| `alpine:3.22` | `paca://<instance>/base-images/images/alpine:3.22.8-amd64@sha256:<digest>` |
-| `debian:bookworm` | `paca://<instance>/base-images/images/debian:bookworm-amd64@sha256:<digest>` |
+| `alpine:3.22` | `paca://<instance>/paca/images/alpine:3.22.8-amd64@sha256:<digest>` |
+| `debian:bookworm` | `paca://<instance>/paca/images/debian:bookworm-amd64@sha256:<digest>` |
 | any other OCI image | Build a Paca image for it and publish it to a `paca` branch |
 
 For a toolchain the hosted set does not cover, build a base with Paca and push

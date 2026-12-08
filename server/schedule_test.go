@@ -32,7 +32,7 @@ on:
     - cron: "* * * * *"
 jobs:
   tick:
-    image: paca://forge.example.com/base-images/images/alpine:3.22
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: echo tick
 `
