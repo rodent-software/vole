@@ -1,6 +1,6 @@
 ---
 title: "P2: Track virtual-machine execution backends"
-state: open
+state: closed
 author: keenan
 created: 2026-12-03T23:31:00Z
 labels:
