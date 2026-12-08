@@ -29,6 +29,7 @@ in with passkeys.
 ## Publish
 
 - [Releases](https://vole.rodent.software/releases/): annotated tags, notes, attached files, and channels.
+- [Images](https://vole.rodent.software/images/): the `paca` image store a repository publishes, who may write it, and the Images tab.
 - [Sites](https://vole.rodent.software/sites/): publish a static build from a repository branch.
 
 ## Administer

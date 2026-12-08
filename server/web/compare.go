@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/images"
 	"rodent.software/vole/metadata"
 )
 
@@ -110,13 +111,15 @@ func compareRefs(g *git.Repo) []string {
 	}
 	for _, e := range entries {
 		var name string
+		branch := false
 		switch {
 		case strings.HasPrefix(e.Name, "refs/heads/"):
 			name = strings.TrimPrefix(e.Name, "refs/heads/")
+			branch = true
 		case strings.HasPrefix(e.Name, "refs/tags/"):
 			name = strings.TrimPrefix(e.Name, "refs/tags/")
 		}
-		if name == "" || name == internal || seen[name] {
+		if name == "" || name == internal || (branch && images.IsBranch(name)) || seen[name] {
 			continue
 		}
 		seen[name] = true

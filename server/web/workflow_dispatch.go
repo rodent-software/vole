@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"rodent.software/vole/ci"
+	"rodent.software/vole/core/images"
 )
 
 type dispatchInputView struct {
@@ -52,6 +53,10 @@ func (w *Web) WorkflowDispatch(rw http.ResponseWriter, r *http.Request) {
 	}
 	workflow := strings.TrimSpace(r.PostFormValue("workflow"))
 	ref := strings.TrimSpace(r.PostFormValue("ref"))
+	if images.IsBranch(strings.TrimPrefix(ref, "refs/heads/")) {
+		http.Error(rw, "the Paca artifacts branch is a store, not a branch a workflow runs on", http.StatusBadRequest)
+		return
+	}
 	inputs := map[string]string{}
 	for name, values := range r.PostForm {
 		switch name {
@@ -133,7 +138,11 @@ func (w *Web) renderDispatch(rw http.ResponseWriter, r *http.Request, repoName, 
 	refs, _ := m.Git().ListRefs("refs/heads/")
 	branches := make([]string, 0, len(refs))
 	for name := range refs {
-		branches = append(branches, strings.TrimPrefix(name, "refs/heads/"))
+		branch := strings.TrimPrefix(name, "refs/heads/")
+		if images.IsBranch(branch) {
+			continue
+		}
+		branches = append(branches, branch)
 	}
 	sort.Strings(branches)
 	names := make([]string, 0, len(wf.Dispatch.Inputs))

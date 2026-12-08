@@ -55,6 +55,7 @@ nav:
       - Runners: runner.md
   - Publish and distribute:
       - Releases: releases.md
+      - Images: images.md
       - Sites: sites.md
   - Deployment:
       - Linux: deploy/linux.md

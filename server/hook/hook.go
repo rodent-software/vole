@@ -14,6 +14,7 @@ import (
 	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/images"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/channel"
@@ -192,6 +193,7 @@ func PreReceive(cfg Config) int {
 	// until that job ends. The role is still the account's and the per-path rules below
 	// are the same ones a key gets; what the credential adds is the binding: this
 	// repository, and no other.
+	var runCredential *runs.RunCredential
 	if keyID := strings.TrimSpace(cfg.KeyID); keyID != "" {
 		found, err := lookupRunCredential(cfg, keyID)
 		if err != nil {
@@ -207,8 +209,13 @@ func PreReceive(cfg Config) int {
 				reject(cfg.Out, "this job's credential is for %s, not %s", found.Repo, m.Name)
 				return 1
 			}
+			runCredential = found
 		}
 	}
+	// A job may publish the artifacts branch when its account is trusted to run this
+	// repository's code. The credential scopes the write to this run and this
+	// repository, which is what an ordinary runner key does not do.
+	artifactsWriter := runCredential != nil && role.AtLeast(access.Runner)
 
 	changes, err := readChanges(cfg.In)
 	if err != nil {
@@ -276,8 +283,18 @@ func PreReceive(cfg Config) int {
 		// access. The check is here rather than at the role gate because the gate
 		// only knows that the account may push something.
 		site := pageRef(cfg.PagesRef)
+		// The artifacts branch is a store, not source history. A maintainer may write
+		// it, and so may a job using the credential this run minted; a runner's own key
+		// may not, because that key is not scoped to one job or one branch.
+		if images.IsRef(c.ref) && !role.AtLeast(access.Maintain) && !artifactsWriter {
+			problems = append(problems, fmt.Sprintf(
+				"%s: only a build job's credential or a maintainer may push the Paca artifacts branch; %s is %s",
+				c.ref, actor, role))
+			continue
+		}
 		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actor, c.ref) &&
-			c.ref != metadata.Ref && !(role.AtLeast(access.Runner) && c.ref == site) {
+			c.ref != metadata.Ref && !(role.AtLeast(access.Runner) && c.ref == site) &&
+			!(images.IsRef(c.ref) && artifactsWriter) {
 			if role.AtLeast(access.Runner) {
 				problems = append(problems, fmt.Sprintf(
 					"%s: the runner role may push its contrib branches, the issues branch, and %s (role: %s)",
@@ -303,6 +320,24 @@ func PreReceive(cfg Config) int {
 
 		// A rewrite of the metadata branch is allowed, because discussion content
 		// sometimes has to be redacted, but only by an admin and never silently.
+		// Deleting the artifacts branch is the same kind of act: the store is
+		// content-addressed, but a deleted branch orphans every digest a workflow or a
+		// Pacafile lock still names, so only an admin may remove it, and the removal is
+		// recorded.
+		if images.IsRef(c.ref) && (c.new == "" || c.new == git.ZeroSHA) {
+			if !role.AtLeast(access.Admin) {
+				problems = append(problems, fmt.Sprintf(
+					"%s: deleting the Paca artifacts branch requires admin access; %s is %s", c.ref, actor, role))
+			} else if err := auditLine(cfg.AuditPath, audit.Record{
+				Action:  "push.delete",
+				Actor:   actor,
+				Subject: m.Name,
+				Detail:  fmt.Sprintf("%s %s -> none", c.ref, format.SHA(c.old)),
+			}); err != nil {
+				problems = append(problems, fmt.Sprintf(
+					"%s: cannot record the deletion, refusing it: %v", c.ref, err))
+			}
+		}
 		if c.old != "" && c.old != git.ZeroSHA && c.new != git.ZeroSHA {
 			ff, err := g.IsAncestor(c.old, c.new)
 			if err != nil {
@@ -332,8 +367,9 @@ func PreReceive(cfg Config) int {
 		}
 
 		// Workflows are executable policy, so the version being pushed is validated
-		// here rather than when a runner picks it up.
-		if strings.HasPrefix(c.ref, "refs/heads/") && c.new != "" && c.new != git.ZeroSHA {
+		// here rather than when a runner picks it up. The artifacts branch is Paca's
+		// store: its tree is metadata and LFS pointers, so it declares no workflows.
+		if !images.IsRef(c.ref) && strings.HasPrefix(c.ref, "refs/heads/") && c.new != "" && c.new != git.ZeroSHA {
 			touches, err := touchesWorkflows(g, c)
 			if err != nil {
 				problems = append(problems, fmt.Sprintf("%s: cannot check %s: %v", c.ref, ci.Dir, err))
@@ -428,8 +464,10 @@ func PreReceive(cfg Config) int {
 		// asked here in the same function the merge operation calls
 		// (forge/landing). An unprotected ref needs nothing; an admin keeps the bypass
 		// it always had; everyone else needs an approved request naming this exact
-		// commit, with the required checks passing.
-		if a.IsProtected(c.ref) {
+		// commit, with the required checks passing. The artifacts branch is a store,
+		// so it is never a review target, even when a broad pattern protects every
+		// branch.
+		if !images.IsRef(c.ref) && a.IsProtected(c.ref) {
 			branch := strings.TrimPrefix(c.ref, "refs/heads/")
 			merge, gateErr := landing.Gate{
 				Repo: g, Name: repoNameFromDir(cfg.RepoDir),
@@ -498,6 +536,9 @@ func PreReceive(cfg Config) int {
 			// The browser applies the same rules one action at a time, and the two
 			// transports have to keep offering the same account the same things.
 			problems = append(problems, writableMetadata(g, c, a, actor)...)
+			// A change request names source branches. The artifacts branch is not one,
+			// so a request cannot name it as a base or a head.
+			problems = append(problems, artifactsTargetProblems(g, c)...)
 		}
 	}
 
@@ -804,8 +845,9 @@ func PostReceive(cfg Config) int {
 		//
 		// A branch no open request follows is the common case by a long way, and the
 		// answer is one indexed row: leaving it out of this block would make every
-		// push read the metadata branch and queue behind every comment.
-		if strings.HasPrefix(ref, "refs/heads/") && ref != metadata.Ref &&
+		// push read the metadata branch and queue behind every comment. The artifacts
+		// branch is not a source branch, so no request can follow it.
+		if strings.HasPrefix(ref, "refs/heads/") && ref != metadata.Ref && !images.IsRef(ref) &&
 			next != "" && next != git.ZeroSHA && actor != "" {
 			branch := strings.TrimPrefix(ref, "refs/heads/")
 			if following.follows(branch) {

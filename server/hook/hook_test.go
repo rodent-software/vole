@@ -11,6 +11,7 @@ import (
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/images"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/channel"
@@ -143,6 +144,20 @@ func (f *fixture) runFrom(cfg Config, old, ref string) (int, string) {
 	}
 	var out bytes.Buffer
 	cfg.In = strings.NewReader(old + " " + f.head + " " + ref + "\n")
+	cfg.Out = &out
+	return PreReceive(cfg), out.String()
+}
+
+// runUpdate runs one ref update from any old value to any new value, which is what
+// a deletion and a rewrite need.
+func (f *fixture) runUpdate(cfg Config, old, next, ref string) (int, string) {
+	f.t.Helper()
+	cfg.RepoDir = f.m.Dir
+	if cfg.InstanceDB == "" {
+		cfg.InstanceDB = f.instanceDB
+	}
+	var out bytes.Buffer
+	cfg.In = strings.NewReader(old + " " + next + " " + ref + "\n")
 	cfg.Out = &out
 	return PreReceive(cfg), out.String()
 }
@@ -690,5 +705,105 @@ func TestPostReceiveSyncsWithoutAnIndex(t *testing.T) {
 	}
 	if got.Head != next {
 		t.Fatalf("the request follows %s, want %s", got.Head, next)
+	}
+}
+
+// The artifacts branch is a store, not source history: a maintainer may write it,
+// and so may the credential a build job runs with, but a runner's own key may not.
+func TestArtifactsBranchNeedsAMaintainerOrAJobCredential(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "hello\n")
+	f.setACL(func(a *access.ACL) { a.Entries["runner"] = "runner" })
+
+	if code, out := f.run("runner", images.Ref, 0); code == 0 {
+		t.Fatalf("a runner's own key pushed the artifacts branch: %s", out)
+	} else if !strings.Contains(out, "only a build job's credential or a maintainer") {
+		t.Fatalf("unclear refusal: %s", out)
+	}
+	if code, out := f.run("contributor", images.Ref, 0); code == 0 {
+		t.Fatalf("a contributor pushed the artifacts branch: %s", out)
+	}
+	if code, out := f.run("writer", images.Ref, 0); code != 0 {
+		t.Fatalf("a maintainer could not push the artifacts branch: %s", out)
+	}
+
+	// A job credential is the scoped write: it belongs to one run, one repository,
+	// and expires with the job.
+	store, err := runs.Open(f.instanceDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.SetRunCredential(runs.RunCredential{
+		Fingerprint: "SHA256:job",
+		Account:     "runner",
+		Repo:        "demo",
+		RunID:       "run-1",
+		Expires:     time.Now().Add(time.Hour),
+	}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Actor: "runner", KeyID: "SHA256:job", RunsDB: f.instanceDB}
+	if code, out := f.runUpdate(cfg, git.ZeroSHA, f.head, images.Ref); code != 0 {
+		t.Fatalf("a job credential could not push the artifacts branch: %s", out)
+	}
+	// The same credential still may not move a source branch.
+	if code, out := f.runUpdate(cfg, git.ZeroSHA, f.head, "refs/heads/main"); code == 0 {
+		t.Fatalf("the job credential wrote main: %s", out)
+	}
+}
+
+// Deleting the store orphans every digest a workflow may name, so it is an admin
+// act and it is recorded.
+func TestArtifactsBranchDeletionIsAnAdminAct(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "hello\n")
+	g := f.m.Git()
+	tip, err := git.CommitFiles(g, images.Ref, func(files map[string][]byte) error {
+		files["index.json"] = []byte("{\"schemaVersion\":1}\n")
+		return nil
+	}, "paca: init", "writer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := f.runUpdate(Config{Actor: "writer"}, tip, git.ZeroSHA, images.Ref); code == 0 {
+		t.Fatalf("a maintainer deleted the artifacts branch: %s", out)
+	} else if !strings.Contains(out, "requires admin access") {
+		t.Fatalf("unclear refusal: %s", out)
+	}
+	logPath := filepath.Join(t.TempDir(), "audit.log")
+	if code, out := f.runUpdate(Config{Actor: "owner", AuditPath: logPath}, tip, git.ZeroSHA, images.Ref); code != 0 {
+		t.Fatalf("an admin could not delete the artifacts branch: %s", out)
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "push.delete") {
+		t.Fatalf("the deletion was not recorded: %s", raw)
+	}
+}
+
+// A change request names source branches, so neither side may be the store.
+func TestArtifactsBranchCannotBeAChangeTarget(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "hello\n")
+	req, err := metadata.NewRequest("Store as base", "", "owner", images.Branch, f.head, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(f.m.Git(), req, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	tip, err := f.m.Git().RevParse(metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out := f.runUpdate(Config{Actor: "writer"}, git.ZeroSHA, tip, metadata.Ref)
+	if code == 0 {
+		t.Fatalf("a change based on the artifacts branch was accepted: %s", out)
+	}
+	if !strings.Contains(out, "cannot be a change's base") {
+		t.Fatalf("unclear refusal: %s", out)
 	}
 }

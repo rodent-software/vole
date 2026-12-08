@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/forge/secret"
@@ -156,7 +157,7 @@ func (w *Web) settingsView(r *http.Request, ctx *settingsContext) settingsView {
 		internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
 		for ref := range refs {
 			name := strings.TrimPrefix(ref, "refs/heads/")
-			if name == "" || name == internal || strings.HasPrefix(name, "contrib/") {
+			if name == "" || name == internal || strings.HasPrefix(name, "contrib/") || images.IsBranch(name) {
 				continue
 			}
 			v.Branches = append(v.Branches, name)
@@ -251,8 +252,8 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
-	if branch == internal || strings.HasPrefix(branch, "contrib/") {
-		fail("Choose a shared branch, not an internal or contributor branch.")
+	if branch == internal || images.IsBranch(branch) || strings.HasPrefix(branch, "contrib/") {
+		fail("Choose a shared branch, not an internal branch, a contributor branch, or the artifacts branch.")
 		return
 	}
 

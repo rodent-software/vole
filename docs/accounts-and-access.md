@@ -83,7 +83,7 @@ repositories; an instance admin administers every repository.
 | `none` | No repository access |
 | `reader` | Clone, fetch, and browse |
 | `contributor` | Read, discuss, push the account's own contributor branches, and open requests from them |
-| `runner` | Contributor, plus run jobs, report checks that count, and publish sites and artifacts |
+| `runner` | Contributor, plus run jobs, report checks that count, and publish sites and artifacts. A job acting as a runner account may also push the repository's `paca` image branch; a runner key used directly may not. |
 | `maintainer` | Runner, plus push shared branches, triage, approve requests, and manage repository secrets |
 | `admin` | Maintainer, plus manage access, push protected branches, override locks, and repair metadata |
 

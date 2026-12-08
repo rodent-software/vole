@@ -194,6 +194,11 @@ func TestValidationRefusesUnsafeCombinations(t *testing.T) {
 			want:  "pages_ref",
 		},
 		{
+			name:  "pages_ref naming the artifacts branch",
+			tweak: func(c *Config) { c.PagesRef = "paca" },
+			want:  "artifacts branch",
+		},
+		{
 			name:  "a negative size",
 			tweak: func(c *Config) { c.LFSObjectMaxBytes = -1 },
 			want:  "must not be negative",

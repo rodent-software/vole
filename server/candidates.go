@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/landing"
 	"rodent.software/vole/forge/repo"
@@ -228,7 +229,9 @@ func (s *Server) headRunnable(m *repo.Meta, req *metadata.Request, head string) 
 		return false, err
 	}
 	for ref, tip := range refs {
-		if ref == metadata.Ref || ref == "" || tip == "" {
+		// The artifacts branch is written by a build job, not reviewed as source, so
+		// its commits are not the trusted ancestry a pinned commit is checked against.
+		if ref == metadata.Ref || images.IsRef(ref) || ref == "" || tip == "" {
 			continue
 		}
 		if _, contributor := access.ContributorRefName(ref); contributor {
