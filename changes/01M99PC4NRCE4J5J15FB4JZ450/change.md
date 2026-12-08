@@ -1,11 +1,15 @@
 ---
 title: "Run every workflow job in a Paca VM"
-state: open
+state: merged
 author: keenan
 base: main
 head: a952c3aeae74939e824e091f9759911a241573ba
 head_ref: feat/paca-only
 created: 2026-12-08T02:05:28Z
+merged_base: c5ee4f5b7f61befcebdca3166f2f808ec58aaaca
+merged_head: a952c3aeae74939e824e091f9759911a241573ba
+merged_by: keenan
+merged_at: 2026-12-08T02:37:10Z
 ---
 Replace the container executor with Paca for every workflow job.
 
