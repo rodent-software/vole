@@ -117,7 +117,7 @@ func (h *reconcileHarness) queued(t *testing.T) int {
 const testWorkflow = `version: 1
 jobs:
   build:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - name: test
         run: printf 'ok\n'
@@ -413,7 +413,7 @@ func (h *reconcileHarness) queueCombined(t *testing.T, sha, job string) {
 const pagesWorkflow = `version: 1
 jobs:
   build:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     pages:
       path: public
     steps:

@@ -56,9 +56,10 @@ type Executor interface {
 
 	// Prepare makes the job's image available and returns the reference Start takes.
 	//
-	// in.Ref is a registry reference, used as written. Otherwise in carries a pinned
-	// definition: the executor builds, pulls, or provisions that exact content and
-	// returns a handle that names it, so two jobs with the same definition share one
+	// in.Ref is a Paca image reference or local name, used as written. Otherwise in
+	// carries a pinned
+	// definition: the executor builds or provisions that exact content and returns
+	// a handle that names it, so two jobs with the same definition share one
 	// preparation. The work can take an hour, so it goes through run and writes its
 	// progress to out.
 	//
@@ -111,13 +112,14 @@ type Capabilities struct {
 
 // Image is what a job asked to run in, before the executor has made it available.
 //
-// Exactly one of Ref and Definition is set: a workflow names a registry image or a
+// Exactly one of Ref and Definition is set: a workflow names a Paca image or a
 // pinned .vole/images definition, and the workflow validator refuses both or
-// neither. How the rest is interpreted belongs to the backend — Definition is a
-// build recipe for a container and the identity of a guest image for a VM — but the
-// pinning rule is the same: the digest, not the name, is what runs.
+// neither. How the rest is interpreted belongs to the backend: Definition is a
+// build recipe for a guest image, and the pinning rule is the same: the digest,
+// not the name, is what runs.
 type Image struct {
-	// Ref is a registry reference, used exactly as written.
+	// Ref is a Paca image reference or local prepared image name, used exactly as
+	// written.
 	Ref string
 	// File is the .vole/images name the definition came from, used to name what is
 	// built. Empty when Ref is set.

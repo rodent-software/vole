@@ -1,23 +1,14 @@
 package paca
 
 import (
-	"archive/tar"
 	"bytes"
 	"context"
 	"io"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/google/go-containerregistry/pkg/name"
-	"github.com/google/go-containerregistry/pkg/registry"
-	"github.com/google/go-containerregistry/pkg/v1/empty"
-	"github.com/google/go-containerregistry/pkg/v1/mutate"
-	"github.com/google/go-containerregistry/pkg/v1/remote"
-	"github.com/google/go-containerregistry/pkg/v1/tarball"
 
 	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/execute"
@@ -268,64 +259,32 @@ func TestMemoryMiB(t *testing.T) {
 	}
 }
 
-func TestPrepareImportsARegistryImage(t *testing.T) {
+func TestPrepareRejectsOCIReference(t *testing.T) {
 	exec, log := fakePaca(t)
-	server := httptest.NewServer(registry.New())
-	defer server.Close()
-	ref, err := name.ParseReference(strings.TrimPrefix(server.URL, "http://") + "/example/remote:latest")
-	if err != nil {
-		t.Fatal(err)
+	_, release, err := exec.Prepare(context.Background(),
+		execute.Image{Ref: "golang:1.27.4-bookworm"},
+		io.Discard, execute.Direct{})
+	if err == nil || !strings.Contains(err.Error(), "OCI image reference") {
+		t.Fatalf("error = %v", err)
 	}
-	var layer bytes.Buffer
-	writer := tar.NewWriter(&layer)
-	body := []byte("hello\n")
-	if err := writer.WriteHeader(&tar.Header{Name: "hello.txt", Mode: 0o644, Size: int64(len(body))}); err != nil {
-		t.Fatal(err)
+	if release != nil {
+		t.Fatal("an OCI reference returned a release")
 	}
-	if _, err := writer.Write(body); err != nil {
-		t.Fatal(err)
+	if calls, err := os.ReadFile(log); err == nil && strings.Contains(string(calls), "image ") {
+		t.Fatalf("an OCI reference reached Paca:\n%s", calls)
 	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	layerImage, err := tarball.LayerFromReader(bytes.NewReader(layer.Bytes()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	image, err := mutate.AppendLayers(empty.Image, layerImage)
-	if err != nil {
-		t.Fatal(err)
-	}
-	config, err := image.ConfigFile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	config.OS, config.Architecture = "linux", "amd64"
-	config.Config.Env = []string{"PATH=/bin"}
-	image, err = mutate.ConfigFile(image, config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := remote.Write(ref, image); err != nil {
-		t.Fatal(err)
-	}
+}
 
-	name, release, err := exec.Prepare(context.Background(), execute.Image{Ref: ref.String()}, io.Discard, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
+func TestPrepareRejectsUnknownLocalName(t *testing.T) {
+	exec, _ := fakePaca(t)
+	_, release, err := exec.Prepare(context.Background(),
+		execute.Image{Ref: "tahoe-missing"},
+		io.Discard, execute.Direct{})
+	if err == nil || !strings.Contains(err.Error(), "not a local prepared Paca image") {
+		t.Fatalf("error = %v", err)
 	}
-	release()
-	if want := imageNameForRef(ref.String()); name != want {
-		t.Fatalf("name = %q, want %q", name, want)
-	}
-	calls := readCalls(t, log)
-	for _, want := range []string{
-		"image import " + name,
-		"image prepare " + name,
-	} {
-		if !strings.Contains(calls, want) {
-			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
-		}
+	if release != nil {
+		t.Fatal("an unknown local name returned a release")
 	}
 }
 

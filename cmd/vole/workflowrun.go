@@ -280,7 +280,7 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 	}
 	if target.job.ImageFile == "" {
 		// An image-file job also carries a `file:` reference in Image; it is the
-		// definition that runs, so only a registry job names a reference.
+		// definition that runs, so only a direct-image job names a reference.
 		wanted.Ref = target.job.Image
 	}
 	image, release, err := backend.Prepare(context.Background(), wanted, os.Stderr, execute.Direct{})

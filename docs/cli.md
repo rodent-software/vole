@@ -556,10 +556,10 @@ unknown or changed host is refused. Populate the file with
 `ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.
 
 Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,
-or a macOS guest on Apple silicon. A workflow's image: registry reference is
-pulled, flattened into a Linux rootfs, imported, and prepared on first use; a
-paca:// reference is pulled from Paca's own store; an image-file definition is
-built in a guest and cached by definition digest. Network none withholds the VM
+or a macOS guest on Apple silicon. A workflow's image: is a paca:// reference
+pulled from Paca's own store or a local prepared image name; an image-file
+definition is built in a guest from another Paca image and cached by definition
+digest. Network none withholds the VM
 network device; network bridge uses the VM's NAT. Memory and CPU limits become
 VM settings. Service containers are not available, so a job that declares one
 is refused before it starts. The guest paths are /workspace, /cache and

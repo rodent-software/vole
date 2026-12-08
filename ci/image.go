@@ -2,18 +2,22 @@ package ci
 
 // Image definitions for jobs.
 //
-// A workflow can name a registry image directly:
+// A workflow can name a Paca image directly:
 //
-//	image: golang:1.27-bookworm
+//	image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm@sha256:...
 //
-// or a definition kept under .vole/images:
+// or a local prepared Paca image:
+//
+//	image: tahoe-base
+//
+// It can also name a definition kept under .vole/images:
 //
 //	image-file: go
 //
 // which resolves .vole/images/go.yaml:
 //
 //	version: 1
-//	from: golang:1.27-bookworm
+//	from: paca://forge.example.com/base-images/images/debian:bookworm@sha256:...
 //	env:
 //	  CGO_ENABLED: "0"
 //	run:
@@ -22,7 +26,8 @@ package ci
 // The file is a small, validated build recipe. It is pinned when the job is
 // queued, so editing the definition later cannot change what an already-queued
 // run builds. A Paca runner boots the from: image, runs the commands as root in
-// the guest, and exports the result as a new Linux image.
+// the guest, and exports the result as a new Linux image. Both the base and the
+// result are Paca artifacts: Vole does not pull, flatten, or import OCI images.
 
 import (
 	"crypto/sha256"
@@ -137,11 +142,12 @@ func (r PacaImageRef) String() string {
 	return b.String()
 }
 
-// ValidImageRef reports whether s is a plausible image reference. It accepts an
-// OCI reference, a paca:// remote reference, or a local image name. It is
-// deliberately narrower than either distribution grammar: it accepts the
-// spellings people use in workflows and refuses whitespace, shell metacharacters,
-// and a leading dash that a runtime CLI would read as an option.
+// ValidImageRef reports whether s is a Paca image reference. It accepts a
+// paca:// remote reference or a local prepared Paca image name, and refuses an
+// OCI reference with a migration message: Vole runs Paca images only. It is
+// deliberately narrow: a local name has no tag, slash, or digest, so an OCI
+// spelling cannot be mistaken for one, and whitespace, shell metacharacters, and
+// a leading dash that a runtime CLI would read as an option are refused.
 func ValidImageRef(s string) error {
 	switch {
 	case s == "":
@@ -158,11 +164,12 @@ func ValidImageRef(s string) error {
 		if _, ok, err := ParsePacaImageRef(s); ok {
 			return err
 		}
-		return fmt.Errorf("%q is a URL, not an image reference", s)
-	case !imageRefRE.MatchString(s):
-		return fmt.Errorf("%q is not an image reference (letters, digits, '.', '_', '/', ':', '@', '+', '~' and '-')", s)
+		return fmt.Errorf("%q is a URL; a workflow image is a paca:// reference or a local Paca image name", s)
+	case imageNameRE.MatchString(s):
+		return nil
+	default:
+		return fmt.Errorf("%q is an OCI image reference; Vole runs Paca images only. Use a paca:// reference from the base-image set or a local prepared image name (see docs/images.md#migrating-from-oci-references)", s)
 	}
-	return nil
 }
 
 // ImageName normalizes an image-file reference. The extension is optional:

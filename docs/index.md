@@ -78,7 +78,7 @@ you would actually publish passes, not merely after the proposed branch passes
 on an older base.
 
 Contributor branches add another boundary: CI waits for a maintainer to allow
-the exact proposed commit. A runner then executes the job in an OCI container
+the exact proposed commit. A runner then executes the job in a Paca VM
 and reports the result over its authenticated SSH connection. The forge server
 does not execute repository code.
 

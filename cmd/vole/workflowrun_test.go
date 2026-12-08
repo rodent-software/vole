@@ -329,11 +329,11 @@ func selectionFixture(t *testing.T) string {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   one:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - run: printf one > one.txt
   two:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - run: printf two > two.txt
 `)
@@ -343,7 +343,7 @@ on:
     tags: ['v*']
 jobs:
   ship:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - run: printf ship > ship.txt
 `)
@@ -384,7 +384,7 @@ jobs:
       - path: built.txt
     pages:
       path: site/
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - name: first
         run: |
@@ -498,7 +498,7 @@ func TestWorkflowRunStopsWithStepStatus(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   fail:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - name: first
         run: printf 'before\n' > before.txt
@@ -531,7 +531,7 @@ func TestWorkflowRunTimesOutAStep(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   slow:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - name: wait
         run: sleep 10
@@ -561,7 +561,7 @@ func TestWorkflowRunSharesAJobBudget(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   slow:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     timeout: 300ms
     steps:
       - name: wait
@@ -600,7 +600,7 @@ func TestWorkflowRunStopsWhenTheJobBudgetIsSpent(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   slow:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     timeout: 300ms
     steps:
       - name: wait
@@ -682,15 +682,17 @@ func TestWorkflowRunRejectsAnInvalidWorkflow(t *testing.T) {
 }
 
 // TestWorkflowRunUsesTheJobImage: the steps run in the image the workflow names,
-// and the working tree is what they write to. This is the difference the command
-// exists to remove: the same run here and in CI.
+// and the working tree is what they write to. The image is a paca:// reference,
+// so the run needs no OCI registry, Docker, or Podman: the fake runtime is the
+// only image source. This is the difference the command exists to remove: the
+// same run here and in CI.
 func TestWorkflowRunUsesTheJobImage(t *testing.T) {
 	fakeRuntime(t)
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   image:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - name: prove the image
         run: printf 'from-image\n' > inside.txt
@@ -705,8 +707,36 @@ jobs:
 	if got := readTestFile(t, filepath.Join(root, "inside.txt")); got != "from-image\n" {
 		t.Fatalf("inside.txt = %q; the step did not write through the working tree", got)
 	}
-	if !strings.Contains(stderr, "prepared paca image alpine:3.22") {
+	if !strings.Contains(stderr, "pulling paca image paca://forge.example.com/base-images/images/alpine:3.22") {
 		t.Fatalf("output does not name the image:\n%s", stderr)
+	}
+}
+
+// TestWorkflowRunRefusesAnOCIImage: a workflow image is a Paca image, and the
+// refusal happens before Paca, a registry, or a step is touched. This is the
+// path a repository takes when it migrates from an OCI reference.
+func TestWorkflowRunRefusesAnOCIImage(t *testing.T) {
+	state := fakeRuntime(t)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "ci.yaml", `version: 1
+jobs:
+  image:
+    image: golang:1.27-bookworm
+    steps:
+      - run: go version
+`)
+
+	stderr, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root})
+	})
+	if err == nil {
+		t.Fatal("an OCI image was accepted")
+	}
+	if !strings.Contains(stderr, "OCI image reference") {
+		t.Fatalf("the migration message was not shown:\n%s", stderr)
+	}
+	if calls := runtimeCalls(t, state); calls != "" {
+		t.Fatalf("Paca ran for a refused image:\n%s", calls)
 	}
 }
 
@@ -717,7 +747,7 @@ func TestWorkflowRunNeedsPaca(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   image:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - run: printf 'never\n' > never.txt
 `)
@@ -748,7 +778,7 @@ func TestWorkflowRunUsesAJobCache(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   cached:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - run: printf 'ok\n' > out.txt
 `)
@@ -786,7 +816,7 @@ func TestWorkflowRunCanDisableTheCache(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   cold:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - run: printf 'ok\n' > out.txt
 `)
@@ -811,7 +841,7 @@ func TestWorkflowRunPassesTheJobEnvironment(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   env:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     env:
       GOCACHE: /cache/go-build
       PROBE: hello
@@ -844,12 +874,12 @@ func TestWorkflowRunAppliesTheJobsNetwork(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   closed:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     network: none
     steps:
       - run: printf 'ok\n' > closed.txt
   open:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     network: bridge
     steps:
       - run: printf 'ok\n' > open.txt
@@ -881,12 +911,13 @@ jobs:
 }
 
 // TestWorkflowRunBuildsAnImageFile: an image-file job is built and cached by digest
-// the way a runner builds it, not read from this machine.
+// the way a runner builds it, not read from this machine. Its base is another
+// paca:// image, so the whole build stays inside Paca.
 func TestWorkflowRunBuildsAnImageFile(t *testing.T) {
 	state := fakeRuntime(t)
 	root := t.TempDir()
 	writeImageFile(t, root, "go.yaml", `version: 1
-from: golang:1.27-bookworm
+from: paca://forge.example.com/base-images/images/golang:1.27-bookworm
 env:
   CGO_ENABLED: "0"
 run:
@@ -907,7 +938,7 @@ jobs:
 		t.Fatalf("run: %v\n%s", err, stderr)
 	}
 	calls := runtimeCalls(t, state)
-	if !strings.Contains(calls, "import vole-image-") || !strings.Contains(calls, "create golang:1.27-bookworm ") {
+	if !strings.Contains(calls, "import vole-image-") || !strings.Contains(calls, "pull vole-paca-") {
 		t.Fatalf("the definition was not built:\n%s", calls)
 	}
 	if got := readTestFile(t, filepath.Join(root, "built.txt")); got != "built\n" {
@@ -924,11 +955,11 @@ func TestWorkflowRunRefusesServices(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   test:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     network: bridge
     services:
       db:
-        image: postgres:17
+        image: paca://forge.example.com/base-images/images/postgres:17
     steps:
       - run: printf 'never\n' > ran.txt
 `)

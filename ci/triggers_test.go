@@ -36,7 +36,7 @@ on:
         default: 2
 jobs:
   build:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - run: echo hi
 `
@@ -147,7 +147,7 @@ on:
       name: [keenan]
 jobs:
   build:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - run: echo hi
 `
@@ -200,7 +200,7 @@ func TestEventFilters(t *testing.T) {
 func TestInvalidTriggersRejected(t *testing.T) {
 	t.Parallel()
 	base := "version: 1\non:\n"
-	jobs := "\njobs:\n  j:\n    image: alpine:3.22\n    steps:\n      - run: echo\n"
+	jobs := "\njobs:\n  j:\n    image: paca://forge.example.com/base-images/images/alpine:3.22\n    steps:\n      - run: echo\n"
 	cases := []struct {
 		name string
 		on   string
@@ -247,7 +247,7 @@ on:
       name: "@KEENAN"
 jobs:
   build:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - run: echo hi
 `)
@@ -272,7 +272,7 @@ on:
       role: maintainer
 jobs:
   build:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     steps:
       - run: echo hi
 `)

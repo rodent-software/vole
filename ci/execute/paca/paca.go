@@ -1,9 +1,8 @@
-// Package paca implements execute.Executor for Paca's prepared macOS guests.
+// Package paca implements execute.Executor for Paca's Linux and macOS guests.
 //
 // Paca owns the VM, the guest agent and the shares; this package maps Vole's
-// job contract onto Paca's CLI. A job's image is a macOS VM image, not a Linux
-// container layer stack; Prepare pulls or prepares it, and its steps run through
-// `paca exec`.
+// job contract onto Paca's CLI. A job's image is a Paca artifact, not an OCI
+// layer stack; Prepare pulls or builds it, and its steps run through `paca exec`.
 package paca
 
 import (
@@ -141,11 +140,11 @@ func (e *Executor) checkLinuxAssets() error {
 	return errors.New("paca executor: cloud-hypervisor is missing; install Paca's Linux guest assets or put cloud-hypervisor on PATH")
 }
 
-// Prepare resolves a local prepared Paca image, pulls a registry or paca://
-// reference, or builds an image-file recipe into a new prepared image. The
-// recipe is the same `from`/`env`/`run` shape a container definition uses, but
-// its commands run in a macOS guest and the result is a VM snapshot, not a
-// Docker image.
+// Prepare resolves a local prepared Paca image, pulls a paca:// reference, or
+// builds an image-file recipe into a new prepared image. The recipe is the same
+// `from`/`env`/`run` shape, and its base is another Paca image. Vole does not
+// pull, flatten, or import OCI images, so an OCI reference is refused here even
+// if a caller got past the workflow and runner validators.
 func (e *Executor) Prepare(
 	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
@@ -161,9 +160,14 @@ func (e *Executor) Prepare(
 		defer unlock()
 		return e.prepareRemote(ctx, ref, out, run)
 	}
+	if err := ci.ValidImageRef(in.Ref); err != nil {
+		return "", nil, fmt.Errorf("paca executor: %w", err)
+	}
 	name, local := e.findImage(ctx, in.Ref)
 	if !local {
-		name = imageNameForRef(in.Ref)
+		return "", nil, fmt.Errorf(
+			"paca executor: image %q is not a local prepared Paca image; name a paca:// reference or a local image",
+			in.Ref)
 	}
 	unlock := e.lockImage(name)
 	defer unlock()
@@ -173,14 +177,7 @@ func (e *Executor) Prepare(
 		}
 		return name, func() {}, nil
 	}
-	if !local {
-		// A workflow image: is an OCI reference unless it named a paca://
-		// remote, which prepareRemote handled above. Pull it, flatten it to a
-		// rootfs, and import that as a Paca Linux image.
-		if _, err := e.pullOCI(ctx, in.Ref, name, out, run); err != nil {
-			return "", nil, err
-		}
-	} else if out != nil {
+	if out != nil {
 		fmt.Fprintf(out, "preparing paca image %s\n", name)
 	}
 	if out != nil {
@@ -542,11 +539,6 @@ func networkArg(guestOS, network string) string {
 	return network
 }
 
-func imageNameForRef(ref string) string {
-	sum := sha256.Sum256([]byte(ref))
-	return fmt.Sprintf("vole-%x", sum[:16])
-}
-
 // imageNameForPacaRef names the local image a paca:// reference materializes as.
 // A digest pin is the identity, so tags for the same digest share one image; a
 // reference with no digest is identified by its canonical form.
@@ -561,9 +553,9 @@ func imageNameForPacaRef(ref ci.PacaImageRef) string {
 	return fmt.Sprintf("vole-paca-%x", sum[:16])
 }
 
-// findImage looks for a local image by name or registry reference. The returned
-// bool says whether the name came from local state; a local image that is not
-// prepared is prepared, not pulled again.
+// findImage looks for a local image by name or by the reference Paca recorded
+// for it. The returned bool says whether the name came from local state; a local
+// image that is not prepared is prepared, not pulled again.
 func (e *Executor) findImage(ctx context.Context, ref string) (string, bool) {
 	if _, err := os.Stat(filepath.Join(e.home, "vms", ref, "config.json")); err == nil {
 		return ref, true

@@ -60,10 +60,10 @@ var runnerGroup = &group{
 			"unknown or changed host is refused. Populate the file with\n" +
 			"`ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.",
 		"Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,\n" +
-			"or a macOS guest on Apple silicon. A workflow's image: registry reference is\n" +
-			"pulled, flattened into a Linux rootfs, imported, and prepared on first use; a\n" +
-			"paca:// reference is pulled from Paca's own store; an image-file definition is\n" +
-			"built in a guest and cached by definition digest. Network none withholds the VM\n" +
+			"or a macOS guest on Apple silicon. A workflow's image: is a paca:// reference\n" +
+			"pulled from Paca's own store or a local prepared image name; an image-file\n" +
+			"definition is built in a guest from another Paca image and cached by definition\n" +
+			"digest. Network none withholds the VM\n" +
 			"network device; network bridge uses the VM's NAT. Memory and CPU limits become\n" +
 			"VM settings. Service containers are not available, so a job that declares one\n" +
 			"is refused before it starts. The guest paths are /workspace, /cache and\n" +

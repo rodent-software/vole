@@ -124,8 +124,9 @@ type runnerJob struct {
 	// HostKey is the instance's public host key line, so the job can verify the host
 	// it pushes to without scanning it.
 	HostKey string `json:"host_key,omitempty"`
-	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
-	// is the pinned recipe and ImageSHA its digest; the runner builds it locally.
+	// Image is a paca:// reference, a local prepared Paca image name, or
+	// "file:<name>". For the latter, ImageDefinition is the pinned recipe and
+	// ImageSHA its digest; the runner builds it locally.
 	Image           string `json:"image"`
 	ImageFile       string `json:"image_file,omitempty"`
 	ImageDefinition string `json:"image_definition,omitempty"`
@@ -1001,7 +1002,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	}
 	if job.ImageFile == "" {
 		// An image-file job also carries a `file:` reference in Image; it is the
-		// definition that runs, so only a registry job names a reference.
+		// definition that runs, so only a direct-image job names a reference.
 		wanted.Ref = job.Image
 	}
 	image, releaseImages, err := box.exec.Prepare(ctx, wanted, log, jobRunner{s: s, runID: job.ID, lease: lease})

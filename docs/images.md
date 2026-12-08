@@ -113,11 +113,101 @@ garbage-collection sweep (`vole admin gc`, which keeps anything a live ref
 reaches). A repository that grows past its quota fails at upload, not after the
 store is already full.
 
-## Shared base images
+## Base images {: #base-images }
 
-A repository that holds base images (`macos-tahoe`, `alpine`, `debian`) follows
-the same model as any other: one `paca` branch, the same read and write rules,
-and the same Images tab. There is no separate base-image configuration.
+Vole hosts its Linux base-image set in a repository named `base-images` on the
+instance. It follows the same model as any other store: one `paca` branch, the
+same read and write rules, and the same Images tab. There is no separate
+base-image configuration, and no OCI registry in the path.
+
+A base image is a prepared Paca artifact: a distribution rootfs, Paca's guest
+agent, and a pinned manifest. Workflows use it directly with `image:`, or as the
+`from:` of an `image-file:` recipe that installs the packages their steps need.
+
+The Vole project's instance publishes this set. The exact reference is part of
+the manifest digest, so an instance that publishes under another name gets
+another digest; use the reference and digest its pipeline printed.
+
+| Reference | Platform | Digest |
+|---|---|---|
+| `paca://rodent.software/base-images/images/golang:1.27.4-bookworm-amd64` | linux/amd64 | `sha256:88759c3f801f3937b5b8ca5acf05394daf2cc0acbc9479a76fc988848653fc3e` |
+| `paca://rodent.software/base-images/images/debian:bookworm-amd64` | linux/amd64 | `sha256:c97ccc35ff300385e0c044c8913b7b51a098fe6a4cd1e90d462ed37da65051e4` |
+| `paca://rodent.software/base-images/images/alpine:3.22.8-amd64` | linux/amd64 | `sha256:3380d749b2620e0fd7204ce4376ef6e523cec3ef873d97a1fa28294b6f8593e0` |
+| `paca://rodent.software/base-images/images/golang:1.27.4-bookworm-arm64` | linux/arm64 | `sha256:09ce1e7eaca30a46d2e7890f27c7dc2745be95238b793034bb839724258ef662` |
+| `paca://rodent.software/base-images/images/debian:bookworm-arm64` | linux/arm64 | `sha256:f8b4edffa65cec47de15b5418a1a614a55da8caacc49a1092c18614995f8ac7c` |
+| `paca://rodent.software/base-images/images/alpine:3.22.8-arm64` | linux/arm64 | `sha256:81f217a3bcfd2e835139ee074a7fee976df2bb2c1cd4da617bdb3db4ee8d39eb` |
+
+`rodent.software` is the instance's SSH name. The digest is the image; a tag is
+only an alias, and a rebuild publishes a new digest. Workflows that need a
+reproducible build pin the digest.
+
+An architecture is part of the tag because a Linux guest runs the host
+architecture. Use the tag that matches the runner. Platform and architecture
+selection for `runs-on` is separate work; until it lands, a workflow that must
+run on both architectures names the reference for the runner it targets.
+
+macOS base images are not hosted here. A macOS guest is built from an Apple
+installer or a local disk image, and its Xcode and licensing state belong to the
+host that runs it. Build one with Paca and keep it on that host; a macOS job can
+still pull a prepared image from the `paca` branch of any repository.
+
+### Rebuild and publish
+
+The build pipeline is `scripts/build-base-images.sh` in the Vole repository. It
+unpacks the distributions' rootfs tarballs, imports each tree and Paca's guest
+agent, and publishes the result:
+
+```sh
+vole admin repo create base-images --visibility public
+PACA_REMOTE=ssh://git@forge.example.com/base-images.git \
+  scripts/build-base-images.sh amd64 arm64
+```
+
+The script prints one `paca://` reference per image with its manifest digest.
+`PACA_PREFIX` overrides the prefix derived from `PACA_REMOTE`. No Docker, Podman,
+or OCI registry is used; `debugfs` extracts the Debian cloud root partition
+without mounting it, so an arm64 base can be assembled on an amd64 host.
+
+A runner pulls base images with its normal SSH identity. Set `PACA_REMOTE` to
+the same repository, or list it in `~/.paca/remotes.json`:
+
+```sh
+PACA_REMOTE=ssh://git@forge.example.com/base-images.git
+```
+
+## Migrating from OCI references {: #migrating-from-oci-references }
+
+A workflow `image:` and an image-file `from:` no longer accept an OCI reference.
+A push that still names one fails with a message saying to use a Paca reference.
+The change is deliberate: Vole does not pull, flatten, import, or merge an OCI
+image for a job.
+
+| Old reference | Replace with |
+|---|---|
+| `golang:1.27-bookworm`, `golang:1.27-bookworm@sha256:...` | `paca://<instance>/base-images/images/golang:1.27.4-bookworm-amd64@sha256:<digest>` |
+| `golang:1.27.4-bookworm@sha256:4fa7c968...` | the same pinned Go base reference |
+| `alpine:3.22` | `paca://<instance>/base-images/images/alpine:3.22.8-amd64@sha256:<digest>` |
+| `debian:bookworm` | `paca://<instance>/base-images/images/debian:bookworm-amd64@sha256:<digest>` |
+| any other OCI image | Build a Paca image for it and publish it to a `paca` branch |
+
+For a toolchain the hosted set does not cover, build a base with Paca and push
+it to a repository's `paca` branch:
+
+```sh
+paca image import my-toolchain --rootfs ./rootfs --os linux --arch amd64
+paca image prepare my-toolchain
+paca image push my-toolchain \
+  --to paca://forge.example.com/acme/images/my-toolchain:1 \
+  --remote ssh://git@forge.example.com/acme.git
+```
+
+Then pin the digest it prints in the workflow; the base-image table above has the
+digests the project's own builds published. An image-file recipe is the right
+place for packages that only one job set needs; keep the base small and shared.
+
+A local prepared image name still works for `vole workflow run` on a machine
+that already has the image. It is not a substitute for a published reference in
+a workflow that a runner leases.
 
 ## Related
 

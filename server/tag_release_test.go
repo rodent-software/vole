@@ -21,7 +21,7 @@ on:
     tags: ['v*']
 jobs:
   release:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22
     env:
       RELEASE_KIND: tool
     steps:

@@ -15,6 +15,8 @@ You need:
 - **Apple silicon host:** Paca, and a prepared macOS image for macOS jobs
   (`tahoe-base` or one built from it);
 - network access to the instance's SSH listener;
+- the instance's `base-images` repository, or another Paca store named by
+  `PACA_REMOTE`;
 - an SSH key readable only by the runner's service user;
 - a bot account with the `runner` role on each repository it builds.
 
@@ -149,25 +151,27 @@ networking gives a Linux guest its NAT device and a macOS guest its NAT device.
 | `PACA_CLOUD_HYPERVISOR` | Override the Cloud Hypervisor binary. |
 | `PACA_POOL` | `0` disables the macOS warm pool. |
 | `PACA_POOL_TARGET` | Idle target for the macOS warm pool (default `2`). |
-| `PACA_REMOTE` | One Paca Git LFS remote for `paca://` images. |
+| `PACA_REMOTE` | The Paca Git LFS remote for `paca://` images, usually the instance's `base-images` repository. |
 | `PACA_PREFIX` | Optional reference prefix for `PACA_REMOTE`. |
 | `PACA_KNOWN_HOSTS` | Paca's SSH known-hosts file. |
 | `PACA_SSH_COMMAND` | Paca's SSH command override. |
 
 ## Linux jobs
 
-A workflow's `image:` is a registry reference. On first use the runner pulls it,
-flattens it to a Linux rootfs, imports it as a Paca image, and installs the guest
-agent. The image's `PATH` and other process environment become the job's default
-environment. Steps run as root inside the disposable guest; the rootfs itself is
-never written, and the VM is discarded when the job ends.
+A workflow's `image:` is a `paca://` reference to a prepared Paca image, or a
+local prepared image name. On first use the runner pulls a remote image through
+Paca and reuses it by digest. There is no OCI registry in the path: an OCI
+reference is refused before a VM starts. The image's `PATH` and other process
+environment become the job's default environment. Steps run as root inside the
+disposable guest; the rootfs itself is never written, and the VM is discarded
+when the job ends.
 
 A `.vole/images` definition is built in a small Linux guest: the runner boots the
-`from:` image with the normal memory overlay, runs the recipe's commands as root,
-exports the merged rootfs through a host share, and imports the result under the
-definition's digest. Later jobs with the same definition reuse the image. A
-package manager can chown files during the build because the overlay belongs to
-the guest, not to the unprivileged runner account.
+`from:` Paca image with the normal memory overlay, runs the recipe's commands as
+root, exports the merged rootfs through the guest agent, and imports the result
+under the definition's digest. Later jobs with the same definition reuse the
+image. A package manager can chown files during the build because the overlay
+belongs to the guest, not to the unprivileged runner account.
 
 Guest paths:
 
@@ -192,7 +196,7 @@ A macOS job names an `image:` that is a prepared Paca macOS image, or an
 jobs:
   test:
     runs-on: [macos]
-    image: paca://forge.example.com/paca/acme/images/macos:latest
+    image: paca://forge.example.com/acme/images/macos:latest
     steps:
       - run: xcodebuild -version
 ```
@@ -334,10 +338,10 @@ network, but it can still publish declared artifacts or sites.
 
 ## Images and image builds
 
-A registry `image:` is pulled and imported as a Paca Linux rootfs on first use.
-For `image-file:`, the runner receives the pinned definition and digest, builds
-it in a guest, imports the result, and names it by digest. Later jobs reuse that
-image.
+A `paca://` `image:` is pulled from Paca's Git + LFS store on first use. A local
+prepared image name is used as-is. For `image-file:`, the runner receives the
+pinned definition and digest, builds it in a Paca guest from the `from:` image,
+imports the result, and names it by digest. Later jobs reuse that image.
 
 Concurrent jobs needing the same definition share one build. Waiting jobs keep
 their leases alive, and all waiting jobs receive the same build error if it
@@ -348,13 +352,13 @@ image) runs Paca's prune at startup and every five minutes. Images older than th
 age that no VM uses are removed. A prune pass that races a job resolving or
 starting an image gives way to the job.
 
-A registry pull needs the registry's credentials. Paca's OCI import uses the
-standard Docker keychain (`DOCKER_CONFIG`, `~/.docker/config.json`, or a
-credential helper). A `paca://` image uses Paca's own remote configuration
-instead.
+Paca pulls with the runner's SSH identity and its own remote configuration
+(`PACA_REMOTE`, `PACA_PREFIX`, or `~/.paca/remotes.json`). Vole passes no
+credential of its own, and neither Docker nor Podman is needed on the host.
 
 Image definitions execute code on the runner. Pin base images by digest and
-review contributor changes to `.vole/images/` before allowing CI. See the
+review contributor changes to `.vole/images/` before allowing CI. The base set
+and its digests are in [Images § Base images](images.md#base-images); see also the
 [image reference](workflows.md#image-reference).
 
 ## What a job may consume
@@ -385,7 +389,7 @@ Opt in through the image or job environment:
 ```yaml
 jobs:
   test:
-    image: golang:1.27-bookworm
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
     env:
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod

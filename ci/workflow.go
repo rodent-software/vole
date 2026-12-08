@@ -236,8 +236,8 @@ type Artifact struct {
 // Service is one container started beside a job: a database, a queue, or another
 // server the steps talk to by name. It is not a job: it has no steps, no checkout,
 // no secrets, and its output is a log the runner attaches when the job fails. The
-// image is a registry reference because a service is an upstream container, not a
-// build.
+// image is a Paca reference. A Paca VM has no service sidecars, so a workflow that
+// declares one is refused before a guest starts.
 type Service struct {
 	// ID is the service's name and the hostname a step connects to.
 	ID    string
@@ -286,11 +286,12 @@ type Job struct {
 	// key in a repository secret. The workflow carries the name only; the credential
 	// is minted when the job is leased and dies with the run.
 	Bot string
-	// Image is the image the job runs in. It is either a registry reference from
-	// `image:` or `file:<name>` for a definition under .vole/images.
+	// Image is the image the job runs in. It is a paca:// reference, a local
+	// prepared Paca image name from `image:`, or `file:<name>` for a definition
+	// under .vole/images.
 	Image string
 	// ImageFile names the custom definition when `image-file:` was used. It is empty
-	// for a registry image.
+	// for a direct image reference.
 	ImageFile string
 	// ImageDefinition is the pinned definition text for an image-file job. It is set
 	// when the workflow is validated against the tree, so a queued run keeps the
@@ -1166,8 +1167,8 @@ func Parse(file string, content string) (*Workflow, []string) {
 		} else {
 			job.Description = desc
 		}
-		// Every job names the environment it runs in. Either a registry image or a
-		// definition under .vole/images; one or the other, never both and never
+		// Every job names the environment it runs in. Either a Paca image reference or
+		// a definition under .vole/images; one or the other, never both and never
 		// neither. The definition content is resolved in CheckWithImages, where the
 		// rest of the tree is available.
 		image := strings.TrimSpace(jr.Image)

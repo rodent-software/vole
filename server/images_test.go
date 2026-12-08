@@ -63,7 +63,7 @@ func TestImagesPageListsTheArtifactsBranch(t *testing.T) {
 	files := pacaFiles(t, "latest", "linux", "arm64")
 	// A workflow in the store must not run: a push to the artifacts branch is a
 	// store update, not a commit to build.
-	files[".vole/workflows/ci.yaml"] = "on:\n  push:\n    branches: ['**']\njobs:\n  build:\n    runs-on: [linux]\n    image: alpine:3.21\n    steps:\n      - run: echo built\n"
+	files[".vole/workflows/ci.yaml"] = "on:\n  push:\n    branches: ['**']\njobs:\n  build:\n    runs-on: [linux]\n    image: paca://forge.example.com/base-images/images/alpine:3.21\n    steps:\n      - run: echo built\n"
 	work := workRepo(t, files)
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/paca"); err != nil {
 		t.Fatalf("push the artifacts branch: %s", errs)

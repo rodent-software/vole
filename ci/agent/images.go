@@ -7,7 +7,7 @@ package agent
 // choose individual layers. What it can do is ask the runtime to prune in the
 // terms the runtime owns: unused, and older than an age. Two tag families explain
 // the growth. A changed .vole/images definition builds a new digest tag and leaves
-// the old one behind, and a moved registry tag leaves the previous image's layers
+// the old one behind, and a moved paca:// tag leaves the previous image's blobs
 // dangling.
 //
 // The pass is conservative in three ways. It runs through the runtime's own prune,

@@ -48,7 +48,7 @@ func Namespace(root, repo, trust, image string) string {
 }
 
 // ImageKey names the environment a cache was built for. A definition is keyed by
-// its digest, so changing it starts a new cache; a registry reference is keyed by
+// its digest, so changing it starts a new cache; an image reference is keyed by
 // the reference plus a short hash, so two references cannot collide after
 // sanitising.
 func ImageKey(imageSHA, imageRef string) string {

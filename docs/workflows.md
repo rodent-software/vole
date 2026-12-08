@@ -20,9 +20,10 @@ replace the image and test command in the example.
 
 !!! note "Local runs need Paca"
     A local job runs in a Paca VM: a Linux microVM on a Linux host, or a macOS
-    guest on Apple silicon. A registry image is pulled, imported, and prepared
-    if needed; an image-file recipe is built in a guest. The job tree is copied
-    in and back out. A pushed job runs on a runner; see
+    guest on Apple silicon. A `paca://` image is pulled from Paca's store and a
+    local prepared image is used as-is; an image-file recipe is built in a guest
+    from another Paca image. The job tree is copied in and back out. A pushed job
+    runs on a runner; see
     [Set up a runner](deploy/linux.md#set-up-a-runner-on-linux).
 
 ### 1. Create `.vole/workflows/verify.yaml`
@@ -36,7 +37,7 @@ on:
 jobs:
   test:
     runs-on: [linux]
-    image: golang:1.27-bookworm
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
     network: bridge
     steps:
       - name: test
@@ -112,7 +113,7 @@ use it. Set tool-specific environment variables in the image or job:
 ```yaml
 jobs:
   test:
-    image: golang:1.27-bookworm
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
     env:
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod
@@ -147,7 +148,7 @@ on:
         options: [staging, production]
 jobs:
   report:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22.8-amd64
     steps:
       - run: cat "$VOLE_EVENT_PATH"
 ```
@@ -206,15 +207,15 @@ rather than first-run steps. Each section below is one worked example.
 
 ## Images
 
-Each job uses exactly one `image:` or repository `image-file:`. An `image:` is an
-OCI registry reference, imported into a Paca Linux rootfs on first use, or a
-`paca://` reference to a prepared Paca image. Pin a registry image by digest when
-the build must be reproducible:
+Each job uses exactly one `image:` or repository `image-file:`. An `image:` is a
+`paca://` reference to a prepared Paca image, or a local prepared image name for
+a local run. Paca pulls a remote image on first use and caches it by digest. Pin
+the image by digest when the build must be reproducible:
 
 ```yaml
 jobs:
   build:
-    image: golang:1.27-bookworm@sha256:<digest>
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64@sha256:<digest>
     steps:
       - run: go test ./...
 ```
@@ -223,7 +224,7 @@ For a reusable toolchain, define `.vole/images/go.yaml`:
 
 ```yaml
 version: 1
-from: golang:1.27-bookworm
+from: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
 env:
   CGO_ENABLED: "0"
 run:
@@ -255,7 +256,7 @@ Paca's NAT device; on a macOS guest it is the VM's NAT device.
 ```yaml
 jobs:
   download:
-    image: golang:1.27-bookworm
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
     network: bridge
     steps:
       - run: go mod download
@@ -285,7 +286,7 @@ it declares:
 ```yaml
 jobs:
   deploy:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22.8-amd64
     secrets: [DEPLOY_TOKEN]
     steps:
       - run: |
@@ -311,7 +312,7 @@ Declare files to upload after all steps pass:
 ```yaml
 jobs:
   build:
-    image: golang:1.27-bookworm
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
     steps:
       - run: make dist
     artifacts:
@@ -335,7 +336,7 @@ on:
     tags: ["v*"]
 jobs:
   release:
-    image: golang:1.27-bookworm
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
     steps:
       - run: make dist
     artifacts:
@@ -361,7 +362,7 @@ A job can publish a directory as the repository's site:
 ```yaml
 jobs:
   docs:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22.8-amd64
     steps:
       - run: ./build-site.sh
     pages:
@@ -835,7 +836,7 @@ letter. At least one job is required.
 |---|---|---|---|---|
 | `name` | string | no | the job ID | Display name on the run page. |
 | `description` | string | no | none | One-line summary of what the job does. |
-| `image` | string | one of `image` / `image-file` | — | OCI registry image or `paca://` image the job runs in. |
+| `image` | string | one of `image` / `image-file` | — | `paca://` image or local prepared Paca image the job runs in. |
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
 | `runs-on` | string or list of strings | no | any runner | Runner labels the job requires. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
@@ -881,36 +882,43 @@ The description is trimmed and must be one line of text, at most 500 bytes.
 
 #### `image`
 
-An image reference used exactly as written. An OCI registry reference is pulled,
-imported as a Linux rootfs, and prepared on first use; a `paca://` reference names
-a prepared image in Paca's own store:
+An image reference used exactly as written. A `paca://` reference names a
+prepared image in Paca's Git + LFS store; a bare name names a prepared image on
+the local host, which is what `vole workflow run` uses:
 
 ```yaml
 jobs:
   build:
-    image: golang:1.27-bookworm@sha256:...
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64@sha256:...
 ```
 
 The runner pulls and runs this image. Pin it by digest when reproducibility
 matters; a mutable tag can change between runs.
 
-On a Paca runner the reference may be a `paca://` remote image instead:
+A `paca://` reference is built from the instance's SSH name, the repository, and
+the image name:
 
 ```yaml
 jobs:
   build:
-    image: paca://forge.example.com/paca/acme/images/macos@sha256:...
+    image: paca://forge.example.com/acme/images/macos@sha256:...
 ```
 
 Paca pulls that image on the runner the first time a job needs it. A digest
 names the exact image; a tag is only an alias. See
-[macOS jobs with Paca](runner.md#macos-jobs-with-paca) for the runner's remote
-configuration and authentication.
+[Images](images.md) for the store and [macOS jobs with
+Paca](runner.md#macos-jobs-with-paca) for the runner's remote configuration and
+authentication.
 
-References are limited to 255 bytes and must start with a letter or digit. They may
-contain letters, digits, `.`, `_`, `/`, `:`, `@`, `+`, `~` and `-`. A leading `-`,
-`..`, or a `file:` prefix is rejected, as is any URL scheme other than `paca://`.
-`file:` is reserved for `image-file:`.
+A local name is 1–64 characters: lowercase letters, digits, `.`, `_` and `-`,
+starting with a letter or digit. A `paca://` reference is limited to 255 bytes
+and carries a name, an optional tag, and an optional `@sha256:` digest. A leading
+`-`, `..`, or a `file:` prefix is rejected, as is any URL scheme other than
+`paca://`. `file:` is reserved for `image-file:`.
+
+An OCI reference such as `golang:1.27-bookworm` is refused with a migration
+message. Use a base image from the [hosted set](images.md#base-images), which is
+already a Paca artifact, or [build and publish one](images.md#rebuild-and-publish).
 
 #### `image-file`
 
@@ -963,7 +971,7 @@ Whether the job's VM can reach anything outside it:
 ```yaml
 jobs:
   fetch:
-    image: golang:1.27-bookworm
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
     network: bridge
     steps:
       - run: go mod download
@@ -1011,7 +1019,7 @@ values win, so a job can change something its image set:
 ```yaml
 jobs:
   test:
-    image: golang:1.27-bookworm
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
     env:
       GOCACHE: /cache/go-build
       GOFLAGS: "-mod=readonly"
@@ -1048,7 +1056,7 @@ environment variable a step finds it in. One name may be written on its own:
 ```yaml
 jobs:
   deploy:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22.8-amd64
     secrets: DEPLOY_KEY
     steps:
       - run: ./deploy.sh
@@ -1148,7 +1156,7 @@ A wall-clock budget for the job's steps, instead of a cap on each step separatel
 ```yaml
 jobs:
   test:
-    image: golang:1.27-bookworm
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
     timeout: 2h
     steps:
       - run: go test ./...
@@ -1304,7 +1312,7 @@ on:
         options: [staging, production]
 jobs:
   deploy:
-    image: alpine:3.22
+    image: paca://forge.example.com/base-images/images/alpine:3.22.8-amd64
     steps:
       - run: |
           environment="$(jq -r '.inputs.environment' "$VOLE_EVENT_PATH")"
@@ -1385,7 +1393,7 @@ jobs:
     name: Unit tests
     description: Runs the test suite against the pinned toolchain.
     runs-on: [linux, arm64]
-    image: golang:1.27-bookworm@sha256:...
+    image: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64@sha256:...
     env:
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod
@@ -1448,13 +1456,13 @@ rejected as ambiguous.
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `version` | integer | yes | — | Schema version. Must be `1`. |
-| `from` | string | yes | — | Base image: an OCI registry reference or a `paca://` prepared image. A tag works; a digest (`image@sha256:...`) makes the build reproducible. |
+| `from` | string | yes | — | Base image: a `paca://` reference to a prepared Paca image. A tag works; a digest (`image@sha256:...`) makes the build reproducible. |
 | `env` | mapping | no | none | Environment variables set in the image. |
 | `run` | list of strings | no | none | Build commands, applied in order. |
 
 ```yaml
 version: 1
-from: golang:1.27-bookworm
+from: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64
 env:
   CGO_ENABLED: "0"
 run:
@@ -1473,16 +1481,16 @@ version: 1
 #### Image `from`
 
 The base image for the definition. It uses the same image-reference validation as
-`image:` in a workflow:
+`image:` in a workflow, and it is a Paca image:
 
-- Must be non-empty and at most 255 bytes.
-- Must start with a letter or digit.
-- May contain letters, digits, `.`, `_`, `/`, `:`, `@`, `+`, `~` and `-`.
-- A leading `-`, `..`, or a `file:` prefix is rejected. `paca://` is accepted; any
-  other `://` is not.
+- A `paca://` reference names a prepared image in Paca's store; a bare name names
+  a prepared image on the local host.
+- An OCI reference is refused. The base is never pulled, flattened, or imported.
+- A leading `-`, `..`, or a `file:` prefix is rejected. Any scheme other than
+  `paca://` is rejected.
 
 ```yaml
-from: golang:1.27-bookworm@sha256:...
+from: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64@sha256:...
 ```
 
 Pin the base image by digest when reproducibility matters. A mutable tag can
@@ -1580,7 +1588,7 @@ env:
 ```
 
 A job may also set its own `env`, which is applied after the image's and wins; it
-is the way to point at `/cache` when the image is a registry reference rather than a
+is the way to point at `/cache` when the image is a direct reference rather than a
 definition. `/tmp` is a memory-backed tmpfs and `HOME` points there for everything
 else; the XDG convention (`XDG_CACHE_HOME: /cache/xdg`) covers tools that follow it.
 See [Runners § Caching](runner.md#caching).
@@ -1601,7 +1609,7 @@ as — see [Runners § How a job runs](runner.md#how-a-job-runs).
 ```yaml
 # .vole/images/release-toolchain.yaml
 version: 1
-from: golang:1.27-bookworm@sha256:...
+from: paca://forge.example.com/base-images/images/golang:1.27.4-bookworm-amd64@sha256:...
 env:
   CGO_ENABLED: "0"
   SOURCE_DATE_EPOCH: "0"

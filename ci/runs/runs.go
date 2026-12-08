@@ -195,7 +195,7 @@ type Run struct {
 	// machine was recorded.
 	OS   string
 	Arch string
-	// Image is the image requirement pinned when the run was queued: a registry
+	// Image is the image requirement pinned when the run was queued: a Paca image
 	// reference or "file:<name>" for a definition under .vole/images. ImageFile,
 	// ImageDefinition, and ImageSHA are set for the latter, so the runner builds the
 	// exact definition the run was queued from.

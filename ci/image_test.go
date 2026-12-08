@@ -10,7 +10,7 @@ import (
 func TestImageDefinitionParses(t *testing.T) {
 	t.Parallel()
 	content := `version: 1
-from: golang:1.27-bookworm@sha256:abc
+from: paca://forge.example.com/base-images/images/golang:1.27-bookworm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 env:
   CGO_ENABLED: "0"
   MESSAGE: "hello world"
@@ -22,7 +22,7 @@ run:
 	if len(problems) > 0 {
 		t.Fatalf("valid image rejected: %v", problems)
 	}
-	if def.From != "golang:1.27-bookworm@sha256:abc" || len(def.Run) != 2 {
+	if def.From != "paca://forge.example.com/base-images/images/golang:1.27-bookworm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" || len(def.Run) != 2 {
 		t.Fatalf("definition = %+v", def)
 	}
 	if def.Env["CGO_ENABLED"] != "0" || def.Env["MESSAGE"] != "hello world" {
@@ -38,15 +38,16 @@ func TestImageDefinitionProblems(t *testing.T) {
 	cases := []struct {
 		name, body, want string
 	}{
-		{"no version", "from: alpine:3.22\n", "version is required"},
-		{"bad version", "version: 2\nfrom: alpine:3.22\n", "not supported"},
+		{"no version", "from: alpine\n", "version is required"},
+		{"bad version", "version: 2\nfrom: alpine\n", "not supported"},
 		{"no from", "version: 1\n", "image reference is required"},
-		{"bad from", "version: 1\nfrom: \"./local\"\n", "not an image reference"},
+		{"bad from", "version: 1\nfrom: \"./local\"\n", "OCI image reference"},
+		{"oci from", "version: 1\nfrom: golang:1.27-bookworm\n", "OCI image reference"},
 		{"reserved from", "version: 1\nfrom: file:go\n", "starts with"},
-		{"bad env", "version: 1\nfrom: alpine:3.22\nenv:\n  bad-name: x\n", "environment variable name"},
-		{"multiline env", "version: 1\nfrom: alpine:3.22\nenv:\n  A: \"x\\ny\"\n", "one line"},
-		{"empty run", "version: 1\nfrom: alpine:3.22\nrun:\n  - \"\"\n", "command is empty"},
-		{"multiline run", "version: 1\nfrom: alpine:3.22\nrun:\n  - \"echo one\\necho two\"\n", "one line"},
+		{"bad env", "version: 1\nfrom: alpine\nenv:\n  bad-name: x\n", "environment variable name"},
+		{"multiline env", "version: 1\nfrom: alpine\nenv:\n  A: \"x\\ny\"\n", "one line"},
+		{"empty run", "version: 1\nfrom: alpine\nrun:\n  - \"\"\n", "command is empty"},
+		{"multiline run", "version: 1\nfrom: alpine\nrun:\n  - \"echo one\\necho two\"\n", "one line"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -65,8 +66,9 @@ func TestWorkflowRequiresExactlyOneImage(t *testing.T) {
 		name, field, want string
 	}{
 		{"missing", "", "image or image-file is required"},
-		{"both", "image: alpine:3.22\n    image-file: go", "mutually exclusive"},
-		{"bad ref", "image: \"has space\"", "not an image reference"},
+		{"both", "image: alpine\n    image-file: go", "mutually exclusive"},
+		{"bad ref", "image: \"has space\"", "OCI image reference"},
+		{"oci ref", "image: golang:1.27", "OCI image reference"},
 		{"reserved ref", "image: file:go", "starts with"},
 		{"bad file name", "image-file: Go", "not an image name"},
 	}
@@ -79,11 +81,11 @@ func TestWorkflowRequiresExactlyOneImage(t *testing.T) {
 		})
 	}
 
-	wf, problems := Parse("ci.yaml", strings.Replace(base, "%s", "image: golang:1.27", 1))
+	wf, problems := Parse("ci.yaml", strings.Replace(base, "%s", "image: tahoe-base", 1))
 	if len(problems) > 0 {
 		t.Fatalf("direct image rejected: %v", problems)
 	}
-	if wf.Jobs[0].Image != "golang:1.27" || wf.Jobs[0].ImageFile != "" {
+	if wf.Jobs[0].Image != "tahoe-base" || wf.Jobs[0].ImageFile != "" {
 		t.Fatalf("job = %+v", wf.Jobs[0])
 	}
 }
@@ -97,6 +99,8 @@ func TestPacaImageReferences(t *testing.T) {
 		"paca://forge.example.com/paca/acme/images/macos:v1@" + digest,
 		"paca://images/macos",
 		"paca://forge.example.com:2222/paca/acme/images/macos",
+		"tahoe-base",
+		"alpine",
 	}
 	for _, ref := range valid {
 		if err := ValidImageRef(ref); err != nil {
@@ -114,6 +118,8 @@ func TestPacaImageReferences(t *testing.T) {
 		{"paca://host/repo/images/macos://other", "second scheme"},
 		{"https://host/repo/image", "URL"},
 		{"paca://host/../macos", "contains '..'"},
+		{"golang:1.27-bookworm", "OCI image reference"},
+		{"ghcr.io/example/image@sha256:" + strings.Repeat("a", 64), "OCI image reference"},
 	}
 	for _, tc := range invalid {
 		err := ValidImageRef(tc.ref)
@@ -147,7 +153,7 @@ func TestPacaImageReferences(t *testing.T) {
 
 func TestCheckResolvesImageFile(t *testing.T) {
 	t.Parallel()
-	content := "version: 1\nfrom: golang:1.27-bookworm\nrun:\n  - go version\n"
+	content := "version: 1\nfrom: paca://forge.example.com/base-images/images/golang:1.27-bookworm\nrun:\n  - go version\n"
 	files := map[string]string{
 		".vole/workflows/ci.yaml": "version: 1\njobs:\n  build:\n    image-file: go\n    steps:\n      - run: go test ./...\n",
 	}
@@ -200,7 +206,7 @@ func TestCheckDirReadsImages(t *testing.T) {
 		}
 	}
 	write(".vole/workflows/ci.yaml", "version: 1\njobs:\n  build:\n    image-file: go\n    steps:\n      - run: true\n")
-	write(".vole/images/go.yaml", "version: 1\nfrom: golang:1.27\n")
+	write(".vole/images/go.yaml", "version: 1\nfrom: paca://forge.example.com/base-images/images/golang:1.27\n")
 	wfs, problems, err := CheckDir(root)
 	if err != nil {
 		t.Fatal(err)

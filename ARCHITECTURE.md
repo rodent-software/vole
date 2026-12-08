@@ -174,7 +174,7 @@ parts of Vole without running the `vole` command.
 | `ci` | Workflow validation and the job queue |
 | `ci/agent` | The embeddable runner: leasing, execution, and reporting |
 | `ci/execute` | The execution interface a job runs behind: one implementation per kind of environment |
-| `ci/container` | The OCI implementation: the container a job runs in, shared by the runner and `vole workflow run` |
+| `ci/execute/paca` | The Paca implementation: the VM a job runs in, shared by the runner and `vole workflow run` |
 | `ci/cache` | The per-repository job cache: namespaces, environment, and eviction |
 | `server` | Network listeners and web pages, with adapters for SSH, Git HTTP, sites, and hooks |
 
@@ -187,15 +187,16 @@ Vole is built for one team on one server. It does not support multiple tenants,
 federation, custom domains with automatic certificates, horizontal scaling, or a
 Kubernetes deployment story. These are not part of Vole today.
 
-CI isolation is a runner responsibility: every job names its OCI image in the
+CI isolation is a runner responsibility: every job names a Paca image in the
 workflow, or references a definition under `.vole/images`, and the runner executes
-it in a container. The runner pulls or builds the image and owns the container
-runtime; the server only pins the image and definition and records what ran.
+it in a VM. The runner pulls or builds the image and owns Paca and its image store;
+the server only pins the image and definition and records what ran. An OCI
+reference is refused: Vole does not pull, flatten, or import OCI images.
 
-Where the steps run is behind one interface, `ci/execute.Executor`. The container is
-one implementation; a job that needs a guest of its own — a macOS or Windows machine,
-or a Linux microVM — is another, and the runner, the queue, the log, the cache, and
-the record do not change for it. An executor states what it can honour (a network, a
+Where the steps run is behind one interface, `ci/execute.Executor`. Paca is the
+implementation; a job that needs a Linux microVM, a macOS guest, or a Windows
+machine is the same path, and the runner, the queue, the log, the cache, and the
+record do not change for it. An executor states what it can honour (a network, a
 service beside the job, resource limits) and the runner refuses a job that asks for
 more, so a workflow is never quietly given less than it declared.
 

@@ -17,7 +17,7 @@ is everything that happens *inside* the machine. What a provider configuration
 would do outside it — a firewall, an address, a DNS record — is three fields in a
 console the operator already has open, and a container would add a layer without
 removing one: it loses the unit's hardening, and it cannot run the CI half, which
-needs an OCI runtime of its own.
+needs a hypervisor and Paca's guest assets of its own.
 
 Three things are deliberate:
 

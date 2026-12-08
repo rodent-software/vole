@@ -30,7 +30,7 @@ func goodJob(t *testing.T) *runnerJob {
 		WorkflowSHA: "0123456789abcdef0123456789abcdef01234567",
 		StepsSHA:    strings.Repeat("ab", 32),
 		Attempt:     1,
-		Image:       "alpine:3.22",
+		Image:       "paca://forge.example.com/base-images/images/alpine:3.22",
 		Steps:       []runnerStep{{Name: "build", Run: "make", Timeout: "10m"}},
 	}
 }
@@ -165,7 +165,7 @@ func TestServicesAreRevalidated(t *testing.T) {
 		j.Network = ci.NetworkBridge
 		j.Services = []runnerService{{
 			ID:    "db",
-			Image: "postgres:17",
+			Image: "paca://forge.example.com/base-images/images/postgres:17",
 			Env:   map[string]string{"POSTGRES_PASSWORD": "test"},
 		}}
 		return j
@@ -207,7 +207,7 @@ func TestTooManyServicesAreRefused(t *testing.T) {
 	j := goodJob(t)
 	j.Network = ci.NetworkBridge
 	for i := 0; i <= ci.MaxServices; i++ {
-		j.Services = append(j.Services, runnerService{ID: "s" + string(rune('a'+i)), Image: "alpine:3.22"})
+		j.Services = append(j.Services, runnerService{ID: "s" + string(rune('a'+i)), Image: "paca://forge.example.com/base-images/images/alpine:3.22"})
 	}
 	if err := validateJob(j); err == nil || !strings.Contains(err.Error(), "services, limit") {
 		t.Fatalf("too many services: %v", err)
