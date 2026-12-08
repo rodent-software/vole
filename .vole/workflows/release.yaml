@@ -17,7 +17,8 @@
 # .vole/images/release.yaml).
 #
 # No runs-on: the binaries are cross-compiled, so any Paca runner that can boot
-# a Linux guest produces the same packages and the same Linux and macOS binaries.
+# the linux/amd64 guest below produces the same packages and the same Linux and
+# macOS binaries.
 # Nothing here needs a cross toolchain or an Apple SDK: the SQLite driver is pure
 # Go, so cgo stays off (see .vole/images/release.yaml).
 version: 1
@@ -26,7 +27,8 @@ on:
     tags: ["v*"]
 jobs:
   release:
-    runs-on: [linux]
+    platform: linux
+    architecture: amd64
     image-file: release
     network: bridge
     secrets: [RELEASE_GPG_KEY]
