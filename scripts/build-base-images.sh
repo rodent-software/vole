@@ -53,7 +53,6 @@ derive_prefix() {
 }
 
 PREFIX=${PACA_PREFIX:-$(derive_prefix "$PACA_REMOTE")}
-PACA_HOME=${PACA_HOME:-$HOME/.paca}
 ARCHES=${*:-amd64}
 
 for command in "$PACA" curl xz gzip tar sha256sum sha512sum dd sfdisk debugfs awk; do
@@ -147,24 +146,6 @@ install_go() {
   ln -sf /usr/local/go/bin/gofmt "$rootfs/usr/local/bin/gofmt"
 }
 
-# restore_modes puts the source modes back on Paca's imported copy. The importer
-# creates directories and files with the process umask, which turns /tmp's 1777
-# into 0755 and makes apt fail on its first temporary file. The image layer keeps
-# the permission bits, so restoring them here is what a pulled image sees.
-restore_modes() {
-  source=$1
-  target=$2
-  TARGET=$target
-  export TARGET
-  (cd "$source" && find . -exec sh -c '
-    for entry do
-      [ "$entry" = . ] && continue
-      [ -L "$entry" ] && continue
-      mode=$(stat -c %a "$entry") || continue
-      chmod "$mode" "$TARGET/${entry#./}" 2>/dev/null || true
-    done' sh {} +)
-}
-
 publish() {
   name=$1
   ref=$2
@@ -174,7 +155,6 @@ publish() {
   "$PACA" image import "$name" --rootfs "$rootfs" --os linux --arch "$arch" --force >&2
   log "installing Paca's agent in $name"
   "$PACA" image prepare "$name" >&2
-  restore_modes "$rootfs" "$PACA_HOME/vms/$name/rootfs"
   log "publishing paca://$PREFIX/images/$ref"
   output=$("$PACA" image push "$name" \
     --to "paca://$PREFIX/images/$ref" --remote "$PACA_REMOTE")

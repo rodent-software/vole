@@ -938,8 +938,11 @@ jobs:
 		t.Fatalf("run: %v\n%s", err, stderr)
 	}
 	calls := runtimeCalls(t, state)
-	if !strings.Contains(calls, "import vole-image-") || !strings.Contains(calls, "pull vole-paca-") {
+	if !strings.Contains(calls, "commit vole-image-") || !strings.Contains(calls, "pull vole-paca-") {
 		t.Fatalf("the definition was not built:\n%s", calls)
+	}
+	if strings.Contains(calls, "import vole-image-") {
+		t.Fatalf("the definition was exported and re-imported:\n%s", calls)
 	}
 	if got := readTestFile(t, filepath.Join(root, "built.txt")); got != "built\n" {
 		t.Fatalf("built.txt = %q", got)

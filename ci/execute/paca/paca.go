@@ -309,8 +309,8 @@ func (e *Executor) prepareDefinition(
 // buildLinuxImage builds an image-file recipe in a Linux guest. A package
 // manager chowns files, and a virtiofs copy of a host rootfs cannot satisfy that
 // as an unprivileged runner: the guest's root is not the host's root. So the
-// build runs with the normal memory overlay (where root owns everything), then
-// exports the merged rootfs through a host share and imports it as the new image.
+// build runs with a disk-backed overlay, where root owns everything, and Paca
+// commits the live guest rootfs as the new image.
 func (e *Executor) buildLinuxImage(
 	ctx context.Context, base, name, build string, def *ci.ImageDef,
 	out io.Writer, run execute.Runner,
@@ -319,9 +319,8 @@ func (e *Executor) buildLinuxImage(
 		"create", base, "--name", build,
 		"--boot-timeout", defaultBootTimeout,
 		"--network", networkArg("linux", "bridge"),
-		// The tar lives in the writable overlay, so put that overlay on the
-		// scratch disk rather than in guest memory. A base image plus its
-		// packages is larger than the 2 GiB default RAM.
+		// The merged rootfs is larger than the 2 GiB default RAM, so put the
+		// writable overlay on the scratch disk rather than in guest memory.
 		"--rootfs", "disk",
 	}
 	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, create...), out); code != 0 {
@@ -343,113 +342,15 @@ func (e *Executor) buildLinuxImage(
 			return prepareError(fmt.Sprintf("image-file run[%d]", index), code, lost, canceled)
 		}
 	}
-	// The tar goes into the guest's scratch-backed overlay, not a host share:
-	// a Debian image's /bin/mount is setuid root, and the imported files are
-	// owned by the unprivileged runner, so a guest mount of a host share drops
-	// the wrong uid. paca cp streams the finished file out through the agent.
-	archive := "tar -cf /paca-rootfs.tar" +
-		" --exclude=./proc --exclude=./sys --exclude=./dev" +
-		" --exclude=./run --exclude=./tmp --exclude=./var/tmp" +
-		" --exclude=./paca-rootfs.tar -C / ."
+	// Paca exports the live guest rootfs through the agent, imports it with the
+	// archive's modes, and carries the run's config and agent marker forward.
 	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-		"exec", build, "--user", "root", "--cwd", "/", "--", "/bin/sh", "-c", archive), out); code != 0 {
-		return prepareError("export image "+name, code, lost, canceled)
-	}
-
-	if err := os.MkdirAll(e.home, 0o755); err != nil {
-		return err
-	}
-	rootfs, err := os.MkdirTemp(e.home, ".vole-image-rootfs-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(rootfs)
-	// Paca's file copy puts the source's base name inside a destination
-	// directory; give it the rootfs directory rather than a path that it would
-	// create as a directory.
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-		"cp", build+":/paca-rootfs.tar", rootfs), out); code != 0 {
-		return prepareError("copy image "+name, code, lost, canceled)
-	}
-	tarPath := filepath.Join(rootfs, "paca-rootfs.tar")
-	file, err := os.Open(tarPath)
-	if err != nil {
-		return fmt.Errorf("paca executor: image-file export: %w", err)
-	}
-	extractErr := extractRootfs(file, rootfs)
-	file.Close()
-	if extractErr != nil {
-		return fmt.Errorf("paca executor: image-file export: %w", extractErr)
-	}
-	// The archive is an input to the import, not part of the rootfs.
-	_ = os.Remove(tarPath)
-	// The export excludes the guest's tmpfs mounts. Keep the directory a job's
-	// toolchain expects; /tmp is a tmpfs at runtime, but the mount point has to
-	// exist in the image.
-	for _, name := range []string{"tmp", "var/tmp"} {
-		dir := filepath.Join(rootfs, name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		if err := os.Chmod(dir, 0o1777); err != nil {
-			return err
-		}
-	}
-	importArgs := []string{
-		"image", "import", name,
-		"--rootfs", rootfs,
-		"--os", "linux",
-		"--arch", runtime.GOARCH,
-		"--force",
-	}
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, importArgs...), out); code != 0 {
-		return prepareError("import image "+name, code, lost, canceled)
-	}
-	if err := e.restoreModes(name, rootfs); err != nil {
-		return err
-	}
-	if err := e.copyProcess(base, name); err != nil {
+		"image", "commit", build, name, "--force"), out); code != 0 {
 		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
-		return err
+		return prepareError("commit image "+name, code, lost, canceled)
 	}
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-		"image", "prepare", name), out); code != 0 {
-		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
-		return prepareError("prepare image "+name, code, lost, canceled)
-	}
-	return nil
-}
-
-// copyProcess carries the base image's process defaults, including PATH, into a
-// newly imported image. The exported rootfs does not contain config.json, so the
-// import alone would lose the environment the base image promised.
-func (e *Executor) copyProcess(base, name string) error {
-	basePath := filepath.Join(e.home, "vms", base, "config.json")
-	targetPath := filepath.Join(e.home, "vms", name, "config.json")
-	baseData, err := os.ReadFile(basePath)
-	if err != nil {
-		return fmt.Errorf("paca executor: read %s: %w", basePath, err)
-	}
-	var baseDoc, targetDoc map[string]any
-	if err := json.Unmarshal(baseData, &baseDoc); err != nil {
-		return fmt.Errorf("paca executor: decode %s: %w", basePath, err)
-	}
-	targetData, err := os.ReadFile(targetPath)
-	if err != nil {
-		return fmt.Errorf("paca executor: read %s: %w", targetPath, err)
-	}
-	if err := json.Unmarshal(targetData, &targetDoc); err != nil {
-		return fmt.Errorf("paca executor: decode %s: %w", targetPath, err)
-	}
-	if process, ok := baseDoc["process"]; ok {
-		targetDoc["process"] = process
-	}
-	encoded, err := json.MarshalIndent(targetDoc, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(targetPath, encoded, 0o644); err != nil {
-		return fmt.Errorf("paca executor: write %s: %w", targetPath, err)
+	if !prepared(e.home, name) {
+		return fmt.Errorf("paca executor: image-file build %q is not prepared", name)
 	}
 	return nil
 }
@@ -929,3 +830,62 @@ func between(s, prefix, suffix string) string {
 
 var _ execute.Executor = (*Executor)(nil)
 var _ execute.Sandbox = (*sandbox)(nil)
+
+// mergeProcessEnv adds or replaces image-level environment variables after an
+// image-file build. The definition's env: is part of the environment the image
+// promises, not only of the commands that built it.
+func (e *Executor) mergeProcessEnv(name string, values map[string]string) error {
+	if len(values) == 0 {
+		return nil
+	}
+	path := filepath.Join(e.home, "vms", name, "config.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("paca executor: read %s: %w", path, err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return fmt.Errorf("paca executor: decode %s: %w", path, err)
+	}
+	process, _ := doc["process"].(map[string]any)
+	if process == nil {
+		process = map[string]any{}
+	}
+	existing := []string{}
+	if raw, ok := process["env"].([]any); ok {
+		for _, entry := range raw {
+			if value, ok := entry.(string); ok {
+				existing = append(existing, value)
+			}
+		}
+	}
+	merged := map[string]string{}
+	for _, entry := range existing {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok {
+			merged[key] = value
+		}
+	}
+	for key, value := range values {
+		merged[key] = value
+	}
+	keys := make([]string, 0, len(merged))
+	for key := range merged {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	env := make([]string, 0, len(keys))
+	for _, key := range keys {
+		env = append(env, key+"="+merged[key])
+	}
+	process["env"] = env
+	doc["process"] = process
+	encoded, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, encoded, 0o644); err != nil {
+		return fmt.Errorf("paca executor: write %s: %w", path, err)
+	}
+	return nil
+}

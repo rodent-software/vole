@@ -24,6 +24,17 @@ func fakePaca(t *testing.T) (*Executor, string) {
 	if err := os.WriteFile(filepath.Join(home, "vms", "tahoe", "agent.json"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A Linux base for the image-file build path; the marker is enough for
+	// Prepare, and facts reads the config.
+	if err := os.MkdirAll(filepath.Join(home, "vms", "linux-base", "rootfs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "vms", "linux-base", "config.json"), []byte(`{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "vms", "linux-base", "agent.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	log := filepath.Join(dir, "calls")
 	script := filepath.Join(dir, "paca")
 	body := `#!/bin/sh
@@ -64,7 +75,10 @@ case "$1" in
       echo "reclaimed 12345 bytes"
     elif [ "$2" = "commit" ]; then
       mkdir -p "$PACA_HOME/vms/$4"
-      : > "$PACA_HOME/vms/$4/agent.json"
+      [ -f "$PACA_HOME/vms/$3/config.json" ] && cp "$PACA_HOME/vms/$3/config.json" "$PACA_HOME/vms/$4/config.json"
+      [ -f "$PACA_HOME/vms/$4/config.json" ] || printf '{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}\n' > "$PACA_HOME/vms/$4/config.json"
+      [ -f "$PACA_HOME/vms/$3/agent.json" ] && cp "$PACA_HOME/vms/$3/agent.json" "$PACA_HOME/vms/$4/agent.json"
+      [ -f "$PACA_HOME/vms/$4/agent.json" ] || : > "$PACA_HOME/vms/$4/agent.json"
       echo "committed"
     else
       printf 'tahoe\tghcr.io/example/tahoe:latest@sha256:abc\t1\tnow\n'
@@ -315,6 +329,35 @@ func TestPrepareBuildsAnImageFileRecipe(t *testing.T) {
 		if !strings.Contains(string(calls), want) {
 			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
 		}
+	}
+}
+
+func TestPrepareBuildsALinuxImageFileRecipe(t *testing.T) {
+	exec, log := fakePaca(t)
+	definition := "version: 1\nfrom: linux-base\nrun:\n  - echo built\n"
+	name, release, err := exec.Prepare(context.Background(), execute.Image{
+		File: "build", Definition: definition, Digest: "linux-recipe-digest",
+	}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	want := imageNameForDigest("linux-recipe-digest", definition)
+	if name != want {
+		t.Fatalf("name = %q, want %q", name, want)
+	}
+	calls := readCalls(t, log)
+	for _, want := range []string{
+		"create linux-base --name " + want + "-build",
+		"exec " + want + "-build --user root --cwd / -- /bin/sh -c echo built",
+		"image commit " + want + "-build " + want + " --force",
+	} {
+		if !strings.Contains(calls, want) {
+			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+		}
+	}
+	if strings.Contains(calls, "image import ") || strings.Contains(calls, "image prepare ") {
+		t.Fatalf("a Linux image-file build still exported and re-imported:\n%s", calls)
 	}
 }
 

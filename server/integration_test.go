@@ -229,6 +229,7 @@ image)
 		;;
 	commit)
 		mkdir -p "$home/vms/$2"
+		printf '{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}\n' > "$home/vms/$2/config.json"
 		: > "$home/vms/$2/agent.json"
 		;;
 	prune)

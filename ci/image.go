@@ -26,7 +26,7 @@ package ci
 // The file is a small, validated build recipe. It is pinned when the job is
 // queued, so editing the definition later cannot change what an already-queued
 // run builds. A Paca runner boots the from: image, runs the commands as root in
-// the guest, and exports the result as a new Linux image. Both the base and the
+// the guest, and commits the result as a new Linux image. Both the base and the
 // result are Paca artifacts: Vole does not pull, flatten, or import OCI images.
 
 import (

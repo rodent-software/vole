@@ -167,11 +167,11 @@ disposable guest; the rootfs itself is never written, and the VM is discarded
 when the job ends.
 
 A `.vole/images` definition is built in a small Linux guest: the runner boots the
-`from:` Paca image with the normal memory overlay, runs the recipe's commands as
-root, exports the merged rootfs through the guest agent, and imports the result
-under the definition's digest. Later jobs with the same definition reuse the
-image. A package manager can chown files during the build because the overlay
-belongs to the guest, not to the unprivileged runner account.
+`from:` Paca image with a disk-backed overlay, runs the recipe's commands as
+root, and asks Paca to commit the live guest rootfs under the definition's
+digest. Later jobs with the same definition reuse the image. A package manager
+can chown files during the build because the overlay belongs to the guest, not
+to the unprivileged runner account.
 
 Guest paths:
 
@@ -341,7 +341,7 @@ network, but it can still publish declared artifacts or sites.
 A `paca://` `image:` is pulled from Paca's Git + LFS store on first use. A local
 prepared image name is used as-is. For `image-file:`, the runner receives the
 pinned definition and digest, builds it in a Paca guest from the `from:` image,
-imports the result, and names it by digest. Later jobs reuse that image.
+commits the live rootfs, and names it by digest. Later jobs reuse that image.
 
 Concurrent jobs needing the same definition share one build. Waiting jobs keep
 their leases alive, and all waiting jobs receive the same build error if it

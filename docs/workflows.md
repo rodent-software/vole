@@ -1565,9 +1565,9 @@ build. The builder has no host mounts and no build secrets from Vole.
 ### Image execution and caching
 
 The runner boots the `from:` image in a small Linux guest, runs the recipe's
-commands as root, exports the merged rootfs, and imports it under the SHA-256 of
-the exact definition file. A later job with the same definition reuses that image.
-A changed definition is a different digest and a new build.
+commands as root, and commits the live guest rootfs under the SHA-256 of the
+exact definition file. A later job with the same definition reuses that image. A
+changed definition is a different digest and a new build.
 
 An image definition is code: its build runs in a guest on the runner, so approving
 a contributor tip that changes a definition also approves that build.
