@@ -3,7 +3,8 @@ title: "Recognize the Paca artifacts branch on every repository"
 state: open
 author: keenan
 base: main
-head: 64c0b4332cc50c8d443c63aa61b28650710838d5
+head: 8978a5bf1f04578a80c87bd1ebb6f5f290d89260
+head_ref: feat/paca-artifacts
 closes:
   - 01M99R1JX0SNH2YFRCMW22DMHC
 created: 2026-12-08T02:50:19Z
