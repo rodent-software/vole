@@ -989,9 +989,11 @@ jobs:
 ```
 
 `platform` is one of `linux`, `macos`, or `windows`. `architecture` is `amd64` or
-`arm64`. A runner advertises the pairs it can actually boot, and the scheduler
-only leases the job to one that offers this pair. An image whose manifest records
-a different guest is refused before the VM starts.
+`arm64`. `windows` is accepted by the schema for the HCS backend, but Paca cannot
+boot a Windows guest yet, so no runner advertises it. A runner advertises the
+pairs it can actually boot, and the scheduler only leases the job to one that
+offers this pair. An image whose manifest records a different guest is refused
+before the VM starts.
 
 The workflow spelling is `macos`; Paca writes the same guest as `darwin` in an
 image manifest. Vole maps the two, so `platform: macos` matches a macOS image.
