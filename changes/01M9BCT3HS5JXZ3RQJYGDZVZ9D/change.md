@@ -3,7 +3,7 @@ title: "Run workflows on Paca images only"
 state: open
 author: keenan
 base: main
-head: b60ff9edeb72a37002b9f76ec271b2301e70283d
+head: d177a9956a3e837b06c00ba4f17a404e08029998
 head_ref: paca-native-images
 closes:
   - 01M99QMN129G5JR6633JAPWQRC
