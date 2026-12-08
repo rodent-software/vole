@@ -3,7 +3,7 @@ title: "Select CI jobs by platform and architecture"
 state: open
 author: keenan
 base: main
-head: 7c12c8be2f3ccc232cfc41f4787a8e76b6f19bb3
+head: 67fe2b2a3b23d8594ac81ab3d015293867a9a8f7
 head_ref: platform-and-architecture
 created: 2026-12-08T22:25:15Z
 ---
