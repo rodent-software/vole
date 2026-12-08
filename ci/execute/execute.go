@@ -7,23 +7,14 @@
 // image, creating an environment for one job, running a shell step in it while the
 // lease stays alive, and removing it afterwards.
 //
-// An Executor is one way to do that. ci/container is the OCI implementation: one
-// container per job, started by docker, podman, or nerdctl. A second implementation
-// is the reason this package exists — a job whose steps run in a virtual machine
-// (Paca for macOS, or a Linux microVM), where the "image" is a VM disk rather than
-// a layer stack and there is no container runtime on the host at all. That backend
-// implements the same interface, so the lease, the log, the cache, the secrets, and
-// the record do not learn that anything changed.
-//
-// The interface is deliberately smaller than ci/container's API. It has to be,
-// because the two kinds of backend agree about far less than they disagree about:
-// there is no `--userns`, no `--pids-limit`, no `--tmpfs`, and no `--cap-drop` for
-// a virtual machine, and a VM can be reached only through a guest channel rather
-// than a runtime's exec. So the contract here is stated in terms of what a job
-// needs, and a backend that cannot honour part of it says so through Capabilities
-// instead of quietly dropping the flag. The caller checks that before the job
-// starts, which is the difference between a workflow that fails with a sentence and
-// one that fails halfway through a build.
+// A job's steps run in a Paca VM: a Linux microVM on a Linux host, or a macOS
+// guest on Apple silicon. The image is imported into Paca's rootfs or disk format
+// and the steps go through `paca exec`, so there is no container runtime on the
+// host. The interface is stated in terms of what a job needs, and a backend that
+// cannot honour part of it says so through Capabilities instead of quietly
+// dropping the flag. The caller checks that before the job starts, which is the
+// difference between a workflow that fails with a sentence and one that fails
+// halfway through a build.
 //
 // Two rules keep a second backend honest:
 //
@@ -100,8 +91,8 @@ type Executor interface {
 // workflow said it tested, which is worse than a job that waits for the right
 // machine.
 type Capabilities struct {
-	// Backend names the implementation, for the run record and the log header:
-	// "podman" or "docker" for a container runtime, "paca" for a macOS guest.
+	// Backend names the implementation, for the run record and the log header.
+	// Vole currently has one: "paca".
 	Backend string
 	// Network reports whether a job that asks for network: bridge can be served. A
 	// job that asks for none is always servable.

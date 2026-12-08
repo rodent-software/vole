@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	"rodent.software/vole/ci"
-	"rodent.software/vole/ci/container"
 	"rodent.software/vole/ci/execute"
 	"rodent.software/vole/ci/execute/paca"
 )
@@ -26,62 +25,53 @@ import (
 // runnerBox is the executor this runner leases for, the settings it was started
 // with, and the identity this process uses to find the work a killed predecessor
 // left behind.
+type boxConfig struct {
+	// Network is this machine's default for a job that does not name one.
+	Network string
+	// Memory and CPUs are the VM limits passed to every job. Empty leaves Paca's
+	// own image defaults.
+	Memory string
+	CPUs   string
+}
+
 type runnerBox struct {
 	exec execute.Executor
 	caps execute.Capabilities
-	// cfg is the container settings as given: the runner's own flags, kept for the
-	// messages that name them. What executes a job is exec.
-	cfg container.Config
+	// cfg is the runner's own offering: the default network and the VM limits.
+	cfg boxConfig
 	// id is one stable id per cache directory, derived from the cache and the
 	// instance, so a restarted runner recognises its own leftovers.
 	id string
 }
 
-// newRunnerBox builds the executor for these options.
-//
-// This function is the one place a second backend is added. A hypervisor is another
-// execute.Executor; the flags that describe it, the capability check below, and
-// nothing else in the runner has to change for it.
+// newRunnerBox builds the executor for these options. Paca is the only backend:
+// a job runs in a Linux microVM or a macOS guest, never in a host container.
 func newRunnerBox(opts Options, cache string) (runnerBox, error) {
 	// One stable id per cache directory: the cache belongs to a runner, and the id
 	// lets a restarted runner find what a killed predecessor left behind.
 	sum := sha256.Sum256([]byte(cache + "\x00" + opts.Remote))
 	id := fmt.Sprintf("%x", sum[:6])
-	switch strings.TrimSpace(opts.Executor) {
-	case "", "container":
-	case "paca":
-		exec, err := paca.New("")
-		if err != nil {
-			return runnerBox{}, err
-		}
-		return runnerBox{
-			exec: exec, caps: exec.Capabilities(),
-			cfg: container.Config{
-				Network: "none",
-				Memory:  strings.TrimSpace(opts.ContainerMemory),
-				CPUs:    strings.TrimSpace(opts.ContainerCPUs),
-			}, id: id,
-		}, nil
-	default:
-		return runnerBox{}, fmt.Errorf("--executor %q is not supported; use container or paca",
-			opts.Executor)
+	if executor := strings.TrimSpace(opts.Executor); executor != "" && executor != "paca" {
+		return runnerBox{}, fmt.Errorf("--executor %q is not supported; Vole runs every job on Paca", executor)
 	}
-	cfg, err := container.Validate(container.Config{
-		Runtime: strings.TrimSpace(opts.ContainerRuntime),
-		Network: strings.TrimSpace(opts.ContainerNetwork),
-		Pull:    strings.TrimSpace(opts.ContainerPull),
-		User:    strings.TrimSpace(opts.ContainerUser),
-		Userns:  strings.TrimSpace(opts.ContainerUserns),
-		Memory:  strings.TrimSpace(opts.ContainerMemory),
-		CPUs:    strings.TrimSpace(opts.ContainerCPUs),
-		PIDs:    opts.ContainerPIDs,
-		Tmpfs:   strings.TrimSpace(opts.ContainerTmpfs),
-	})
+	switch network := strings.TrimSpace(opts.Network); network {
+	case "", ci.NetworkNone, ci.NetworkBridge:
+	default:
+		return runnerBox{}, fmt.Errorf("--network %q is not supported; use none or bridge", network)
+	}
+	exec, err := paca.New("")
 	if err != nil {
 		return runnerBox{}, err
 	}
-	b := container.New(cfg, id)
-	return runnerBox{exec: b, caps: b.Capabilities(), cfg: cfg, id: id}, nil
+	return runnerBox{
+		exec: exec, caps: exec.Capabilities(),
+		cfg: boxConfig{
+			Network: strings.TrimSpace(opts.Network),
+			Memory:  strings.TrimSpace(opts.Memory),
+			CPUs:    strings.TrimSpace(opts.CPUs),
+		},
+		id: id,
+	}, nil
 }
 
 // networkFor is the network policy for one job. A job that names a network gets
@@ -118,6 +108,6 @@ func (b runnerBox) labels(job *runnerJob) map[string]string {
 	return map[string]string{"vole.run": job.ID}
 }
 
-func containerName(box runnerBox, job *runnerJob) string {
+func jobName(box runnerBox, job *runnerJob) string {
 	return fmt.Sprintf("vole-%s-%s-%d", box.id, strings.ToLower(job.ID), job.Attempt)
 }

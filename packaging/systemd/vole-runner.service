@@ -11,12 +11,14 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 
-# A dedicated unprivileged account with a home directory and a subuid and subgid
-# range, so the container runtime is rootless. docs/deploy/linux.md#set-up-a-runner-on-linux has the two
-# commands that set it up. The instance's own account is not this one: a job that
-# escapes its container should not find the forge's data on the same machine.
+# A dedicated unprivileged account. It needs a home directory for Paca's image
+# store and membership in the kvm group for /dev/kvm.
+# docs/deploy/linux.md#set-up-a-runner-on-linux has the setup commands. The
+# instance's own account is not this one: a guest escape should not find the
+# forge's data on the same machine.
 User=ci-runner
 Group=ci-runner
+SupplementaryGroups=kvm
 Environment=HOME=/var/lib/vole-runner
 WorkingDirectory=/var/lib/vole-runner
 RuntimeDirectory=vole-runner
@@ -24,7 +26,7 @@ RuntimeDirectoryMode=0700
 Environment=XDG_RUNTIME_DIR=/run/vole-runner
 
 # The arguments live in a file so one unit serves every machine: --remote,
-# --label, --dir, --known-hosts, --container-network. See the example shipped as
+# --label, --dir, --known-hosts, --network. See the example shipped as
 # /etc/vole/runner.env.
 EnvironmentFile=-/etc/vole/runner.env
 ExecStartPre=/bin/sh -c 'test -n "$VOLE_RUNNER_ARGS" || { echo "runner is not configured: set VOLE_RUNNER_ARGS in /etc/vole/runner.env" >&2; exit 1; }'
@@ -34,18 +36,14 @@ Restart=on-failure
 RestartSec=10s
 TimeoutStopSec=60s
 
-# Rootless podman creates a cgroup per container, which it can only do if this
-# service's own cgroup is delegated to it.
-Delegate=yes
-
-# The backstop under the container limits. Each job gets --container-memory, and this
-# bounds the whole runner including every job in flight, for the case where a job gets
-# past its own cgroup: a percentage is of the machine, so the unit does not have to
-# know how big it is. Size --jobs times --container-memory below it, and leave the rest
-# for the kernel and the runtime's own storage. TasksMax is deliberately not set: the
-# container's own --container-pids already applies to everything the runner starts,
-# and a unit-level value would have to track --jobs and --container-pids, failing
-# builds in a way that looks like the workflow's fault when it drifts.
+# The backstop under the VM limits. Each job gets --memory, and this bounds the
+# whole runner including every guest in flight, for the case where a guest gets
+# past its own limit. A percentage is of the machine, so the unit does not have
+# to know how big it is. Size --jobs times --memory below it, and leave the rest
+# for the kernel and Paca's image store. TasksMax is deliberately not set: VMs
+# are not host processes with a per-job cgroup here, and a unit-level value would
+# have to track --jobs, failing builds in a way that looks like the workflow's
+# fault when it drifts.
 MemoryMax=90%
 
 # A core dump of this process is a copy of the runner's SSH key, which leases jobs
@@ -55,18 +53,11 @@ LimitNOFILE=65536
 UMask=0027
 PrivateTmp=true
 
-# Deliberately less sandboxed than vole.service: the isolation a job gets is its
-# container, and the runtime needs user namespaces and a writable home to build
-# one. Nothing here reaches the instance's data, because it is not on this
+# The isolation a job gets is its Paca guest. The runner itself needs /dev/kvm,
+# a writable home for images and runs, and no container-runtime privileges at
+# all. Nothing here reaches the instance's data, because it is not on this
 # machine.
-#
-# NoNewPrivileges is off for the same reason, and it is the one setting the unit
-# cannot keep. Rootless podman, Docker, and nerdctl all map the calling user into
-# the container through setuid newuidmap and newgidmap, and this setting stops a
-# setuid helper from gaining privilege, so the mapping fails before a container
-# exists: "newuidmap: write to uid_map failed: Operation not permitted". A job's
-# isolation is its container, not this sandbox, so the rest of the hardening stays.
-NoNewPrivileges=false
+NoNewPrivileges=true
 
 [Install]
 WantedBy=multi-user.target

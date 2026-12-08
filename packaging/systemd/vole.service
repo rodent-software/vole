@@ -85,8 +85,8 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 ProtectProc=invisible
 ProcSubset=pid
 
-# Go does not generate code at run time. The container runtime a CI runner needs
-# runs in the runner's own unit, not here, so nothing in this process wants a
+# Go does not generate code at run time. The hypervisor a CI runner needs runs in
+# the runner's own unit, not here, so nothing in this process wants a
 # writable-and-executable mapping.
 MemoryDenyWriteExecute=true
 

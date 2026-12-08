@@ -97,7 +97,7 @@ var (
 	// `Linux` and `linux` being different machines is a support question nobody wants.
 	labelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
 	// serviceNameRE is a service's name and therefore the hostname a step connects
-	// to. It follows the DNS label rule, because the container runtime publishes it
+	// to. It follows the DNS label rule, because the guest network publishes it
 	// as a name on the job's network.
 	serviceNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	// accountRE is the roster's account-name rule. A filter names a person, so a value

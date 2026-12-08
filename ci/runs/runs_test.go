@@ -574,14 +574,14 @@ func TestEnvironmentIsRecordedOnlyWhileTheLeaseIsHeld(t *testing.T) {
 	if ok, err := s.RecordEnvironment("1", "runner-b", "openbsd", "riscv64", "alpine:3", "", "", "docker"); err != nil || ok {
 		t.Fatalf("a stranger recorded an environment: ok=%v err=%v", ok, err)
 	}
-	if ok, err := s.RecordEnvironment("1", "runner-a", "linux", "arm64", "golang:1.27", "", "", "podman"); err != nil || !ok {
+	if ok, err := s.RecordEnvironment("1", "runner-a", "linux", "arm64", "golang:1.27", "", "", "paca"); err != nil || !ok {
 		t.Fatalf("the lease holder could not record an environment: ok=%v err=%v", ok, err)
 	}
 	got, err := s.Get("1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.OS != "linux" || got.Arch != "arm64" || got.Image != "golang:1.27" || got.Runtime != "podman" {
+	if got.OS != "linux" || got.Arch != "arm64" || got.Image != "golang:1.27" || got.Runtime != "paca" {
 		t.Fatalf("environment = %q/%q/%q/%q, want linux/arm64/golang:1.27/podman",
 			got.OS, got.Arch, got.Image, got.Runtime)
 	}

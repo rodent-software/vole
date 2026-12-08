@@ -203,7 +203,7 @@ type Run struct {
 	ImageFile       string
 	ImageDefinition string
 	ImageSHA        string
-	// Runtime is the container runtime the newest attempt ran in, mirrored from its
+	// Runtime is the executor backend the newest attempt ran in, mirrored from its
 	// record. Empty for records written before the environment was recorded.
 	Runtime string
 	// HasLog says a streamed log exists for at least one attempt. It is a display

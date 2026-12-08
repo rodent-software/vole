@@ -174,20 +174,19 @@ or `gettext` on other distributions. Inspect the rendered file before using it.
 Create a machine with your provider and paste `runner-user-data.yaml` into its
 user-data or cloud-config field. Use the same Ubuntu or Debian image and package
 architecture. Allow inbound shell SSH on port 22 only from your addresses; the
-runner makes outbound connections to the forge and container registries.
+runner makes outbound connections to the forge and Paca image stores.
 
 Size memory for `RUNNER_JOBS × RUNNER_MEMORY`. Leave additional room for the
-runner and host, and size disk for saved checkouts, caches, and OCI images.
-Image storage is bounded by the runtime's own prune: `--image-max-age` (default
-`168h`) sets the age, `0` keeps every image, and `--container-pull never` keeps
-every tagged image because that runner cannot fetch one again.
+runner and host, and size disk for saved checkouts, caches, and Paca images.
+Image storage is bounded by Paca's own prune: `--image-max-age` (default
+`168h`) sets the age, and `0` keeps every image.
 
 ### 3. Wait for first boot
 
 Setup output is in `/var/log/vole-runner-first-boot.log` on the runner. The
-configuration creates an unprivileged `ci-runner` user, installs rootless Podman,
-generates the runner's SSH key, pins the forge's host key, and enables the
-service.
+configuration installs Paca and its Linux guest assets, adds the unprivileged
+`ci-runner` user to the `kvm` group, generates the runner's SSH key, pins the
+forge's host key, and enables the service.
 
 First boot pins the first host key returned by `ssh-keyscan`. Before allowing
 production jobs, compare `/etc/vole/runner_known_hosts` with the forge's host key
@@ -201,14 +200,14 @@ fingerprint through a trusted channel. Replace the file if it does not match.
 | `SSH_PORT` | `2222` | `22` reaches the instance through its sshd, with no port in the remote |
 | `VOLE_PACKAGE_URL` | required | Debian package URL from the [current stable release](https://rodent.software/vole/channels/stable) |
 | `RUNNER_HOSTNAME` | `vole-runner` | Machine host name |
-| `RUNNER_RUNTIME` | `podman` | OCI runtime |
+| `PACA_PACKAGE_URL` | required | Paca `.deb` for this machine's architecture |
+| `PACA_ASSETS_URL` | required | Tarball of Paca's Linux guest assets, with `assets/linux/` and `bin/` relative to `PACA_HOME` |
 | `RUNNER_NETWORK` | `bridge` | Maximum network offered to jobs |
 | `RUNNER_DIR` | `/var/lib/vole-runner` | Checkouts, caches, and runner home |
 | `RUNNER_LABEL_NAMES` | `linux` | Space-separated labels matched by `runs-on` |
 | `RUNNER_JOBS` | `1` | Concurrent job slots |
-| `RUNNER_MEMORY` | `4G` | Memory limit per job container |
-| `RUNNER_PIDS` | `2048` | Process limit per job container |
-| `RUNNER_TMPFS` | `1G` | Memory-backed `/tmp` size per job |
+| `RUNNER_MEMORY` | `4G` | Memory limit per VM |
+| `RUNNER_CPUS` | `2` | CPU count per VM |
 | `RUNNER_DISK_RESERVE` | `2G` | Free space preserved below `RUNNER_DIR` |
 
 The unit's `MemoryMax=90%` is a host-level backstop, not a replacement for

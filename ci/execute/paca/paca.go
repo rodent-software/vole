@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,9 +18,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"rodent.software/vole/ci"
@@ -32,6 +35,11 @@ const defaultBootTimeout = "180"
 type Executor struct {
 	binary string
 	home   string
+	// locks serializes preparation of one image across job slots. Two jobs that
+	// name the same new definition must not build, pull, or import it twice into
+	// the same directory.
+	locksMu sync.Mutex
+	locks   map[string]*sync.Mutex
 }
 
 // New returns an executor using binary (empty means PACA_BIN or "paca") and the
@@ -55,7 +63,21 @@ func New(binary string) (*Executor, error) {
 		}
 		home = filepath.Join(userHome, ".paca")
 	}
-	return &Executor{binary: path, home: home}, nil
+	return &Executor{binary: path, home: home, locks: map[string]*sync.Mutex{}}, nil
+}
+
+// lockImage waits for another slot preparing the same image and returns the
+// unlock function.
+func (e *Executor) lockImage(name string) func() {
+	e.locksMu.Lock()
+	lock := e.locks[name]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		e.locks[name] = lock
+	}
+	e.locksMu.Unlock()
+	lock.Lock()
+	return lock.Unlock
 }
 
 // Capabilities reports what this backend can honour. A Paca VM can be created
@@ -68,7 +90,9 @@ func (e *Executor) Capabilities() execute.Capabilities {
 		Network:  true,
 		Services: false,
 		Limits:   true,
-		Root:     false,
+		// A Linux agent runs as root, so the step's environment is writable by
+		// the job. A macOS agent runs as admin. The warning is advisory.
+		Root: runtime.GOOS == "linux",
 	}
 }
 
@@ -84,6 +108,39 @@ func (e *Executor) Probe(ctx context.Context) error {
 	return nil
 }
 
+// checkLinuxAssets refuses a Linux job on a host that cannot boot a Linux guest.
+// Paca keeps the kernel, initramfs, scratch disk, and Cloud Hypervisor outside
+// the package for now, and a job that starts without them fails halfway through.
+func (e *Executor) checkLinuxAssets() error {
+	kernel := os.Getenv("PACA_LINUX_KERNEL")
+	if kernel == "" {
+		kernel = filepath.Join(e.home, "assets", "linux", "vmlinuz")
+	}
+	if _, err := os.Stat(kernel); err != nil {
+		return fmt.Errorf("paca executor: Linux guest kernel %s is missing; install Paca's Linux guest assets (scripts/install-linux-assets.sh in a Paca checkout)", kernel)
+	}
+	initramfs := os.Getenv("PACA_LINUX_INITRAMFS")
+	if initramfs == "" {
+		initramfs = filepath.Join(e.home, "assets", "linux", "initramfs.cpio.gz")
+	}
+	if _, err := os.Stat(initramfs); err != nil {
+		return fmt.Errorf("paca executor: Linux guest initramfs %s is missing; install Paca's Linux guest assets (scripts/install-linux-assets.sh in a Paca checkout)", initramfs)
+	}
+	if path := os.Getenv("PACA_CLOUD_HYPERVISOR"); path != "" {
+		if _, err := os.Stat(path); err != nil {
+			return fmt.Errorf("paca executor: cloud hypervisor %s is missing", path)
+		}
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(e.home, "bin", "cloud-hypervisor")); err == nil {
+		return nil
+	}
+	if _, err := exec.LookPath("cloud-hypervisor"); err == nil {
+		return nil
+	}
+	return errors.New("paca executor: cloud-hypervisor is missing; install Paca's Linux guest assets or put cloud-hypervisor on PATH")
+}
+
 // Prepare resolves a local prepared Paca image, pulls a registry or paca://
 // reference, or builds an image-file recipe into a new prepared image. The
 // recipe is the same `from`/`env`/`run` shape a container definition uses, but
@@ -93,17 +150,23 @@ func (e *Executor) Prepare(
 	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
 	if in.Ref == "" {
+		unlock := e.lockImage(imageNameForDigest(in.Digest, in.Definition))
+		defer unlock()
 		return e.prepareDefinition(ctx, in, out, run)
 	}
 	if ref, ok, err := ci.ParsePacaImageRef(in.Ref); err != nil {
 		return "", nil, fmt.Errorf("paca executor: %w", err)
 	} else if ok {
+		unlock := e.lockImage(imageNameForPacaRef(ref))
+		defer unlock()
 		return e.prepareRemote(ctx, ref, out, run)
 	}
 	name, local := e.findImage(ctx, in.Ref)
 	if !local {
 		name = imageNameForRef(in.Ref)
 	}
+	unlock := e.lockImage(name)
+	defer unlock()
 	if prepared(e.home, name) {
 		if out != nil {
 			fmt.Fprintf(out, "using prepared paca image %s\n", name)
@@ -111,12 +174,11 @@ func (e *Executor) Prepare(
 		return name, func() {}, nil
 	}
 	if !local {
-		if out != nil {
-			fmt.Fprintf(out, "pulling paca image %s as %s\n", in.Ref, name)
-		}
-		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-			"image", "pull", in.Ref, "--name", name), out); code != 0 {
-			return "", nil, prepareError("pull "+in.Ref, code, lost, canceled)
+		// A workflow image: is an OCI reference unless it named a paca://
+		// remote, which prepareRemote handled above. Pull it, flatten it to a
+		// rootfs, and import that as a Paca Linux image.
+		if _, err := e.pullOCI(ctx, in.Ref, name, out, run); err != nil {
+			return "", nil, err
 		}
 	} else if out != nil {
 		fmt.Fprintf(out, "preparing paca image %s\n", name)
@@ -126,9 +188,11 @@ func (e *Executor) Prepare(
 	}
 	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
 		"image", "prepare", name), out); code != 0 {
+		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
 		return "", nil, prepareError("prepare "+name, code, lost, canceled)
 	}
 	if !prepared(e.home, name) {
+		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
 		return "", nil, fmt.Errorf("paca executor: image %q is still not prepared after prepare", name)
 	}
 	return name, func() {}, nil
@@ -195,8 +259,21 @@ func (e *Executor) prepareDefinition(
 	e.remove(build)
 	defer e.remove(build)
 
+	baseFacts := e.facts(base)
+	if baseFacts.OS == "linux" {
+		if err := e.buildLinuxImage(ctx, base, name, build, def, out, run); err != nil {
+			return "", nil, err
+		}
+		if err := e.mergeProcessEnv(name, def.Env); err != nil {
+			return "", nil, err
+		}
+		if !prepared(e.home, name) {
+			return "", nil, fmt.Errorf("paca executor: image-file build %q is not prepared", name)
+		}
+		return name, func() {}, nil
+	}
 	createArgs := []string{"create", base, "--name", build,
-		"--boot-timeout", defaultBootTimeout, "--network", "bridge"}
+		"--boot-timeout", defaultBootTimeout, "--network", networkArg(baseFacts.OS, "bridge")}
 	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, createArgs...), out); code != 0 {
 		return "", nil, prepareError("create image build "+name, code, lost, canceled)
 	}
@@ -223,10 +300,161 @@ func (e *Executor) prepareDefinition(
 		"image", "commit", build, name, "--force"), out); code != 0 {
 		return "", nil, prepareError("commit image "+name, code, lost, canceled)
 	}
+	if err := e.mergeProcessEnv(name, def.Env); err != nil {
+		return "", nil, err
+	}
 	if !prepared(e.home, name) {
 		return "", nil, fmt.Errorf("paca executor: image-file build %q is not prepared", name)
 	}
 	return name, func() {}, nil
+}
+
+// buildLinuxImage builds an image-file recipe in a Linux guest. A package
+// manager chowns files, and a virtiofs copy of a host rootfs cannot satisfy that
+// as an unprivileged runner: the guest's root is not the host's root. So the
+// build runs with the normal memory overlay (where root owns everything), then
+// exports the merged rootfs through a host share and imports it as the new image.
+func (e *Executor) buildLinuxImage(
+	ctx context.Context, base, name, build string, def *ci.ImageDef,
+	out io.Writer, run execute.Runner,
+) error {
+	create := []string{
+		"create", base, "--name", build,
+		"--boot-timeout", defaultBootTimeout,
+		"--network", networkArg("linux", "bridge"),
+		// The tar lives in the writable overlay, so put that overlay on the
+		// scratch disk rather than in guest memory. A base image plus its
+		// packages is larger than the 2 GiB default RAM.
+		"--rootfs", "disk",
+	}
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, create...), out); code != 0 {
+		return prepareError("create image build "+name, code, lost, canceled)
+	}
+	defer e.remove(build)
+	env := make([]string, 0, len(def.Env))
+	for key := range def.Env {
+		env = append(env, key)
+	}
+	sort.Strings(env)
+	for index, command := range def.Run {
+		args := []string{"exec", build, "--user", "root", "--cwd", "/"}
+		for _, key := range env {
+			args = append(args, "--env", key+"="+def.Env[key])
+		}
+		args = append(args, "--", "/bin/sh", "-c", command)
+		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, args...), out); code != 0 {
+			return prepareError(fmt.Sprintf("image-file run[%d]", index), code, lost, canceled)
+		}
+	}
+	// The tar goes into the guest's scratch-backed overlay, not a host share:
+	// a Debian image's /bin/mount is setuid root, and the imported files are
+	// owned by the unprivileged runner, so a guest mount of a host share drops
+	// the wrong uid. paca cp streams the finished file out through the agent.
+	archive := "tar -cf /paca-rootfs.tar" +
+		" --exclude=./proc --exclude=./sys --exclude=./dev" +
+		" --exclude=./run --exclude=./tmp --exclude=./var/tmp" +
+		" --exclude=./paca-rootfs.tar -C / ."
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+		"exec", build, "--user", "root", "--cwd", "/", "--", "/bin/sh", "-c", archive), out); code != 0 {
+		return prepareError("export image "+name, code, lost, canceled)
+	}
+
+	if err := os.MkdirAll(e.home, 0o755); err != nil {
+		return err
+	}
+	rootfs, err := os.MkdirTemp(e.home, ".vole-image-rootfs-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(rootfs)
+	// Paca's file copy puts the source's base name inside a destination
+	// directory; give it the rootfs directory rather than a path that it would
+	// create as a directory.
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+		"cp", build+":/paca-rootfs.tar", rootfs), out); code != 0 {
+		return prepareError("copy image "+name, code, lost, canceled)
+	}
+	tarPath := filepath.Join(rootfs, "paca-rootfs.tar")
+	file, err := os.Open(tarPath)
+	if err != nil {
+		return fmt.Errorf("paca executor: image-file export: %w", err)
+	}
+	extractErr := extractRootfs(file, rootfs)
+	file.Close()
+	if extractErr != nil {
+		return fmt.Errorf("paca executor: image-file export: %w", extractErr)
+	}
+	// The archive is an input to the import, not part of the rootfs.
+	_ = os.Remove(tarPath)
+	// The export excludes the guest's tmpfs mounts. Keep the directory a job's
+	// toolchain expects; /tmp is a tmpfs at runtime, but the mount point has to
+	// exist in the image.
+	for _, name := range []string{"tmp", "var/tmp"} {
+		dir := filepath.Join(rootfs, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		if err := os.Chmod(dir, 0o1777); err != nil {
+			return err
+		}
+	}
+	importArgs := []string{
+		"image", "import", name,
+		"--rootfs", rootfs,
+		"--os", "linux",
+		"--arch", runtime.GOARCH,
+		"--force",
+	}
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, importArgs...), out); code != 0 {
+		return prepareError("import image "+name, code, lost, canceled)
+	}
+	if err := e.restoreModes(name, rootfs); err != nil {
+		return err
+	}
+	if err := e.copyProcess(base, name); err != nil {
+		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
+		return err
+	}
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+		"image", "prepare", name), out); code != 0 {
+		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
+		return prepareError("prepare image "+name, code, lost, canceled)
+	}
+	return nil
+}
+
+// copyProcess carries the base image's process defaults, including PATH, into a
+// newly imported image. The exported rootfs does not contain config.json, so the
+// import alone would lose the environment the base image promised.
+func (e *Executor) copyProcess(base, name string) error {
+	basePath := filepath.Join(e.home, "vms", base, "config.json")
+	targetPath := filepath.Join(e.home, "vms", name, "config.json")
+	baseData, err := os.ReadFile(basePath)
+	if err != nil {
+		return fmt.Errorf("paca executor: read %s: %w", basePath, err)
+	}
+	var baseDoc, targetDoc map[string]any
+	if err := json.Unmarshal(baseData, &baseDoc); err != nil {
+		return fmt.Errorf("paca executor: decode %s: %w", basePath, err)
+	}
+	targetData, err := os.ReadFile(targetPath)
+	if err != nil {
+		return fmt.Errorf("paca executor: read %s: %w", targetPath, err)
+	}
+	if err := json.Unmarshal(targetData, &targetDoc); err != nil {
+		return fmt.Errorf("paca executor: decode %s: %w", targetPath, err)
+	}
+	if process, ok := baseDoc["process"]; ok {
+		targetDoc["process"] = process
+	}
+	encoded, err := json.MarshalIndent(targetDoc, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(targetPath, encoded, 0o644); err != nil {
+		return fmt.Errorf("paca executor: write %s: %w", targetPath, err)
+	}
+	return nil
 }
 
 func imageNameForDigest(digest, definition string) string {
@@ -243,6 +471,57 @@ func prepared(home, name string) bool {
 	return err == nil
 }
 
+// facts are the parts of a local Paca image Vole needs to run a job in it: the
+// guest OS chooses the pool and the user, and a missing marker means the image
+// is macOS (the only backend before Linux rootfs images).
+type imageFacts struct {
+	OS   string
+	Arch string
+	User string
+	Env  map[string]string
+}
+
+func (e *Executor) facts(name string) imageFacts {
+	result := imageFacts{OS: "darwin"}
+	if data, err := os.ReadFile(filepath.Join(e.home, "vms", name, "config.json")); err == nil {
+		var config struct {
+			OS      string `json:"os"`
+			Arch    string `json:"arch"`
+			Process *struct {
+				Env []string `json:"env"`
+			} `json:"process"`
+		}
+		if json.Unmarshal(data, &config) == nil {
+			if config.OS != "" {
+				result.OS = config.OS
+			}
+			result.Arch = config.Arch
+			if config.Process != nil {
+				result.Env = make(map[string]string, len(config.Process.Env))
+				for _, entry := range config.Process.Env {
+					key, value, ok := strings.Cut(entry, "=")
+					if ok {
+						result.Env[key] = value
+					}
+				}
+			}
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(e.home, "vms", name, "agent.json")); err == nil {
+		var marker struct {
+			User    string `json:"user"`
+			GuestOS string `json:"guestOS"`
+		}
+		if json.Unmarshal(data, &marker) == nil {
+			if marker.GuestOS != "" {
+				result.OS = marker.GuestOS
+			}
+			result.User = marker.User
+		}
+	}
+	return result
+}
+
 func prepareError(what string, code int, lost, canceled bool) error {
 	switch {
 	case lost:
@@ -252,6 +531,15 @@ func prepareError(what string, code int, lost, canceled bool) error {
 	default:
 		return fmt.Errorf("paca executor: %s failed with exit status %d", what, code)
 	}
+}
+
+// networkArg maps Vole's network names onto what Paca's guest takes. A Linux
+// rootfs microVM calls its NAT device nat; a macOS guest calls it bridge.
+func networkArg(guestOS, network string) string {
+	if guestOS == "linux" && network == "bridge" {
+		return "nat"
+	}
+	return network
 }
 
 func imageNameForRef(ref string) string {
@@ -317,9 +605,16 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	if network != "none" && network != "bridge" {
 		return nil, fmt.Errorf("paca executor: network %q is not none or bridge", spec.Network)
 	}
-	usePool := os.Getenv("PACA_POOL") != "0"
+	facts := e.facts(spec.Image)
+	if facts.OS == "linux" {
+		if err := e.checkLinuxAssets(); err != nil {
+			return nil, err
+		}
+	}
+	usePool := os.Getenv("PACA_POOL") != "0" && facts.OS != "linux"
+	copyShares := usePool
 	args := []string{"create", spec.Image, "--name", spec.Name,
-		"--boot-timeout", defaultBootTimeout, "--network", network}
+		"--boot-timeout", defaultBootTimeout, "--network", networkArg(facts.OS, network)}
 	// A warm pool removes macOS boot from the interactive path. A missing or
 	// incompatible slot falls back to a cold boot inside paca create; the target
 	// is the host's two-guest cap so a runner with --jobs 2 can keep both ready.
@@ -344,7 +639,7 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 		}
 		args = append(args, "--cpu", strconv.Itoa(cpus))
 	}
-	if !usePool {
+	if !copyShares {
 		seen := map[string]bool{}
 		for _, share := range shares {
 			if share.Host == "" || share.Path == "" {
@@ -369,10 +664,15 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	if workPath == "" {
 		workPath = "/workspace"
 	}
+	execUser := "admin"
+	if facts.OS == "linux" {
+		execUser = "root"
+	}
 	sb := &sandbox{
 		executor: e, name: spec.Name, env: spec.Env, secrets: spec.SecretsFile,
 		workHost: spec.Work.Host, workPath: workPath,
-		copyShares: usePool, shares: shares,
+		copyShares: copyShares, shares: shares,
+		guestOS: facts.OS, execUser: execUser, imageEnv: facts.Env,
 	}
 	if spec.Work.Host != "" {
 		if err := e.copyIn(ctx, spec.Work.Host, spec.Name+":"+workPath); err != nil {
@@ -380,7 +680,7 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 			return nil, fmt.Errorf("paca cp %s -> %s: %w", spec.Work.Host, workPath, err)
 		}
 	}
-	if usePool {
+	if copyShares {
 		for _, share := range shares {
 			if share.Host == "" || share.Path == "" {
 				continue
@@ -405,7 +705,7 @@ func (e *Executor) copyIn(ctx context.Context, source, destination string) error
 }
 
 // memoryMiB converts a Vole/Podman-style size to the MiB Paca's create flag
-// takes. Binary suffixes are the ones the container runtimes use for --memory;
+// takes. Binary suffixes are the ones a size flag uses;
 // a bare number is bytes.
 func memoryMiB(value string) (int, error) {
 	text := strings.ToLower(strings.TrimSpace(value))
@@ -464,32 +764,56 @@ type sandbox struct {
 	workPath   string
 	copyShares bool
 	shares     []execute.Share
+	guestOS    string
+	execUser   string
+	imageEnv   map[string]string
 }
 
 func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 	script = execute.StepScript(script, s.secrets)
+	if s.guestOS == "linux" {
+		// The guest agent starts with the kernel's default soft limit, which is
+		// smaller than a parallel Go test suite needs. The step shell runs as
+		// root, so it can raise the limit for itself and its children.
+		script = "ulimit -Hn 65536 2>/dev/null || true\n" +
+			"ulimit -Sn 65536 2>/dev/null || true\n" + script
+	}
 	work := s.workPath
 	if work == "" {
 		work = "/workspace"
 	}
-	args := []string{"exec", s.name, "--cwd", work, "--user", "admin"}
-	for _, key := range []string{"CI", "VOLE_CI", "GIT_TERMINAL_PROMPT", "HOME", "TMPDIR"} {
-		value := map[string]string{
-			"CI":                  "true",
-			"VOLE_CI":             "1",
-			"GIT_TERMINAL_PROMPT": "0",
-			"HOME":                "/tmp",
-			"TMPDIR":              "/tmp",
-		}[key]
-		args = append(args, "--env", key+"="+value)
+	args := []string{"exec", s.name, "--cwd", work}
+	if s.execUser != "" {
+		args = append(args, "--user", s.execUser)
 	}
-	keys := make([]string, 0, len(s.env))
-	for key := range s.env {
+	variables := map[string]string{}
+	for key, value := range s.imageEnv {
+		variables[key] = value
+	}
+	variables["CI"] = "true"
+	variables["VOLE_CI"] = "1"
+	variables["GIT_TERMINAL_PROMPT"] = "0"
+	// The job tree is copied in as the runner's uid, and a Linux step runs as
+	// root. Git refuses a repository owned by another account, so trust the
+	// disposable checkout explicitly. A workflow that sets its own Git config
+	// count overrides this.
+	variables["GIT_CONFIG_COUNT"] = "1"
+	variables["GIT_CONFIG_KEY_0"] = "safe.directory"
+	variables["GIT_CONFIG_VALUE_0"] = "*"
+	if s.guestOS != "linux" {
+		variables["HOME"] = "/tmp"
+		variables["TMPDIR"] = "/tmp"
+	}
+	for key, value := range s.env {
+		variables[key] = value
+	}
+	keys := make([]string, 0, len(variables))
+	for key := range variables {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		args = append(args, "--env", key+"="+s.env[key])
+		args = append(args, "--env", key+"="+variables[key])
 	}
 	args = append(args, "--", "/bin/sh", "-c", script)
 	return exec.CommandContext(ctx, s.executor.binary, args...)

@@ -29,3 +29,8 @@ MIT = "permissive; the majority of the module graph"
 # three-clause BSD text (source, binary, no endorsement), which is why the modules
 # arrive under a different identifier than the rest of the BSD-3-Clause graph.
 "BSD-Source-Code" = "permissive; the golang.org/x modules written in the three-clause BSD text"
+
+# Documentation-only evidence in the OCI dependency graph. The module's code is
+# Apache-2.0; the detector also finds the CC-BY-SA text that accompanies the
+# specification it implements.
+"CC-BY-SA-4.0" = "documentation text in opencontainers/go-digest; its code is Apache-2.0"

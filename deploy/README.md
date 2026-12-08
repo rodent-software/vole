@@ -7,7 +7,7 @@ the box.
 | Path | What it is |
 |---|---|
 | `cloud-init/vole.yaml` | The forge's first-boot file. Installs the package, writes the configuration, creates the instance admin, starts the service |
-| `cloud-init/runner.yaml` | The CI runner's first-boot file. Rootless Podman, an unprivileged account, a pinned host key, and the unit enabled |
+| `cloud-init/runner.yaml` | The CI runner's first-boot file. Paca and its guest assets, an unprivileged account in `kvm`, a pinned host key, and the unit enabled |
 | `cloud-init/render.sh` | Fills either file in from the environment, for pasting into a provider's user-data field |
 
 Cloud-init is the whole deployment story, and it is deliberately the only one. A

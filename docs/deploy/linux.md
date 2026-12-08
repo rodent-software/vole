@@ -22,15 +22,15 @@ Install Vole with the [Debian or Ubuntu package repository](../install.md#debian
 | `/usr/lib/systemd/system/vole-runner.service` | Runner service, disabled until configured |
 | `/etc/vole/vole.toml` | Forge configuration, preserved as a conffile or Arch backup entry |
 | `/etc/vole/runner.env` | Runner arguments, preserved as a conffile or Arch backup entry |
-| `/etc/containers/registries.conf.d/50-vole-runner.conf` | Short-name registry resolution for rootless Podman |
-| `/etc/containers/containers.conf.d/50-vole-runner.conf` | `cgroupfs` configuration for the system runner unit |
 | `/usr/share/vole/sshd/vole.conf` | sshd drop-in for the front door; shipped, never installed |
 | `/usr/lib/vole/ssh-shell` | Login shell of the `git` account: runs one command, refuses the rest |
 | `/usr/lib/tmpfiles.d/vole.conf` | Creates `/run/vole` as `vole:git` mode `2770` at boot |
 | `/usr/share/doc/vole/` | `LICENSE` and `NOTICE` |
 | `/var/lib/vole/data` | Repositories, databases, objects, logs, secrets, and host key |
 
-The packages depend on Git and nothing else. SQLite is compiled into the binary
+The packages depend on Git and nothing else. A runner additionally needs Paca and
+Paca's Linux guest assets; the package does not install them because a server-only
+install has no use for a hypervisor. SQLite is compiled into the binary
 by a pure-Go driver, so the executable is static and no package names a runtime
 database library. That is also what lets the release publish one Linux binary
 and two macOS binaries that run without a matching system SQLite; see
@@ -265,19 +265,32 @@ service (`ssh` on Debian and Ubuntu, `sshd` on RHEL), restart Vole, and put
 
 Install Vole with the
 [Debian or Ubuntu package repository](../install.md#debian-or-ubuntu). Then
-install rootless Podman and create a dedicated account:
+install Paca, its Linux guest assets, and virtiofsd, and create a dedicated
+account:
 
 ```sh
-sudo apt install podman slirp4netns fuse-overlayfs uidmap
+# Paca's package repository
+curl -fsSL https://rodent.software/paca/install.sh | sudo sh
+sudo apt install virtiofsd
+
+# Paca's Linux guest assets: kernel, initramfs, scratch disk, Cloud Hypervisor
+# from a Paca checkout
+scripts/build-linux-guest.sh
+scripts/install-linux-assets.sh
+
 sudo useradd --create-home --home-dir /var/lib/vole-runner \
   --shell /usr/sbin/nologin ci-runner
-sudo usermod --add-subuids 100000-165535 \
-  --add-subgids 100000-165535 ci-runner
+sudo usermod -aG kvm ci-runner
 sudo install -d -o ci-runner -g ci-runner -m 0700 \
   /var/lib/vole-runner/.ssh
 sudo -u ci-runner ssh-keygen -q -t ed25519 -N '' \
   -f /var/lib/vole-runner/.ssh/id_ed25519
 ```
+
+The guest assets live under `$PACA_HOME` for the runner account. If the assets
+are installed elsewhere, set `PACA_LINUX_KERNEL`, `PACA_LINUX_INITRAMFS`, and
+`PACA_CLOUD_HYPERVISOR` in `/etc/vole/runner.env`. If virtiofsd is not on
+`PATH`, set `PACA_VIRTIOFSD=/usr/libexec/virtiofsd`.
 
 Pin the forge's host key. Confirm the fingerprint through a trusted channel
 before relying on it. Without the front door Vole's own listener answers on 2222;
@@ -298,16 +311,16 @@ instance:
 
 ```sh
 sudo tee /etc/vole/runner.env >/dev/null <<'EOF'
-VOLE_RUNNER_ARGS=--remote ssh://git@forge.example.com:2222 --container-runtime podman --container-network bridge --container-memory 4G --container-tmpfs 1G --disk-reserve 2G --dir /var/lib/vole-runner --known-hosts /etc/vole/runner_known_hosts --label linux
+VOLE_RUNNER_ARGS=--remote ssh://git@forge.example.com:2222 --network bridge --memory 4G --cpus 2 --disk-reserve 2G --dir /var/lib/vole-runner --known-hosts /etc/vole/runner_known_hosts --label linux
 EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now vole-runner
 ```
 
-Add `--jobs <n>` for concurrent jobs and size the machine for that many
-containers. The file is split at spaces, so keep all arguments on one line.
-`systemctl status vole-runner` and `journalctl -u vole-runner` report runtime
-probe and connection failures.
+Add `--jobs <n>` for concurrent jobs and size the machine for that many VMs. The
+file is split at spaces, so keep all arguments on one line.
+`systemctl status vole-runner` and `journalctl -u vole-runner` report Paca probe,
+asset, and connection failures.
 
 Register and authorize the runner under [Runners](../runner.md#register-and-authorize-the-runner).
 

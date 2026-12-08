@@ -11,12 +11,9 @@
 # release is built with. Bump both together, and bump the govulncheck version in
 # the workflows when the scanner moves.
 #
-# The ci user exists for OpenSSH: ssh and ssh-keygen call getpwuid() and exit 255
-# with "No user exists for uid N" when the running uid has no passwd entry, which
-# the server tests hit. The container runs as the host's uid (so the bind-mounted
-# working tree stays writable), so this needs to be that uid: 1000 is what a normal
-# user has on Debian and Ubuntu. A runner whose user has another uid should pass
-# --container-user.
+# Steps run as root in the Paca guest. The ci user is still present for tests that
+# spawn ssh or ssh-keygen as an unprivileged account; OpenSSH calls getpwuid() and
+# exits 255 when the running uid has no passwd entry.
 
 version: 1
 from: golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea

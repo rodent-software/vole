@@ -223,7 +223,7 @@ type runnerRequest struct {
 	Labels []string `json:"labels,omitempty"`
 	// Network is the network this machine can give, sent with every lease so the
 	// server can match it against a job's `network:`. A runner started without
-	// --container-network bridge says none, which is the truth: it cannot provide one.
+	// --network bridge says none, which is the truth: it cannot provide one.
 	Network string `json:"network,omitempty"`
 	// Wait is how many seconds an idle lease may park before answering "nothing to
 	// do"; the server caps it. It is what makes an idle runner cost a parked channel
@@ -264,41 +264,22 @@ type Options struct {
 	// Labels describe the machine. A job is only leased to a runner carrying every
 	// label the job asked for with runs-on.
 	Labels []string
-	// Once runs one job per slot and exits, which is what a scheduled container wants.
+	// Once runs one job per slot and exits, which is what a scheduled runner wants.
 	Once bool
 	// Jobs is how many jobs one process may run at once, one per session. Zero or
-	// negative means one. Each slot holds its container limits of its own, so the
-	// machine has to carry this many times what --container-memory and the rest
-	// allow.
+	// negative means one. Each slot holds its own VM, so the machine has to carry
+	// this many times what --memory and the rest allow.
 	Jobs int
-	// Executor selects the job backend: "container" (default) or "paca" for a
-	// prepared macOS guest. A container runner uses ContainerRuntime below.
+	// Executor is accepted for compatibility with older runner commands. Vole
+	// runs every job on Paca now; the only accepted value is "paca", and the
+	// empty value means the same thing.
 	Executor string
-	// ContainerRuntime is the CLI used to run containers: docker, podman, or nerdctl.
-	// A container runner requires one; the image itself comes from each job's workflow.
-	ContainerRuntime string
-	// ContainerNetwork is the network mode: none (the default) or bridge.
-	ContainerNetwork string
-	// ContainerPull is the image pull policy: missing (the default), always, or never.
-	ContainerPull string
-	// ContainerUser is the user the job runs as inside the container, uid:gid.
-	// Empty means the runner user's uid:gid.
-	ContainerUser string
-	// ContainerUserns is the user namespace mode passed to the runtime. Empty uses
-	// keep-id for rootless Podman, which is what makes a bind-mounted job tree
-	// writable by the runner user.
-	ContainerUserns string
-	// ContainerMemory and ContainerCPUs are optional resource limits passed to the
-	// container runtime. Empty leaves the runtime's own behavior.
-	ContainerMemory string
-	ContainerCPUs   string
-	// ContainerPIDs bounds one container's processes. Zero means the default in
-	// ci/container, not "no limit": a job that can fork without a bound is a fork bomb
-	// away from taking the machine.
-	ContainerPIDs int
-	// ContainerTmpfs is the size of the job's /tmp. Empty means the default; it is a
-	// tmpfs, so this is memory.
-	ContainerTmpfs string
+	// Network is the default a job gets when its workflow does not name one:
+	// none (the default) or bridge.
+	Network string
+	// Memory and CPUs are optional VM limits. Empty leaves Paca's image defaults.
+	Memory string
+	CPUs   string
 	// DiskReserve is how much free space the runner insists on keeping under Dir. A
 	// job that takes the filesystem below it is stopped, because a job tree is a host
 	// bind mount with no quota and the machine is shared. Zero disables the check.
@@ -317,12 +298,9 @@ type Options struct {
 	// keeps every checkout; see DefaultGitCacheBytes and gitcache.go.
 	GitCacheMaxBytes int64
 
-	// ImageMaxAge bounds the OCI runtime's image storage by age. Images no container
-	// uses that are older than this are pruned at startup and on the cache trimmer's
-	// beat; zero keeps every image. Image sizes are not Vole's to count — layers are
-	// shared — so the runtime's own age filter is the unit. With ContainerPull
-	// "never", tagged images are kept and only dangling layers are pruned, because
-	// an offline runner cannot fetch an evicted image again.
+	// ImageMaxAge bounds Paca's image storage by age. Images no run uses that are
+	// older than this are pruned at startup and on the cache trimmer's beat; zero
+	// keeps every image.
 	ImageMaxAge time.Duration
 }
 
@@ -390,9 +368,6 @@ func Run(ctx context.Context, opts Options) error {
 	// reclaim before it fails a job, not after.
 	imageTrim := newImageTrimmer(box.exec, opts.ImageMaxAge)
 	if imageTrim.enabled() {
-		if box.cfg.Pull == "never" {
-			fmt.Fprintln(os.Stderr, "vole runner: --container-pull never keeps every tagged image; pruning dangling layers only")
-		}
 		imageTrim.trim(ctx)
 		go imageTrim.loop(ctx)
 	}
@@ -470,11 +445,10 @@ func Run(ctx context.Context, opts Options) error {
 			cacheRoot, format.Bytes(cacheMax))
 	}
 	fmt.Fprintf(os.Stderr, "vole runner: %s\n", slots[0].describe(jobs))
-	fmt.Fprintf(os.Stderr, "vole runner: jobs run in the workflow's image via %s\n", box.caps.Backend)
+	fmt.Fprintf(os.Stderr, "vole runner: jobs run in Paca guests on %s\n", box.caps.Backend)
 	if box.caps.Root {
-		fmt.Fprintln(os.Stderr, "vole runner: warning: jobs run as root in their container, so a job can "+
-			"rewrite its own image; run the runner as an unprivileged user (or pass --container-user) "+
-			"to have the image's permissions keep it immutable")
+		fmt.Fprintln(os.Stderr, "vole runner: warning: jobs run as root in their VM, so a job can "+
+			"rewrite its own image; the VM is discarded when the job ends")
 	}
 
 	// The slots share a process, so a failure one of them cannot fix — a job this
@@ -1137,7 +1111,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	// a sandbox holding what it did start, so this failure path can put the services'
 	// output in the attempt before stopping them.
 	started, err := box.exec.Start(ctx, execute.Spec{
-		Name:        containerName(box, job),
+		Name:        jobName(box, job),
 		Image:       image,
 		Work:        execute.Share{Host: co.Work, Path: "/workspace"},
 		Shares:      shares,
@@ -1855,7 +1829,7 @@ func stopWithLogs(sandbox execute.Sandbox, log io.Writer) {
 }
 
 // runCommand starts one host-side command and heartbeats while it runs. It is used
-// for docker exec and for building a custom image; onTimeout is what closes the
+// for a guest exec and for building a custom image; onTimeout is what closes the
 // sandbox when the command runs out of time. A stop request from the server rides a
 // heartbeat, so the command is killed the same way a timeout kills it; the difference
 // is that the caller reports the partial attempt instead of a failure.

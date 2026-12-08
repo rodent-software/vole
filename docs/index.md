@@ -56,7 +56,7 @@ publication:
 | Git hosting | Public and private repositories, authenticated SSH writes, anonymous HTTP reads, repository browsing, and code search |
 | [Issues](issues.md) | Labels, assignments, threaded comments, mentions, filters, and links to the changes that close them |
 | [Change requests](change-requests.md) | Diffs, line comments, exact-commit approvals, protected branches, required checks, and combined-result testing |
-| [Workflows](workflows.md) and [runners](runner.md) | Versioned YAML workflows, repository and schedule triggers, container jobs, services, caches, secrets, and artifacts |
+| [Workflows](workflows.md) and [runners](runner.md) | Versioned YAML workflows, repository and schedule triggers, Paca VM jobs, caches, secrets, and artifacts |
 | [Releases](releases.md) | Markdown notes, source archives, attached builds, and stable channel URLs |
 | [Git LFS and locking](lfs.md) | Standard large-file storage and server-enforced locks for files that cannot be merged |
 | [Static sites](sites.md) | Publishing from a branch, a local build directory, or CI to the repository's site host |

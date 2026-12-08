@@ -1,14 +1,23 @@
 package paca
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"io"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/tarball"
 
 	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/execute"
@@ -45,7 +54,20 @@ case "$1" in
       mkdir -p "$PACA_HOME/vms/$name"
       : > "$PACA_HOME/vms/$name/agent.json"
       echo "pulled"
+    elif [ "$2" = "import" ]; then
+      name="$3"
+      shift 3
+      mkdir -p "$PACA_HOME/vms/$name/rootfs"
+      rootfs=""
+      while [ "$#" -gt 0 ]; do
+        if [ "$1" = "--rootfs" ]; then rootfs="$2"; shift 2; else shift; fi
+      done
+      [ -z "$rootfs" ] || cp -a "$rootfs"/. "$PACA_HOME/vms/$name/rootfs"/
+      printf '{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}\n' > "$PACA_HOME/vms/$name/config.json"
+      echo "imported"
     elif [ "$2" = "prepare" ]; then
+      mkdir -p "$PACA_HOME/vms/$3"
+      : > "$PACA_HOME/vms/$3/agent.json"
       echo "prepared"
     elif [ "$2" = "prune" ]; then
       echo "reclaimed 12345 bytes"
@@ -246,28 +268,62 @@ func TestMemoryMiB(t *testing.T) {
 	}
 }
 
-func TestPreparePullsARegistryImage(t *testing.T) {
+func TestPrepareImportsARegistryImage(t *testing.T) {
 	exec, log := fakePaca(t)
-	ctx := context.Background()
-	ref := "ghcr.io/example/remote-tahoe:latest"
-	name, release, err := exec.Prepare(ctx, execute.Image{Ref: ref}, io.Discard, execute.Direct{})
+	server := httptest.NewServer(registry.New())
+	defer server.Close()
+	ref, err := name.ParseReference(strings.TrimPrefix(server.URL, "http://") + "/example/remote:latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var layer bytes.Buffer
+	writer := tar.NewWriter(&layer)
+	body := []byte("hello\n")
+	if err := writer.WriteHeader(&tar.Header{Name: "hello.txt", Mode: 0o644, Size: int64(len(body))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Write(body); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	layerImage, err := tarball.LayerFromReader(bytes.NewReader(layer.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := mutate.AppendLayers(empty.Image, layerImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := image.ConfigFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.OS, config.Architecture = "linux", "amd64"
+	config.Config.Env = []string{"PATH=/bin"}
+	image, err = mutate.ConfigFile(image, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(ref, image); err != nil {
+		t.Fatal(err)
+	}
+
+	name, release, err := exec.Prepare(context.Background(), execute.Image{Ref: ref.String()}, io.Discard, execute.Direct{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	release()
-	want := imageNameForRef(ref)
-	if name != want {
+	if want := imageNameForRef(ref.String()); name != want {
 		t.Fatalf("name = %q, want %q", name, want)
 	}
-	calls, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
+	calls := readCalls(t, log)
 	for _, want := range []string{
-		"image pull " + ref + " --name " + name,
+		"image import " + name,
 		"image prepare " + name,
 	} {
-		if !strings.Contains(string(calls), want) {
+		if !strings.Contains(calls, want) {
 			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
 		}
 	}

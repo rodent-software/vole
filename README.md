@@ -40,17 +40,18 @@ explains the storage boundary and what to back up.
 
 SQLite is compiled into Vole, so the server does not need an external database,
 cache, queue, or search service. Server state lives under a data directory you
-can inspect and back up. A separate `vole runner` process can execute CI jobs in
-containers on another host; only that host needs a container runtime.
+can inspect and back up. A separate `vole runner` process executes CI jobs in
+Paca VMs on another host; that host needs Paca and its guest assets, not a
+container runtime.
 
 - **Host and collaborate:** run public and private repositories, browse and
   search code, triage issues, and review diffs with general and line comments.
 - **Control what lands:** require exact-commit approvals and trusted CI results
   on protected branches. When a merge is needed, Vole tests the combined result
   before landing it.
-- **Automate:** define versioned YAML workflows for container jobs, services,
-  caches, secrets, and artifacts. Run the same workflows locally with
-  `vole workflow run` or trigger them from repository events and schedules.
+- **Automate:** define versioned YAML workflows for VM jobs, caches, secrets,
+  and artifacts. Run the same workflows locally with `vole workflow run` or
+  trigger them from repository events and schedules.
 - **Publish:** distribute release notes, source archives, attached builds, and
   stable channel URLs; store large files with standard Git LFS and locking; and
   publish static sites from a branch, local build, or CI.

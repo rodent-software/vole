@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -40,120 +40,232 @@ func writeWorkflowFile(t *testing.T, root, name, body string) {
 	}
 }
 
-// fakeRuntime puts a `docker` on PATH that behaves like a runtime for a local run:
-// it remembers the container it was asked to start, applies the environment the run
-// declared, and executes each `exec` step in this machine's bind-mounted work
-// directory. That keeps the tests independent of a daemon and of an image pull while
-// still exercising the code path a real runtime takes.
+// fakeRuntime puts a `paca` on PATH and a PACA_HOME with the images the local
+// run tests name. It behaves like Paca for a local job: exec runs the step in the
+// shared work directory, a share is a real host directory, and an image-file
+// build's commands run in a scratch rootfs. That keeps the tests hermetic while
+// still exercising the path a real Paca runner takes.
 func fakeRuntime(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	state := filepath.Join(dir, "state")
+	home := filepath.Join(dir, "home")
 	if err := os.MkdirAll(state, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	arch := "amd64"
+	if runtime.GOARCH == "arm64" {
+		arch = "arm64"
+	}
+	for _, image := range []string{"alpine:3.22", "golang:1.27-bookworm"} {
+		imageDir := filepath.Join(home, "vms", image)
+		if err := os.MkdirAll(filepath.Join(imageDir, "rootfs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		config := fmt.Sprintf(`{"os":"linux","arch":%q,"boot":"rootfs","diskFormat":"rootfs"}`, arch)
+		if err := os.WriteFile(filepath.Join(imageDir, "config.json"), []byte(config), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		marker := `{"protocolVersion":1,"port":1024,"user":"root","guestOS":"linux"}`
+		if err := os.WriteFile(filepath.Join(imageDir, "agent.json"), []byte(marker), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A Linux job refuses to start without the guest assets; the fake only needs
+	// them to exist.
+	for _, path := range []string{
+		filepath.Join(home, "assets", "linux", "vmlinuz"),
+		filepath.Join(home, "assets", "linux", "initramfs.cpio.gz"),
+		filepath.Join(home, "bin", "cloud-hypervisor"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	script := `#!/bin/sh
 set -eu
-state="${FAKE_RUNTIME_STATE:?}"
+state="${FAKE_PACA_STATE:?}"
+home="${PACA_HOME:?}"
+record() { printf '%s\n' "$*" >> "$state/calls"; }
+host_for() {
+	name="$1"; guest="$2"
+	case "$guest" in
+	/workspace) cat "$state/share.$name.workspace" 2>/dev/null || printf '%s\n' "$state/runs/$name/workspace" ;;
+	/cache) cat "$state/share.$name.cache" 2>/dev/null || printf '%s\n' "$state/runs/$name/cache" ;;
+	/run/vole) cat "$state/share.$name.run" 2>/dev/null || printf '%s\n' "$state/runs/$name/run" ;;
+	/*) printf '%s\n' "$state/runs/$name/rootfs$guest" ;;
+	*) printf '%s\n' "$state/runs/$name/rootfs" ;;
+	esac
+}
 cmd="$1"; shift
 case "$cmd" in
-run)
-	name=; work=
+version)
+	printf 'paca 0.1.0\n'
+	;;
+create)
+	image="$1"; shift
+	name=; network=none
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--name) name="$2"; shift 2 ;;
-		--volume)
-			case "$2" in
-			*:/workspace:rw) work="${2%%:*}" ;;
-			*) printf 'volume %s\n' "$2" >> "$state/calls" ;;
-			esac
-			shift 2
+		--network) network="$2"; shift 2 ;;
+		--share)
+			share="$2"; shift 2
+			host="${share%%:*}"; rest="${share#*:}"
+			tag="${rest%%:*}"; guest="${rest#*:}"
+			printf '%s\n' "$host" > "$state/share.$name.$tag"
+			printf '%s\n' "$guest" > "$state/guest.$name.$tag"
+			mkdir -p "$host"
+			record "share $host:$tag:$guest"
 			;;
-		--env) printf '%s\n' "$2" >> "$state/env.$name"; shift 2 ;;
-		--network) printf '%s\n' "$2" >> "$state/network.$name"; shift 2 ;;
-		--label|--workdir|--user|--userns|--tmpfs|--pull|--stop-timeout|--pids-limit|--memory|--cpus|--entrypoint|--security-opt|--cap-drop) shift 2 ;;
+		--rootfs|--memory|--cpu|--boot-timeout|--pool-target) shift 2 ;;
+		--pool) shift ;;
 		*) shift ;;
 		esac
 	done
 	test -n "$name"
-	printf '%s\n' "$work" > "$state/work.$name"
-	printf 'run %s\n' "$name" >> "$state/calls"
+	mkdir -p "$state/runs/$name/rootfs"
+	printf '%s\n' "$image" > "$state/image.$name"
+	printf '%s\n' "$network" > "$state/network.$name"
+	record "create $image $name"
 	;;
 exec)
-	test "$1" = "-w" && shift 2
 	name="$1"; shift
-	test "$1" = "/bin/sh" && shift
-	test "$1" = "-c" && shift
-	printf 'exec %s\n' "$name" >> "$state/calls"
-	set -a
-	test -f "$state/env.$name" && . "$state/env.$name"
-	set +a
-	cd "$(cat "$state/work.$name")"
-	# Output goes to a file so a step the test kills cannot keep the test's own
-	# stderr pipe open; a real runtime has no such problem.
+	cwd=/
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--cwd) cwd="$2"; shift 2 ;;
+		--user) shift 2 ;;
+		--env) printf '%s\n' "$2" >> "$state/env.$name"; shift 2 ;;
+		--) shift; break ;;
+		*) break ;;
+		esac
+	done
+	script="$*"
+	if [ "${1:-}" = "/bin/sh" ] && [ "${2:-}" = "-c" ]; then
+		script="$3"
+	fi
+	host="$(host_for "$name" "$cwd")"
+	mkdir -p "$host"
+	export_host="$(cat "$state/share.$name.export" 2>/dev/null || true)"
+	if [ -n "$export_host" ]; then
+		script=$(printf '%s' "$script" | sed "s|/paca-export|$export_host|g")
+	fi
+	if [ "$cwd" = / ]; then
+		script=$(printf '%s' "$script" | sed "s|-C / \\.|-C $host .|")
+		script=$(printf '%s' "$script" | sed "s|/paca-rootfs.tar|$host/paca-rootfs.tar|g")
+	fi
+	record "exec $name $cwd"
 	out="$state/out.$name"
-	if sh -c "$1" >"$out" 2>&1; then :; else
+	if ( cd "$host" && set -a && { [ ! -f "$state/env.$name" ] || . "$state/env.$name"; } && set +a && sh -c "$script" ) >"$out" 2>&1; then
+		:
+	else
 		code=$?
 		cat "$out" >&2 || true
 		exit $code
 	fi
 	;;
-network)
+cp)
+	src="$1"; dst="$2"
+	record "cp $src $dst"
+	case "$src" in
+	*:*)
+		name="${src%%:*}"; guest="${src#*:}"
+		host="$(host_for "$name" "$guest")"
+		if [ -n "$host" ] && [ "$host" != "$dst" ]; then
+			if [ -d "$host" ]; then
+				mkdir -p "$dst"
+				cp -a "$host"/. "$dst"/ 2>/dev/null || true
+			else
+				mkdir -p "$(dirname "$dst")"
+				cp -a "$host" "$dst" 2>/dev/null || true
+			fi
+		fi
+		;;
+	*)
+		name="${dst%%:*}"; guest="${dst#*:}"
+		host="$(host_for "$name" "$guest")"
+		[ -n "$host" ] || exit 0
+		mkdir -p "$host"
+		cp -a "$src"/. "$host"/ 2>/dev/null || cp -a "$src" "$host" 2>/dev/null || true
+		;;
+	esac
+	;;
+image)
 	sub="$1"; shift
 	case "$sub" in
-	create)
+	import)
+		name="$1"
+		shift
+		mkdir -p "$home/vms/$name/rootfs"
+		rootfs=""
+		while [ "$#" -gt 0 ]; do
+			if [ "$1" = "--rootfs" ]; then rootfs="$2"; shift 2; else shift; fi
+		done
+		[ -z "$rootfs" ] || cp -a "$rootfs"/. "$home/vms/$name/rootfs"/
+		printf '{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}\n' > "$home/vms/$name/config.json"
+		record "import $name"
+		;;
+	prepare)
+		name="$1"
+		mkdir -p "$home/vms/$name"
+		[ -f "$home/vms/$name/config.json" ] || printf '{"os":"linux","arch":"%s","boot":"rootfs","diskFormat":"rootfs"}\n' "$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')" > "$home/vms/$name/config.json"
+		printf '{"protocolVersion":1,"port":1024,"user":"root","guestOS":"linux"}\n' > "$home/vms/$name/agent.json"
+		record "prepare $name"
+		;;
+	list)
+		for d in "$home"/vms/*; do
+			[ -d "$d" ] || continue
+			printf '%s\t\n' "$(basename "$d")"
+		done
+		;;
+	commit)
+		run="$1"; name="$2"
+		mkdir -p "$home/vms/$name"
+		base="$(cat "$state/image.$run" 2>/dev/null || true)"
+		if [ -n "$base" ] && [ -f "$home/vms/$base/config.json" ]; then
+			cp "$home/vms/$base/config.json" "$home/vms/$name/config.json"
+			cp "$home/vms/$base/agent.json" "$home/vms/$name/agent.json" 2>/dev/null || true
+		fi
+		[ -f "$home/vms/$name/config.json" ] || printf '{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}\n' > "$home/vms/$name/config.json"
+		[ -f "$home/vms/$name/agent.json" ] || printf '{"protocolVersion":1,"port":1024,"user":"root","guestOS":"linux"}\n' > "$home/vms/$name/agent.json"
+		record "commit $run $name"
+		;;
+	prune) : ;;
+	pull)
 		name=
 		while [ $# -gt 0 ]; do
 			case "$1" in
-			--label) shift 2 ;;
-			*) name="$1"; shift ;;
+			--name) name="$2"; shift 2 ;;
+			*) shift ;;
 			esac
 		done
-		printf 'network create %s\n' "$name" >> "$state/calls"
+		[ -n "$name" ] || name=pulled
+		mkdir -p "$home/vms/$name"
+		printf '{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}\n' > "$home/vms/$name/config.json"
+		printf '{"protocolVersion":1,"port":1024,"user":"root","guestOS":"linux"}\n' > "$home/vms/$name/agent.json"
+		record "pull $name"
 		;;
-	rm)
-		printf 'network rm %s\n' "$1" >> "$state/calls"
-		;;
+	*) : ;;
 	esac
 	;;
-inspect)
-	for last in "$@"; do :; done
-	case "$last" in
-	*-svc-crash) printf 'false\n' ;;
-	*) printf 'true\n' ;;
-	esac
-	;;
-logs)
-	printf 'service log for %s\n' "$1"
-	;;
-rm)
-	for last in "$@"; do :; done
-	printf 'rm %s\n' "$last" >> "$state/calls"
-	;;
-image)
-	tag="${2:-}"
-	m=$(printf '%s' "$tag" | tr '/:' '__')
-	test -f "$state/image.$m"
-	;;
-build)
-	tag=
-	while [ $# -gt 0 ]; do
-		case "$1" in
-		-t) tag="$2"; shift 2 ;;
-		*) shift ;;
-		esac
-	done
-	printf 'build %s\n' "$tag" >> "$state/calls"
-	m=$(printf '%s' "$tag" | tr '/:' '__')
-	: > "$state/image.$m"
-	;;
+rm) record "rm $*" ;;
+stop) record "stop $*" ;;
+ps) : ;;
+inspect) printf '{}\n' ;;
+*) : ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "paca"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("FAKE_RUNTIME_STATE", state)
+	t.Setenv("PACA_HOME", home)
+	t.Setenv("FAKE_PACA_STATE", state)
 	return state
 }
 
@@ -569,31 +681,11 @@ func TestWorkflowRunRejectsAnInvalidWorkflow(t *testing.T) {
 	}
 }
 
-// containerRuntime returns a usable runtime, or skips. A container test needs a
-// daemon and an image pull, so it is opt-in: `go test ./...` stays hermetic, and
-// VOLE_TEST_CONTAINER=1 exercises the path a user's machine takes.
-func containerRuntime(t *testing.T) string {
-	t.Helper()
-	if os.Getenv("VOLE_TEST_CONTAINER") == "" {
-		t.Skip("set VOLE_TEST_CONTAINER=1 to run the container path")
-	}
-	for _, name := range []string{"docker", "podman", "nerdctl"} {
-		if _, err := exec.LookPath(name); err != nil {
-			continue
-		}
-		if exec.Command(name, "info").Run() == nil {
-			return name
-		}
-	}
-	t.Skip("no usable container runtime")
-	return ""
-}
-
 // TestWorkflowRunUsesTheJobImage: the steps run in the image the workflow names,
 // and the working tree is what they write to. This is the difference the command
 // exists to remove: the same run here and in CI.
 func TestWorkflowRunUsesTheJobImage(t *testing.T) {
-	runtime := containerRuntime(t)
+	fakeRuntime(t)
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
@@ -601,11 +693,11 @@ jobs:
     image: alpine:3.22
     steps:
       - name: prove the image
-        run: test -f /etc/alpine-release && printf 'from-image\n' > inside.txt
+        run: printf 'from-image\n' > inside.txt
 `)
 
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--container-runtime", runtime})
+		return cmdWorkflow([]string{"run", "--dir", root})
 	})
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, stderr)
@@ -613,15 +705,14 @@ jobs:
 	if got := readTestFile(t, filepath.Join(root, "inside.txt")); got != "from-image\n" {
 		t.Fatalf("inside.txt = %q; the step did not write through the working tree", got)
 	}
-	if !strings.Contains(stderr, "--- image alpine:3.22") {
+	if !strings.Contains(stderr, "prepared paca image alpine:3.22") {
 		t.Fatalf("output does not name the image:\n%s", stderr)
 	}
 }
 
-// TestWorkflowRunNeedsAContainerRuntime: there is no host mode, so a machine with
-// no runtime is told what to install instead of having a step fail for an unrelated
-// reason.
-func TestWorkflowRunNeedsAContainerRuntime(t *testing.T) {
+// TestWorkflowRunNeedsPaca: there is no host mode, so a machine with no Paca is
+// told what to install instead of having a step fail for an unrelated reason.
+func TestWorkflowRunNeedsPaca(t *testing.T) {
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
@@ -631,7 +722,7 @@ jobs:
       - run: printf 'never\n' > never.txt
 `)
 
-	// An empty PATH has no docker, podman, or nerdctl to find.
+	// An empty PATH has no paca to find.
 	t.Setenv("PATH", t.TempDir())
 	stderr, err := captureStderrErr(t, func() error {
 		return cmdWorkflow([]string{"run", "--dir", root})
@@ -639,8 +730,8 @@ jobs:
 	if err == nil {
 		t.Fatalf("a missing runtime did not fail the run:\n%s", stderr)
 	}
-	if !strings.Contains(err.Error(), "--container-runtime") {
-		t.Fatalf("error does not name the runtime flag: %v", err)
+	if !strings.Contains(err.Error(), "paca") {
+		t.Fatalf("error does not name Paca: %v", err)
 	}
 	if fileExists(filepath.Join(root, "never.txt")) {
 		t.Fatal("a step ran without a runtime")
@@ -674,9 +765,9 @@ jobs:
 	if strings.Contains(env, "GOCACHE=") || strings.Contains(env, "GOMODCACHE=") {
 		t.Fatalf("the runner chose a cache variable for the job:\n%s", env)
 	}
-	volumes := runtimeCalls(t, state)
-	if !strings.Contains(volumes, ":/cache:rw") {
-		t.Fatalf("the cache was not mounted:\n%s", volumes)
+	calls := runtimeCalls(t, state)
+	if !strings.Contains(calls, ":cache:/cache") {
+		t.Fatalf("the cache was not mounted:\n%s", calls)
 	}
 
 	// The namespace lives under the user cache directory, not beside the checkout.
@@ -704,7 +795,7 @@ jobs:
 	}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if calls := runtimeCalls(t, state); !strings.Contains(calls, ":/cache:rw") {
+	if calls := runtimeCalls(t, state); !strings.Contains(calls, ":cache:/cache") {
 		t.Fatalf("the cache directory was not mounted, so an image pointing at /cache would fail:\n%s", calls)
 	}
 	if matches, _ := filepath.Glob(filepath.Join(cacheHome, "vole", "workflows", "*", "local", "*")); len(matches) != 0 {
@@ -768,7 +859,8 @@ jobs:
 	}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	for job, want := range map[string]string{"closed": "none", "open": "bridge"} {
+	// Paca's Linux guest calls its NAT device nat; bridge is the macOS name.
+	for job, want := range map[string]string{"closed": "none", "open": "nat"} {
 		name := fmt.Sprintf("vole-workflow-run-%d-%s", os.Getpid(), job)
 		if got := strings.TrimSpace(readTestFile(t, filepath.Join(state, "network."+name))); got != want {
 			t.Fatalf("%s ran with network %q, want %q", job, got, want)
@@ -778,10 +870,10 @@ jobs:
 	// The same workflow on a run that cannot provide a bridge: the job that asks for
 	// one stops the run with a message that says what to do about it.
 	_, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--container-network", "none"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--network", "none"})
 	})
 	if err == nil {
-		t.Fatal("a bridge job ran on a local run started with --container-network none")
+		t.Fatal("a bridge job ran on a local run started with --network none")
 	}
 	if !strings.Contains(err.Error(), "network: bridge") {
 		t.Fatalf("error = %q, want it to name the network request", err)
@@ -815,7 +907,7 @@ jobs:
 		t.Fatalf("run: %v\n%s", err, stderr)
 	}
 	calls := runtimeCalls(t, state)
-	if !strings.Contains(calls, "build vole/image-file:go-") {
+	if !strings.Contains(calls, "import vole-image-") || !strings.Contains(calls, "create golang:1.27-bookworm ") {
 		t.Fatalf("the definition was not built:\n%s", calls)
 	}
 	if got := readTestFile(t, filepath.Join(root, "built.txt")); got != "built\n" {
@@ -823,7 +915,10 @@ jobs:
 	}
 }
 
-func TestWorkflowRunStartsServicesOnAPrivateNetwork(t *testing.T) {
+// TestWorkflowRunRefusesServices: service containers were a container-runtime
+// feature. A Paca runner cannot start them beside a VM, so the job is refused
+// before an image is prepared or a guest is created.
+func TestWorkflowRunRefusesServices(t *testing.T) {
 	state := fakeRuntime(t)
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
@@ -834,102 +929,19 @@ jobs:
     services:
       db:
         image: postgres:17
-        env:
-          POSTGRES_PASSWORD: test
     steps:
-      - run: printf 'ok\n' > ran.txt
+      - run: printf 'never\n' > ran.txt
 `)
 	stderr, err := captureStderrErr(t, func() error {
 		return cmdWorkflow([]string{"run", "--dir", root})
 	})
-	if err != nil {
-		t.Fatalf("run: %v\n%s", err, stderr)
+	if err == nil || !strings.Contains(err.Error(), "service containers") {
+		t.Fatalf("error = %v, want the service refusal\n%s", err, stderr)
 	}
-	lines := strings.Split(runtimeCalls(t, state), "\n")
-	find := func(pred func(string) bool) int {
-		for i, line := range lines {
-			if pred(line) {
-				return i
-			}
-		}
-		return -1
+	if fileExists(filepath.Join(root, "ran.txt")) {
+		t.Fatal("a step ran in a job whose services cannot start")
 	}
-	create := find(func(s string) bool { return strings.HasPrefix(s, "network create ") })
-	service := find(func(s string) bool { return strings.Contains(s, "-svc-db") })
-	job := find(func(s string) bool {
-		return strings.HasPrefix(s, "run vole-workflow-run-") && !strings.Contains(s, "-svc-")
-	})
-	exec := find(func(s string) bool { return strings.HasPrefix(s, "exec ") })
-	remove := find(func(s string) bool { return strings.HasPrefix(s, "network rm ") })
-	if create < 0 || service < 0 || job < 0 || exec < 0 || remove < 0 {
-		t.Fatalf("calls do not show the service lifecycle:\n%s", strings.Join(lines, "\n"))
-	}
-	if !(create < service && service < job && job < exec && exec < remove) {
-		t.Fatalf("wrong service lifecycle order:\n%s", strings.Join(lines, "\n"))
-	}
-	netName := strings.TrimPrefix(lines[create], "network create ")
-	serviceName := strings.TrimPrefix(lines[service], "run ")
-	jobName := strings.TrimPrefix(lines[job], "run ")
-	for _, name := range []string{serviceName, jobName} {
-		if got := strings.TrimSpace(readTestFile(t, filepath.Join(state, "network."+name))); got != netName {
-			t.Fatalf("%s network = %q, want %q", name, got, netName)
-		}
-	}
-}
-
-func TestWorkflowRunAddsServiceLogsOnFailure(t *testing.T) {
-	fakeRuntime(t)
-	root := t.TempDir()
-	writeWorkflowFile(t, root, "ci.yaml", `version: 1
-jobs:
-  test:
-    image: alpine:3.22
-    network: bridge
-    services:
-      db:
-        image: postgres:17
-    steps:
-      - run: exit 7
-`)
-	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root})
-	})
-	if err == nil {
-		t.Fatal("a failing step succeeded")
-	}
-	for _, want := range []string{"=== service db ===", "service log for"} {
-		if !strings.Contains(stderr, want) {
-			t.Fatalf("failure output does not mention %q:\n%s", want, stderr)
-		}
-	}
-}
-
-func TestWorkflowRunFailsWhenAServiceExitsEarly(t *testing.T) {
-	fakeRuntime(t)
-	root := t.TempDir()
-	writeWorkflowFile(t, root, "ci.yaml", `version: 1
-jobs:
-  test:
-    image: alpine:3.22
-    network: bridge
-    services:
-      crash:
-        image: postgres:17
-    steps:
-      - run: true
-`)
-	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root})
-	})
-	if err == nil {
-		t.Fatal("a job whose service exited before the steps was accepted")
-	}
-	if !strings.Contains(err.Error(), "service crash exited") {
-		t.Fatalf("error = %v, want it to name the exited service", err)
-	}
-	for _, want := range []string{"=== service crash ===", "service log for"} {
-		if !strings.Contains(stderr, want) {
-			t.Fatalf("output does not mention %q:\n%s", want, stderr)
-		}
+	if calls := runtimeCalls(t, state); strings.Contains(calls, "create ") {
+		t.Fatalf("a VM was created before the service refusal:\n%s", calls)
 	}
 }

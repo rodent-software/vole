@@ -114,7 +114,7 @@ func ValidRefName(name string) bool {
 
 // ValidEnvName reports whether name is a variable name an environment entry may
 // use. Values, not names, are what an image or a workflow spends; the name has to
-// be one a shell and a container runtime both accept.
+// be one a shell and a guest both accept.
 func ValidEnvName(name string) bool { return envNameRE.MatchString(name) }
 
 // ValidateArtifactPath reports why p is not a usable artifact declaration. A

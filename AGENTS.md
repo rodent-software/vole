@@ -13,7 +13,7 @@ what is true of this repository, which is why it is short.
 - Use the `vole` on your `PATH`, installed or built from this checkout. Do not
   build a second copy into the repository.
 - Run the checks before pushing: `vole workflow check`, then
-  `vole workflow run verify` when a container runtime is available.
+  `vole workflow run verify` when Paca and its guest assets are available.
 - `docs/cli.md` is generated and compared by CI. Regenerate it with
   `vole help --markdown`; see [DEVELOPMENT.md](DEVELOPMENT.md).
 

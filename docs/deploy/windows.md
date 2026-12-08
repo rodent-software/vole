@@ -185,9 +185,9 @@ what the MSI runs.
 ## What is not supported yet
 
 !!! warning "Windows is a server and client, not a runner"
-    Container jobs need a container runtime; Windows containers and WSL2 are a
-    different architecture rather than a port. The forge serves repositories and
-    queues nothing it cannot build elsewhere.
+    CI jobs run in Paca VMs on Linux or Apple silicon. Windows is not a Paca host
+    yet, so the forge serves repositories and queues nothing it cannot build
+    elsewhere.
 
 - **Authenticode signing and winget.** The MSI is unsigned, and there is no
   package-manager entry yet; see

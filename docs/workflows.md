@@ -9,7 +9,7 @@ The [workflow reference](#workflow-reference) owns every field,
 default, limit, and validation rule.
 
 <figure class="doc-figure">
-  <div class="mermaid" data-source="flowchart TB; event[&quot;Event&lt;br/&gt;push, tag, issue, schedule, manual&quot;] --&gt; validate[&quot;Validate&lt;br/&gt;workflow and image files&quot;]; validate --&gt; queue[&quot;Queue&lt;br/&gt;one run per job&quot;]; queue --&gt; lease[&quot;Lease&lt;br/&gt;runner with matching labels&quot;]; lease --&gt; execute[&quot;Execute&lt;br/&gt;container, services, checkout&quot;]; execute --&gt; outputs[&quot;Run outputs&lt;br/&gt;required check · artifacts&lt;br/&gt;site deployment · release files&quot;]"></div>
+  <div class="mermaid" data-source="flowchart TB; event[&quot;Event&lt;br/&gt;push, tag, issue, schedule, manual&quot;] --&gt; validate[&quot;Validate&lt;br/&gt;workflow and image files&quot;]; validate --&gt; queue[&quot;Queue&lt;br/&gt;one run per job&quot;]; queue --&gt; lease[&quot;Lease&lt;br/&gt;runner with matching labels&quot;]; lease --&gt; execute[&quot;Execute&lt;br/&gt;Paca VM, checkout&quot;]; execute --&gt; outputs[&quot;Run outputs&lt;br/&gt;required check · artifacts&lt;br/&gt;site deployment · release files&quot;]"></div>
   <figcaption>Every matching job is its own run. The event, the pinned workflow, and the runner's result are recorded separately.</figcaption>
 </figure>
 
@@ -18,12 +18,12 @@ default, limit, and validation rule.
 Start on the `main` branch of a Go module with tests. For another toolchain,
 replace the image and test command in the example.
 
-!!! note "Local runs need an environment"
-    Docker, rootless Podman, or nerdctl are needed for a container local run.
-    On Apple silicon, `--executor paca` runs a local job in a macOS VM instead;
-    the image is pulled and prepared if needed, the job tree is copied in and
-    back out, and the job gets `network: none`.
-    A pushed job runs on a runner; see [Set up a runner](deploy/linux.md#set-up-a-runner-on-linux).
+!!! note "Local runs need Paca"
+    A local job runs in a Paca VM: a Linux microVM on a Linux host, or a macOS
+    guest on Apple silicon. A registry image is pulled, imported, and prepared
+    if needed; an image-file recipe is built in a guest. The job tree is copied
+    in and back out. A pushed job runs on a runner; see
+    [Set up a runner](deploy/linux.md#set-up-a-runner-on-linux).
 
 ### 1. Create `.vole/workflows/verify.yaml`
 
@@ -66,12 +66,10 @@ ok: 1 workflow(s)
 vole workflow run verify -j test
 ```
 
-Vole executes the steps in the named image, not directly on your machine. It
-mounts your uncommitted files, stops at the first failure, and returns that step's
-exit status. On a Paca local run, an image-file recipe builds a macOS guest
-snapshot with the recipe commands instead of a container image. Use `--container-runtime podman` to select Podman instead of the
-default Docker. On Apple silicon, `--executor paca` uses a prepared macOS image
-instead of a container runtime.
+Vole executes the steps in a Paca VM built from the named image, not directly on
+your machine. It copies your uncommitted files in, stops at the first failure,
+and returns that step's exit status. An image-file recipe is built in the guest
+and reused by digest.
 
 Local runs ignore triggers and `runs-on`, and do not publish artifacts or sites.
 Jobs run in declaration order and share the working tree; pushed jobs are
@@ -104,9 +102,9 @@ vole workflow run verify -j test
 vole workflow run -j test
 ```
 
-A local run uses the same image build, job timeout, service, secret, and cache
-behavior as a runner. Its default network capability is `bridge`; use
-`--container-network none` to reproduce a runner with no network.
+A local run uses the same image build, job timeout, secret, and cache behavior as
+a runner. Its default network capability is `bridge`; use `--network none` to
+reproduce a runner with no network.
 
 The runner mounts a reusable cache at `/cache` but does not choose which tools
 use it. Set tool-specific environment variables in the image or job:
@@ -203,15 +201,15 @@ The credential has the bot's repository role and expires with the run. See
 
 ## Common job shapes
 
-Images, services, secrets, artifacts, releases, and site deployment are common
-job shapes rather than first-run steps. Each section below is one worked example.
+Images, secrets, artifacts, releases, and site deployment are common job shapes
+rather than first-run steps. Each section below is one worked example.
 
 ## Images
 
 Each job uses exactly one `image:` or repository `image-file:`. An `image:` is an
-OCI registry reference on a container runner, or a `paca://` remote reference on
-a Paca runner. Pin a registry image by digest when the build must be
-reproducible:
+OCI registry reference, imported into a Paca Linux rootfs on first use, or a
+`paca://` reference to a prepared Paca image. Pin a registry image by digest when
+the build must be reproducible:
 
 ```yaml
 jobs:
@@ -242,42 +240,35 @@ jobs:
       - run: go test ./...
 ```
 
-Vole pins the definition with the queued run. The runner builds it locally and
-caches it by digest. Image build commands execute repository code, so review
-changes to definitions with the same care as workflow steps. See the
+Vole pins the definition with the queued run. The runner builds it in a guest
+and caches the result by digest. Image build commands execute repository code, so
+review changes to definitions with the same care as workflow steps. See the
 [image reference](#image-reference) and
 [runner image builds](runner.md#images-and-image-builds).
 
-## Network and services
+## Network
 
 A job can explicitly request `network: bridge` or `network: none`. A runner must
-offer bridge networking to lease a bridge job. Services also require bridge
-networking:
+offer bridge networking to lease a bridge job. On a Linux guest the bridge is
+Paca's NAT device; on a macOS guest it is the VM's NAT device.
 
 ```yaml
 jobs:
-  check-database:
-    image: postgres:17
+  download:
+    image: golang:1.27-bookworm
     network: bridge
-    services:
-      db:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: test
-          PGDATA: /tmp/pgdata
     steps:
-      - run: |
-          until pg_isready -h db -U postgres -d postgres; do sleep 1; done
-          psql postgres://postgres:test@db:5432/postgres -c 'select 1'
+      - run: go mod download
 ```
 
-The service name is its hostname on a private network for that attempt. Services
-have no checkout, cache, or secrets. Vole does not perform health checks, so the
-first step must wait until the service accepts connections.
+`network: none` starts the VM without a network device. A job that says nothing
+gets the runner's default, which is `none` unless the runner was started with
+`--network bridge`.
 
-Service containers run as the job's unprivileged user; point writable data such
-as `PGDATA` at `/tmp`. See [`services`](#services)
-for limits and lifecycle.
+Service containers are not available in a Paca VM. A workflow that declares
+`services:` is refused before an image is prepared or a guest is created. Keep a
+database, or another server a step talks to, inside the step (for example an
+embedded server) or in the same guest.
 
 ## Repository secrets
 
@@ -844,11 +835,11 @@ letter. At least one job is required.
 |---|---|---|---|---|
 | `name` | string | no | the job ID | Display name on the run page. |
 | `description` | string | no | none | One-line summary of what the job does. |
-| `image` | string | one of `image` / `image-file` | — | Registry image the job runs in. |
+| `image` | string | one of `image` / `image-file` | — | OCI registry image or `paca://` image the job runs in. |
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
 | `runs-on` | string or list of strings | no | any runner | Runner labels the job requires. |
-| `network` | `none` or `bridge` | no | the runner's setting | Whether the job's container has a network. |
-| `services` | mapping | no | none | Containers started beside the job, reached by name. |
+| `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
+| `services` | mapping | no | none | Not supported on a Paca runner; a job that declares one is refused. |
 | `secrets` | string or list of strings | no | none | Repository secrets the job reads, by name. Each name is also the variable a step finds it in. |
 | `acts-as` | account name | no | none | A bot account the job acts as, with a credential for that run. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
@@ -890,8 +881,9 @@ The description is trimmed and must be one line of text, at most 500 bytes.
 
 #### `image`
 
-An image reference used exactly as written. On a container runner this is an OCI
-registry reference:
+An image reference used exactly as written. An OCI registry reference is pulled,
+imported as a Linux rootfs, and prepared on first use; a `paca://` reference names
+a prepared image in Paca's own store:
 
 ```yaml
 jobs:
@@ -966,7 +958,7 @@ advertises labels.
 
 #### `network`
 
-Whether the job's container can reach anything outside it:
+Whether the job's VM can reach anything outside it:
 
 ```yaml
 jobs:
@@ -977,16 +969,14 @@ jobs:
       - run: go mod download
 ```
 
-`bridge` gives the container a network. `none` withholds it, and a step that tries
-to reach out then fails to resolve a host, which is the answer a job that does not
+`bridge` gives the VM a NAT device. `none` withholds it, and a step that tries to
+reach out then fails to resolve a host, which is the answer a job that does not
 need the network should get. Only these two values are accepted; there is no
 `host`, because a job that shares the runner's network is not isolated from it.
 
-Both names are the modes every supported runtime takes for `--network`, so the same
-workflow means the same thing on Docker, rootless Podman, and nerdctl. What the
-network is underneath differs — Docker's own bridge, Podman's userspace stack,
-nerdctl's CNI bridge — and that is the machine's business: the field says whether a
-job may reach out, not how the runner provides the route.
+On a Linux guest Paca calls its NAT device `nat`; on a macOS guest it is
+`bridge`. The workflow field does not change: it says whether a job may reach
+out, not how the runner provides the route.
 
 The job decides, and the machine's own setting fills in only when the field is
 absent:
@@ -998,69 +988,20 @@ absent:
 | `bridge` | bridge | the job waits for a runner that can |
 
 A job that asks for `bridge` is only leased to a runner started with
-`--container-network bridge`, so it waits for a capable machine instead of running
-without the network it asked for. A job that asks for `none` gets none from either
-kind of runner, so the same workflow is isolated the same way everywhere.
+`--network bridge`, so it waits for a capable machine instead of running without
+the network it asked for. A job that asks for `none` gets none from either kind
+of runner, so the same workflow is isolated the same way everywhere.
 
 A `vole workflow run` applies the same rule: the job's request wins over the
 command line, and a `bridge` job is refused when the local run was started with
-`--container-network none`.
+`--network none`.
 
 #### `services`
 
-Containers started beside the job, for the servers a test or a build talks to:
-
-```yaml
-jobs:
-  test:
-    image: golang:1.27-bookworm
-    network: bridge
-    services:
-      db:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: test
-          PGDATA: /tmp/pgdata
-    steps:
-      - run: |
-          DATABASE_URL=postgres://postgres:test@db:5432/postgres go test ./...
-```
-
-A service is a container, not a job: it has no steps, no checkout, no secrets, and
-no host mount, and it runs the image's own command. The service's name is its
-hostname on a private network the runner creates for the attempt. The job and its
-services are the only members, so `db:5432` is the address a step uses and two
-services may listen on the same port.
-
-**A job with services must also declare `network: bridge`.** Without it the service
-could only be reached by giving the job a network the workflow did not ask for,
-which is the promise `network: none` exists to keep. A push that declares services
-with `none` or with no `network:` is refused. A bridge job is already only leased to
-a runner that advertises bridge, so no new runner capability is involved.
-
-The runner starts the services after the job image is resolved and before the first
-step. A service that is not running when the steps are about to start fails the job.
-There is no health check: a step that needs a server to accept connections waits for
-it, as `pg_isready` does in a postgres test. When the attempt fails, times out, or is
-canceled, the last 256 KiB of each service's output is added to the log under
-`=== service db ===`; a successful run does not carry it. The job stops first, then
-the services, then the network. A runner killed mid-job leaves all three behind, and
-its next start removes them by label.
-
-| Constraint | Value |
-|---|---|
-| Maximum services per job | 3 |
-| Service name | `^[a-z][a-z0-9-]{0,31}$`, and the hostname a step uses |
-| Image | A registry reference, not `image-file:`. Pin it by digest for reproducibility. |
-| Environment | At most 64 entries; the same name, value, and one-line rules as a job's `env` |
-| Secrets | Not available to a service. A test credential is a literal in the workflow; a real one is for the job. |
-| Isolation | The job's user, user namespace, capabilities, and resource limits; `/tmp` is a writable tmpfs |
-
-The service image must run as the job's uid. A database image that expects to start
-as root is not supported by this field; use an image that can run unprivileged, or
-point its data directory at `/tmp` as the postgres example does. The resource flags
-on `vole runner` apply to each container, so a job with services can use more than
-one container's limit.
+Service containers were a container-runtime feature. A Paca runner does not start
+them beside a VM, so a job that declares `services` is refused before an image is
+prepared or a guest is created. Keep a server inside the step (for example an
+embedded database) or use a guest that already runs it.
 
 #### `env`
 
@@ -1243,8 +1184,8 @@ refused at push time: the budget would end first, so the step could never use it
 A non-empty list of shell steps, at most 100. Steps run in order. A step that exits
 non-zero stops the job and becomes the job's exit code.
 
-Steps run inside the job's image, in the disposable checkout. They share the
-container and filesystem with the other steps in the same job.
+Steps run inside the job's VM, in the disposable checkout. They share the guest
+and its writable overlay with the other steps in the same job.
 
 ##### Step fields
 
@@ -1267,7 +1208,7 @@ characters.
 
 `timeout` uses Go duration syntax (`90s`, `10m`, `1h`). It must be positive and no
 more than 4 hours, and it may not be longer than the job's own `timeout` when that is
-declared. When a step times out, the job fails and its container is stopped.
+declared. When a step times out, the job fails and its VM is stopped.
 
 A step that declares no timeout of its own runs with the rest of the job's budget,
 or 10 minutes when the job has no budget. See the job's [`timeout`](#timeout), which is the budget the step runs inside.
@@ -1412,10 +1353,9 @@ Combined results for a commit under review are still produced automatically by t
 server; `on.change-request` is the event trigger, not the combined-result scheduler.
 A local `vole workflow run` ignores triggers and `runs-on`, publishes no artifacts,
 deploys no site, and has no event payload. It applies a job's `network:` request, so a
-`bridge` job needs `--container-network bridge` here too, and it starts the job's
-services on the same kind of private network a runner would. It reads the secrets its
-jobs declare from the instance the checkout's remote names, and leaves the variables
-unset — with a note — where it cannot.
+`bridge` job needs `--network bridge` here too. It reads the secrets its jobs declare
+from the instance the checkout's remote names, and leaves the variables unset — with
+a note — where it cannot.
 
 ### Validation and pinning
 
@@ -1423,12 +1363,12 @@ unset — with a note — where it cannot.
 - Unknown keys are errors; use the field names on this page.
 - `version` must be `1`.
 - The commit, workflow blob, image definition, display names, descriptions, steps,
-  environment, services, and artifact patterns are pinned when a run is queued. Later
+  environment, and artifact patterns are pinned when a run is queued. Later
   edits do not change that run.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
   A local run executes in the job's image and ignores `on.push` and `runs-on`; it does
   apply the job's `network:`, and refuses a `bridge` job when the run was started with
-  `--container-network none`.
+  `--network none`.
 
 ### Complete example
 
@@ -1508,7 +1448,7 @@ rejected as ambiguous.
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `version` | integer | yes | — | Schema version. Must be `1`. |
-| `from` | string | yes | — | Base image. A container recipe uses an OCI reference; a Paca recipe may also use a `paca://` reference. A tag works; a digest (`image@sha256:...`) makes the build reproducible. |
+| `from` | string | yes | — | Base image: an OCI registry reference or a `paca://` prepared image. A tag works; a digest (`image@sha256:...`) makes the build reproducible. |
 | `env` | mapping | no | none | Environment variables set in the image. |
 | `run` | list of strings | no | none | Build commands, applied in order. |
 
@@ -1592,14 +1532,9 @@ run:
   - apt-get update && apt-get install -y --no-install-recommends git make
 ```
 
-`run` entries are rendered as Dockerfile exec-form instructions:
-
-```dockerfile
-RUN ["/bin/sh", "-c", "apt-get update && apt-get install -y --no-install-recommends git make"]
-```
-
-That keeps the first word of a command from being interpreted as a Dockerfile
-build flag such as `--network=host`.
+`run` entries execute through `/bin/sh -c` in the guest, as root. Package
+managers can chown files because the build uses the guest's writable overlay, not
+a host bind mount.
 
 ### What an image can and cannot express
 
@@ -1612,38 +1547,28 @@ support:
 - `WORKDIR`, `USER`, `ENTRYPOINT`, `CMD`, `HEALTHCHECK`, or `SHELL`
 - build secrets or host mounts
 
-The runner controls the job's working directory (`/workspace`), user, entrypoint,
-and mounts. The image supplies the toolchain and the shell.
+The runner controls the job's working directory (`/workspace`) and user. The image
+supplies the toolchain and the shell.
 
-The image build uses the runtime's default network. `--container-network` applies
-to the job container, not to the image build. The builder has no host mounts and
-no build secrets from Vole.
+The image build uses Paca's NAT device when the runner can provide one, because a
+package manager fetches packages. The job's `network:` does not constrain the
+build. The builder has no host mounts and no build secrets from Vole.
 
 ### Image execution and caching
 
-The runner renders the definition to a Dockerfile:
+The runner boots the `from:` image in a small Linux guest, runs the recipe's
+commands as root, exports the merged rootfs, and imports it under the SHA-256 of
+the exact definition file. A later job with the same definition reuses that image.
+A changed definition is a different digest and a new build.
 
-```dockerfile
-FROM <from>
-ENV KEY="value"
-RUN ["/bin/sh", "-c", "<command>"]
-...
-```
+An image definition is code: its build runs in a guest on the runner, so approving
+a contributor tip that changes a definition also approves that build.
 
-It builds that image with the configured OCI runtime and tags it by the SHA-256 of
-the exact definition file. A later job with the same definition reuses the tag.
-`--container-pull always` rebuilds a custom image even when the tag exists.
+The resulting job image must contain `/bin/sh`, because Vole runs each step with
+`/bin/sh -c`. If `run` is non-empty, the base image used for `from` must also
+provide `/bin/sh`, because build commands run that way.
 
-An image definition is code: its build runs on the runner through the OCI builder,
-so approving a contributor tip that changes a definition also approves that build.
-Use rootless Podman where possible.
-
-The resulting job image must contain `/bin/sh` and a POSIX `sleep`, because Vole
-runs each step with `/bin/sh -c` and keeps the container alive between steps. If
-`run` is non-empty, the base image used for `from` must also provide `/bin/sh`,
-because build commands are rendered that way.
-
-Nothing a job writes inside the container survives the run, except what it puts in
+Nothing a job writes inside the VM survives the run, except what it puts in
 the cache: the runner mounts a directory at `/cache` and sets no variables for it,
 so `env` is where a definition opts in. Point the toolchain's own variables at it
 and its downloads are reused between jobs:
@@ -1670,7 +1595,6 @@ as — see [Runners § How a job runs](runner.md#how-a-job-runs).
 - Both `.yaml` and `.yml` are accepted, but not two files for the same name.
 - Every definition is parsed at push time, even if unreferenced.
 - The exact definition text and its digest are pinned with each run.
-- `--container-pull always` rebuilds instead of reusing the digest tag.
 
 ### Image complete example
 

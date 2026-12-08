@@ -100,13 +100,14 @@ runner)
   : "${FORGE_HOST:?set FORGE_HOST to the instance's DNS name}"
   : "${VOLE_PACKAGE_URL:?set VOLE_PACKAGE_URL to the .deb for this machine's architecture}"
   : "${RUNNER_HOSTNAME:=vole-runner}"
-  : "${RUNNER_RUNTIME:=podman}"
+  : "${PACA_PACKAGE_URL:?set PACA_PACKAGE_URL to the Paca .deb for this machine's architecture}"
+  : "${PACA_ASSETS_URL:?set PACA_ASSETS_URL to a tarball of Paca's Linux guest assets}"
   : "${RUNNER_NETWORK:=bridge}"
   : "${RUNNER_DIR:=/var/lib/vole-runner}"
   # Labels a job's runs-on can ask for, space separated: "linux amd64".
   : "${RUNNER_LABEL_NAMES:=linux}"
-  # How many jobs this machine runs at once. Each is a container, so the machine
-  # has to carry this many times the container limits.
+  # How many jobs this machine runs at once. Each is a Paca VM, so the machine
+  # has to carry this many times the VM limits.
   : "${RUNNER_JOBS:=1}"
   # What one job may take, and what the machine keeps for itself. The memory limit
   # is the one to size for: RUNNER_JOBS times RUNNER_MEMORY is the runner at full
@@ -114,8 +115,7 @@ runner)
   # it. RUNNER_DISK_RESERVE is free space kept under RUNNER_DIR: a job that takes
   # the filesystem below it is stopped while it runs.
   : "${RUNNER_MEMORY:=4G}"
-  : "${RUNNER_PIDS:=2048}"
-  : "${RUNNER_TMPFS:=1G}"
+  : "${RUNNER_CPUS:=2}"
   : "${RUNNER_DISK_RESERVE:=2G}"
 
   labels=""
@@ -125,18 +125,18 @@ runner)
 
   export runner_hostname="$RUNNER_HOSTNAME"
   export forge_host="$FORGE_HOST"
-  export runner_runtime="$RUNNER_RUNTIME"
   export runner_network="$RUNNER_NETWORK"
   export runner_dir="$RUNNER_DIR"
   export runner_jobs="--jobs $RUNNER_JOBS"
   export runner_memory="$RUNNER_MEMORY"
-  export runner_pids="$RUNNER_PIDS"
-  export runner_tmpfs="$RUNNER_TMPFS"
+  export runner_cpus="$RUNNER_CPUS"
   export runner_disk_reserve="$RUNNER_DISK_RESERVE"
   export runner_labels="$labels"
   export vole_package_url="$VOLE_PACKAGE_URL"
+  export paca_package_url="$PACA_PACKAGE_URL"
+  export paca_assets_url="$PACA_ASSETS_URL"
 
-  render runner.yaml runner_hostname forge_host runner_runtime runner_network runner_dir runner_jobs runner_labels runner_memory runner_pids runner_tmpfs runner_disk_reserve vole_package_url ssh_port ssh_url_port ssh_scan_args
+  render runner.yaml runner_hostname forge_host runner_network runner_dir runner_jobs runner_labels runner_memory runner_cpus runner_disk_reserve vole_package_url paca_package_url paca_assets_url ssh_port ssh_url_port ssh_scan_args
   ;;
 *)
   echo "unknown template $what; use vole or runner" >&2

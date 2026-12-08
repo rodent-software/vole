@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestImageDefinitionRendersDockerfile(t *testing.T) {
+func TestImageDefinitionParses(t *testing.T) {
 	t.Parallel()
 	content := `version: 1
 from: golang:1.27-bookworm@sha256:abc
@@ -25,17 +25,8 @@ run:
 	if def.From != "golang:1.27-bookworm@sha256:abc" || len(def.Run) != 2 {
 		t.Fatalf("definition = %+v", def)
 	}
-	dockerfile := def.Dockerfile()
-	for _, want := range []string{
-		"FROM golang:1.27-bookworm@sha256:abc",
-		`ENV CGO_ENABLED="0"`,
-		`ENV MESSAGE="hello world"`,
-		`RUN ["/bin/sh", "-c", "apt-get update && apt-get install -y --no-install-recommends jq"]`,
-		`RUN ["/bin/sh", "-c", "go install example.com/tool@v1.2.3"]`,
-	} {
-		if !strings.Contains(dockerfile, want) {
-			t.Fatalf("Dockerfile does not contain %q:\n%s", want, dockerfile)
-		}
+	if def.Env["CGO_ENABLED"] != "0" || def.Env["MESSAGE"] != "hello world" {
+		t.Fatalf("env = %v", def.Env)
 	}
 	if ImageDigest(content) == "" || ImageDigest(content) != ImageDigest(content) {
 		t.Fatal("definition digest is not stable")

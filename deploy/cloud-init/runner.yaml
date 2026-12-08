@@ -1,7 +1,7 @@
 #cloud-config
 # A Vole CI runner on a fresh Ubuntu or Debian machine.
 #
-# A runner leases jobs over SSH, executes each one in a container, and reports the
+# A runner leases jobs over SSH, executes each one in a Paca VM, and reports the
 # result. It is a separate machine from the instance on purpose: it runs
 # repository code, and a runner can read every secret its jobs declare, so it
 # should not share a disk with the account database and the SSH host key.
@@ -21,12 +21,8 @@ packages:
   - curl
   - git
   - openssh-client
-  # Rootless podman and what it needs to map the runner's user into the container
-  # and to give a container a network when a job asks for one.
-  - podman
-  - slirp4netns
-  - fuse-overlayfs
-  - uidmap
+  # The userspace virtio-fs server Paca uses for a Linux guest rootfs.
+  - virtiofsd
 
 write_files:
   # Staged, not installed directly: the package ships /etc/vole/runner.env as a
@@ -35,20 +31,23 @@ write_files:
     permissions: "0644"
     content: |
       # Read by vole-runner.service. One line, split at spaces.
-      VOLE_RUNNER_ARGS=--remote ssh://git@${forge_host}${ssh_url_port} --container-runtime ${runner_runtime} --container-network ${runner_network} --dir ${runner_dir} ${runner_jobs} --known-hosts /etc/vole/runner_known_hosts ${runner_labels} --container-memory ${runner_memory} --container-pids ${runner_pids} --container-tmpfs ${runner_tmpfs} --disk-reserve ${runner_disk_reserve}
+      VOLE_RUNNER_ARGS=--remote ssh://git@${forge_host}${ssh_url_port} --network ${runner_network} --dir ${runner_dir} ${runner_jobs} --known-hosts /etc/vole/runner_known_hosts ${runner_labels} --memory ${runner_memory} --cpus ${runner_cpus} --disk-reserve ${runner_disk_reserve}
+      PACA_VIRTIOFSD=/usr/libexec/virtiofsd
 
   - path: /usr/local/sbin/vole-runner-first-boot
     permissions: "0755"
     content: |
       #!/bin/sh
       # One-time setup for a Vole CI runner. cloud-init runs this once, on first
-      # boot, and it is safe to run again: the package install is skipped when
-      # vole is already there, and the account and key are only created if they
-      # are missing.
+      # boot, and it is safe to run again: the package installs are skipped when
+      # the commands are already there, and the account and key are only created
+      # if they are missing.
       set -eu
 
       FORGE_HOST='${forge_host}'
-      PACKAGE_URL='${vole_package_url}'
+      VOLE_PACKAGE_URL='${vole_package_url}'
+      PACA_PACKAGE_URL='${paca_package_url}'
+      PACA_ASSETS_URL='${paca_assets_url}'
       RUNNER_DIR='${runner_dir}'
       RUNNER_USER=ci-runner
       LOG=/var/log/vole-runner-first-boot.log
@@ -56,25 +55,44 @@ write_files:
       exec >>"$LOG" 2>&1
       echo "== vole runner first boot $(date -u +%Y-%m-%dT%H:%M:%SZ) =="
 
-      # The package installs the binary, the runner unit, and /etc/vole/runner.env.
-      # It also prepares a server instance that this machine never starts.
+      # The Vole package installs the binary, the runner unit, and the packaged
+      # example. It also prepares a server instance that this machine never starts.
       if ! command -v vole >/dev/null 2>&1; then
-        echo "downloading $PACKAGE_URL"
-        curl -fsSL --retry 5 --retry-delay 2 -o /tmp/vole.deb "$PACKAGE_URL"
+        echo "downloading $VOLE_PACKAGE_URL"
+        curl -fsSL --retry 5 --retry-delay 2 -o /tmp/vole.deb "$VOLE_PACKAGE_URL"
         DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/vole.deb
         rm -f /tmp/vole.deb
       fi
 
-      # A dedicated account with a home directory and a range of subordinate ids,
-      # which is what lets the container runtime be rootless. It is not the vole
-      # service account: a job runs as this user, and the forge's own account does
-      # not exist on this machine.
+      # Paca owns the hypervisor, the guest agent, and the image store. It is a
+      # separate package so a server-only install does not need a hypervisor.
+      if ! command -v paca >/dev/null 2>&1; then
+        echo "downloading $PACA_PACKAGE_URL"
+        curl -fsSL --retry 5 --retry-delay 2 -o /tmp/paca.deb "$PACA_PACKAGE_URL"
+        DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/paca.deb
+        rm -f /tmp/paca.deb
+      fi
+
+      # A dedicated account with a home directory. It is not the vole service
+      # account: a job runs as this user, and the forge's own account does not
+      # exist on this machine. The kvm group is what lets Paca create VMs.
       if ! getent passwd "$RUNNER_USER" >/dev/null 2>&1; then
         useradd --create-home --home-dir "$RUNNER_DIR" --shell /usr/sbin/nologin \
           --comment "Vole CI runner" "$RUNNER_USER"
       fi
-      if ! grep -q "^$RUNNER_USER:" /etc/subuid; then
-        usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$RUNNER_USER"
+      usermod -aG kvm "$RUNNER_USER"
+
+      # Paca's Linux guest assets: the kernel, initramfs, scratch disk, and Cloud
+      # Hypervisor. The release package does not carry them yet. The archive
+      # contains assets/linux/ and bin/ relative to PACA_HOME.
+      PACA_HOME="$RUNNER_DIR/.paca"
+      install -d -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0755 "$PACA_HOME"
+      if [ ! -f "$PACA_HOME/assets/linux/vmlinuz" ]; then
+        echo "installing Paca's Linux guest assets from $PACA_ASSETS_URL"
+        curl -fsSL --retry 5 --retry-delay 2 -o /tmp/paca-assets.tar.gz "$PACA_ASSETS_URL"
+        tar -xzf /tmp/paca-assets.tar.gz -C "$PACA_HOME"
+        chown -R "$RUNNER_USER:$RUNNER_USER" "$PACA_HOME"
+        rm -f /tmp/paca-assets.tar.gz
       fi
 
       # The runner authenticates with this key. Its public half is what an

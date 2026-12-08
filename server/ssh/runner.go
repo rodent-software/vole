@@ -98,7 +98,7 @@ type runnerRequest struct {
 	// a permission: a runner that claims a label it does not have only hurts itself,
 	// which is why this is a client claim where --repos is server-enforced.
 	Labels []string `json:"labels,omitempty"`
-	// Network is the network this machine can give, derived from --container-network.
+	// Network is the network this machine can give, derived from --network.
 	// A job that declares `network: bridge` is only leased to a runner that says it can
 	// provide one, so the job waits for a capable machine instead of running without
 	// the network it asked for. A runner that claims more than it can give only fails

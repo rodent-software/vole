@@ -536,7 +536,7 @@ See [Sites](sites.md).
 ### runner
 
 ```sh
-vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--executor <name>] [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
+vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
 ```
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH
@@ -555,25 +555,16 @@ security boundary. The SSH host key is verified against your known_hosts, and an
 unknown or changed host is refused. Populate the file with
 `ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.
 
-Container execution. A container runner needs an OCI runtime. Each job names
-its image in the workflow, and the runner starts one container per job and removes
-it afterward; the runner's key and trusted checkout stay outside the container.
-The image must have /bin/sh and a POSIX sleep, because Vole runs shell steps and
-keeps the container alive between them. A workflow image-file definition is
-built locally before the job starts and cached by definition digest; the build
-uses the runtime's own network, not --container-network. The runtime is checked
-at startup with `<runtime> info`, and the runner refuses to serve when that
-fails.
-
-macOS execution. --executor paca runs steps in a prepared macOS guest through
-Paca. It needs no container runtime; the workflow image is a Paca OCI image
-(pulled and prepared on first use) or a local prepared image, and the job's
-runs-on label must match the runner. Image-file definitions build a macOS
-guest snapshot from their from/env/run recipe. Network none omits the VM
-network device; network bridge uses the VM's NAT.
-Memory and CPU limits from --container-memory/--container-cpus become VM
-settings. Services are not available. The guest paths are /workspace,
-/cache and /run/vole.
+Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,
+or a macOS guest on Apple silicon. A workflow's image: registry reference is
+pulled, flattened into a Linux rootfs, imported, and prepared on first use; a
+paca:// reference is pulled from Paca's own store; an image-file definition is
+built in a guest and cached by definition digest. Network none withholds the VM
+network device; network bridge uses the VM's NAT. Memory and CPU limits become
+VM settings. Service containers are not available, so a job that declares one
+is refused before it starts. The guest paths are /workspace, /cache and
+/run/vole. Linux hosts need Paca's guest kernel, initramfs, and Cloud
+Hypervisor; a Linux job fails with a sentence when they are missing.
 
 Job cache. Each job gets a writable directory at /cache, kept under --dir/cache
 and reused by later jobs of the same repository and image. The runner mounts it
@@ -596,16 +587,13 @@ the job.
 | `--label <name>` | — | a label this machine carries, such as linux or arm64; repeatable |
 | `--once` | — | run one job, then exit |
 | `--jobs <n>` | — | how many jobs to run at once (default 1) |
-| `--executor <name>` | — | job backend: container (default) or paca for prepared macOS guests |
-| `--container-runtime <name>` | — | docker (default), podman, or nerdctl |
-| `--container-network <mode>` | — | none (default) or bridge: the most this machine offers a job |
-| `--container-pull <mode>` | — | missing (default), always, or never |
-| `--container-user <uid:gid>` | — | the user the steps run as (default: this user) |
-| `--container-userns <mode>` | — | user namespace mode; defaults to keep-id for rootless Podman |
-| `--container-memory <size>` | — | memory limit per job (the runtime's default is the whole machine) |
-| `--container-cpus <n>` | — | CPU limit per job |
-| `--container-pids <n>` | — | process limit per job (default 2048, and it cannot be removed) |
-| `--container-tmpfs <size>` | — | size of the job's /tmp, which is a tmpfs and therefore memory (default 1G) |
+| `--executor <name>` | — | accepted for compatibility; the only backend is paca |
+| `--network <mode>` | — | none (default) or bridge: the most this machine offers a job |
+| `--memory <size>` | — | memory limit per job (for example 4G); empty uses the image's default |
+| `--cpus <n>` | — | CPU limit per job; empty uses the image's default |
+| `--container-network <mode>` | — | deprecated alias for --network |
+| `--container-memory <size>` | — | deprecated alias for --memory |
+| `--container-cpus <n>` | — | deprecated alias for --cpus |
 | `--disk-reserve <size>` | — | free space kept under --dir (default 2G; 0 disables the check) |
 | `--cache-size <size>` | — | cap for the job cache (default 5G) |
 | `--git-cache-size <size>` | — | cap for the saved checkouts (default 10G; 0 keeps every one) |
@@ -662,16 +650,14 @@ See [Workflows](workflows.md), [Runners](runner.md).
 ```sh
 vole workflow check [--dir <path>]
 vole workflow list [--dir <path>]
-vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--executor <name>] [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--cache-size <size>] [--no-cache]
+vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]
 vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
 ```
 
-A local run executes the steps in the environment the workflow names, bound to
-this working tree, and stops at the first failure. That makes it the run CI
-performs, not a rehearsal on whatever this machine has installed. A container
-run needs a container runtime; --executor paca uses a prepared macOS image and
-needs no container runtime. It ignores trigger filters and runs-on, publishes no
-artifacts, and deploys no site.
+A local run executes the steps in the Paca VM the workflow names, bound to this
+working tree, and stops at the first failure. That makes it the run CI performs,
+not a rehearsal on whatever this machine has installed. It ignores trigger
+filters and runs-on, publishes no artifacts, and deploys no site.
 
 Each job gets a cache at /cache, kept under the user cache directory and reused
 by later runs of the same repository and image. As on a runner, nothing is
@@ -695,12 +681,13 @@ mounts it and empties it after every job.
 | `--ref <branch>` | dispatch | the branch to run it on; default the default branch |
 | `--input <k=v>` | dispatch | a declared input; repeatable |
 | `-j, --job <id>` | run | only jobs with this id; repeatable |
-| `--executor <name>` | run | job backend: container (default) or paca for prepared macOS guests |
-| `--container-runtime <name>` | run | docker (default), podman, or nerdctl |
-| `--container-network <mode>` | run | none, or bridge (the default for a local run) |
-| `--container-pull <mode>` | run | missing (default), always, or never |
-| `--container-user <uid:gid>` | run | the user steps run as |
-| `--container-userns <mode>` | run | user namespace mode, such as keep-id |
+| `--executor <name>` | run | accepted for compatibility; the only backend is paca |
+| `--network <mode>` | run | none, or bridge (the default for a local run) |
+| `--memory <size>` | run | memory limit per VM (for example 4G) |
+| `--cpus <n>` | run | CPU count per VM |
+| `--container-network <mode>` | run | deprecated alias for --network |
+| `--container-memory <size>` | run | deprecated alias for --memory |
+| `--container-cpus <n>` | run | deprecated alias for --cpus |
 | `--cache-size <size>` | run | cap for the reused job cache (default 5G) |
 | `--no-cache` | run | run with an empty cache |
 

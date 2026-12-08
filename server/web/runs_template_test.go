@@ -283,7 +283,7 @@ func TestFinishedRunUsesStepAccordion(t *testing.T) {
 		ID: "r", Repo: "demo", Job: "verify", JobName: "verify",
 		Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
 		Status: runs.StatusFailed, Attempts: 1, Created: now, Started: now, Finished: now.Add(3 * time.Second),
-		OS: "linux", Arch: "amd64", Image: "verify", Runtime: "podman", Network: "bridge",
+		OS: "linux", Arch: "amd64", Image: "verify", Runtime: "paca", Network: "bridge",
 	}
 	page := map[string]any{
 		"Page": Page{RepoName: "demo"}, "Name": "demo",
@@ -299,7 +299,7 @@ func TestFinishedRunUsesStepAccordion(t *testing.T) {
 		t.Fatalf("run template: %v", err)
 	}
 	body := out.String()
-	if !strings.Contains(body, "via podman") {
+	if !strings.Contains(body, "via paca") {
 		t.Errorf("the environment card does not name the runtime:\n%s", body)
 	}
 	if strings.Contains(body, "network bridge") {
@@ -484,7 +484,7 @@ func TestRunLiveVersionFollowsTheRunNotTheClock(t *testing.T) {
 	}
 
 	withEnv := run
-	withEnv.OS, withEnv.Arch, withEnv.Runtime = "linux", "amd64", "podman"
+	withEnv.OS, withEnv.Arch, withEnv.Runtime = "linux", "amd64", "paca"
 	if got := runLiveVersion(&withEnv, running(), log); got == base {
 		t.Fatal("the runner reporting its environment did not change the version")
 	}

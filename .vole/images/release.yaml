@@ -22,8 +22,7 @@ env:
   GOCACHE: "/cache/go-build"
 run:
   - apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 dpkg-dev createrepo-c pacman-package-manager makepkg libarchive-tools zstd rpm-common rpm gnupg wixl msitools && rm -rf /var/lib/apt/lists/*
-  # The test step spawns ssh and ssh-keygen, which call getpwuid() and exit 255
-  # with "No user exists for uid N" when the container runs as the host's uid and
-  # the image has no passwd entry for it. Same reason, same entry as the verify
-  # image.
+  # Steps run as root in the Paca guest. The ci account is present for tests that
+  # spawn ssh or ssh-keygen as an unprivileged user; OpenSSH calls getpwuid() and
+  # exits 255 when the running uid has no passwd entry.
   - useradd --uid 1000 --create-home --shell /bin/sh ci

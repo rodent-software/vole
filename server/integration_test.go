@@ -54,86 +54,180 @@ var fakeRuntimeDir string
 // files the runner prepares, and the tests that exercise them would prove nothing.
 var fakeRuntimeState string
 
-const fakeDocker = `#!/bin/sh
-# A Docker-shaped test runtime. It does not isolate anything; it runs the step in
-# the job tree so integration tests can exercise the runner without a daemon.
+// fakePacaHome is the PACA_HOME every test runner uses. It contains local images
+// for the references the tests name, so no test reaches a registry.
+var fakePacaHome string
+
+const fakePaca = `#!/bin/sh
+# A Paca-shaped test runtime. It does not isolate anything; it runs the step in
+# the job tree so integration tests can exercise the runner without a hypervisor.
+set -eu
+state="${FAKE_RUNTIME_STATE:?}"
+home="${PACA_HOME:?}"
 cmd="$1"
 [ $# -gt 0 ] && shift
+host_for() {
+	name="$1"
+	guest="$2"
+	map_file="$state/map.$name"
+	while IFS='=' read -r g h; do
+		[ -n "$g" ] || continue
+		if [ "$g" = "$guest" ]; then
+			printf '%s\n' "$h"
+			return
+		fi
+	done < "$map_file" 2>/dev/null || true
+	case "$guest" in
+	/workspace) printf '%s\n' "$state/runs/$name/workspace" ;;
+	/cache) printf '%s\n' "$state/runs/$name/cache" ;;
+	/run/vole) printf '%s\n' "$state/runs/$name/run" ;;
+	/*) printf '%s\n' "$state/runs/$name/rootfs$guest" ;;
+	*) printf '%s\n' "$state/runs/$name/rootfs" ;;
+	esac
+}
 case "$cmd" in
-  ps)
-    exit 0
-    ;;
-  image)
-    exit 0
-    ;;
-  build)
-    exit 0
-    ;;
-  run)
-    name=""
-    volumes=""
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        --name)
-          name="$2"
-          shift 2
-          ;;
-        --volume)
-          volumes="$volumes$2"
-          volumes="$volumes
-"
-          shift 2
-          ;;
-        --*)
-          shift
-          ;;
-        -*)
-          shift
-          ;;
-        *)
-          shift
-          ;;
-      esac
-    done
-    if [ -n "$name" ] && [ -n "$FAKE_RUNTIME_STATE" ]; then
-      printf '%s' "$volumes" > "$FAKE_RUNTIME_STATE/$name"
-    fi
-    exit 0
-    ;;
-  exec)
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        -w) shift 2 ;;
-        --*) shift ;;
-        -*) shift ;;
-        *) break ;;
-      esac
-    done
-    container="$1"
-    [ $# -gt 0 ] && shift
-    [ $# -gt 0 ] && shift
-    [ $# -gt 0 ] && shift
-    script="$1"
-    if [ -n "$FAKE_RUNTIME_STATE" ] && [ -f "$FAKE_RUNTIME_STATE/$container" ]; then
-      while IFS= read -r pair; do
-        [ -n "$pair" ] || continue
-        host="${pair%%:*}"
-        rest="${pair#*:}"
-        where="${rest%%:*}"
-        [ -n "$where" ] || continue
-        script=$(printf '%s' "$script" | sed "s|$where|$host|g")
-      done < "$FAKE_RUNTIME_STATE/$container"
-    fi
-    CI=true VOLE_CI=1 HOME=/tmp GIT_TERMINAL_PROMPT=0 /bin/sh -c "$script"
-    exit $?
-    ;;
-  rm)
-    exit 0
-    ;;
-  *)
-    exit 0
-    ;;
+version)
+	printf 'paca 0.1.0-test\n'
+	;;
+create)
+	image="$1"
+	shift
+	name=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--name)
+			name="$2"
+			shift 2
+			;;
+		--share)
+			share="$2"
+			shift 2
+			host="${share%%:*}"
+			rest="${share#*:}"
+			tag="${rest%%:*}"
+			guest="${rest#*:}"
+			mkdir -p "$host"
+			printf '%s=%s\n' "$guest" "$host" >> "$state/map.$name"
+			;;
+		*)
+			shift
+			;;
+		esac
+	done
+	[ -n "$name" ] || exit 2
+	mkdir -p "$state/runs/$name/workspace" "$state/runs/$name/rootfs"
+	printf '%s=%s\n' /workspace "$state/runs/$name/workspace" >> "$state/map.$name"
+	printf '%s=%s\n' /cache "$state/runs/$name/cache" >> "$state/map.$name"
+	printf '%s=%s\n' /run/vole "$state/runs/$name/run" >> "$state/map.$name"
+	printf '%s\n' "$image" > "$state/image.$name"
+	;;
+exec)
+	name="$1"
+	shift
+	cwd=/workspace
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--cwd)
+			cwd="$2"
+			shift 2
+			;;
+		--user)
+			shift 2
+			;;
+		--env)
+			export "$2"
+			shift 2
+			;;
+		--)
+			shift
+			break
+			;;
+		*)
+			break
+			;;
+		esac
+	done
+	script="$*"
+	if [ "${1:-}" = "/bin/sh" ] && [ "${2:-}" = "-c" ]; then
+		script="$3"
+	fi
+	host="$(host_for "$name" "$cwd")"
+	mkdir -p "$host"
+	while IFS='=' read -r guest path; do
+		[ -n "$guest" ] || continue
+		script=$(printf '%s' "$script" | sed "s|$guest|$path|g")
+	done < "$state/map.$name" 2>/dev/null || true
+	if [ "$cwd" = / ]; then
+		script=$(printf '%s' "$script" | sed "s|-C / \\.|-C $host .|")
+		script=$(printf '%s' "$script" | sed "s|/paca-rootfs.tar|$host/paca-rootfs.tar|g")
+	fi
+	cd "$host"
+	/bin/sh -c "$script"
+	;;
+cp)
+	src="$1"
+	dst="$2"
+	case "$src" in
+	*:*)
+		name="${src%%:*}"
+		guest="${src#*:}"
+		host="$(host_for "$name" "$guest")"
+		if [ -n "$host" ] && [ "$host" != "$dst" ]; then
+			if [ -d "$host" ]; then
+				mkdir -p "$dst"
+				cp -a "$host"/. "$dst"/ 2>/dev/null || true
+			else
+				mkdir -p "$(dirname "$dst")"
+				cp -a "$host" "$dst" 2>/dev/null || true
+			fi
+		fi
+		;;
+	*)
+		name="${dst%%:*}"
+		guest="${dst#*:}"
+		host="$(host_for "$name" "$guest")"
+		mkdir -p "$host"
+		cp -a "$src"/. "$host"/ 2>/dev/null || cp -a "$src" "$host" 2>/dev/null || true
+		;;
+	esac
+	;;
+image)
+	sub="$1"
+	shift
+	case "$sub" in
+	prepare)
+		mkdir -p "$home/vms/$1"
+		: > "$home/vms/$1/agent.json"
+		;;
+	list)
+		for d in "$home"/vms/*; do
+			[ -d "$d" ] || continue
+			printf '%s\t\n' "$(basename "$d")"
+		done
+		;;
+	import)
+		name="$1"
+		shift
+		mkdir -p "$home/vms/$name/rootfs"
+		rootfs=""
+		while [ "$#" -gt 0 ]; do
+			if [ "$1" = "--rootfs" ]; then rootfs="$2"; shift 2; else shift; fi
+		done
+		[ -z "$rootfs" ] || cp -a "$rootfs"/. "$home/vms/$name/rootfs"/
+		printf '{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}\n' > "$home/vms/$name/config.json"
+		;;
+	commit)
+		mkdir -p "$home/vms/$2"
+		: > "$home/vms/$2/agent.json"
+		;;
+	prune)
+		;;
+	esac
+	;;
+rm|stop|pool|ps)
+	;;
 esac
+exit 0
 `
 
 // binaryBuildArgs returns the -tags setting this test binary was built with, so
@@ -191,6 +285,7 @@ func TestMain(m *testing.M) {
 	}
 	fakeRuntimeDir = filepath.Join(dir, "runtime")
 	fakeRuntimeState = filepath.Join(dir, "runtime-state")
+	fakePacaHome = filepath.Join(dir, "paca-home")
 	if err := os.MkdirAll(fakeRuntimeState, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -199,7 +294,36 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := os.WriteFile(filepath.Join(fakeRuntimeDir, "docker"), []byte(fakeDocker), 0o755); err != nil {
+	for _, image := range []string{"alpine:3.22", "golang:1.27-bookworm"} {
+		imageDir := filepath.Join(fakePacaHome, "vms", image)
+		if err := os.MkdirAll(imageDir, 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile(filepath.Join(imageDir, "config.json"), []byte(`{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}`), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile(filepath.Join(imageDir, "agent.json"), []byte(`{"protocolVersion":1,"port":1024,"user":"root","guestOS":"linux"}`), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	for _, asset := range []string{
+		filepath.Join(fakePacaHome, "assets", "linux", "vmlinuz"),
+		filepath.Join(fakePacaHome, "assets", "linux", "initramfs.cpio.gz"),
+		filepath.Join(fakePacaHome, "bin", "cloud-hypervisor"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(asset), 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile(asset, nil, 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(fakeRuntimeDir, "paca"), []byte(fakePaca), 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -3149,7 +3273,8 @@ func (f *fixture) ciEnvFor(keyPath string) []string {
 	sshCmd := "ssh -i " + keyPath + " -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
 	env := append(os.Environ(), "VOLE_SSH_COMMAND="+sshCmd, "GIT_SSH_COMMAND="+sshCmd,
 		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
-		"FAKE_RUNTIME_STATE="+fakeRuntimeState)
+		"FAKE_RUNTIME_STATE="+fakeRuntimeState, "PACA_HOME="+fakePacaHome,
+		"PACA_VIRTIOFSD=/bin/true", "PACA_POOL=0")
 	// The runner requires an OCI runtime. Put the test script first so this package
 	// does not depend on Docker being installed or usable in a sandboxed test host.
 	for i, kv := range env {
@@ -3755,7 +3880,7 @@ jobs:
 
 // runnerCmd is exec.Command for a runner a test spawns. Its --dir is a t.TempDir(),
 // which lives on this process's temp filesystem: inside a CI job that is the
-// runtime's tmpfs, sized by --container-tmpfs (1G) and so permanently below the
+// guest's writable overlay, sized by --memory, and so permanently below the
 // runner's 2G --disk-reserve default. The reserve bounds a host filesystem, so it
 // is off for a test's throwaway directory; ci/agent/disk_test.go tests the check.
 func (f *fixture) runnerCmd(t *testing.T, args ...string) *exec.Cmd {
@@ -3767,7 +3892,7 @@ func (f *fixture) runnerCmd(t *testing.T, args ...string) *exec.Cmd {
 
 // TestTestRunnersComeFromRunnerCmd protects the rule runnerCmd documents: a runner
 // a test starts directly keeps the 2G disk reserve, and a test's --dir is on /tmp,
-// which inside a CI job is the runtime's 1G tmpfs. The reserve then stops every
+// which inside a CI job is the guest's small writable overlay. The reserve then stops every
 // nested job at its first one-second check, and the test fails for a reason that has
 // nothing to do with what it is testing. It is invisible on a workstation, because
 // /tmp is big there.

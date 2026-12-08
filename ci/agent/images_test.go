@@ -12,7 +12,7 @@ import (
 
 // stubExecutor is an executor whose only interesting behaviour is its prune, which
 // is what the runner's image trimmer drives. The trimming policy belongs to the
-// backend (ci/container tests it there); what is left here is the beat and the
+// backend's own tests cover it; what is left here is the beat and the
 // once-only complaint.
 type stubExecutor struct {
 	calls   int

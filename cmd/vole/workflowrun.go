@@ -13,7 +13,6 @@ import (
 
 	"rodent.software/vole/ci"
 	jobcache "rodent.software/vole/ci/cache"
-	"rodent.software/vole/ci/container"
 	"rodent.software/vole/ci/execute"
 	"rodent.software/vole/ci/execute/paca"
 	"rodent.software/vole/ci/redact"
@@ -66,29 +65,30 @@ func cmdWorkflowRun(dir string, f *flags) error {
 		return err
 	}
 	// A local run uses the same executor a runner does, so the environment a step sees
-	// here is the environment CI gives it. The backend is the one a second
-	// implementation replaces; nothing below asks what it is.
-	var backend execute.Executor
-	var network, memory, cpus string
-	switch strings.TrimSpace(f.one("executor")) {
-	case "", "container":
-		cfg, err := localContainerConfig(f)
-		if err != nil {
-			return err
-		}
-		backend = container.New(cfg, "workflow-run")
-		network, memory, cpus = cfg.Network, cfg.Memory, cfg.CPUs
-	case "paca":
-		var err error
-		backend, err = paca.New("")
-		if err != nil {
-			return err
-		}
-		// A VM has no container bridge to offer; a job that asks for one is
-		// refused by localNetwork rather than silently given less.
-		network = ci.NetworkNone
-	default:
-		return fmt.Errorf("--executor %q is not supported; use container or paca", f.one("executor"))
+	// here is the environment CI gives it.
+	if executor := strings.TrimSpace(f.one("executor")); executor != "" && executor != "paca" {
+		return fmt.Errorf("--executor %q is not supported; Vole runs every job on Paca", executor)
+	}
+	backend, err := paca.New("")
+	if err != nil {
+		return err
+	}
+	network := f.one("network")
+	if network == "" {
+		network = f.one("container-network")
+	}
+	if network == "" {
+		// A local run is a check of what CI will do, and CI fetches modules and
+		// tools. A job that says network: none still withholds it per job.
+		network = ci.NetworkBridge
+	}
+	memory := f.one("memory")
+	if memory == "" {
+		memory = f.one("container-memory")
+	}
+	cpus := f.one("cpus")
+	if cpus == "" {
+		cpus = f.one("container-cpus")
 	}
 	// The run is about to build and start an environment, so find out now whether this
 	// machine can, rather than at the first step with the runtime's exit code.
@@ -96,8 +96,8 @@ func cmdWorkflowRun(dir string, f *flags) error {
 		return err
 	}
 	if backend.Capabilities().Root {
-		fmt.Fprintln(os.Stderr, "note: running as root, so a step can rewrite its own container; "+
-			"run vole as an unprivileged user to have the image's permissions keep it immutable")
+		fmt.Fprintln(os.Stderr, "note: running as root in the VM, so a step can rewrite its own image; "+
+			"the VM is discarded when the job ends")
 	}
 	cacheRoot, reuse, err := localCacheRoot(f)
 	if err != nil {
@@ -106,34 +106,14 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	return runWorkflowJobs(root, targets, backend, cacheRoot, reuse, network, memory, cpus)
 }
 
-// localContainerConfig reads the container flags. The default network is bridge
-// here, not none: CI's own runner needs the network to fetch modules, and a local
-// run that cannot build is not the run CI performs. The isolation a pushed job
-// needs is still the same container, so nothing about how a step executes differs.
-// This is only the default: a job that declares network: decides for itself, which
-// localNetwork applies per job.
-func localContainerConfig(f *flags) (container.Config, error) {
-	network := f.one("container-network")
-	if network == "" {
-		network = "bridge"
-	}
-	return container.Validate(container.Config{
-		Runtime: f.one("container-runtime"),
-		Network: network,
-		Pull:    f.one("container-pull"),
-		User:    f.one("container-user"),
-		Userns:  f.one("container-userns"),
-	})
-}
-
 // localNetwork applies the job's `network:` to a local run the way a runner applies
 // it to a pushed one: the job decides, and the default only fills in for a job that
 // says nothing. A job that asks for the bridge is refused here when this run was
 // started without one, because a local run that silently has less than CI does is
 // the difference this command exists to remove.
 func localNetwork(network string, job ci.Job) (string, error) {
-	if len(job.Services) > 0 && job.Network != ci.NetworkBridge {
-		return "", fmt.Errorf("%s declares services but not network: bridge", job.ID)
+	if len(job.Services) > 0 {
+		return "", fmt.Errorf("%s declares service containers; a Paca runner cannot start them beside a job", job.ID)
 	}
 	if job.Network == "" {
 		return network, nil
@@ -143,7 +123,7 @@ func localNetwork(network string, job ci.Job) (string, error) {
 	}
 	if job.Network == ci.NetworkBridge && network != ci.NetworkBridge {
 		return "", fmt.Errorf("%s asks for network: bridge, but this run offers "+
-			"network %q; use a container run with --container-network bridge", job.ID, network)
+			"network %q; use --network bridge", job.ID, network)
 	}
 	return job.Network, nil
 }

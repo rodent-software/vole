@@ -18,7 +18,7 @@ import (
 
 var runnerGroup = &group{
 	Name:    "runner",
-	Summary: "lease jobs from an instance and run them in containers",
+	Summary: "lease jobs from an instance and run them in Paca VMs",
 	Flags: []flagSpec{
 		{long: "remote", short: "r", arg: "<url>", desc: "the instance to lease jobs from, as ssh://git@host:port"},
 		{long: "dir", arg: "<path>", desc: "where checkouts and the cache live (default: the user cache directory, under vole-runner)"},
@@ -26,16 +26,13 @@ var runnerGroup = &group{
 		{long: "label", arg: "<name>", desc: "a label this machine carries, such as linux or arm64; repeatable"},
 		{long: "once", boolean: true, desc: "run one job, then exit"},
 		{long: "jobs", arg: "<n>", desc: "how many jobs to run at once (default 1)"},
-		{long: "executor", arg: "<name>", desc: "job backend: container (default) or paca for prepared macOS guests"},
-		{long: "container-runtime", arg: "<name>", desc: "docker (default), podman, or nerdctl"},
-		{long: "container-network", arg: "<mode>", desc: "none (default) or bridge: the most this machine offers a job"},
-		{long: "container-pull", arg: "<mode>", desc: "missing (default), always, or never"},
-		{long: "container-user", arg: "<uid:gid>", desc: "the user the steps run as (default: this user)"},
-		{long: "container-userns", arg: "<mode>", desc: "user namespace mode; defaults to keep-id for rootless Podman"},
-		{long: "container-memory", arg: "<size>", desc: "memory limit per job (the runtime's default is the whole machine)"},
-		{long: "container-cpus", arg: "<n>", desc: "CPU limit per job"},
-		{long: "container-pids", arg: "<n>", desc: "process limit per job (default 2048, and it cannot be removed)"},
-		{long: "container-tmpfs", arg: "<size>", desc: "size of the job's /tmp, which is a tmpfs and therefore memory (default 1G)"},
+		{long: "executor", arg: "<name>", desc: "accepted for compatibility; the only backend is paca"},
+		{long: "network", arg: "<mode>", desc: "none (default) or bridge: the most this machine offers a job"},
+		{long: "memory", arg: "<size>", desc: "memory limit per job (for example 4G); empty uses the image's default"},
+		{long: "cpus", arg: "<n>", desc: "CPU limit per job; empty uses the image's default"},
+		{long: "container-network", arg: "<mode>", desc: "deprecated alias for --network"},
+		{long: "container-memory", arg: "<size>", desc: "deprecated alias for --memory"},
+		{long: "container-cpus", arg: "<n>", desc: "deprecated alias for --cpus"},
 		{long: "disk-reserve", arg: "<size>", desc: "free space kept under --dir (default 2G; 0 disables the check)"},
 		{long: "cache-size", arg: "<size>", desc: "cap for the job cache (default 5G)"},
 		{long: "git-cache-size", arg: "<size>", desc: "cap for the saved checkouts (default 10G; 0 keeps every one)"},
@@ -45,8 +42,8 @@ var runnerGroup = &group{
 		{long: "insecure-host-key", boolean: true, desc: "accept any host key; for tests and throwaway instances only"},
 	},
 	Subs: []subcommand{{
-		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--executor <name>] [--container-runtime <name>] [--container-network <mode>] [--container-pull <mode>] [--container-user <uid:gid>] [--container-userns <mode>] [--container-memory <size>] [--container-cpus <n>] [--container-pids <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
-		Flags:    []string{"remote", "dir", "repos", "label", "once", "jobs", "executor", "container-runtime", "container-network", "container-pull", "container-user", "container-userns", "container-memory", "container-cpus", "container-pids", "container-tmpfs", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
+		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
+		Flags:    []string{"remote", "dir", "repos", "label", "once", "jobs", "executor", "network", "memory", "cpus", "container-network", "container-memory", "container-cpus", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
 	}},
 	Notes: []string{
 		"Leases CI jobs from a Vole instance and runs them. Authentication is the SSH\n" +
@@ -62,24 +59,16 @@ var runnerGroup = &group{
 			"security boundary. The SSH host key is verified against your known_hosts, and an\n" +
 			"unknown or changed host is refused. Populate the file with\n" +
 			"`ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.",
-		"Container execution. A container runner needs an OCI runtime. Each job names\n" +
-			"its image in the workflow, and the runner starts one container per job and removes\n" +
-			"it afterward; the runner's key and trusted checkout stay outside the container.\n" +
-			"The image must have /bin/sh and a POSIX sleep, because Vole runs shell steps and\n" +
-			"keeps the container alive between them. A workflow image-file definition is\n" +
-			"built locally before the job starts and cached by definition digest; the build\n" +
-			"uses the runtime's own network, not --container-network. The runtime is checked\n" +
-			"at startup with `<runtime> info`, and the runner refuses to serve when that\n" +
-			"fails.",
-		"macOS execution. --executor paca runs steps in a prepared macOS guest through\n" +
-			"Paca. It needs no container runtime; the workflow image is a Paca OCI image\n" +
-			"(pulled and prepared on first use) or a local prepared image, and the job's\n" +
-			"runs-on label must match the runner. Image-file definitions build a macOS\n" +
-			"guest snapshot from their from/env/run recipe. Network none omits the VM\n" +
-			"network device; network bridge uses the VM's NAT.\n" +
-			"Memory and CPU limits from --container-memory/--container-cpus become VM\n" +
-			"settings. Services are not available. The guest paths are /workspace,\n" +
-			"/cache and /run/vole.\n" +
+		"Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,\n" +
+			"or a macOS guest on Apple silicon. A workflow's image: registry reference is\n" +
+			"pulled, flattened into a Linux rootfs, imported, and prepared on first use; a\n" +
+			"paca:// reference is pulled from Paca's own store; an image-file definition is\n" +
+			"built in a guest and cached by definition digest. Network none withholds the VM\n" +
+			"network device; network bridge uses the VM's NAT. Memory and CPU limits become\n" +
+			"VM settings. Service containers are not available, so a job that declares one\n" +
+			"is refused before it starts. The guest paths are /workspace, /cache and\n" +
+			"/run/vole. Linux hosts need Paca's guest kernel, initramfs, and Cloud\n" +
+			"Hypervisor; a Linux job fails with a sentence when they are missing.\n" +
 			"\n" +
 			"Job cache. Each job gets a writable directory at /cache, kept under --dir/cache\n" +
 			"and reused by later jobs of the same repository and image. The runner mounts it\n" +
@@ -112,16 +101,9 @@ func cmdRunner(args []string) error {
 		return usagef("unexpected argument %q", f.rest[0])
 	}
 	// Checkouts, the job cache, and the spool are written by this process and by
-	// the containers it starts; a restrictive umask keeps them out of the reach of
-	// other accounts on a shared machine.
+	// the VMs it starts; a restrictive umask keeps them out of the reach of other
+	// accounts on a shared machine.
 	secure.Restrict()
-	pids := 0
-	if raw := f.one("container-pids"); raw != "" {
-		pids, err = strconv.Atoi(raw)
-		if err != nil || pids < 0 {
-			return usagef("--container-pids %q is not a non-negative number", raw)
-		}
-	}
 	// One slot is the default, and a slot is a job at a time: --jobs 0 would mean a
 	// runner that never works, which is never what somebody meant to type.
 	jobs := 1
@@ -161,11 +143,9 @@ func cmdRunner(args []string) error {
 			return usagef("--disk-reserve %v", err)
 		}
 	}
-	// Image storage is owned by the runtime, so it is bounded by age rather than by
-	// bytes: layers are shared and Vole cannot count what removing one tag would
-	// free. The default bounds a runner nobody configured; 0 keeps every image, for a
-	// machine whose images are managed elsewhere. A --container-pull never runner
-	// keeps tagged images regardless, because it has no network to re-fetch one.
+	// Image storage is owned by Paca, so it is bounded by age rather than by
+	// bytes. The default bounds a runner nobody configured; 0 keeps every image,
+	// for a machine whose images are managed elsewhere.
 	imageMaxAge := 168 * time.Hour
 	if raw := f.one("image-max-age"); raw != "" {
 		if imageMaxAge, err = time.ParseDuration(strings.TrimSpace(raw)); err != nil || imageMaxAge < 0 {
@@ -208,6 +188,22 @@ func cmdRunner(args []string) error {
 		}
 	}()
 
+	network := f.one("network")
+	if network == "" {
+		network = f.one("container-network")
+	}
+	if network == "" {
+		network = "none"
+	}
+	memory := f.one("memory")
+	if memory == "" {
+		memory = f.one("container-memory")
+	}
+	cpus := f.one("cpus")
+	if cpus == "" {
+		cpus = f.one("container-cpus")
+	}
+
 	err = agent.Run(ctx, agent.Options{
 		Remote:           f.one("remote"),
 		Dir:              f.one("dir"),
@@ -216,15 +212,9 @@ func cmdRunner(args []string) error {
 		Once:             f.has("once"),
 		Jobs:             jobs,
 		Executor:         f.one("executor"),
-		ContainerRuntime: f.one("container-runtime"),
-		ContainerNetwork: f.one("container-network"),
-		ContainerPull:    f.one("container-pull"),
-		ContainerUser:    f.one("container-user"),
-		ContainerUserns:  f.one("container-userns"),
-		ContainerMemory:  f.one("container-memory"),
-		ContainerCPUs:    f.one("container-cpus"),
-		ContainerPIDs:    pids,
-		ContainerTmpfs:   f.one("container-tmpfs"),
+		Network:          network,
+		Memory:           memory,
+		CPUs:             cpus,
 		DiskReserve:      diskReserve,
 		NoCache:          f.has("no-cache"),
 		CacheMaxBytes:    cacheMax,

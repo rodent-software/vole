@@ -42,13 +42,13 @@ SAMPLE = {
     "vole_package_url": "https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb",
     "runner_hostname": "vole-runner",
     "forge_host": "forge.example.com",
-    "runner_runtime": "podman",
+    "paca_package_url": "https://rodent.software/paca/releases/v0.1.0-rc1/artifacts/paca_0.1.0~rc1-1_amd64.deb",
+    "paca_assets_url": "https://example.invalid/paca-linux-assets.tar.gz",
     "runner_network": "bridge",
     "runner_dir": "/var/lib/vole-runner",
     "runner_jobs": "--jobs 2",
     "runner_memory": "4G",
-    "runner_pids": "2048",
-    "runner_tmpfs": "1G",
+    "runner_cpus": "2",
     "runner_disk_reserve": "2G",
     "runner_labels": "--label linux --label amd64",
     # The SSH port the templates render. 2222 is the built-in listener; 22 is the
@@ -206,9 +206,8 @@ def check_runner_template(names):
     Three files describe one runner by hand: the template writes its arguments,
     the unit reads them, and the package ships the example the operator copies.
     A name that drifts between them leaves a machine enabled and idle. The same
-    goes for the two runtime drop-ins and the one sandbox setting that lets a
-    rootless runtime map the caller into a container: a machine that loses any of
-    them takes a job and fails it before a step runs.
+    goes for the Paca install, the guest assets, and the kvm group: a machine that
+    loses any of them takes a job and fails it before a step runs.
     """
     bad = 0
     where = "deploy/cloud-init/runner.yaml"
@@ -225,18 +224,23 @@ def check_runner_template(names):
         bad |= fail("VOLE_RUNNER_ARGS does not carry the labels", where)
     if SAMPLE["runner_jobs"] not in args[0]:
         bad |= fail("VOLE_RUNNER_ARGS does not carry the job count", where)
-    # A runner built from this file must come up with finite limits. The container
-    # limits are the operator's settings, and a machine with none is one job away from
-    # being out of service for every repository it serves (#211).
-    for flag, value in (("--container-memory", "4G"), ("--container-pids", "2048"),
-                        ("--container-tmpfs", "1G"), ("--disk-reserve", "2G")):
+    # A runner built from this file must come up with finite limits. The VM
+    # limits are the operator's settings, and a machine with none is one job away
+    # from being out of service for every repository it serves (#211).
+    for flag, value in (("--network", "bridge"), ("--memory", "4G"),
+                        ("--cpus", "2"), ("--disk-reserve", "2G")):
         if f"{flag} {value}" not in args[0]:
             bad |= fail(f"VOLE_RUNNER_ARGS does not set {flag}", where)
+    if "PACA_VIRTIOFSD=" not in env:
+        bad |= fail("runner.env does not set PACA_VIRTIOFSD", where)
 
     script = files.get("/usr/local/sbin/vole-runner-first-boot", {}).get("content", "")
     for needed in ("install -m 0640 /opt/vole-runner/runner.env /etc/vole/runner.env",
                    "systemctl enable vole-runner",
-                   "/etc/vole/runner_known_hosts"):
+                   "/etc/vole/runner_known_hosts",
+                   "command -v paca",
+                   "PACA_ASSETS_URL",
+                   "usermod -aG kvm"):
         if needed not in script:
             bad |= fail(f"the boot script never mentions {needed!r}", where)
     if "--known-hosts /etc/vole/runner_known_hosts" not in args[0]:
@@ -259,31 +263,16 @@ def check_runner_template(names):
         if needed not in package:
             bad |= fail(f"{needed} is not in the package", "packaging/nfpm.yaml")
 
-    # What makes a fresh Debian or Ubuntu machine able to create a container at
-    # all: no unit sandbox that defeats setuid newuidmap, a registry to resolve a
-    # short image name against, and a cgroup manager that needs no user session.
-    # Missing any of them reads on the instance as a repository whose build
-    # failed, so each is checked by name and by the setting it exists for.
-    if "NoNewPrivileges=false" not in unit:
-        bad |= fail("the unit stops rootless runtimes from mapping the caller into a container",
+    # A Paca runner needs a hypervisor and a KVM device, not a container-runtime
+    # sandbox. The unit must stay reasonably hard while allowing both.
+    if "NoNewPrivileges=false" in unit:
+        bad |= fail("the unit disables no-new-privileges for a runtime it no longer uses",
                     "packaging/systemd/vole-runner.service")
-    dropins = (
-        ("packaging/containers/registries.conf",
-         "/etc/containers/registries.conf.d/50-vole-runner.conf",
-         "unqualified-search-registries"),
-        ("packaging/containers/containers.conf",
-         "/etc/containers/containers.conf.d/50-vole-runner.conf",
-         "cgroup_manager"),
-    )
-    for src, dst, setting in dropins:
-        if not os.path.exists(os.path.join(ROOT, src)):
-            bad |= fail("missing", src)
-            continue
-        if setting not in read(src):
-            bad |= fail(f"does not set {setting}", src)
-        if f"src: {src}" not in package or f"dst: {dst}" not in package:
-            bad |= fail(f"{src} is not installed as {dst}", "packaging/nfpm.yaml")
+    if "SupplementaryGroups=kvm" not in unit:
+        bad |= fail("the unit does not give the runner the kvm group",
+                    "packaging/systemd/vole-runner.service")
     return bad
+
 
 
 def read(rel):

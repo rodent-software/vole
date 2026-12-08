@@ -107,7 +107,7 @@ type Record struct {
 	Arch string
 	// Image, ImageFile, and ImageSHA name the environment the steps ran in.
 	// Image is a registry reference or "file:<name>"; ImageFile and ImageSHA are
-	// set for a definition under .vole/images. Runtime is the container runtime.
+	// set for a definition under .vole/images. Runtime is the executor backend.
 	Image     string
 	ImageFile string
 	ImageSHA  string

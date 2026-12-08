@@ -15,8 +15,8 @@ You need:
   cross-compile Linux and macOS binaries on Linux.
 - **Git and the OpenSSH client.** The test suite invokes Git and `ssh`.
 - **Python 3** for the documentation and deployment checks.
-- **Optional: Docker, Podman, or nerdctl** to run the complete verification
-  workflow in its container image.
+- **Paca** to run the complete verification workflow in a VM, with its Linux
+  guest assets and virtiofsd on a Linux host.
 
 The resulting binary is static: it needs Git and nothing else at run time.
 
@@ -202,14 +202,14 @@ Its steps live in
 image and environment live in
 [`.vole/images/verify.yaml`](.vole/images/verify.yaml).
 
-A local run needs Docker, Podman, or nerdctl and network access for module and
-scanner downloads. It executes in the workflow image rather than using the tools
-on your `PATH`, so a local run and CI execute the same commands.
+A local run needs Paca, its Linux guest assets, and network access for module and
+scanner downloads. It executes in the workflow image in a VM rather than using the
+tools on your `PATH`, so a local run and CI execute the same commands.
 
 ### Run individual checks
 
-When iterating, or when no container runtime is available, run the checks
-relevant to your change:
+When iterating, or when Paca is not available, run the checks relevant to your
+change:
 
 ```sh
 gofmt -l .
