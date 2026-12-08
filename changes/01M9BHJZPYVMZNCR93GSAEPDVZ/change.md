@@ -1,11 +1,15 @@
 ---
 title: "Use the base images published from the Paca repository"
-state: open
+state: merged
 author: keenan
 base: main
 head: a459872956916aabfd66e868e0323b491f9083bc
 head_ref: base-images-in-paca
 created: 2026-12-08T19:20:18Z
+merged_base: febc86d03f8836581608bad8c75c0530f15d843b
+merged_head: a459872956916aabfd66e868e0323b491f9083bc
+merged_by: keenan
+merged_at: 2026-12-08T20:59:42Z
 ---
 The base images moved out of their own repository and onto the `paca` branch of the Paca repository, where their source definitions and rebuild script live. Point Vole at that store and the new Go base.
 
