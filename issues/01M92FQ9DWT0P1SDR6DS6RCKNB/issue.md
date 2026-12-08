@@ -1,6 +1,6 @@
 ---
 title: "Reach Tart parity on Vole's macOS path"
-state: open
+state: closed
 author: keenan
 created: 2026-12-05T06:54:32Z
 labels:
