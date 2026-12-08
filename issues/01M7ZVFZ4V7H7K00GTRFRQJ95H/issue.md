@@ -1,6 +1,6 @@
 ---
 title: "Run CI on a Mac: the runner in a container VM, and native macOS jobs"
-state: open
+state: closed
 author: keenan
 created: 2026-11-21T20:06:50Z
 labels:
