@@ -20,7 +20,7 @@ resulting package is `vole-0.1.0rc2-1-x86_64.pkg.tar.zst`.
 
 The job requires bridge networking to download Go modules and pinned build
 tools, and the `RELEASE_GPG_KEY` repository secret. Cross-compilation means any
-trusted Linux runner with the required image can produce both architectures.
+trusted Linux Paca runner with the required guest assets can produce both architectures.
 
 Reproduce the commands from a tagged checkout:
 
@@ -29,7 +29,7 @@ git switch --detach v0.2.0
 go run ./cmd/vole workflow run release
 ```
 
-A local workflow run checks the build in the defined container but does not
+A local workflow run checks the build in the defined Paca guest but does not
 publish artifacts. It reads `RELEASE_GPG_KEY` from the instance like a runner
 does; when the secret is not available it leaves the tree unsigned and says so.
 A pushed tag without the secret fails rather than publishing an unsigned
@@ -238,7 +238,7 @@ for the client commands.
 
 ## Windows sign-off
 
-CI runs every job in a Linux container, so no release has installed the Windows
+CI runs every job in a Linux Paca guest, so no release has installed the Windows
 MSI or run the service. `wixl` on Linux builds the package but cannot exercise
 it, and the MSI is not Authenticode-signed yet, so a packaging mistake would ship
 to Windows users undetected.
@@ -264,7 +264,7 @@ Do not publish a Windows MSI that has not passed this check.
 
 ## macOS sign-off
 
-CI runs every job in a Linux container, so a release has never executed the test
+CI runs every job in a Linux Paca guest, so a release has never executed the test
 suite on macOS. The macOS binaries (`vole-darwin-amd64` and `vole-darwin-arm64`)
 are compiled by the release but not exercised by it, so a platform mistake in a
 server path, a socket, or a client check would ship to users undetected.
