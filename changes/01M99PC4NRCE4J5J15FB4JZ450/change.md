@@ -3,7 +3,7 @@ title: "Run every workflow job in a Paca VM"
 state: open
 author: keenan
 base: main
-head: 3ba9b5b786ca9111ca913da5f4bcc7bce12a0b0b
+head: a952c3aeae74939e824e091f9759911a241573ba
 head_ref: feat/paca-only
 created: 2026-12-08T02:05:28Z
 ---
