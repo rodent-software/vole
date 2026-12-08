@@ -23,12 +23,16 @@ it matches the prefix Paca derives from the clone URL.
 
 **A write policy.** The branch is not source history:
 
-- a maintainer or admin may push it with their own key;
-- a workflow job may push it with the run credential it leases when it runs as an
-  account with the runner role, which is the scoped, per-run writer the issue
-  asked for — a runner's own key is not one, and neither is a contributor's;
-- LFS upload still needs the runner role and LFS fetch follows the repo read
-  rule, so the same identities decide both halves;
+- the **runner role** may publish to it with its own SSH key — no `acts-as`, no
+  bot, and no change request. That role already uploads the blobs and runs the
+  repository's code, so it is also the identity that may name them in an image;
+- a **maintainer or admin** may push it, like any shared branch;
+- a **contributor** and a **reader** may not, and LFS upload already excludes
+  them, so the same role decides both halves;
+- a **job credential** is a run of the same account and inherits the rule, but is
+  not required;
+- the runner role gains no other source-branch write: `main`, tags, and other
+  accounts' contributor branches stay closed;
 - force-push is admin-only and audited (`push.force`), and deletion of `paca` is
   admin-only and audited (`push.delete`).
 
@@ -46,8 +50,12 @@ the pinned-commit CI check. `pages_ref = "paca"` is now a configuration error.
   so a configurable name would need a lookup beside every reference.
 - **Created lazily**, by Paca on the first image push. The empty state says so;
   Vole never writes the branch.
-- **Writer identity** is the job's run credential (bounded to one run and one
-  repository and expiring with the job), not the runner role as a whole.
+- **Writer identity** is the repository's runner role, using its own key. This
+  deliberately departs from the issue's suggestion of a per-run credential: the
+  runner already owns image bytes and the code that produces them, and requiring
+  a bot per publish made the runner unable to maintain the images its workflows
+  use. A per-run credential still works (it is the same account), but it is not a
+  prerequisite.
 - **Quotas and retention**: the existing LFS quota bounds the store and pointer
   pushes are checked for missing objects; no timer deletes images. A tag is
   removed by an `index.json` update, and unreferenced objects are left to
@@ -61,6 +69,9 @@ the pinned-commit CI check. `pages_ref = "paca"` is now a configuration error.
 No `vole image list`/`vole image show` CLI yet (the work item called it
 optional). The page and any later CLI read the same `core/images` package, so
 adding one would not fork the format. Normal clones still fetch the ref; the
-docs explain that Paca, not source browsing, is the way to inspect it.
+docs explain that Paca, not source browsing, is the way to inspect it. A `paca`
+push from *inside* a job still needs an `acts-as` credential and the LFS SSH
+transport currently refuses a run credential, so job-side publication is a
+separate change; the default path is the runner identity itself.
 
 Closes #455. Related: #453, #454.
