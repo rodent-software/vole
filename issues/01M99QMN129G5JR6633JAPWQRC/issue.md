@@ -1,6 +1,6 @@
 ---
 title: "Build workflow images with Paca directly, not OCI imports"
-state: open
+state: closed
 author: keenan
 created: 2026-12-08T02:27:35Z
 labels:

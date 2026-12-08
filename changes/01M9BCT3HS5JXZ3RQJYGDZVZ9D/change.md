@@ -1,6 +1,6 @@
 ---
 title: "Run workflows on Paca images only"
-state: open
+state: merged
 author: keenan
 base: main
 head: febc86d03f8836581608bad8c75c0530f15d843b
@@ -8,6 +8,10 @@ head_ref: paca-native-images
 closes:
   - 01M99QMN129G5JR6633JAPWQRC
 created: 2026-12-08T17:56:48Z
+merged_base: 8978a5bf1f04578a80c87bd1ebb6f5f290d89260
+merged_head: febc86d03f8836581608bad8c75c0530f15d843b
+merged_by: keenan
+merged_at: 2026-12-08T18:45:29Z
 ---
 Remove the interim OCI bridge from the Paca executor. A workflow's `image:` is now a `paca://` reference or a local prepared image name, and an `image-file`'s `from:` is the same. An OCI reference is refused at validation with a migration message, and `Executor.Prepare` refuses one again before it touches Paca.
 
