@@ -1,6 +1,6 @@
 ---
 title: "Support the Paca artifacts branch on every repository"
-state: open
+state: closed
 author: keenan
 created: 2026-12-08T02:34:39Z
 labels:

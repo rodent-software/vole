@@ -1,6 +1,6 @@
 ---
 title: "Recognize the Paca artifacts branch on every repository"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8978a5bf1f04578a80c87bd1ebb6f5f290d89260
@@ -8,6 +8,10 @@ head_ref: feat/paca-artifacts
 closes:
   - 01M99R1JX0SNH2YFRCMW22DMHC
 created: 2026-12-08T02:50:19Z
+merged_base: a952c3aeae74939e824e091f9759911a241573ba
+merged_head: 8978a5bf1f04578a80c87bd1ebb6f5f290d89260
+merged_by: keenan
+merged_at: 2026-12-08T16:40:59Z
 ---
 Makes `refs/heads/paca` a first-class repository surface, as #455 asked.
 
