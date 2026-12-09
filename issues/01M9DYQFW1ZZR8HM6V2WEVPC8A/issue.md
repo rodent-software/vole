@@ -5,6 +5,8 @@ author: keenan
 created: 2026-12-09T17:48:26Z
 labels:
   - ci
+assignees:
+  - keenan
 ---
 `services:` was implemented for a container runtime (#184), and the Paca
 executor reports `Services: false` (`ci/execute/paca/paca.go`). The workflow
