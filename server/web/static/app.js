@@ -577,63 +577,117 @@ const fitTextarea = (area) => {
 
 // Live step output. A running attempt reports each step's byte range, so the
 // step that is running can be tailed in its own accordion entry instead of
-// repeating every step in a separate job-output pane. When that step ends the
-// page reloads, which opens the next running step or shows the finished run. A
-// reader who opens another step has taken over, so the page stays put.
+// repeating every step in a separate job-output pane. The head and summary are
+// refreshed in place by htmx; this only follows the running step's bytes and
+// reattaches after a logs swap. The tail starts at the step's own offset, and a
+// step whose range is final asks the live poll for the next structure instead of
+// reloading the document.
 //
-// Between steps, and before the first one starts, there is no range to follow.
-// The page does not reload on a timer to find the next one: that made a wait for
-// a runner, or the gap between two steps, look like a page stuck in a refresh
-// loop. It asks the run's own live endpoint for the version it was drawn from
-// and reloads only when that version has moved, which is exactly when a reload
-// would draw something different.
+// A reader who opened another step keeps it open: before a swap the open state
+// is recorded by step id, and after the new rows arrive it is restored. A step
+// that did not exist before keeps whatever the server opened by default.
 (() => {
   const card = document.querySelector('[data-live-run]');
   if (!card) return;
 
-  let detached = false;
-  document.querySelectorAll('.run-log-card details.run-log').forEach((details) => {
-    details.addEventListener('toggle', () => {
-      detached = true;
-    });
-  });
-
-  // The page's own loop follows the same rule as the polls: no requests in an
-  // unfocused window, a stale mark while it is away, and an immediate tick on
-  // the vole-refresh that a refocus dispatches. Only a response clears the mark.
+  const hidden = () => document.visibilityState === 'hidden';
   const stale = () => card.dispatchEvent(new CustomEvent('vole-stale', { bubbles: true }));
   const fresh = () => card.dispatchEvent(new CustomEvent('vole-fresh', { bubbles: true }));
-  const focused = () => document.hasFocus();
 
-  const pane = document.querySelector('pre[data-live-step-log]');
-  if (!pane) {
-    // Between steps there is no range to follow yet. Ask whether the run still
-    // says what this page shows; only a version that moved is worth a reload,
-    // and a reader who opened a step has taken over either way.
-    const url = card.dataset.liveUrl;
-    const version = card.dataset.liveVersion;
-    if (!url || !version) return;
-    let checking = false;
+  let active = null;
+  let openSteps = null;
+
+  document.body.addEventListener('htmx:beforeSwap', () => {
+    if (!document.getElementById('run-live')) return;
+    const logs = document.getElementById('run-logs');
+    if (!logs) return;
+    openSteps = new Map();
+    logs.querySelectorAll('details.run-log[id]').forEach((details) => {
+      openSteps.set(details.id, details.open);
+    });
+  });
+  document.body.addEventListener('htmx:afterSwap', () => {
+    startTail();
+  });
+  // The settle event is after htmx has processed the new rows and bound their
+  // toggle handlers, so reopening a step here loads its range instead of
+  // opening an empty pane.
+  document.body.addEventListener('htmx:afterSettle', () => {
+    if (!openSteps) return;
+    openSteps.forEach((open, id) => {
+      const details = document.getElementById(id);
+      if (details && details.open !== open) details.open = open;
+    });
+    openSteps = null;
+  });
+
+  function startTail() {
+    const pane = document.querySelector('pre[data-live-step-log]');
+    if (!pane) {
+      if (active) active.stopped = true;
+      active = null;
+      return;
+    }
+    // The same pane is still in place: the summary swapped, or the reader
+    // returned to a tail that was already following this step.
+    if (active && active.pane === pane) return;
+    if (active) active.stopped = true;
+
+    const url = pane.dataset.logUrl;
+    if (!url) return;
+    const decoder = new TextDecoder();
+    let offset = Number(pane.dataset.logOffset || 0);
     let timer = 0;
-    // One poll chain only. A refocus asks for a check immediately, and without
-    // clearing the pending tick that would add a second chain that never ends.
-    const schedule = () => {
-      clearTimeout(timer);
-      timer = setTimeout(check, 2000);
+
+    const state = {
+      pane,
+      stopped: false,
+      inflight: false,
+      wake() {
+        if (this.stopped) return;
+        if (hidden()) {
+          stale();
+          return;
+        }
+        if (this.inflight) return;
+        clearTimeout(timer);
+        tick();
+      },
     };
-    async function check() {
-      if (detached) return;
-      if (!focused()) {
+    active = state;
+
+    const schedule = () => {
+      if (state.stopped) return;
+      if (hidden()) {
         stale();
         return;
       }
-      if (checking) return;
-      checking = true;
+      clearTimeout(timer);
+      timer = setTimeout(tick, 1000);
+    };
+
+    async function tick() {
+      if (state.stopped || state.inflight) return;
+      if (!pane.isConnected) {
+        state.stopped = true;
+        if (active === state) active = null;
+        return;
+      }
+      state.inflight = true;
       try {
         let res;
         try {
-          res = await fetch(url, { cache: 'no-store', credentials: 'same-origin' });
+          res = await fetch(url + '&after=' + offset, {
+            cache: 'no-store',
+            credentials: 'same-origin',
+          });
         } catch (_) {
+          schedule();
+          return;
+        }
+        if (state.stopped) return;
+        if (res.status === 404) {
+          fresh();
           schedule();
           return;
         }
@@ -641,101 +695,42 @@ const fitTextarea = (area) => {
           schedule();
           return;
         }
-        let now;
+        fresh();
+        let buf;
         try {
-          now = (await res.text()).trim();
+          buf = await res.arrayBuffer();
         } catch (_) {
           schedule();
           return;
         }
-        if (now === version) {
-          fresh();
-          schedule();
+        if (buf.byteLength) {
+          const stick = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 12;
+          pane.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
+          offset += buf.byteLength;
+          if (stick) pane.scrollTop = pane.scrollHeight;
+        }
+        if (res.headers.get('X-Step-Final') === '1') {
+          pane.appendChild(document.createTextNode(decoder.decode()));
+          // Keep this state until the logs swap replaces the pane: a refresh
+          // must not restart a completed step from its beginning.
+          state.stopped = true;
+          document.body.dispatchEvent(new CustomEvent('vole-refresh'));
           return;
         }
-        location.reload();
+        schedule();
       } finally {
-        checking = false;
+        state.inflight = false;
       }
     }
-    if (focused()) schedule();
-    else stale();
-    document.body.addEventListener('vole-refresh', check);
-    return;
+
+    if (hidden()) stale();
+    else tick();
   }
 
-  const url = pane.dataset.logUrl;
-  if (!url) return;
-
-  const decoder = new TextDecoder();
-  // A step's range starts partway into the attempt's log, and ?after= is an
-  // absolute offset. Starting at zero would make the server clamp every early
-  // poll back to the step's start and replay its opening bytes.
-  let offset = Number(pane.dataset.logOffset || 0);
-  let stopped = false;
-  let inflight = false;
-
-  const schedule = () => {
-    if (stopped) return;
-    if (!focused()) {
-      stale();
-      return;
-    }
-    setTimeout(tick, 1000);
-  };
-
-  const tick = async () => {
-    if (stopped || inflight) return;
-    inflight = true;
-    try {
-      let res;
-      try {
-        res = await fetch(url + '&after=' + offset, {
-          cache: 'no-store',
-          credentials: 'same-origin',
-        });
-      } catch (_) {
-        schedule();
-        return;
-      }
-      if (res.status === 404) {
-        fresh();
-        schedule();
-        return;
-      }
-      if (!res.ok) {
-        schedule();
-        return;
-      }
-      fresh();
-      let buf;
-      try {
-        buf = await res.arrayBuffer();
-      } catch (_) {
-        schedule();
-        return;
-      }
-      if (buf.byteLength) {
-        const stick = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 12;
-        pane.appendChild(document.createTextNode(decoder.decode(buf, { stream: true })));
-        offset += buf.byteLength;
-        if (stick) pane.scrollTop = pane.scrollHeight;
-      }
-      if (res.headers.get('X-Step-Final') === '1') {
-        pane.appendChild(document.createTextNode(decoder.decode()));
-        stopped = true;
-        if (!detached) setTimeout(() => location.reload(), 800);
-        return;
-      }
-      schedule();
-    } finally {
-      inflight = false;
-    }
-  };
-
-  tick();
+  startTail();
   document.body.addEventListener('vole-refresh', () => {
-    if (!stopped) tick();
+    if (active && !active.stopped) active.wake();
+    else startTail();
   });
 })();
 
@@ -915,10 +910,11 @@ const since = (unix, now) => {
   });
 })();
 
-// Live regions. A page in an unfocused window is not being watched, so its polls
-// stop asking the server for an answer nobody reads. Returning to the window
+// Live regions. A hidden tab is not being watched, so its polls stop asking the
+// server for an answer nobody reads. A visible but unfocused window keeps
+// polling: it may be sitting beside the one in use. Returning to a visible tab
 // refreshes at once instead of waiting out the interval: htmx polls listen for
-// vole-refresh, and the run page's own loop resumes on the same event. Only
+// vole-refresh, and the run page's step tail resumes on the same event. Only
 // queued and running rows are marked; a finished run cannot change its word.
 //
 // HTMX compiles an hx-trigger filter with Function(), which the CSP forbids
@@ -951,10 +947,11 @@ const since = (unix, now) => {
   document.addEventListener('vole-stale', (event) => mark(regionOf(event.target)));
   document.addEventListener('vole-fresh', (event) => fresh(regionOf(event.target)));
 
-  // A poll that comes due while the window is unfocused is skipped, and that is
-  // the moment its answer stops being current.
+  // A poll that comes due while the tab is hidden is skipped, and that is the
+  // moment its answer stops being current. A visible window keeps polling: it
+  // may be watched even when it does not have focus.
   document.body.addEventListener('htmx:beforeRequest', (event) => {
-    if (document.hasFocus()) return;
+    if (document.visibilityState !== 'hidden') return;
     const element = event.detail.elt;
     const trigger = element && element.getAttribute ? element.getAttribute('hx-trigger') : '';
     if (!trigger || !/(^|,)\s*every\s/.test(trigger)) return;
@@ -966,7 +963,8 @@ const since = (unix, now) => {
   });
 
   const refresh = () => {
-    if (document.hasFocus()) document.body.dispatchEvent(new CustomEvent('vole-refresh'));
+    if (document.visibilityState === 'hidden') return;
+    document.body.dispatchEvent(new CustomEvent('vole-refresh'));
   };
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', () => {

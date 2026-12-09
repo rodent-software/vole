@@ -1,6 +1,21 @@
 {{define "run"}}
 {{template "header" .}}
 {{template "repohead" (nav .Page "runs")}}
+{{/* The head and summary are the live region while the run is queued or running.
+     The poll replaces the inner body and leaves this wrapper, so the stale mark
+     and the poll itself survive. The logs are separate: a status change must not
+     refetch an open step's output, and the live response only replaces them when
+     the step rows moved. */}}
+<div id="run-live"{{if .Refresh}} data-live data-live-run data-live-url="{{.LiveURL}}"{{end}}>
+  {{template "run_live_body" .}}
+</div>
+{{template "run_logs" .}}
+{{template "run_artifacts" .}}
+{{template "footer" .}}
+{{end}}
+
+{{define "run_live_body"}}
+<div id="run-live-body"{{if .Refresh}} hx-get="{{.LiveURL}}?version={{.LiveVersion}}&amp;logs={{.LogsVersion}}" hx-trigger="every 3s, vole-refresh from:body" hx-target="this" hx-swap="outerHTML" hx-sync="this:replace" data-live-version="{{.LiveVersion}}" data-live-logs-version="{{.LogsVersion}}"{{end}}>
 <div class="page-head">
   <div class="page-head-main">
     <h1>Run · {{.Run.JobTitle}}</h1>
@@ -29,12 +44,7 @@
   {{end}}
 </div>
 
-{{/* The summary is the live region while the run is queued or running: the
-     page keeps itself current until the run finishes, and a queued run's page
-     picks up the start it was only waiting for. The version is what the page
-     was drawn from; while no step is running there is nothing to tail, so the
-     script asks /live whether the version moved before reloading anything. */}}
-<div class="run-summary"{{if .Refresh}} data-live data-live-run data-live-url="{{.LiveURL}}" data-live-version="{{.LiveVersion}}"{{end}}>
+<div class="run-summary">
   <div class="card">
     <span class="run-summary-label">{{icon "history"}}Duration</span>
     {{if .Run.Started.IsZero}}
@@ -81,7 +91,27 @@
     {{if .Attestation}}<span class="status-note">reported by <strong>{{.Signer}}</strong></span>{{end}}
   </div>
 </div>
+</div>
+{{end}}
 
+{{/* The htmx answer to a live poll: the head and summary, plus the logs only
+     when their own version moved. Artifacts ride every change because a finished
+     attempt is the only thing that can add one, and the table is small. */}}
+{{define "run_live"}}
+{{template "run_live_body" .}}
+{{if .SwapLogs}}{{template "run_logs_oob" .}}{{end}}
+{{template "run_artifacts_oob" .}}
+{{end}}
+
+{{define "run_logs"}}
+<section id="run-logs">{{template "run_logs_body" .}}</section>
+{{end}}
+
+{{define "run_logs_oob"}}
+<section id="run-logs" hx-swap-oob="outerHTML">{{template "run_logs_body" .}}</section>
+{{end}}
+
+{{define "run_logs_body"}}
 <h2 class="with-more"><span>{{icon "terminal"}}Logs</span>{{if .HasLog}} <a class="more" href="/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}&amp;download=1">{{icon "file"}}Download full log</a>{{end}}</h2>
 {{if .HasLog}}
 {{if gt (len .Logs) 1}}<div class="run-logbar">
@@ -100,10 +130,11 @@
   {{range .Steps}}
   {{/* The step a reader should land on opens and loads itself; every other step
        loads its own byte range the first time it is opened. The running step is
-       the exception: app.js tails its range in place while the attempt is live. */}}
+       the exception: app.js tails its range in place while the attempt is live.
+       The id is what preserves open steps across a logs swap. */}}
   {{$live := and $.Live (eq .Status "running") .LogURL}}
   {{$default := and .LogURL (eq .LogURL $.DefaultLogURL)}}
-  <details class="run-log{{if .LogURL}} run-step-log{{end}}"{{if .Setup}} id="setup-step"{{end}}{{if and .LogURL (not $live)}} hx-get="{{.LogURL}}" hx-trigger="{{if $default}}load once{{else}}toggle once{{end}}" hx-target="find pre" hx-swap="textContent"{{end}}{{if $default}} open{{end}}>
+  <details class="run-log{{if .LogURL}} run-step-log{{end}}"{{if .Setup}} id="setup-step"{{else}} id="step-{{.Number}}"{{end}}{{if and .LogURL (not $live)}} hx-get="{{.LogURL}}" hx-trigger="{{if $default}}load once{{else}}toggle once{{end}}" hx-target="find pre" hx-swap="textContent"{{end}}{{if $default}} open{{end}}>
     <summary>
       {{if .Setup}}{{icon "server"}}{{else}}<span class="run-step-num">{{.Number}}</span>{{end}}
       <span class="run-step-name">{{.Name}}</span>
@@ -123,7 +154,17 @@
 {{else}}
 <div class="empty-state"><p>No log was archived for this run.</p></div>
 {{end}}
+{{end}}
 
+{{define "run_artifacts"}}
+<section id="run-artifacts">{{template "run_artifacts_body" .}}</section>
+{{end}}
+
+{{define "run_artifacts_oob"}}
+<section id="run-artifacts" hx-swap-oob="outerHTML">{{template "run_artifacts_body" .}}</section>
+{{end}}
+
+{{define "run_artifacts_body"}}
 <h2>{{icon "hard-drive"}}Artifacts</h2>
 {{if .Artifacts}}
 <div class="panel">
@@ -144,6 +185,4 @@ instance's content-addressed store, and are swept only when nothing names them.<
 {{else}}
 <div class="empty-state"><p>No artifacts published by this run.</p></div>
 {{end}}
-
-{{template "footer" .}}
 {{end}}

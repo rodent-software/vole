@@ -431,12 +431,12 @@ func defaultStepLogURL(steps []runStepView, repo, runID string, attempt int, all
 }
 
 // runLiveVersion is what a queued or running run page polls for. It names every
-// part of the page the browser cannot bring up to date itself: the status and
-// the facts around it, and the step rows a reload would draw. The page's clocks
-// tick from the timestamps rendered into it, so elapsed time is deliberately
-// absent — a wait for a runner, or a step that has not started yet, answers the
-// same version and leaves the page where it is. A running step's duration is
-// its clock too; its start and its log range are what the row is drawn from.
+// part the live fragment can draw: the status and the facts around it, and the
+// step rows the logs section holds. The page's clocks tick from the timestamps
+// rendered into it, so elapsed time is deliberately absent — a wait for a
+// runner, or a step that has not started yet, answers the same version and
+// leaves the page where it is. A running step's duration is its clock too; its
+// start and its log range are what the row is drawn from.
 func runLiveVersion(run *runs.Run, steps []runStepView, logs []runs.LogRef) string {
 	h := sha256.New()
 	write := func(format string, args ...any) { fmt.Fprintf(h, format, args...) }
@@ -472,6 +472,159 @@ func hasStepLog(steps []runStepView) bool {
 	return false
 }
 
+// runLogsVersion names what the logs section draws: the attempt bar, the step
+// rows with their statuses and ranges, and the fallback full-log link. It is
+// separate from the head-and-summary version so a stop request or an environment
+// report does not refetch an open step's output. Running durations are the
+// page's clock and deliberately absent.
+func runLogsVersion(run *runs.Run, steps []runStepView, logs []runs.LogRef,
+	logAttempt int, hasLog bool, defaultLogURL, fullLogURL string) string {
+	h := sha256.New()
+	write := func(format string, args ...any) { fmt.Fprintf(h, format, args...) }
+	write("%d\n%t\n%d\n%s\n%s\n%s\n%s\n%s\n", run.Attempts, hasLog, logAttempt,
+		run.Status, run.Failure, run.FailureMessage, defaultLogURL, fullLogURL)
+	for _, step := range steps {
+		duration := step.Duration
+		if step.Status == runs.StatusRunning {
+			duration = 0
+		}
+		write("%d\n%t\n%s\n%s\n%s\n%d\n%d\n%s\n%d\n", step.Number, step.Setup,
+			step.Name, step.Status, step.Label, step.Started.UnixNano(), duration,
+			step.LogURL, step.LogOffset)
+	}
+	for _, log := range logs {
+		write("log\n%d\n", log.Attempt)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// runView is one run page, and also the fragment a live poll swaps. The head
+// and summary are the live region; the logs and artifacts are separate elements
+// so a status change does not refetch an open step's output.
+type runView struct {
+	Page
+	Name          string
+	Run           *runs.Run
+	Steps         []runStepView
+	DefaultLogURL string
+	FullLogURL    string
+	Duration      time.Duration
+	Wait          time.Duration
+	Artifacts     []runs.Artifact
+	Logs          []runs.LogRef
+	HasLog        bool
+	Live          bool
+	// Refresh keeps a queued or running page polling. A finished run has
+	// nothing left to learn, and its last live answer stops the poll.
+	Refresh bool
+	// LiveURL is the poll. LiveVersion covers the head and summary; LogsVersion
+	// covers the step rows and log bar, so the poll leaves the logs alone when
+	// only a status or the environment moved.
+	LiveURL     string
+	LiveVersion string
+	LogsVersion string
+	LogAttempt  int
+	Attestation *runs.Attestation
+	Signer      string
+	CountsWhy   string
+	CanCancel   bool
+	CanRerun    bool
+	// SwapLogs is set on a live answer whose client has an older logs version.
+	SwapLogs bool
+}
+
+// runViewFor reads everything the run page and its live fragment draw. Both
+// callers ask the same questions, so they cannot disagree about what a run says.
+func (w *Web) runViewFor(r *http.Request, m *repo.Meta, run *runs.Run) runView {
+	view := runView{
+		Page: w.page(r, m.Name+" · run "+run.JobTitle()),
+		Name: m.Name, Run: run, Wait: run.Wait(),
+	}
+	arts, err := w.Runs.Artifacts(run.ID)
+	if err != nil {
+		w.Logger("run page %s: artifacts: %v", run.ID, err)
+	}
+	view.Artifacts = arts
+	// One log per attempt: a job that killed two runners has three, and the one
+	// somebody wants is usually the attempt that died.
+	logs, err := w.Runs.AttemptLogs(run.ID)
+	if err != nil {
+		w.Logger("run page %s: logs: %v", run.ID, err)
+	}
+	view.Logs = logs
+	// Who signed this result. The attestation names the party that did the work, not
+	// the instance: a result the server wrote could only restate the row.
+	att, err := w.Runs.Attestation(run.ID)
+	if err != nil {
+		w.Logger("run page %s: attestation: %v", run.ID, err)
+	}
+	view.Attestation = att
+	if att != nil {
+		view.Signer = w.who(att.Signer)
+	}
+	// The attempt is where the step timings and per-step log ranges live. It is
+	// stored with the result, so the page needs no tree walk.
+	rec, live := w.liveRunState(run)
+	// Whether this result counts as a check, by the same rule the gate applies.
+	// Only a green run that does not gate a branch needs an explanation: the page
+	// is where somebody asks that, so the answer belongs here rather than only in
+	// a refusal at push time.
+	ac, aclErr := m.ACL()
+	if aclErr != nil {
+		w.Logger("run page %s: acl: %v", run.ID, aclErr)
+	}
+	if run.Status == runs.StatusSuccess {
+		switch {
+		case att == nil:
+			// A finished run always has a record — the gate refuses a finish without one — so
+			// this is a row that lost its evidence, not a weak result.
+			view.CountsWhy = "no record of who reported it"
+		case ac != nil && !ac.CanReport(att.Signer):
+			view.CountsWhy = view.Signer + " is not a runner for this repository"
+		}
+	}
+	canManage := false
+	if pr := w.principal(r); pr != nil && ac != nil {
+		canManage = ac.CanTriage(pr.account.Name)
+	}
+	// Total time is from the first lease to the runner's own finish when a record
+	// exists, rather than to the moment the server closed the lease after the push.
+	end := run.Finished
+	if rec != nil && !rec.Finished.IsZero() {
+		end = rec.Finished
+	}
+	if end.IsZero() && !run.Started.IsZero() {
+		end = time.Now().UTC()
+	}
+	if !run.Started.IsZero() && !end.IsZero() && end.After(run.Started) {
+		view.Duration = end.Sub(run.Started)
+	}
+	view.LogAttempt = run.Attempts
+	if len(logs) > 0 && run.Status != runs.StatusRunning {
+		view.LogAttempt = logs[len(logs)-1].Attempt
+	}
+	view.Steps = runSteps(run, rec, live, m.Name)
+	view.Refresh = run.Status == runs.StatusRunning || run.Status == runs.StatusQueued
+	view.Live = run.Status == runs.StatusRunning
+	view.HasLog = len(logs) > 0 || run.Status == runs.StatusRunning
+	view.DefaultLogURL = defaultStepLogURL(view.Steps, m.Name, run.ID, view.LogAttempt,
+		run.Status != runs.StatusRunning)
+	// A record written before runs captured per-step byte ranges has no step
+	// logs. Fall back to the attempt's full log, so those runs are still readable
+	// rather than showing a stack of empty steps.
+	if run.Status != runs.StatusRunning && view.LogAttempt > 0 && !hasStepLog(view.Steps) {
+		view.FullLogURL = fmt.Sprintf("/%s/runs/%s/log?attempt=%d", m.Name, run.ID, view.LogAttempt)
+	}
+	view.LiveURL = fmt.Sprintf("/%s/runs/%s/live", m.Name, run.ID)
+	view.LiveVersion = runLiveVersion(run, view.Steps, view.Logs)
+	view.LogsVersion = runLogsVersion(run, view.Steps, view.Logs, view.LogAttempt,
+		view.HasLog, view.DefaultLogURL, view.FullLogURL)
+	view.CanCancel = canManage && (run.Status == runs.StatusQueued ||
+		(run.Status == runs.StatusRunning && !run.CancelRequested))
+	view.CanRerun = canManage && run.Status != runs.StatusQueued && run.Status != runs.StatusRunning
+	return view
+}
+
 // RunPage shows one run: what it ran, how it ended, its log and the files it
 // published. The run page is the home an artifact needs — a download with no
 // description of the build that produced it is a file with no provenance.
@@ -489,142 +642,15 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	arts, err := w.Runs.Artifacts(run.ID)
-	if err != nil {
-		w.Logger("run page %s: artifacts: %v", run.ID, err)
-	}
-	// One log per attempt: a job that killed two runners has three, and the one
-	// somebody wants is usually the attempt that died.
-	logs, err := w.Runs.AttemptLogs(run.ID)
-	if err != nil {
-		w.Logger("run page %s: logs: %v", run.ID, err)
-	}
-	// Who signed this result. The attestation names the party that did the work, not
-	// the instance: a result the server wrote could only restate the row.
-	att, err := w.Runs.Attestation(run.ID)
-	if err != nil {
-		w.Logger("run page %s: attestation: %v", run.ID, err)
-	}
-	signer := ""
-	if att != nil {
-		signer = w.who(att.Signer)
-	}
-	// The attempt is where the step timings and per-step log ranges live. It is
-	// stored with the result, so the page needs no tree walk.
-	rec, live := w.liveRunState(run)
-	// Whether this result counts as a check, by the same rule the gate applies.
-	// Only a green run that does not gate a branch needs an explanation: the page
-	// is where somebody asks that, so the answer belongs here rather than only in
-	// a refusal at push time.
-	countsWhy := ""
-	ac, aclErr := m.ACL()
-	if aclErr != nil {
-		w.Logger("run page %s: acl: %v", run.ID, aclErr)
-	}
-	if run.Status == runs.StatusSuccess {
-		if att == nil {
-			// A finished run always has a record — the gate refuses a finish without one — so
-			// this is a row that lost its evidence, not a weak result.
-			countsWhy = "no record of who reported it"
-		} else if ac != nil && !ac.CanReport(att.Signer) {
-			countsWhy = signer + " is not a runner for this repository"
-		}
-	}
-	canManage := false
-	if pr := w.principal(r); pr != nil && ac != nil {
-		canManage = ac.CanTriage(pr.account.Name)
-	}
-	// Total time is from the first lease to the runner's own finish when a record
-	// exists, rather than to the moment the server closed the lease after the push.
-	end := run.Finished
-	if rec != nil && !rec.Finished.IsZero() {
-		end = rec.Finished
-	}
-	if end.IsZero() && !run.Started.IsZero() {
-		end = time.Now().UTC()
-	}
-	var took time.Duration
-	if !run.Started.IsZero() && !end.IsZero() && end.After(run.Started) {
-		took = end.Sub(run.Started)
-	}
-	logAttempt := run.Attempts
-	if len(logs) > 0 && run.Status != runs.StatusRunning {
-		logAttempt = logs[len(logs)-1].Attempt
-	}
-	steps := runSteps(run, rec, live, m.Name)
-	refresh := run.Status == runs.StatusRunning || run.Status == runs.StatusQueued
-	liveVersion := ""
-	if refresh {
-		liveVersion = runLiveVersion(run, steps, logs)
-	}
-	defaultLogURL := defaultStepLogURL(steps, m.Name, run.ID, logAttempt, run.Status != runs.StatusRunning)
-	// A record written before runs captured per-step byte ranges has no step
-	// logs. Fall back to the attempt's full log, so those runs are still readable
-	// rather than showing a stack of empty steps.
-	fullLogURL := ""
-	if run.Status != runs.StatusRunning && logAttempt > 0 && !hasStepLog(steps) {
-		fullLogURL = fmt.Sprintf("/%s/runs/%s/log?attempt=%d", m.Name, run.ID, logAttempt)
-	}
-	w.render(rw, "run", struct {
-		Page
-		Name          string
-		Run           *runs.Run
-		Steps         []runStepView
-		DefaultLogURL string
-		FullLogURL    string
-		Duration      time.Duration
-		Wait          time.Duration
-		Artifacts     []runs.Artifact
-		Logs          []runs.LogRef
-		HasLog        bool
-		Live          bool
-		// Refresh keeps a queued or running page current: queued because that
-		// is how it learns it started, running because that is how it learns it
-		// finished. A finished run has nothing left to learn.
-		Refresh bool
-		// LiveURL and LiveVersion are the page's own poll. The page compares the
-		// version it was rendered with against the run's current one and reloads
-		// only when it moved, so a wait for a runner or between steps does not
-		// reload the reader's page over and over.
-		LiveURL     string
-		LiveVersion string
-		LogAttempt  int
-		Attestation *runs.Attestation
-		Signer      string
-		CountsWhy   string
-		CanCancel   bool
-		CanRerun    bool
-	}{
-		Page:          w.page(r, m.Name+" · run "+run.JobTitle()),
-		Name:          m.Name,
-		Run:           run,
-		Steps:         steps,
-		DefaultLogURL: defaultLogURL,
-		FullLogURL:    fullLogURL,
-		Duration:      took,
-		Wait:          run.Wait(),
-		Artifacts:     arts,
-		Logs:          logs,
-		HasLog:        len(logs) > 0 || run.Status == runs.StatusRunning,
-		Live:          run.Status == runs.StatusRunning,
-		Refresh:       refresh,
-		LiveURL:       fmt.Sprintf("/%s/runs/%s/live", m.Name, run.ID),
-		LiveVersion:   liveVersion,
-		LogAttempt:    logAttempt,
-		Attestation:   att,
-		Signer:        signer,
-		CountsWhy:     countsWhy,
-		CanCancel:     canManage && (run.Status == runs.StatusQueued || (run.Status == runs.StatusRunning && !run.CancelRequested)),
-		CanRerun:      canManage && run.Status != runs.StatusQueued && run.Status != runs.StatusRunning,
-	}, 0)
+	w.render(rw, "run", w.runViewFor(r, m, run), 0)
 }
 
-// RunLive answers the poll behind a queued or running run page. The page has
-// already drawn what it could; this says whether anything it would draw has
-// moved since. It is the run page's own version of the runs list's in-place
-// refresh: without it the page could only stay current by reloading on a timer,
-// which turns a long wait for a runner, or the gap between two steps, into a
-// browser that looks stuck in a refresh loop.
+// RunLive answers the poll behind a queued or running run page. Without the htmx
+// header it is the version of the live state the page was drawn from, which is
+// what the integration test and a script ask for. With the header it is the
+// head-and-summary fragment itself, plus the logs and artifacts out of band when
+// their own versions moved. A request that already has the current versions is
+// answered 204, so an unchanged page swaps nothing.
 func (w *Web) RunLive(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
@@ -639,16 +665,23 @@ func (w *Web) RunLive(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	logs, err := w.Runs.AttemptLogs(run.ID)
-	if err != nil {
-		w.Logger("run live %s: logs: %v", run.ID, err)
+	view := w.runViewFor(r, m, run)
+	rw.Header().Set("Vary", "HX-Request")
+	if r.Header.Get("HX-Request") == "" {
+		rw.Header().Set("Cache-Control", "no-store")
+		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		rw.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(rw, view.LiveVersion)
+		return
 	}
-	rec, live := w.liveRunState(run)
-	version := runLiveVersion(run, runSteps(run, rec, live, m.Name), logs)
 	rw.Header().Set("Cache-Control", "no-store")
-	rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	rw.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = io.WriteString(rw, version)
+	if r.URL.Query().Get("version") == view.LiveVersion &&
+		r.URL.Query().Get("logs") == view.LogsVersion {
+		rw.WriteHeader(http.StatusNoContent)
+		return
+	}
+	view.SwapLogs = r.URL.Query().Get("logs") != view.LogsVersion
+	w.render(rw, "run_live", view, 0)
 }
 
 // liveRunState loads the two views of an attempt that can exist while a run is

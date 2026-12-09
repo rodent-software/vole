@@ -3528,6 +3528,44 @@ jobs:
 	if code, live := f.get("/" + f.repo + "/runs/" + queued.ID + "/live"); code != 200 || live != version {
 		t.Fatalf("queued run live version = %d %q, want the page's %q", code, live, version)
 	}
+	// The page's own poll asks for an htmx fragment. A request that already has
+	// the page's versions swaps nothing; a stale one answers the head and summary
+	// and sends the artifacts out of band, without replacing the logs.
+	const logsAttr = `data-live-logs-version="`
+	logsAt := strings.Index(queuedPage, logsAttr)
+	if logsAt < 0 {
+		t.Fatalf("the queued run page carries no logs version:\n%s", queuedPage)
+	}
+	logsVersion, _, ok := strings.Cut(queuedPage[logsAt+len(logsAttr):], `"`)
+	if !ok || logsVersion == "" {
+		t.Fatalf("the queued run page's logs version is malformed:\n%s", queuedPage)
+	}
+	poll := func(query string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest("GET", f.http.URL+"/"+f.repo+"/runs/"+queued.ID+"/live?"+query, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("HX-Request", "true")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+	if code, body := poll("version=" + version + "&logs=" + logsVersion); code != http.StatusNoContent || body != "" {
+		t.Fatalf("current htmx poll = %d %q, want 204", code, body)
+	}
+	pollCode, pollBody := poll("version=stale&logs=" + logsVersion)
+	if pollCode != http.StatusOK || !strings.Contains(pollBody, `id="run-live-body"`) ||
+		!strings.Contains(pollBody, `id="run-artifacts" hx-swap-oob="outerHTML"`) {
+		t.Fatalf("stale htmx poll = %d %q", pollCode, pollBody)
+	}
+	if strings.Contains(pollBody, `id="run-logs" hx-swap-oob`) {
+		t.Fatalf("a summary-only answer replaced the logs: %q", pollBody)
+	}
 
 	cmd := f.runnerCmd(t, "--once", "--dir", t.TempDir())
 	cmd.Env = f.ciEnv()

@@ -288,6 +288,7 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 			"Refresh":     run.Status == runs.StatusRunning || run.Status == runs.StatusQueued,
 			"LiveURL":     "/demo/runs/" + run.ID + "/live",
 			"LiveVersion": "version-1",
+			"LogsVersion": "logs-1",
 		}
 		var out strings.Builder
 		if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
@@ -494,6 +495,7 @@ func TestLiveRunTailsTheRunningStep(t *testing.T) {
 		"Steps": steps, "DefaultLogURL": steps[0].LogURL,
 		"Logs": []runs.LogRef{}, "LogAttempt": 1, "HasLog": true, "Live": true,
 		"Refresh": true, "LiveURL": "/demo/runs/r/live", "LiveVersion": "version-1",
+		"LogsVersion": "logs-1",
 	}
 	var out strings.Builder
 	if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
@@ -507,7 +509,7 @@ func TestLiveRunTailsTheRunningStep(t *testing.T) {
 		"data-live-step-log",
 		`data-log-url="/demo/runs/r/log?attempt=1&amp;step=1"`,
 		`data-log-offset="148"`,
-		`class="run-log run-step-log" open>`,
+		`class="run-log run-step-log" id="step-1"`,
 		fmt.Sprintf(`data-clock-from="%d"`, started.Unix()),
 		"Waiting for this step.",
 	} {
@@ -687,5 +689,149 @@ func TestRunStatusLabelNamesTheOneStoredValueThatNeedsWords(t *testing.T) {
 		if got := runStatusLabel(status); got != status {
 			t.Fatalf("runStatusLabel(%q) = %q, want the stored value", status, got)
 		}
+	}
+}
+
+// The head and summary are swapped by htmx. The page must carry one poll for
+// them, and the logs and artifacts must be separate elements so a status-only
+// answer does not replace an open step's output.
+func TestRunPagePollsTheHeadAndSummary(t *testing.T) {
+	w := newTestWeb(t)
+	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
+	now := time.Now().UTC()
+	run := &runs.Run{
+		ID: "r", Repo: "demo", Job: "verify", JobName: "verify",
+		Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
+		Status: runs.StatusRunning, Attempts: 1, Created: now, Started: now,
+	}
+	page := map[string]any{
+		"Page": Page{RepoName: "demo"}, "Name": "demo",
+		"CanAdmin": false, "CloneURL": "https://example.test/demo.git",
+		"SSHURL": "ssh://git@example.test/demo.git", "Site": "",
+		"Run": run, "Duration": run.Duration(), "Wait": run.Wait(),
+		"Steps": []runStepView{}, "Logs": []runs.LogRef{},
+		"LogAttempt": 1, "HasLog": true, "Live": true, "Refresh": true,
+		"LiveURL": "/demo/runs/r/live", "LiveVersion": "v1", "LogsVersion": "l1",
+	}
+	var out strings.Builder
+	if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
+		t.Fatalf("run template: %v", err)
+	}
+	body := out.String()
+	for _, want := range []string{
+		`id="run-live-body"`,
+		`hx-get="/demo/runs/r/live?version=v1&amp;logs=l1"`,
+		`hx-trigger="every 3s, vole-refresh from:body"`,
+		`hx-target="this"`,
+		`hx-swap="outerHTML"`,
+		`hx-sync="this:replace"`,
+		`id="run-logs"`,
+		`id="run-artifacts"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the live run page does not contain %q:\n%s", want, body)
+		}
+	}
+}
+
+// The htmx answer is the head and summary, not the document. A logs version that
+// moved brings the logs and artifacts out of band; a summary-only answer leaves
+// the reader's logs alone and only refreshes the artifact list.
+func TestRunLiveFragmentSwapsOnlyMovedSections(t *testing.T) {
+	w := newTestWeb(t)
+	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
+	now := time.Now().UTC()
+	run := &runs.Run{
+		ID: "r", Repo: "demo", Job: "verify", JobName: "verify",
+		Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
+		Status: runs.StatusRunning, Attempts: 1, Created: now, Started: now,
+	}
+	page := map[string]any{
+		"Page": Page{RepoName: "demo"}, "Name": "demo", "Run": run,
+		"Duration": run.Duration(), "Wait": run.Wait(),
+		"Steps": []runStepView{}, "Logs": []runs.LogRef{},
+		"LogAttempt": 1, "HasLog": true, "Live": true, "Refresh": true,
+		"LiveURL": "/demo/runs/r/live", "LiveVersion": "v2", "LogsVersion": "l2",
+	}
+	render := func(t *testing.T, swapLogs bool) string {
+		t.Helper()
+		page["SwapLogs"] = swapLogs
+		var out strings.Builder
+		if err := w.Tmpl.ExecuteTemplate(&out, "run_live", page); err != nil {
+			t.Fatalf("run_live template: %v", err)
+		}
+		return out.String()
+	}
+
+	body := render(t, false)
+	for _, want := range []string{
+		`id="run-live-body"`,
+		`hx-get="/demo/runs/r/live?version=v2&amp;logs=l2"`,
+		`id="run-artifacts" hx-swap-oob="outerHTML"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the summary answer does not contain %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `id="run-logs" hx-swap-oob`) {
+		t.Errorf("a summary-only answer replaced the reader's logs:\n%s", body)
+	}
+	if strings.Contains(body, "<!doctype html>") || strings.Contains(body, `class="topbar"`) {
+		t.Errorf("the live answer returned the whole document:\n%s", body)
+	}
+
+	body = render(t, true)
+	for _, want := range []string{
+		`id="run-logs" hx-swap-oob="outerHTML"`,
+		`id="run-artifacts" hx-swap-oob="outerHTML"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the logs answer does not contain %q:\n%s", want, body)
+		}
+	}
+}
+
+// The logs version covers the attempt bar and the step rows, not the summary
+// facts. A stop request or the runner reporting its environment must not make
+// the page refetch an open step's output, while a step moving must.
+func TestRunLogsVersionIgnoresSummaryOnlyChanges(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	run := runs.Run{ID: "r", Repo: "demo", Status: runs.StatusRunning, Attempts: 1, Started: now}
+	steps := []runStepView{
+		{Number: 1, Name: "build", Status: runs.StatusRunning, Label: "running",
+			Started: now, LogURL: "/demo/runs/r/log?attempt=1&step=1", LogOffset: 10},
+		{Number: 2, Name: "test", Status: "pending", Label: "waiting"},
+	}
+	logs := []runs.LogRef{{Attempt: 1}}
+	base := runLogsVersion(&run, steps, logs, 1, true, steps[0].LogURL, "")
+
+	ticking := append([]runStepView(nil), steps...)
+	ticking[0].Duration = 41 * time.Second
+	if got := runLogsVersion(&run, ticking, logs, 1, true, steps[0].LogURL, ""); got != base {
+		t.Fatal("a running step's clock changed the logs version")
+	}
+
+	stopping := run
+	stopping.CancelRequested = true
+	if got := runLogsVersion(&stopping, steps, logs, 1, true, steps[0].LogURL, ""); got != base {
+		t.Fatal("a stop request refetched the logs")
+	}
+
+	withEnv := run
+	withEnv.OS, withEnv.Arch, withEnv.Runtime = "linux", "amd64", "paca"
+	if got := runLogsVersion(&withEnv, steps, logs, 1, true, steps[0].LogURL, ""); got != base {
+		t.Fatal("the runner reporting its environment refetched the logs")
+	}
+
+	moved := append([]runStepView(nil), steps...)
+	moved[0].Status, moved[0].Label = runs.StatusSuccess, "ok"
+	if got := runLogsVersion(&run, moved, logs, 1, true, steps[0].LogURL, ""); got == base {
+		t.Fatal("a finished step did not change the logs version")
+	}
+
+	secondAttempt := append(logs, runs.LogRef{Attempt: 2})
+	if got := runLogsVersion(&run, steps, secondAttempt, 2, true, steps[0].LogURL, ""); got == base {
+		t.Fatal("a new attempt did not change the logs version")
 	}
 }
