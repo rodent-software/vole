@@ -245,6 +245,16 @@ type runStepView struct {
 	LogOffset int64
 }
 
+// RowID is the DOM id of the step's accordion entry. The live answer patches the
+// pieces named after it rather than rebuilding the row, so it has to be stable
+// across a run. The setup step is not numbered, so it gets a name of its own.
+func (s runStepView) RowID() string {
+	if s.Setup {
+		return "setup-step"
+	}
+	return "step-" + strconv.Itoa(s.Number)
+}
+
 // setupStepFromRecord is the finished setup step as a row. A failed setup is the
 // reason the run is in the error state, so it is the row a reader should land on.
 func setupStepFromRecord(run *runs.Run, step runs.StepResult, repo, runID string, attempt int) runStepView {
@@ -472,17 +482,19 @@ func hasStepLog(steps []runStepView) bool {
 	return false
 }
 
-// runLogsVersion names what the logs section draws: the attempt bar, the step
-// rows with their statuses and ranges, and the fallback full-log link. It is
-// separate from the head-and-summary version so a stop request or an environment
-// report does not refetch an open step's output. Running durations are the
-// page's clock and deliberately absent.
+// runLogsVersion names what the logs answer draws: the attempt bar, the step
+// rows with their statuses and ranges, the runner's setup note and the fallback
+// full-log link. It is separate from the head-and-summary version so a stop
+// request or an environment report does not touch the reader's steps. Running
+// durations are the page's clock and deliberately absent. Which step the page
+// opens on is not here either: a live answer patches the rows it already has and
+// never moves the open step.
 func runLogsVersion(run *runs.Run, steps []runStepView, logs []runs.LogRef,
-	logAttempt int, hasLog bool, defaultLogURL, fullLogURL string) string {
+	logAttempt int, hasLog bool, fullLogURL string) string {
 	h := sha256.New()
 	write := func(format string, args ...any) { fmt.Fprintf(h, format, args...) }
-	write("%d\n%t\n%d\n%s\n%s\n%s\n%s\n%s\n", run.Attempts, hasLog, logAttempt,
-		run.Status, run.Failure, run.FailureMessage, defaultLogURL, fullLogURL)
+	write("%d\n%t\n%d\n%s\n%s\n%s\n%s\n", run.Attempts, hasLog, logAttempt,
+		run.Status, run.Failure, run.FailureMessage, fullLogURL)
 	for _, step := range steps {
 		duration := step.Duration
 		if step.Status == runs.StatusRunning {
@@ -530,7 +542,12 @@ type runView struct {
 	CanCancel   bool
 	CanRerun    bool
 	// SwapLogs is set on a live answer whose client has an older logs version.
+	// The answer patches the step rows the page already has rather than
+	// replacing them, so an open step keeps its output and the reader's place.
 	SwapLogs bool
+	// ReplaceLogs is set instead when a patch cannot apply: the client's rows
+	// came from an older attempt, whose log and step ranges are not this one's.
+	ReplaceLogs bool
 }
 
 // runViewFor reads everything the run page and its live fragment draw. Both
@@ -611,14 +628,16 @@ func (w *Web) runViewFor(r *http.Request, m *repo.Meta, run *runs.Run) runView {
 		run.Status != runs.StatusRunning)
 	// A record written before runs captured per-step byte ranges has no step
 	// logs. Fall back to the attempt's full log, so those runs are still readable
-	// rather than showing a stack of empty steps.
-	if run.Status != runs.StatusRunning && view.LogAttempt > 0 && !hasStepLog(view.Steps) {
+	// rather than showing a stack of empty steps. Without an archived log there is
+	// nothing to fall back to, and the link would only answer 404.
+	if view.HasLog && run.Status != runs.StatusRunning && view.LogAttempt > 0 &&
+		!hasStepLog(view.Steps) {
 		view.FullLogURL = fmt.Sprintf("/%s/runs/%s/log?attempt=%d", m.Name, run.ID, view.LogAttempt)
 	}
 	view.LiveURL = fmt.Sprintf("/%s/runs/%s/live", m.Name, run.ID)
 	view.LiveVersion = runLiveVersion(run, view.Steps, view.Logs)
 	view.LogsVersion = runLogsVersion(run, view.Steps, view.Logs, view.LogAttempt,
-		view.HasLog, view.DefaultLogURL, view.FullLogURL)
+		view.HasLog, view.FullLogURL)
 	view.CanCancel = canManage && (run.Status == runs.StatusQueued ||
 		(run.Status == runs.StatusRunning && !run.CancelRequested))
 	view.CanRerun = canManage && run.Status != runs.StatusQueued && run.Status != runs.StatusRunning
@@ -649,8 +668,10 @@ func (w *Web) RunPage(rw http.ResponseWriter, r *http.Request) {
 // header it is the version of the live state the page was drawn from, which is
 // what the integration test and a script ask for. With the header it is the
 // head-and-summary fragment itself, plus the logs and artifacts out of band when
-// their own versions moved. A request that already has the current versions is
-// answered 204, so an unchanged page swaps nothing.
+// their own versions moved. The logs answer patches the step rows the page has
+// rather than replacing them, unless the page's rows belong to another attempt.
+// A request that already has the current versions is answered 204, so an
+// unchanged page swaps nothing.
 func (w *Web) RunLive(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
@@ -681,6 +702,12 @@ func (w *Web) RunLive(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view.SwapLogs = r.URL.Query().Get("logs") != view.LogsVersion
+	// A patch names elements the client already has. A client whose rows were
+	// drawn from another attempt has neither those rows nor that log, so it gets
+	// the section itself, exactly as a fresh page would. A page too old to send
+	// its attempt counts as one of those.
+	view.ReplaceLogs = view.SwapLogs &&
+		r.URL.Query().Get("attempt") != strconv.Itoa(view.LogAttempt)
 	w.render(rw, "run_live", view, 0)
 }
 

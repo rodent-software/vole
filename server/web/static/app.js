@@ -587,14 +587,18 @@ const fitTextarea = (area) => {
 // Live step output. A running attempt reports each step's byte range, so the
 // step that is running can be tailed in its own accordion entry instead of
 // repeating every step in a separate job-output pane. The head and summary are
-// refreshed in place by htmx; this only follows the running step's bytes and
-// reattaches after a logs swap. The tail starts at the step's own offset, and a
-// step whose range is final asks the live poll for the next structure instead of
+// refreshed in place by htmx, and so are the step rows: a live answer patches the
+// state of the rows the page already has and gives a newly running step its pane,
+// so an open step keeps the output it has already loaded. This only follows the
+// running step's bytes. The tail starts at the step's own offset, and a step
+// whose range is final asks the live poll for the next structure instead of
 // reloading the document.
 //
-// A reader who opened another step keeps it open: before a swap the open state
-// is recorded by step id, and after the new rows arrive it is restored. A step
-// that did not exist before keeps whatever the server opened by default.
+// A reader's open and closed steps are simply the ones on the page, because no
+// patch rebuilds a row. The open-state record below is for the one answer that
+// does replace the section: a new attempt, which is different rows over a
+// different log. A step that did not exist before keeps whatever the server
+// opened by default.
 (() => {
   const card = document.querySelector('[data-live-run]');
   if (!card) return;
@@ -607,6 +611,15 @@ const fitTextarea = (area) => {
   let active = null;
   let openSteps = null;
 
+  // Steps run in order, so the last live pane is the running one. A pane drops
+  // the marker as soon as its own tail sees the final range; a tab that was
+  // paused when that happened can leave one behind, and that one is always
+  // earlier in the list than the step now running.
+  const runningPane = () => {
+    const panes = document.querySelectorAll('pre[data-live-step-log]');
+    return panes.length ? panes[panes.length - 1] : null;
+  };
+
   document.body.addEventListener('htmx:beforeSwap', () => {
     if (!document.getElementById('run-live')) return;
     const logs = document.getElementById('run-logs');
@@ -616,8 +629,10 @@ const fitTextarea = (area) => {
       openSteps.set(details.id, details.open);
     });
   });
+  // Every swap is the head and summary, a patched row, or a replaced section.
+  // Whichever it was, the running step's pane is the one to follow.
   document.body.addEventListener('htmx:afterSwap', () => {
-    startTail();
+    startTail(runningPane());
   });
   // The settle event is after htmx has processed the new rows and bound their
   // toggle handlers, so reopening a step here loads its range instead of
@@ -631,17 +646,12 @@ const fitTextarea = (area) => {
     openSteps = null;
   });
 
-  function startTail() {
-    const pane = document.querySelector('pre[data-live-step-log]');
-    if (!pane) {
-      if (active) active.stopped = true;
-      active = null;
-      return;
-    }
-    // The same pane is still in place: the summary swapped, or the reader
-    // returned to a tail that was already following this step.
+  function startTail(pane) {
+    // The same pane is still in place: a summary or another row's state moved,
+    // or the reader returned to a tail that was already following this step.
     if (active && active.pane === pane) return;
-    if (active) active.stopped = true;
+    if (active) active.stop();
+    if (!pane) return;
 
     const url = pane.dataset.logUrl;
     if (!url) return;
@@ -653,6 +663,14 @@ const fitTextarea = (area) => {
       pane,
       stopped: false,
       inflight: false,
+      stop() {
+        this.stopped = true;
+        // The pane holds the whole range a reader can get, so it is no longer
+        // live: the next patch that adds a running step must not be mistaken
+        // for this one.
+        pane.removeAttribute('data-live-step-log');
+        if (active === this) active = null;
+      },
       wake() {
         if (this.stopped) return;
         if (paused()) {
@@ -679,8 +697,7 @@ const fitTextarea = (area) => {
     async function tick() {
       if (state.stopped || state.inflight) return;
       if (!pane.isConnected) {
-        state.stopped = true;
-        if (active === state) active = null;
+        state.stop();
         return;
       }
       state.inflight = true;
@@ -721,9 +738,9 @@ const fitTextarea = (area) => {
         }
         if (res.headers.get('X-Step-Final') === '1') {
           pane.appendChild(document.createTextNode(decoder.decode()));
-          // Keep this state until the logs swap replaces the pane: a refresh
-          // must not restart a completed step from its beginning.
-          state.stopped = true;
+          // The range is complete: stop, and let the next poll's patch say what
+          // runs now. Starting this step again would replay its output.
+          state.stop();
           document.body.dispatchEvent(new CustomEvent('vole-refresh'));
           return;
         }
@@ -737,10 +754,10 @@ const fitTextarea = (area) => {
     else tick();
   }
 
-  startTail();
+  startTail(runningPane());
   document.body.addEventListener('vole-refresh', () => {
     if (active && !active.stopped) active.wake();
-    else startTail();
+    else startTail(runningPane());
   });
 })();
 

@@ -3,9 +3,10 @@
 {{template "repohead" (nav .Page "runs")}}
 {{/* The head and summary are the live region while the run is queued or running.
      The poll replaces the inner body and leaves this wrapper, so the stale mark
-     and the poll itself survive. The logs are separate: a status change must not
-     refetch an open step's output, and the live response only replaces them when
-     the step rows moved. */}}
+     and the poll itself survive. The logs are separate and are patched rather
+     than rebuilt: a step row keeps its element, its open state and the output it
+     has loaded. Only a new attempt replaces the section, because a requeued run
+     is a different log. */}}
 <div id="run-live"{{if .Refresh}} data-live data-live-run data-live-url="{{.LiveURL}}"{{end}}>
   {{template "run_live_body" .}}
 </div>
@@ -15,7 +16,7 @@
 {{end}}
 
 {{define "run_live_body"}}
-<div id="run-live-body"{{if .Refresh}} hx-get="{{.LiveURL}}?version={{.LiveVersion}}&amp;logs={{.LogsVersion}}" hx-trigger="every 3s, vole-refresh from:body" hx-target="this" hx-swap="outerHTML" hx-sync="this:replace" data-live-version="{{.LiveVersion}}" data-live-logs-version="{{.LogsVersion}}"{{end}}>
+<div id="run-live-body"{{if .Refresh}} hx-get="{{.LiveURL}}?version={{.LiveVersion}}&amp;logs={{.LogsVersion}}&amp;attempt={{.LogAttempt}}" hx-trigger="every 3s, vole-refresh from:body" hx-target="this" hx-swap="outerHTML" hx-sync="this:replace" data-live-version="{{.LiveVersion}}" data-live-logs-version="{{.LogsVersion}}"{{end}}>
 <div class="page-head">
   <div class="page-head-main">
     <h1>Run · {{.Run.JobTitle}}</h1>
@@ -93,12 +94,12 @@
 </div>
 {{end}}
 
-{{/* The htmx answer to a live poll: the head and summary, plus the logs only
-     when their own version moved. Artifacts ride every change because a finished
+{{/* The htmx answer to a live poll: the head and summary, plus the logs when
+     their own version moved. Artifacts ride every change because a finished
      attempt is the only thing that can add one, and the table is small. */}}
 {{define "run_live"}}
 {{template "run_live_body" .}}
-{{if .SwapLogs}}{{template "run_logs_oob" .}}{{end}}
+{{if .ReplaceLogs}}{{template "run_logs_oob" .}}{{else if .SwapLogs}}{{template "run_logs_patch" .}}{{end}}
 {{template "run_artifacts_oob" .}}
 {{end}}
 
@@ -111,48 +112,84 @@
 {{end}}
 
 {{define "run_logs_body"}}
-<h2 class="with-more"><span>{{icon "terminal"}}Logs</span>{{if .HasLog}} <a class="more" href="/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}&amp;download=1">{{icon "file"}}Download full log</a>{{end}}</h2>
-{{if .HasLog}}
+<h2 class="with-more"><span>{{icon "terminal"}}Logs</span>{{template "run_log_download" .}}</h2>
+{{if or .HasLog .Steps}}
 {{if gt (len .Logs) 1}}<div class="run-logbar">
   {{range .Logs}}<a class="chip" href="/{{$.Name}}/runs/{{$.Run.ID}}/log?attempt={{.Attempt}}">{{icon "file"}}attempt {{.Attempt}}</a> {{end}}
 </div>{{end}}
 <div class="card run-log-card">
-  {{if .FullLogURL}}
-  <details class="run-log" open hx-get="{{.FullLogURL}}" hx-trigger="load once" hx-target="find pre" hx-swap="textContent">
-    <summary>
-      {{icon "terminal"}}<span class="run-log-title">Job output</span>
-      <span class="run-log-meta">attempt {{.LogAttempt}}</span>
-    </summary>
-    <pre class="run-log-text"></pre>
-  </details>
-  {{end}}
+  <div id="run-full-log">{{template "run_full_log" .}}</div>
   {{range .Steps}}
   {{/* The step a reader should land on opens and loads itself; every other step
        loads its own byte range the first time it is opened. The running step is
        the exception: app.js tails its range in place while the attempt is live.
-       The id is what preserves open steps across a logs swap. */}}
+       A live answer patches this row instead of rebuilding it, so the id and
+       the open state the reader chose survive the whole run. */}}
   {{$live := and $.Live (eq .Status "running") .LogURL}}
   {{$default := and .LogURL (eq .LogURL $.DefaultLogURL)}}
-  <details class="run-log{{if .LogURL}} run-step-log{{end}}"{{if .Setup}} id="setup-step"{{else}} id="step-{{.Number}}"{{end}}{{if and .LogURL (not $live)}} hx-get="{{.LogURL}}" hx-trigger="{{if $default}}load once{{else}}toggle once{{end}}" hx-target="find pre" hx-swap="textContent"{{end}}{{if $default}} open{{end}}>
+  <details class="run-log{{if .LogURL}} run-step-log{{end}}" id="{{.RowID}}"{{if and .LogURL (not $live)}} hx-get="{{.LogURL}}" hx-trigger="{{if $default}}load once{{else}}toggle once{{end}}" hx-target="find pre" hx-swap="textContent"{{end}}{{if $default}} open{{end}}>
     <summary>
       {{if .Setup}}{{icon "server"}}{{else}}<span class="run-step-num">{{.Number}}</span>{{end}}
       <span class="run-step-name">{{.Name}}</span>
-      <span class="status {{.Status}}">{{.Label}}</span>
-      <span class="run-step-meta">{{if and (eq .Status "running") (not .Started.IsZero)}}<span data-clock-from="{{.Started.Unix}}">{{duration .Duration}}</span>{{else if .Duration}}{{duration .Duration}}{{else}}—{{end}}</span>
+      <span class="run-step-state" id="{{.RowID}}-state">{{template "run_step_state" .}}</span>
     </summary>
     {{/* A setup failure is the reason the run is in the error state, so the runner's
          own reason belongs here, in the step that stopped, rather than beside the
-         duration. The log below repeats it with the output around it. */}}
-    {{if and .Setup (eq .Status "failed")}}<p class="run-log-empty">{{if $.Run.FailureMessage}}the runner said <code>{{$.Run.FailureMessage}}</code>. {{else}}The runner did not record why. {{end}}The commit is not what failed; re-run it once the machine can build.</p>{{end}}
-    {{if $live}}<pre class="run-log-text" data-live-step-log data-log-url="{{.LogURL}}" data-log-offset="{{.LogOffset}}"></pre>
-    {{else if .LogURL}}<pre class="run-log-text"></pre>
-    {{else}}<p class="run-log-empty">{{if eq .Status "running"}}Waiting for output from this step.{{else if eq .Label "pending"}}Waiting for this step.{{else if eq .Label "waiting"}}Waiting for this step.{{else if eq .Label "queued"}}Waiting for a runner.{{else if eq .Label "not run"}}Not run.{{else}}No output was captured for this step.{{end}}</p>{{end}}
+         duration. The log below repeats it with the output around it. The slot is
+         always there so the live answer can fill it without disturbing the log. */}}
+    {{if .Setup}}<div id="{{.RowID}}-note">{{if eq .Status "failed"}}{{template "run_setup_note" $}}{{end}}</div>{{end}}
+    <div class="run-log-body" id="{{.RowID}}-body">{{if $live}}<pre class="run-log-text" data-live-step-log data-log-url="{{.LogURL}}" data-log-offset="{{.LogOffset}}"></pre>{{else if .LogURL}}<pre class="run-log-text"></pre>{{else}}<p class="run-log-empty">{{if eq .Status "running"}}Waiting for output from this step.{{else if eq .Label "pending"}}Waiting for this step.{{else if eq .Label "waiting"}}Waiting for this step.{{else if eq .Label "queued"}}Waiting for a runner.{{else if eq .Label "not run"}}Not run.{{else}}No output was captured for this step.{{end}}</p>{{end}}</div>
   </details>
   {{end}}
 </div>
 {{else}}
 <div class="empty-state"><p>No log was archived for this run.</p></div>
 {{end}}
+{{end}}
+
+{{/* The live answer's logs patch. Every element it names is one the page already
+     has, and none of them is a step row: a row keeps its element, its open state
+     and the bytes it has loaded. The summary state moves, the runner's own note
+     appears, and a step that just started running gets the pane app.js tails.
+     A step that stopped is left alone: its tail has the bytes and the tail's own
+     final answer told it to stop. */}}
+{{define "run_logs_patch"}}
+{{template "run_log_download_oob" .}}
+{{if .FullLogURL}}<div id="run-full-log" hx-swap-oob="outerHTML">{{template "run_full_log" .}}</div>{{end}}
+{{range .Steps}}
+<span class="run-step-state" id="{{.RowID}}-state" hx-swap-oob="outerHTML">{{template "run_step_state" .}}</span>
+{{if and $.Live (eq .Status "running") .LogURL}}<div class="run-log-body" id="{{.RowID}}-body" hx-swap-oob="outerHTML"><pre class="run-log-text" data-live-step-log data-log-url="{{.LogURL}}" data-log-offset="{{.LogOffset}}"></pre></div>{{end}}
+{{if and .Setup (eq .Status "failed")}}<div id="{{.RowID}}-note" hx-swap-oob="outerHTML">{{template "run_setup_note" $}}</div>{{end}}
+{{end}}
+{{end}}
+
+{{/* The download link is drawn with the head, so a run that starts while the page
+     is open gains it without the logs section being rebuilt. */}}
+{{define "run_log_download"}}<span id="run-log-download">{{if .HasLog}} <a class="more" href="/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}&amp;download=1">{{icon "file"}}Download full log</a>{{end}}</span>{{end}}
+
+{{define "run_log_download_oob"}}<span id="run-log-download" hx-swap-oob="outerHTML">{{if .HasLog}} <a class="more" href="/{{.Name}}/runs/{{.Run.ID}}/log?attempt={{.LogAttempt}}&amp;download=1">{{icon "file"}}Download full log</a>{{end}}</span>{{end}}
+
+{{/* The fallback pane for a record that predates per-step ranges: the attempt log
+     is the only output such a run has. */}}
+{{define "run_full_log"}}
+{{if .FullLogURL}}
+<details class="run-log" open hx-get="{{.FullLogURL}}" hx-trigger="load once" hx-target="find pre" hx-swap="textContent">
+  <summary>
+    {{icon "terminal"}}<span class="run-log-title">Job output</span>
+    <span class="run-log-meta">attempt {{.LogAttempt}}</span>
+  </summary>
+  <pre class="run-log-text"></pre>
+</details>
+{{end}}
+{{end}}
+
+{{define "run_step_state"}}
+<span class="status {{.Status}}">{{.Label}}</span>
+<span class="run-step-meta">{{if and (eq .Status "running") (not .Started.IsZero)}}<span data-clock-from="{{.Started.Unix}}">{{duration .Duration}}</span>{{else if .Duration}}{{duration .Duration}}{{else}}—{{end}}</span>
+{{end}}
+
+{{define "run_setup_note"}}
+{{if .Run.FailureMessage}}<p class="run-log-empty">the runner said <code>{{.Run.FailureMessage}}</code>. The commit is not what failed; re-run it once the machine can build.</p>{{else}}<p class="run-log-empty">The runner did not record why. The commit is not what failed; re-run it once the machine can build.</p>{{end}}
 {{end}}
 
 {{define "run_artifacts"}}

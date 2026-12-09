@@ -366,6 +366,54 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 	})
 }
 
+// A queued run has no log yet, but it does have a plan. The page draws the step
+// rows it is waiting on, so the runner picking the job up is a state change on
+// rows the page already has rather than a card appearing under the reader.
+func TestQueuedRunShowsTheStepsItWaitsFor(t *testing.T) {
+	w := newTestWeb(t)
+	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
+	now := time.Now().UTC()
+	run := &runs.Run{
+		ID: "r", Repo: "demo", Job: "verify", JobName: "verify",
+		Workflow: "verify.yaml", WorkflowName: "verify", Branch: "main",
+		Status: runs.StatusQueued, Attempts: 1, Created: now,
+	}
+	page := map[string]any{
+		"Page": Page{RepoName: "demo"}, "Name": "demo", "Run": run,
+		"Duration": run.Duration(), "Wait": run.Wait(),
+		"Steps": []runStepView{
+			{Number: 1, Name: "build", Status: "queued", Label: "queued"},
+			{Number: 2, Name: "test", Status: "queued", Label: "queued"},
+		},
+		"Logs": []runs.LogRef{}, "LogAttempt": 0, "HasLog": false,
+		"Live": false, "Refresh": true,
+		"LiveURL": "/demo/runs/r/live", "LiveVersion": "v1", "LogsVersion": "l1",
+	}
+	var out strings.Builder
+	if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
+		t.Fatalf("run template: %v", err)
+	}
+	body := out.String()
+	for _, want := range []string{
+		`<details class="run-log" id="step-1"`,
+		`<details class="run-log" id="step-2"`,
+		`id="step-1-state"`,
+		`id="step-1-body"`,
+		`id="run-log-download"`,
+		"Waiting for a runner.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the queued run page does not contain %q:\n%s", want, body)
+		}
+	}
+	// Nothing to download and nothing to open yet: the row is the plan, not a log.
+	for _, unwanted := range []string{"Download full log", ` data-live-step-log`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("the queued run page already has %q:\n%s", unwanted, body)
+		}
+	}
+}
+
 // A finished run stacks each step as a collapsible log. The step a reader should
 // land on opens and loads itself, and every other step loads its own byte range
 // the first time it is opened.
@@ -720,7 +768,7 @@ func TestRunPagePollsTheHeadAndSummary(t *testing.T) {
 	body := out.String()
 	for _, want := range []string{
 		`id="run-live-body"`,
-		`hx-get="/demo/runs/r/live?version=v1&amp;logs=l1"`,
+		`hx-get="/demo/runs/r/live?version=v1&amp;logs=l1&amp;attempt=1"`,
 		`hx-trigger="every 3s, vole-refresh from:body"`,
 		`hx-target="this"`,
 		`hx-swap="outerHTML"`,
@@ -735,8 +783,9 @@ func TestRunPagePollsTheHeadAndSummary(t *testing.T) {
 }
 
 // The htmx answer is the head and summary, not the document. A logs version that
-// moved brings the logs and artifacts out of band; a summary-only answer leaves
-// the reader's logs alone and only refreshes the artifact list.
+// moved brings the logs answer and the artifacts out of band. Summary-only work
+// leaves the reader's steps alone; a logs answer patches the rows the page has
+// rather than rebuilding them, and only a new attempt replaces the section.
 func TestRunLiveFragmentSwapsOnlyMovedSections(t *testing.T) {
 	w := newTestWeb(t)
 	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
@@ -749,13 +798,21 @@ func TestRunLiveFragmentSwapsOnlyMovedSections(t *testing.T) {
 	page := map[string]any{
 		"Page": Page{RepoName: "demo"}, "Name": "demo", "Run": run,
 		"Duration": run.Duration(), "Wait": run.Wait(),
-		"Steps": []runStepView{}, "Logs": []runs.LogRef{},
+		"Steps": []runStepView{
+			{Number: 1, Name: "build", Status: "success", Label: "ok",
+				Duration: time.Second, LogOffset: 10,
+				LogURL: "/demo/runs/r/log?attempt=1&step=1"},
+			{Number: 2, Name: "test", Status: runs.StatusRunning, Label: "running",
+				Started: now, LogOffset: 30,
+				LogURL: "/demo/runs/r/log?attempt=1&step=2"},
+		},
+		"Logs": []runs.LogRef{}, "DefaultLogURL": "/demo/runs/r/log?attempt=1&step=2",
 		"LogAttempt": 1, "HasLog": true, "Live": true, "Refresh": true,
 		"LiveURL": "/demo/runs/r/live", "LiveVersion": "v2", "LogsVersion": "l2",
 	}
-	render := func(t *testing.T, swapLogs bool) string {
+	render := func(t *testing.T, swapLogs, replaceLogs bool) string {
 		t.Helper()
-		page["SwapLogs"] = swapLogs
+		page["SwapLogs"], page["ReplaceLogs"] = swapLogs, replaceLogs
 		var out strings.Builder
 		if err := w.Tmpl.ExecuteTemplate(&out, "run_live", page); err != nil {
 			t.Fatalf("run_live template: %v", err)
@@ -763,10 +820,10 @@ func TestRunLiveFragmentSwapsOnlyMovedSections(t *testing.T) {
 		return out.String()
 	}
 
-	body := render(t, false)
+	body := render(t, false, false)
 	for _, want := range []string{
 		`id="run-live-body"`,
-		`hx-get="/demo/runs/r/live?version=v2&amp;logs=l2"`,
+		`hx-get="/demo/runs/r/live?version=v2&amp;logs=l2&amp;attempt=1"`,
 		`id="run-artifacts" hx-swap-oob="outerHTML"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -780,13 +837,44 @@ func TestRunLiveFragmentSwapsOnlyMovedSections(t *testing.T) {
 		t.Errorf("the live answer returned the whole document:\n%s", body)
 	}
 
-	body = render(t, true)
+	// A moved logs version patches what the reader is looking at: the state of
+	// each row, the download link, and the pane of the step that is running now.
+	// No step row is rebuilt, so an open step keeps its output and its place.
+	body = render(t, true, false)
 	for _, want := range []string{
-		`id="run-logs" hx-swap-oob="outerHTML"`,
+		`<span class="run-step-state" id="step-1-state" hx-swap-oob="outerHTML">`,
+		`<span class="run-step-state" id="step-2-state" hx-swap-oob="outerHTML">`,
+		`<div class="run-log-body" id="step-2-body" hx-swap-oob="outerHTML">`,
+		`data-live-step-log`,
+		`data-log-url="/demo/runs/r/log?attempt=1&amp;step=2"`,
+		`id="run-log-download" hx-swap-oob="outerHTML"`,
 		`id="run-artifacts" hx-swap-oob="outerHTML"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("the logs answer does not contain %q:\n%s", want, body)
+			t.Errorf("the logs patch does not contain %q:\n%s", want, body)
+		}
+	}
+	for _, unwanted := range []string{
+		`id="run-logs" hx-swap-oob`,
+		`<details`,
+		`id="step-1-body"`,
+		`hx-get="/demo/runs/r/log?attempt=1&amp;step=1"`,
+	} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("the logs patch rebuilt a row (%q):\n%s", unwanted, body)
+		}
+	}
+
+	// A client whose rows came from another attempt cannot be patched: its rows
+	// and ranges are not this log's, so it gets the section itself.
+	body = render(t, true, true)
+	for _, want := range []string{
+		`id="run-logs" hx-swap-oob="outerHTML"`,
+		`<details class="run-log run-step-log" id="step-1"`,
+		`id="run-artifacts" hx-swap-oob="outerHTML"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the replacement answer does not contain %q:\n%s", want, body)
 		}
 	}
 }
@@ -804,34 +892,34 @@ func TestRunLogsVersionIgnoresSummaryOnlyChanges(t *testing.T) {
 		{Number: 2, Name: "test", Status: "pending", Label: "waiting"},
 	}
 	logs := []runs.LogRef{{Attempt: 1}}
-	base := runLogsVersion(&run, steps, logs, 1, true, steps[0].LogURL, "")
+	base := runLogsVersion(&run, steps, logs, 1, true, "")
 
 	ticking := append([]runStepView(nil), steps...)
 	ticking[0].Duration = 41 * time.Second
-	if got := runLogsVersion(&run, ticking, logs, 1, true, steps[0].LogURL, ""); got != base {
+	if got := runLogsVersion(&run, ticking, logs, 1, true, ""); got != base {
 		t.Fatal("a running step's clock changed the logs version")
 	}
 
 	stopping := run
 	stopping.CancelRequested = true
-	if got := runLogsVersion(&stopping, steps, logs, 1, true, steps[0].LogURL, ""); got != base {
-		t.Fatal("a stop request refetched the logs")
+	if got := runLogsVersion(&stopping, steps, logs, 1, true, ""); got != base {
+		t.Fatal("a stop request touched the reader's steps")
 	}
 
 	withEnv := run
 	withEnv.OS, withEnv.Arch, withEnv.Runtime = "linux", "amd64", "paca"
-	if got := runLogsVersion(&withEnv, steps, logs, 1, true, steps[0].LogURL, ""); got != base {
-		t.Fatal("the runner reporting its environment refetched the logs")
+	if got := runLogsVersion(&withEnv, steps, logs, 1, true, ""); got != base {
+		t.Fatal("the runner reporting its environment touched the reader's steps")
 	}
 
 	moved := append([]runStepView(nil), steps...)
 	moved[0].Status, moved[0].Label = runs.StatusSuccess, "ok"
-	if got := runLogsVersion(&run, moved, logs, 1, true, steps[0].LogURL, ""); got == base {
+	if got := runLogsVersion(&run, moved, logs, 1, true, ""); got == base {
 		t.Fatal("a finished step did not change the logs version")
 	}
 
 	secondAttempt := append(logs, runs.LogRef{Attempt: 2})
-	if got := runLogsVersion(&run, steps, secondAttempt, 2, true, steps[0].LogURL, ""); got == base {
+	if got := runLogsVersion(&run, steps, secondAttempt, 2, true, ""); got == base {
 		t.Fatal("a new attempt did not change the logs version")
 	}
 }

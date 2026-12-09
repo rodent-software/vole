@@ -2005,13 +2005,17 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   padding: 0;
   overflow: hidden;
 }
-.run-log-card > .run-log {
+.run-log-card > .run-log,
+.run-log-card > #run-full-log > .run-log {
   margin: 0;
   border: 0;
   border-radius: 0;
   border-bottom: 1px solid var(--border);
 }
-.run-log-card > .run-log:last-child { border-bottom: 0; }
+/* The fallback log sits in a slot of its own so the live answer can add it to a
+   card that is already on the page; the card's own children are the step rows. */
+.run-log-card > .run-log:last-child,
+.run-log-card > #run-full-log:last-child > .run-log { border-bottom: 0; }
 .run-log-title { flex: 1; color: var(--fg); font-weight: 500; }
 .run-log-meta {
   margin-left: auto;
@@ -2035,6 +2039,14 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   font-size: calc(12.1px * var(--font-scale));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* The status and the duration share one element the live poll replaces, so a row
+   keeps its summary while those two values move. The wrapper carries the gap the
+   summary gives its other children, so the row reads the same as before. */
+.run-step-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .run-log-empty {
   margin: 0;

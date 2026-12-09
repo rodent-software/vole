@@ -3600,6 +3600,34 @@ jobs:
 	if _, stepLog := f.get("/" + f.repo + "/runs/" + run.ID + "/log?attempt=1&step=1"); !strings.Contains(stepLog, "first line") {
 		t.Fatalf("the running step log = %q", stepLog)
 	}
+	// A live answer patches the step rows the page has instead of rebuilding
+	// them, so an open step keeps its output and the reader's place. A page whose
+	// rows came from another attempt cannot be patched, and gets the section.
+	livePoll := func(query string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest("GET", f.http.URL+"/"+f.repo+"/runs/"+run.ID+"/live?"+query, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("HX-Request", "true")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+	if code, body := livePoll("version=stale&logs=stale&attempt=1"); code != http.StatusOK ||
+		!strings.Contains(body, `id="step-1-state" hx-swap-oob="outerHTML"`) ||
+		!strings.Contains(body, `id="step-1-body" hx-swap-oob="outerHTML"`) ||
+		strings.Contains(body, `id="run-logs" hx-swap-oob`) {
+		t.Fatalf("the live logs answer did not patch the running step: %d %q", code, body)
+	}
+	if code, body := livePoll("version=stale&logs=stale&attempt=2"); code != http.StatusOK ||
+		!strings.Contains(body, `id="run-logs" hx-swap-oob="outerHTML"`) {
+		t.Fatalf("an answer for a newer attempt did not replace the logs: %d %q", code, body)
+	}
 	// A tail request is clamped to the step's range, so the live viewer starts at
 	// the step even if its own offset is still zero.
 	if _, stepTail := f.get("/" + f.repo + "/runs/" + run.ID + "/log?attempt=1&step=1&after=0"); !strings.Contains(stepTail, "first line") {
