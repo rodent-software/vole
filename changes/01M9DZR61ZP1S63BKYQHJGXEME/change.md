@@ -1,0 +1,37 @@
+---
+title: "Update a live run in place instead of reloading the page"
+state: open
+author: keenan
+base: main
+head: 4b2333482893a20f246ed038ef51d77d78bd7d4a
+head_ref: live-runs-in-place
+closes:
+  - 01M9DZ8Z79RF7B23D3JB4GMPP8
+created: 2026-12-09T18:06:17Z
+---
+The run page's live poll fetched a version hash and called `location.reload()`
+when it moved. Starting, reporting an environment, requesting a stop, or
+finishing all redrew the document, refetched open logs, and lost the reader's
+place. The runs list already used an htmx fragment; this does the same for the
+run page.
+
+The head, status, actions, and summary cards are now one htmx fragment. The
+logs have their own version: a status-only change leaves an open step alone,
+while a step row or the attempt moves replaces the logs and artifacts out of
+band. Open steps are recorded by id before a swap and reopened after settle,
+and the running step's tail reattaches to the new pane. A step whose range is
+final asks for the live refresh instead of reloading the document. The old
+version endpoint remains for the no-script path and the queued-page integration
+test; a fragment request with current versions answers 204.
+
+The background-tab failure was in the focus gate. Polling and the return
+refresh both required `document.hasFocus()`, so a tab that became visible
+before or without a focus event dropped the refresh. Polling now pauses only
+when the tab is hidden and refreshes as soon as it is visible. Opening a log
+step no longer sets the `detached` flag that stopped version checks entirely.
+
+Verification: `gofmt`, `go vet ./...`, `go test ./...`, `-race` on the server
+and web packages, `node --check` on `app.js`, and `vole workflow check` pass.
+The integration test now covers the queued page's htmx answer: 204 when the
+versions are current, the head-and-summary fragment when stale, logs untouched
+for a summary-only change.
