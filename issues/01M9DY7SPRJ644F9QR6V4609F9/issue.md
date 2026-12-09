@@ -1,6 +1,6 @@
 ---
 title: "Show runner setup as a job step instead of in the duration card"
-state: open
+state: closed
 author: keenan
 created: 2026-12-09T17:39:52Z
 labels:
