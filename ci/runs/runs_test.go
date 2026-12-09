@@ -57,6 +57,54 @@ func TestTriggerTitleNamesWhatStartedTheRun(t *testing.T) {
 
 // A parked lease is woken by a queue write, not by asking again: the channel closes
 // after the row is committed, so the waiter that loses the race still sees the work.
+// An existing instance is at schema version 1 and predates the platform,
+// architecture, and runner-guest columns. Opening the queue must run the column
+// additions even though the table already exists; the version gate is what makes
+// that happen, and a version that did not move left the new queries failing at
+// runtime on every real upgrade.
+func TestOpenMigratesAnOlderQueueSchema(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "runs.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Put the database back in the shape an instance had before this change.
+	for _, stmt := range []string{
+		`ALTER TABLE runs DROP COLUMN platform`,
+		`ALTER TABLE runs DROP COLUMN architecture`,
+		`ALTER TABLE runner_sessions DROP COLUMN guests`,
+		`UPDATE schema_versions SET version = 1 WHERE component = 'runs'`,
+	} {
+		if _, err := s.db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	// The queries the lease and the presence row use must see the columns again.
+	if _, err := s.db.Exec(`SELECT platform, architecture FROM runs LIMIT 0`); err != nil {
+		t.Fatalf("runs columns were not added: %v", err)
+	}
+	if _, err := s.db.Exec(`SELECT guests FROM runner_sessions LIMIT 0`); err != nil {
+		t.Fatalf("runner_sessions guest column was not added: %v", err)
+	}
+	var version int
+	if err := s.db.QueryRow(`SELECT version FROM schema_versions WHERE component = 'runs'`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != queueSchemaVersion {
+		t.Fatalf("schema version = %d, want %d", version, queueSchemaVersion)
+	}
+}
+
 func TestQueuingWorkWakesTheParked(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

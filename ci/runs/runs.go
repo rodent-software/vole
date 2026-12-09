@@ -399,7 +399,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 1
+const queueSchemaVersion = 2
 
 // migrate creates or upgrades the queue schema once per database.
 //
