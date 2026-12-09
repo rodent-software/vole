@@ -3,7 +3,7 @@ title: "Convert this repository's definitions to Pacafiles"
 state: open
 author: keenan
 base: main
-head: debc8a59f0814df5df48d913271be807436a7c69
+head: 4441281c18e6b94dcfe83ff13c900b4f6fd74f56
 head_ref: pacafile-definitions
 created: 2026-12-09T21:02:59Z
 ---
