@@ -1,6 +1,6 @@
 ---
 title: "Finish platform selection: migrate workflows and fix the queue schema version"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7b2dd7445dfcd3134efc3134838749039f635a3a
@@ -8,6 +8,10 @@ head_ref: platform-and-architecture-workflows
 closes:
   - 01M99QRKY60D28MZYQ0FMWTTJC
 created: 2026-12-09T16:50:43Z
+merged_base: 67fe2b2a3b23d8594ac81ab3d015293867a9a8f7
+merged_head: 7b2dd7445dfcd3134efc3134838749039f635a3a
+merged_by: keenan
+merged_at: 2026-12-09T17:01:37Z
 ---
 # What this changes
 

@@ -1,6 +1,6 @@
 ---
 title: "Select jobs by platform and architecture, not runs-on labels"
-state: open
+state: closed
 author: keenan
 created: 2026-12-08T02:29:45Z
 labels:
