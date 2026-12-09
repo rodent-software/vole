@@ -1,6 +1,6 @@
 ---
 title: "Make Pacafile the only in-repo image definition"
-state: open
+state: merged
 author: keenan
 base: main
 head: 0d6750455392528ddaf0a75068bf6e20eba8cc0e
@@ -8,6 +8,10 @@ head_ref: pacafile-image-definitions
 closes:
   - 01M9E6CDSRCESF0ZGE7B3BYCJW
 created: 2026-12-09T20:36:32Z
+merged_base: c1ed2aec845421272613f9b6450cfa2dcf1f5ddc
+merged_head: 0d6750455392528ddaf0a75068bf6e20eba8cc0e
+merged_by: keenan
+merged_at: 2026-12-09T20:53:33Z
 ---
 Closes #469. A `.vole/images` file is now a Pacafile, parsed by Paca's own
 `pacafile` package, and Vole keeps only naming, pinning, and the policy a runner

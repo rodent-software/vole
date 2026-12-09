@@ -1,6 +1,6 @@
 ---
 title: "Use Pacafile as the only in-repo image definition"
-state: open
+state: closed
 author: keenan
 created: 2026-12-09T20:02:12Z
 labels:
