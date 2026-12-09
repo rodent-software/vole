@@ -5,8 +5,6 @@ author: keenan
 base: main
 head: debc8a59f0814df5df48d913271be807436a7c69
 head_ref: pacafile-definitions
-closes:
-  - 01M9E8BMYQW7X18YCBZ708PPJ6
 created: 2026-12-09T21:02:59Z
 ---
 Part of #471. The forge now runs `0d6750455392`, so the validator accepts Pacafiles and this repository's two definitions can move off the old shape.
