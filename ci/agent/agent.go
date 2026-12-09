@@ -138,10 +138,6 @@ type runnerJob struct {
 	Architecture string `json:"architecture"`
 	// Env is the job's declared environment, pinned when the run was queued.
 	Env map[string]string `json:"env,omitempty"`
-	// Services are the containers started beside the job, in declaration order. A job
-	// with services asked for network: bridge, and the runner gives the job and its
-	// services one network for this attempt.
-	Services []runnerService `json:"services,omitempty"`
 	// Secrets are the declared secrets this repository has, and Missing are the
 	// names it declared that it does not. A missing one leaves its variable unset and
 	// gets a line in the log; it is not a failure, because a workflow is allowed an
@@ -164,13 +160,6 @@ type runnerJob struct {
 type runnerCredential struct {
 	PrivateKey  string `json:"private_key"`
 	Fingerprint string `json:"fingerprint"`
-}
-
-// runnerService is one container the job asked to run beside it.
-type runnerService struct {
-	ID    string            `json:"id"`
-	Image string            `json:"image"`
-	Env   map[string]string `json:"env,omitempty"`
 }
 
 // runnerSecret is one delivered value and the version it came from. The version is
@@ -1016,7 +1005,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	// before them can say that nothing did.
 	var steps []runs.StepResult
 	fail := func(format string, args ...any) {
-		stopWithLogs(jobBox, log)
+		stopSandbox(jobBox)
 		msg := mask.String(fmt.Sprintf(format, args...))
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
@@ -1184,18 +1173,9 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 			}
 		}()
 	}
-	if len(job.Services) > 0 {
-		ids := make([]string, 0, len(job.Services))
-		for _, svc := range job.Services {
-			ids = append(ids, svc.ID+" ("+svc.Image+")")
-		}
-		fmt.Fprintf(log, "services: %s\n", strings.Join(ids, ", "))
-	}
-	// The executor starts everything the attempt needs — the services, the network
-	// they share, and the job itself — because what those are is a property of the
-	// backend and not of the workflow. A backend that failed partway still hands back
-	// a sandbox holding what it did start, so this failure path can put the services'
-	// output in the attempt before stopping them.
+	// The executor starts everything the attempt needs — the network and the job
+	// itself — because what those are is a property of the backend and not of the
+	// workflow.
 	started, err := box.exec.Start(ctx, execute.Spec{
 		Name:        jobName(box, job),
 		Image:       image,
@@ -1206,7 +1186,6 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		Network:     network,
 		Memory:      box.cfg.Memory,
 		CPUs:        box.cfg.CPUs,
-		Services:    servicesFor(job),
 		Labels:      box.labels(job),
 	})
 	jobBox = started
@@ -1277,7 +1256,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 			// the timings are what a reader asks for first after "what had it done".
 			s.step(job, stepEventFor(job, i+1, runs.StatusCanceled, result))
 			steps = append(steps, result)
-			stopWithLogs(jobBox, log)
+			stopSandbox(jobBox)
 			report(attemptOutcome{Exit: code, Steps: steps})
 			return
 		}
@@ -1287,7 +1266,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 			result.Finished = time.Now().UTC()
 			s.step(job, stepEventFor(job, i+1, runs.StatusFailed, result))
 			steps = append(steps, result)
-			stopWithLogs(jobBox, log)
+			stopSandbox(jobBox)
 			report(attemptOutcome{Exit: code, Steps: steps})
 			return
 		}
@@ -1894,32 +1873,10 @@ func (r jobRunner) Beat(out io.Writer) (bool, bool) {
 	return true, false
 }
 
-// servicesFor is the service list an executor starts beside the job.
-func servicesFor(job *runnerJob) []execute.Service {
-	if len(job.Services) == 0 {
-		return nil
-	}
-	out := make([]execute.Service, 0, len(job.Services))
-	for _, svc := range job.Services {
-		out = append(out, execute.Service{ID: svc.ID, Image: svc.Image, Env: svc.Env})
-	}
-	return out
-}
-
-// stopWithLogs stops the sandbox and puts each service's last output into the
-// attempt under its own heading: a job that failed after a database refused to start
-// should not make the reader find the database's log in a second place.
-func stopWithLogs(sandbox execute.Sandbox, log io.Writer) {
+// stopSandbox ends the job and then the environment. It is idempotent, because
+// the failure paths call it early and a deferred call follows.
+func stopSandbox(sandbox execute.Sandbox) {
 	sandbox.StopJob()
-	if log != nil {
-		for _, svc := range sandbox.ServiceLogs(context.Background(), execute.MaxServiceLogBytes) {
-			fmt.Fprintf(log, "\n=== service %s ===\n", svc.ID)
-			_, _ = log.Write(svc.Data)
-			if svc.Data[len(svc.Data)-1] != '\n' {
-				fmt.Fprintln(log)
-			}
-		}
-	}
 	sandbox.Stop()
 }
 

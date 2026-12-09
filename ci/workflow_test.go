@@ -833,39 +833,10 @@ func TestSecretNamesAreEnvironmentVariableNames(t *testing.T) {
 	}
 }
 
-func TestServicesParseInNameOrder(t *testing.T) {
-	t.Parallel()
-	wf, problems := Parse(".vole/workflows/x.yaml", `version: 1
-jobs:
-  test:
-    image: paca://forge.example.com/paca/images/golang:1.27-bookworm
-    platform: linux
-    architecture: amd64
-    network: bridge
-    services:
-      cache:
-        image: paca://forge.example.com/paca/images/redis:8
-      db:
-        image: paca://forge.example.com/paca/images/postgres:17
-        env:
-          POSTGRES_PASSWORD: test
-          PGDATA: /tmp/pgdata
-    steps:
-      - run: go test ./...
-`)
-	if len(problems) > 0 {
-		t.Fatalf("rejected: %v", problems)
-	}
-	svcs := wf.Jobs[0].Services
-	if len(svcs) != 2 || svcs[0].ID != "cache" || svcs[1].ID != "db" {
-		t.Fatalf("services = %+v, want cache then db", svcs)
-	}
-	if svcs[1].Image != "paca://forge.example.com/paca/images/postgres:17" || svcs[1].Env["PGDATA"] != "/tmp/pgdata" {
-		t.Fatalf("db = %+v", svcs[1])
-	}
-}
-
-func TestServiceProblemsAreRefused(t *testing.T) {
+// services was a container-runtime feature. A Paca VM has no sidecar to start one
+// in, so the key is refused when the workflow is checked, with the migration named:
+// a workflow that still carries it must not queue a run that can only fail setup.
+func TestServicesAreRefusedWithTheMigration(t *testing.T) {
 	t.Parallel()
 	base := `version: 1
 jobs:
@@ -880,29 +851,24 @@ jobs:
     steps:
       - run: echo hi
 `
-	cases := []struct {
+	for _, tc := range []struct {
 		name string
 		src  string
-		want string
 	}{
-		{"no network", strings.Replace(base, "    network: bridge\n", "", 1), "need network: bridge"},
-		{"network none", strings.Replace(base, "network: bridge", "network: none", 1), "need network: bridge"},
-		{"no image", strings.Replace(base, "        image: paca://forge.example.com/paca/images/postgres:17\n", "", 1), "image is required"},
-		{"image file", strings.Replace(base, "image: paca://forge.example.com/paca/images/postgres:17", "image: file:db", 1), "reserved for image-file"},
-		{"bad name", strings.Replace(base, "      db:", "      DB:", 1), "service name is"},
-		{"bad env name", strings.Replace(base, "    steps:", "        env:\n          BAD NAME: x\n    steps:", 1), "not a variable name"},
-		{"multiline env", strings.Replace(base, "    steps:", "        env:\n          X: \"one\\ntwo\"\n    steps:", 1), "one line"},
-		{"unknown key", strings.Replace(base, "        image: paca://forge.example.com/paca/images/postgres:17", "        image: paca://forge.example.com/paca/images/postgres:17\n        ports: [5432]", 1), "not a known key"},
-	}
-	for _, tc := range cases {
+		{"one service", base},
+		{"an empty declaration", strings.Replace(base, "    services:\n      db:\n        image: paca://forge.example.com/paca/images/postgres:17\n", "    services: {}\n", 1)},
+		{"a null declaration", strings.Replace(base, "    services:\n      db:\n        image: paca://forge.example.com/paca/images/postgres:17\n", "    services:\n", 1)},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, problems := Parse(".vole/workflows/x.yaml", tc.src)
 			if len(problems) == 0 {
-				t.Fatalf("accepted invalid services:\n%s", tc.src)
+				t.Fatalf("accepted a workflow with services:\n%s", tc.src)
 			}
 			joined := strings.Join(problems, "\n")
-			if !strings.Contains(joined, tc.want) {
-				t.Fatalf("problems do not mention %q:\n%s", tc.want, joined)
+			for _, want := range []string{"services are not supported", "run the server in a step", "image"} {
+				if !strings.Contains(joined, want) {
+					t.Fatalf("the refusal does not mention %q:\n%s", want, joined)
+				}
 			}
 		})
 	}

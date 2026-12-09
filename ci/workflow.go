@@ -34,11 +34,6 @@ const (
 	MaxJobs      = 50
 	MaxSteps     = 100
 	MaxArtifacts = 32
-	// MaxServices bounds the containers a job asks for beside its own. A service is
-	// a process on the runner, not a declaration, and the runner's resource flags
-	// apply to each one; a job that needs more than a handful is describing an
-	// environment that belongs in its image.
-	MaxServices = 3
 	// MaxLabels bounds runs-on. A job naming more than a handful of labels is
 	// describing a specific machine, which is what --repos and the runner role are for.
 	MaxLabels = 8
@@ -96,10 +91,6 @@ var (
 	// runner says it is with --label. Lowercase because a label is an identity, and
 	// `Linux` and `linux` being different machines is a support question nobody wants.
 	labelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
-	// serviceNameRE is a service's name and therefore the hostname a step connects
-	// to. It follows the DNS label rule, because the guest network publishes it
-	// as a name on the job's network.
-	serviceNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	// accountRE is the roster's account-name rule. A filter names a person, so a value
 	// that could never be an account name is a typo, not a new kind of filter.
 	accountRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
@@ -167,17 +158,6 @@ func ValidNetwork(s string) error {
 	return fmt.Errorf("%q is not a network mode; use %q or %q", s, NetworkNone, NetworkBridge)
 }
 
-// ValidServiceName reports whether s can name a service. It is exported for the
-// runner, which checks the service names it was handed before turning one into a
-// container name and a network alias: the workflow validator and the runner must
-// agree on what a name is, because the name becomes a hostname.
-func ValidServiceName(s string) error {
-	if !serviceNameRE.MatchString(s) {
-		return fmt.Errorf("%q is not a service name (1-32 characters: lowercase letters, digits and '-', starting with a letter)", s)
-	}
-	return nil
-}
-
 type Step struct {
 	Name string
 	Run  string
@@ -233,20 +213,6 @@ type Artifact struct {
 	Release bool
 }
 
-// Service is one container started beside a job: a database, a queue, or another
-// server the steps talk to by name. It is not a job: it has no steps, no checkout,
-// no secrets, and its output is a log the runner attaches when the job fails. The
-// image is a Paca reference. A Paca VM has no service sidecars, so a workflow that
-// declares one is refused before a guest starts.
-type Service struct {
-	// ID is the service's name and the hostname a step connects to.
-	ID    string
-	Image string
-	// Env is the service's own environment, literal and bounded like a job's. It is
-	// not the job's environment and it is not where secrets arrive.
-	Env map[string]string
-}
-
 type Job struct {
 	ID string
 	// Name is the display name from `name:`, or the job ID when the job does not
@@ -277,11 +243,6 @@ type Job struct {
 	// that could provide bridge. The job decides, so the same workflow behaves the same
 	// way on every runner.
 	Network string
-	// Services are the containers started beside the job, in the order they were
-	// declared. A job with services must ask for NetworkBridge: the services are
-	// reached over the job's network, and a job that asked for none must never get one
-	// indirectly.
-	Services []Service
 	// Timeout is the wall clock the job's steps share, from `timeout:`, or zero when
 	// the job does not budget one. It is spent by the steps in order: a step that
 	// declares its own timeout is still cut short when the budget ends first, and a
@@ -861,28 +822,25 @@ func decodeDispatchInput(node *yaml.Node) (rawDispatchInput, error) {
 	return in, nil
 }
 
-type rawService struct {
-	Image string            `yaml:"image"`
-	Env   map[string]string `yaml:"env"`
-}
-
 type rawJob struct {
-	Name         string                `yaml:"name"`
-	Description  string                `yaml:"description"`
-	Steps        []rawStep             `yaml:"steps"`
-	Platform     string                `yaml:"platform"`
-	Architecture string                `yaml:"architecture"`
-	RunsOn       rawLabels             `yaml:"runs-on"`
-	Network      string                `yaml:"network"`
-	Services     map[string]rawService `yaml:"services"`
-	Timeout      string                `yaml:"timeout"`
-	ActsAs       string                `yaml:"acts-as"`
-	Image        string                `yaml:"image"`
-	ImageFile    string                `yaml:"image-file"`
-	Artifacts    []rawArtifact         `yaml:"artifacts"`
-	Pages        *rawPages             `yaml:"pages"`
-	Secrets      rawSecretNames        `yaml:"secrets"`
-	Env          map[string]string     `yaml:"env"`
+	Name         string    `yaml:"name"`
+	Description  string    `yaml:"description"`
+	Steps        []rawStep `yaml:"steps"`
+	Platform     string    `yaml:"platform"`
+	Architecture string    `yaml:"architecture"`
+	RunsOn       rawLabels `yaml:"runs-on"`
+	Network      string    `yaml:"network"`
+	// Services is kept only so a workflow that still declares it gets the
+	// migration note instead of a bare unknown-key error. Nothing reads it.
+	Services  yaml.Node         `yaml:"services"`
+	Timeout   string            `yaml:"timeout"`
+	ActsAs    string            `yaml:"acts-as"`
+	Image     string            `yaml:"image"`
+	ImageFile string            `yaml:"image-file"`
+	Artifacts []rawArtifact     `yaml:"artifacts"`
+	Pages     *rawPages         `yaml:"pages"`
+	Secrets   rawSecretNames    `yaml:"secrets"`
+	Env       map[string]string `yaml:"env"`
 }
 
 // rawSecretNames accepts one name or a list, the same way runs-on takes one label
@@ -1392,67 +1350,12 @@ func Parse(file string, content string) (*Workflow, []string) {
 			}
 			job.Env[name] = value
 		}
-		// Services are containers beside the job. They are reached over the job's
-		// network, so the job has to ask for one: a service that quietly added a network
-		// would break the promise `network: none` makes, and a job on a runner whose
-		// default is none would look stuck rather than misconfigured.
-		if len(jr.Services) > MaxServices {
-			bad("jobs.%s: %d services, limit %d", id, len(jr.Services), MaxServices)
-		}
-		serviceNames := make([]string, 0, len(jr.Services))
-		for name := range jr.Services {
-			serviceNames = append(serviceNames, name)
-		}
-		sort.Strings(serviceNames)
-		for _, name := range serviceNames {
-			where := fmt.Sprintf("jobs.%s.services.%s", id, name)
-			if !serviceNameRE.MatchString(name) {
-				bad("%s: a service name is 1-32 characters, lowercase letters, digits and -, starting with a letter", where)
-				continue
-			}
-			rs := jr.Services[name]
-			service := Service{ID: name}
-			image := strings.TrimSpace(rs.Image)
-			switch {
-			case image == "":
-				bad("%s.image: an image is required", where)
-			default:
-				if err := ValidImageRef(image); err != nil {
-					bad("%s.image: %v", where, err)
-				} else {
-					service.Image = image
-				}
-			}
-			if len(rs.Env) > MaxEnv {
-				bad("%s: %d environment variables, limit %d", where, len(rs.Env), MaxEnv)
-			}
-			envNames := make([]string, 0, len(rs.Env))
-			for envName := range rs.Env {
-				envNames = append(envNames, envName)
-			}
-			sort.Strings(envNames)
-			for _, envName := range envNames {
-				value := rs.Env[envName]
-				switch {
-				case !envNameRE.MatchString(envName):
-					bad("%s.env: %q is not a variable name (letters, digits and _, not starting with a digit)", where, envName)
-					continue
-				case strings.ContainsAny(value, "\r\n"):
-					bad("%s.env.%s: the value must be one line", where, envName)
-					continue
-				case len(value) > MaxEnvValue:
-					bad("%s.env.%s: the value is %d bytes, limit %d", where, envName, len(value), MaxEnvValue)
-					continue
-				}
-				if service.Env == nil {
-					service.Env = map[string]string{}
-				}
-				service.Env[envName] = value
-			}
-			job.Services = append(job.Services, service)
-		}
-		if len(jr.Services) > 0 && job.Network != NetworkBridge {
-			bad("jobs.%s.services: services need network: bridge, because a step reaches them over the job's network", id)
+		// services was a container-runtime feature. A Paca VM has no sidecar to
+		// start one in, so the key is refused at validation rather than accepted
+		// and then refused when a runner picks the job up. The parser keeps the
+		// key only to name the migration here.
+		if jr.Services.Kind != 0 {
+			bad("jobs.%s.services: services are not supported because a Paca VM cannot start a container beside a job; run the server in a step (an embedded database, for example) or build it into the job's image", id)
 		}
 		if jr.Pages != nil {
 			where := fmt.Sprintf("jobs.%s.pages.path", id)

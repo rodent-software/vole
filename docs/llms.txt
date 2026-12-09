@@ -23,7 +23,7 @@ in with passkeys.
 
 ## Automate
 
-- [Workflows](https://vole.rodent.software/workflows/): the first workflow, local runs, events, images, services, secrets, artifacts, releases, sites, and the [workflow](https://vole.rodent.software/workflows/#workflow-reference) and [image](https://vole.rodent.software/workflows/#image-reference) reference.
+- [Workflows](https://vole.rodent.software/workflows/): the first workflow, local runs, events, images, secrets, artifacts, releases, sites, and the [workflow](https://vole.rodent.software/workflows/#workflow-reference) and [image](https://vole.rodent.software/workflows/#image-reference) reference.
 - [Runner guide](https://vole.rodent.software/runner/): registration, execution, limits, and environment.
 
 ## Publish

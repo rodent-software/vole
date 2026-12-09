@@ -11,12 +11,11 @@ import (
 	"rodent.software/vole/ci/execute"
 )
 
-func capsFor(network string, services bool) execute.Capabilities {
+func capsFor(network string) execute.Capabilities {
 	return execute.Capabilities{
-		Backend:  "paca",
-		Network:  network == ci.NetworkBridge,
-		Services: services,
-		Limits:   true,
+		Backend: "paca",
+		Network: network == ci.NetworkBridge,
+		Limits:  true,
 	}
 }
 
@@ -43,7 +42,7 @@ func TestNewRunnerBoxIsPacaOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if box.caps.Backend != "paca" || !box.caps.Network || box.caps.Services {
+	if box.caps.Backend != "paca" || !box.caps.Network {
 		t.Fatalf("capabilities = %+v", box.caps)
 	}
 	if box.cfg.Network != ci.NetworkBridge || box.cfg.Memory != "4G" || box.cfg.CPUs != "2" {
@@ -112,31 +111,25 @@ func TestNetworkForUsesTheJobsRequest(t *testing.T) {
 	cases := []struct {
 		name      string
 		runner    string
-		services  bool
 		job       string
 		want      string
 		wantError string
-		declared  []runnerService
 	}{
-		{"silent job on a bridge runner", ci.NetworkBridge, true, "", ci.NetworkBridge, "", nil},
-		{"silent job on a closed runner", ci.NetworkNone, true, "", ci.NetworkNone, "", nil},
-		{"none on a bridge runner", ci.NetworkBridge, true, ci.NetworkNone, ci.NetworkNone, "", nil},
-		{"none on a closed runner", ci.NetworkNone, true, ci.NetworkNone, ci.NetworkNone, "", nil},
-		{"bridge on a bridge runner", ci.NetworkBridge, true, ci.NetworkBridge, ci.NetworkBridge, "", nil},
-		{"bridge on a closed runner", ci.NetworkNone, true, ci.NetworkBridge, ci.NetworkNone, "network: bridge", nil},
-		{"unknown value", ci.NetworkBridge, true, "host", ci.NetworkBridge, "not a network mode", nil},
-		{"services need bridge", ci.NetworkBridge, true, "", ci.NetworkBridge, "network: bridge", []runnerService{{ID: "db", Image: "postgres:17"}}},
-		{"services with none", ci.NetworkBridge, true, ci.NetworkNone, ci.NetworkNone, "network: bridge", []runnerService{{ID: "db", Image: "postgres:17"}}},
-		{"services with a bridge job", ci.NetworkBridge, true, ci.NetworkBridge, ci.NetworkBridge, "", []runnerService{{ID: "db", Image: "postgres:17"}}},
-		{"services on a backend without them", ci.NetworkBridge, false, ci.NetworkBridge, ci.NetworkBridge, "cannot start beside a job", []runnerService{{ID: "db", Image: "postgres:17"}}},
+		{"silent job on a bridge runner", ci.NetworkBridge, "", ci.NetworkBridge, ""},
+		{"silent job on a closed runner", ci.NetworkNone, "", ci.NetworkNone, ""},
+		{"none on a bridge runner", ci.NetworkBridge, ci.NetworkNone, ci.NetworkNone, ""},
+		{"none on a closed runner", ci.NetworkNone, ci.NetworkNone, ci.NetworkNone, ""},
+		{"bridge on a bridge runner", ci.NetworkBridge, ci.NetworkBridge, ci.NetworkBridge, ""},
+		{"bridge on a closed runner", ci.NetworkNone, ci.NetworkBridge, ci.NetworkNone, "network: bridge"},
+		{"unknown value", ci.NetworkBridge, "host", ci.NetworkBridge, "not a network mode"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			box := runnerBox{
 				cfg:  boxConfig{Network: c.runner},
-				caps: capsFor(c.runner, c.services),
+				caps: capsFor(c.runner),
 			}
-			got, err := box.networkFor(&runnerJob{ID: "r1", Network: c.job, Services: c.declared})
+			got, err := box.networkFor(&runnerJob{ID: "r1", Network: c.job})
 			if c.wantError != "" {
 				if err == nil {
 					t.Fatalf("network %q on a %s runner was accepted", c.job, c.runner)

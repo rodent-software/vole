@@ -212,8 +212,10 @@ Guest paths:
 it Paca's NAT device. `--memory` and `--cpus` become the VM's settings; a job
 that asks for more than its runner offers is refused before it starts.
 
-Service containers are not available in a Paca VM. A workflow that declares
-`services:` is refused before an image is prepared or a guest is created.
+Service containers are not available: a Paca VM has no sidecar to start one in, so
+a workflow that declares `services:` fails validation before an image is prepared
+or a guest is created. Start the server in a step and wait for it, or build it into
+the job's image.
 
 ## macOS jobs with Paca {: #macos-jobs-with-paca }
 
@@ -348,7 +350,7 @@ step, keeping values out of command arguments. It removes the directory with the
 job.
 
 The run page shows the runner's work before the first step — the clone, the image
-build or pull, the environment, and any services — as its **Set up runner** step.
+build or pull, and the environment — as its **Set up runner** step.
 The step carries the machine's own output and how long it took, so a job that
 stops there shows its error where the build output is, and a running job shows
 the image build as it happens.

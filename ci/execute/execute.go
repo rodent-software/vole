@@ -98,9 +98,6 @@ type Capabilities struct {
 	// Network reports whether a job that asks for network: bridge can be served. A
 	// job that asks for none is always servable.
 	Network bool
-	// Services reports whether service environments can be started beside a job and
-	// reached by their declared names.
-	Services bool
 	// Limits reports whether Memory and CPU are enforced per job. When false the
 	// caller must not present them as a bound.
 	Limits bool
@@ -205,11 +202,10 @@ func Nothing() Sandbox { return nothing{} }
 
 type nothing struct{}
 
-func (nothing) Exec(context.Context, string) *exec.Cmd          { return nil }
-func (nothing) CopyOut(context.Context) error                   { return nil }
-func (nothing) StopJob()                                        {}
-func (nothing) Stop()                                           {}
-func (nothing) ServiceLogs(context.Context, int64) []ServiceLog { return nil }
+func (nothing) Exec(context.Context, string) *exec.Cmd { return nil }
+func (nothing) CopyOut(context.Context) error          { return nil }
+func (nothing) StopJob()                               {}
+func (nothing) Stop()                                  {}
 
 // Spec is one job's environment, in the terms a workflow uses rather than the terms
 // a runtime uses.
@@ -237,17 +233,12 @@ type Spec struct {
 	// host. The caller writes the file; the caller owns what is in it.
 	SecretsFile string
 	// Network is the network mode this job gets, already resolved against the
-	// executor's own default: ci.NetworkNone or ci.NetworkBridge. Services are reached
-	// over a private network created for the attempt, so requesting them requires
-	// NetworkBridge.
+	// executor's own default: ci.NetworkNone or ci.NetworkBridge.
 	Network string
 	// Memory and CPUs are per-job resource limits. They are honoured only when
 	// Capabilities reports Limits.
 	Memory string
 	CPUs   string
-	// Services are environments started beside the job, reachable by their declared
-	// names, and stopped with it. Empty when the workflow declared none.
-	Services []Service
 	// Labels are how the backend's own tooling finds what this attempt created,
 	// including after a killed runner. A backend that has no labels may ignore them.
 	Labels map[string]string
@@ -263,32 +254,9 @@ type Share struct {
 	Path string
 }
 
-// Service is one server started beside a job: a database, a queue, or another
-// process the steps reach by name. It gets no job tree, no cache, and no secrets,
-// and it runs the image's own command rather than a keepalive shell.
-type Service struct {
-	// ID is the name the workflow declared, and the name the job's steps resolve.
-	ID    string
-	Image string
-	Env   map[string]string
-}
-
-// ServiceLog is one service's last output, read before the service is removed so a
-// job that failed after a database refused to start says why in one place.
-type ServiceLog struct {
-	ID   string
-	Data []byte
-}
-
-// MaxServiceLogBytes bounds one service's output in an attempt log. A database that
-// fails to start says why at the end; the tail is what the reader needs, and the cap
-// keeps three services from crowding out the steps.
-const MaxServiceLogBytes = 256 << 10
-
-// Sandbox is one job's running environment: the job itself, the services started
-// beside it, and the network they share. Stop and StopJob are idempotent, because
-// the failure paths stop early so the service logs can go into the attempt and the
-// deferred call still runs.
+// Sandbox is one job's running environment: the job itself and its network. Stop
+// and StopJob are idempotent, because the failure paths stop early and the deferred
+// call still runs.
 type Sandbox interface {
 	// Exec prepares one step. Each step is a separate exec, which is what gives it
 	// its own log, timeout, and exit status while keeping the filesystem and any
@@ -303,17 +271,12 @@ type Sandbox interface {
 	// artifacts and a site are read. A bind-mounted backend has nothing to do; a
 	// guest that copied the tree in must return it, or the job's output is missing.
 	CopyOut(ctx context.Context) error
-	// StopJob ends the job and leaves the services and the network for Stop. It is
-	// called before artifacts and a site are read, so a background step cannot change
-	// the tree while it is being published.
+	// StopJob ends the job and leaves the network for Stop. It is called before
+	// artifacts and a site are read, so a background step cannot change the tree while
+	// it is being published.
 	StopJob()
-	// Stop ends everything: the job, the services, and the network. Logs are not read
-	// here, so an ordinary successful finish does not spend time collecting them.
+	// Stop ends everything: the job and the network.
 	Stop()
-	// ServiceLogs reads each service's last output, keeping the last max bytes of
-	// each. It is called on a path that is already failing, so it returns what it
-	// could read and skips a service whose runtime would not answer.
-	ServiceLogs(ctx context.Context, max int64) []ServiceLog
 }
 
 // StepScript is the shell text one step runs: the secrets file is sourced first, so

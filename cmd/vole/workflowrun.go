@@ -161,9 +161,6 @@ func localGuestFor(job ci.Job, guests []ci.Guest) error {
 // started without one, because a local run that silently has less than CI does is
 // the difference this command exists to remove.
 func localNetwork(network string, job ci.Job) (string, error) {
-	if len(job.Services) > 0 {
-		return "", fmt.Errorf("%s declares service containers; a Paca runner cannot start them beside a job", job.ID)
-	}
 	if job.Network == "" {
 		return network, nil
 	}
@@ -344,13 +341,6 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 	// Every local run of one checkout gets its own names, keyed by the pid and the job
 	// ID, so two runs in the same checkout do not collide on a container name.
 	name := fmt.Sprintf("vole-workflow-run-%d-%s", os.Getpid(), strings.ToLower(target.job.ID))
-	if len(target.job.Services) > 0 {
-		ids := make([]string, 0, len(target.job.Services))
-		for _, svc := range target.job.Services {
-			ids = append(ids, svc.ID+" ("+svc.Image+")")
-		}
-		fmt.Fprintf(os.Stderr, "--- services: %s\n", strings.Join(ids, ", "))
-	}
 	shares, releaseCache := localCache(cacheRoot, root, target.job, cacheReuse)
 	defer releaseCache()
 	if !cacheReuse {
@@ -412,7 +402,6 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		Network:     network,
 		Memory:      memory,
 		CPUs:        cpus,
-		Services:    localServices(target.job),
 		Labels:      map[string]string{"vole.workflowrun": "1"},
 	})
 	// The image is in the environment now, so a prune pass may run again; and the
@@ -427,17 +416,7 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 			// A copy-in backend still has the failed step's files, and a local run is
 			// for the developer's next attempt: return them before stopping.
 			_ = sandbox.CopyOut(context.Background())
-			// The job stops before the services, and a failed run keeps their output in
-			// the terminal: that is where a reader looks for why the database never came
-			// up.
 			sandbox.StopJob()
-			for _, svc := range sandbox.ServiceLogs(context.Background(), execute.MaxServiceLogBytes) {
-				fmt.Fprintf(os.Stderr, "\n=== service %s ===\n", svc.ID)
-				_, _ = os.Stderr.Write(svc.Data)
-				if svc.Data[len(svc.Data)-1] != '\n' {
-					fmt.Fprintln(os.Stderr)
-				}
-			}
 		}
 		sandbox.Stop()
 	}()
@@ -535,18 +514,6 @@ func localCache(cacheRoot, root string, job ci.Job, reuse bool) ([]execute.Share
 		return nil, func() {}
 	}
 	return []execute.Share{{Host: ns, Path: jobcache.Mount}}, release
-}
-
-// localServices is the service list the local run asks the executor for.
-func localServices(job ci.Job) []execute.Service {
-	if len(job.Services) == 0 {
-		return nil
-	}
-	out := make([]execute.Service, 0, len(job.Services))
-	for _, svc := range job.Services {
-		out = append(out, execute.Service{ID: svc.ID, Image: svc.Image, Env: svc.Env})
-	}
-	return out
 }
 
 // stepOutput is where a local step's output goes. A job with secrets masks the

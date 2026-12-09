@@ -281,10 +281,11 @@ jobs:
 gets the runner's default, which is `none` unless the runner was started with
 `--network bridge`.
 
-Service containers are not available in a Paca VM. A workflow that declares
-`services:` is refused before an image is prepared or a guest is created. Keep a
-database, or another server a step talks to, inside the step (for example an
-embedded server) or in the same guest.
+Service containers were removed with the container runtime. A Paca VM has no
+sidecar to start one in, so a workflow that still declares `services:` fails
+validation instead of queueing a run that cannot start. Start the server in a step
+and wait for it there (an embedded database, for example), or build it into the
+job's image.
 
 ## Repository secrets
 
@@ -867,7 +868,6 @@ letter. At least one job is required.
 | `architecture` | `amd64` or `arm64` | yes | — | Guest CPU architecture the job runs in. |
 | `runs-on` | string or list of strings | no | any runner of the right guest | Machine or pool labels the job requires, such as `gpu`. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
-| `services` | mapping | no | none | Not supported on a Paca runner; a job that declares one is refused. |
 | `secrets` | string or list of strings | no | none | Repository secrets the job reads, by name. Each name is also the variable a step finds it in. |
 | `acts-as` | account name | no | none | A bot account the job acts as, with a credential for that run. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
@@ -1075,13 +1075,6 @@ of runner, so the same workflow is isolated the same way everywhere.
 A `vole workflow run` applies the same rule: the job's request wins over the
 command line, and a `bridge` job is refused when the local run was started with
 `--network none`.
-
-#### `services`
-
-Service containers were a container-runtime feature. A Paca runner does not start
-them beside a VM, so a job that declares `services` is refused before an image is
-prepared or a guest is created. Keep a server inside the step (for example an
-embedded database) or use a guest that already runs it.
 
 #### `env`
 
@@ -1434,6 +1427,9 @@ It does not support:
   event file is the context. See [Context and expressions](#context-and-expressions).
 - cache keys, or artifact downloads between jobs
 - concurrency groups, or cancel-in-progress
+- sidecar services: `services:` was removed, so a workflow that still declares it
+  fails validation. Start the server in a step and wait for it, or build it into
+  the job's image
 - workflow-level `env`, working directories, or shells; `env` is per job and every
   step runs through `/bin/sh -c` in the checkout
 - reusable workflows or composite actions (`uses:`); shell in an image is the

@@ -279,7 +279,6 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				Artifacts:           artifactPaths(job),
 				Secrets:             job.Secrets,
 				Env:                 job.Env,
-				Services:            services(job),
 				Network:             job.Network,
 				Timeout:             durationText(job.Timeout),
 				Bot:                 job.Bot,
@@ -479,17 +478,6 @@ func releasePaths(job ci.Job) []string {
 		if a.Release {
 			out = append(out, a.Path)
 		}
-	}
-	return out
-}
-
-// services pins the containers a job asked to run beside it. Like the steps and the
-// artifact patterns, the list is read at queue time: a workflow edited afterwards
-// cannot change what an already-queued job starts.
-func services(job ci.Job) []runs.Service {
-	out := make([]runs.Service, 0, len(job.Services))
-	for _, svc := range job.Services {
-		out = append(out, runs.Service{ID: svc.ID, Image: svc.Image, Env: svc.Env})
 	}
 	return out
 }

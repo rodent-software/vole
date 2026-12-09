@@ -81,14 +81,13 @@ func (e *Executor) lockImage(name string) func() {
 
 // Capabilities reports what this backend can honour. A Paca VM can be created
 // with no network device or with its NAT device, and its CPU and memory are VM
-// settings, so those are real limits rather than container approximations. It
-// still has no service sidecars, and steps run as the guest's admin user.
+// settings, so those are real limits rather than container approximations. Steps
+// run as the guest's admin user.
 func (e *Executor) Capabilities() execute.Capabilities {
 	return execute.Capabilities{
-		Backend:  "paca",
-		Network:  true,
-		Services: false,
-		Limits:   true,
+		Backend: "paca",
+		Network: true,
+		Limits:  true,
 		// A Linux agent runs as root, so the step's environment is writable by
 		// the job. A macOS agent runs as admin. The warning is advisory.
 		Root:   runtime.GOOS == "linux",
@@ -813,9 +812,8 @@ func (s *sandbox) copyOut(ctx context.Context, source, destination string) error
 	return nil
 }
 
-func (s *sandbox) StopJob()                                                { _ = s.executor.stop(s.name) }
-func (s *sandbox) Stop()                                                   { s.executor.remove(s.name) }
-func (s *sandbox) ServiceLogs(context.Context, int64) []execute.ServiceLog { return nil }
+func (s *sandbox) StopJob() { _ = s.executor.stop(s.name) }
+func (s *sandbox) Stop()    { s.executor.remove(s.name) }
 
 func (e *Executor) stop(name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

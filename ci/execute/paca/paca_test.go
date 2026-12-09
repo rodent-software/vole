@@ -135,7 +135,7 @@ func TestProbeAndPrepare(t *testing.T) {
 		t.Fatalf("a local image was pulled:\n%s", calls)
 	}
 	caps := exec.Capabilities()
-	if caps.Backend != "paca" || !caps.Network || !caps.Limits || caps.Services {
+	if caps.Backend != "paca" || !caps.Network || !caps.Limits {
 		t.Fatalf("caps = %+v", caps)
 	}
 }

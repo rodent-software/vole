@@ -982,8 +982,8 @@ jobs:
 }
 
 // TestWorkflowRunRefusesServices: service containers were a container-runtime
-// feature. A Paca runner cannot start them beside a VM, so the job is refused
-// before an image is prepared or a guest is created.
+// feature. A Paca VM has no sidecar to start one in, so the workflow is refused at
+// validation, before an image is prepared or a guest is created.
 func TestWorkflowRunRefusesServices(t *testing.T) {
 	state := fakeRuntime(t)
 	root := t.TempDir()
@@ -1003,7 +1003,7 @@ jobs:
 	stderr, err := captureStderrErr(t, func() error {
 		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
 	})
-	if err == nil || !strings.Contains(err.Error(), "service containers") {
+	if err == nil || !strings.Contains(stderr, "services are not supported") {
 		t.Fatalf("error = %v, want the service refusal\n%s", err, stderr)
 	}
 	if fileExists(filepath.Join(root, "ran.txt")) {

@@ -6,11 +6,11 @@ package agent
 // cache, the job cache, and the result channel. What runs the steps is an
 // execute.Executor, and this file is the part of the runner that decides whether a
 // job may be handed to it. Everything an executor does — the container, the guest,
-// the network, the services — lives behind that interface, so adding a backend does
-// not change the lease, the log, the cache, or the record.
+// the network — lives behind that interface, so adding a backend does not change the
+// lease, the log, the cache, or the record.
 //
 // A runner's own offering is what decides the answer here: a job that asks for a
-// network or for services only goes to a machine whose executor can give one.
+// network only goes to a machine whose executor can give one.
 
 import (
 	"crypto/sha256"
@@ -99,13 +99,6 @@ func newRunnerBox(opts Options, cache string) (runnerBox, error) {
 // saying so at the start. A job that names nothing gets the runner's own default,
 // which is what every workflow meant before the field existed.
 func (b runnerBox) networkFor(job *runnerJob) (string, error) {
-	if len(job.Services) > 0 && job.Network != ci.NetworkBridge {
-		return "", fmt.Errorf("job %s declares services but not network: bridge", job.ID)
-	}
-	if len(job.Services) > 0 && !b.caps.Services {
-		return "", fmt.Errorf("job %s declares services, which %s cannot start beside a job",
-			job.ID, b.caps.Backend)
-	}
 	if job.Network == "" {
 		return b.cfg.Network, nil
 	}

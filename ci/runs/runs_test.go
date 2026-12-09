@@ -105,6 +105,39 @@ func TestOpenMigratesAnOlderQueueSchema(t *testing.T) {
 	}
 }
 
+// services was removed with the workflow field. A queue from before the removal
+// still has the column, and a fresh one never creates it; either way the upgrade
+// leaves no dead column behind.
+func TestOpenDropsTheServicesColumn(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "runs.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Put the database back in the shape an instance had when it pinned services.
+	for _, stmt := range []string{
+		`ALTER TABLE runs ADD COLUMN services TEXT NOT NULL DEFAULT '[]'`,
+		`UPDATE schema_versions SET version = 2 WHERE component = 'runs'`,
+	} {
+		if _, err := s.db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.db.Exec(`SELECT services FROM runs LIMIT 0`); err == nil {
+		t.Fatal("the services column survived the upgrade")
+	}
+}
+
 func TestQueuingWorkWakesTheParked(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
@@ -1545,36 +1578,6 @@ func TestDrainStopsNewLeasesAndLetsARunningJobFinish(t *testing.T) {
 	}
 	if n, err := s.Running(); err != nil || n != 0 {
 		t.Fatalf("Running = %d, %v after the job finished; want 0", n, err)
-	}
-}
-
-// Services are queue state, like the steps and the environment: a workflow edited
-// after the push must not change what an already-queued job starts.
-func TestServicesArePinnedWithTheRun(t *testing.T) {
-	t.Parallel()
-	s := newStore(t)
-	now := time.Now().UTC()
-	r := run("1", "demo", now)
-	r.Network = "bridge"
-	r.Services = []Service{{
-		ID:    "db",
-		Image: "postgres:17",
-		Env:   map[string]string{"POSTGRES_PASSWORD": "test"},
-	}}
-	if _, err := s.Enqueue(r, nil); err != nil {
-		t.Fatal(err)
-	}
-	for _, got := range []*Run{
-		mustGet(t, s, "1"),
-		mustLease(t, s, now),
-	} {
-		if got.Network != "bridge" || len(got.Services) != 1 {
-			t.Fatalf("run = %+v, want bridge and one service", got)
-		}
-		svc := got.Services[0]
-		if svc.ID != "db" || svc.Image != "postgres:17" || svc.Env["POSTGRES_PASSWORD"] != "test" {
-			t.Fatalf("service = %+v", svc)
-		}
 	}
 }
 
