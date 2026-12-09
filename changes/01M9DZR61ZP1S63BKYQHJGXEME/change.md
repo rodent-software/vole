@@ -3,7 +3,7 @@ title: "Update a live run in place instead of reloading the page"
 state: open
 author: keenan
 base: main
-head: 4b2333482893a20f246ed038ef51d77d78bd7d4a
+head: f0af7ebe32c33381e9d68a84d31d74d075ae4af7
 head_ref: live-runs-in-place
 closes:
   - 01M9DZ8Z79RF7B23D3JB4GMPP8
