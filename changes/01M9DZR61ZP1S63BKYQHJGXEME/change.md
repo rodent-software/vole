@@ -1,6 +1,6 @@
 ---
 title: "Update a live run in place instead of reloading the page"
-state: open
+state: merged
 author: keenan
 base: main
 head: f0af7ebe32c33381e9d68a84d31d74d075ae4af7
@@ -8,6 +8,10 @@ head_ref: live-runs-in-place
 closes:
   - 01M9DZ8Z79RF7B23D3JB4GMPP8
 created: 2026-12-09T18:06:17Z
+merged_base: aa0670dc9aa5eb253c5d5cccb8e71293efc13b86
+merged_head: f0af7ebe32c33381e9d68a84d31d74d075ae4af7
+merged_by: keenan
+merged_at: 2026-12-09T18:17:24Z
 ---
 The run page's live poll fetched a version hash and called `location.reload()`
 when it moved. Starting, reporting an environment, requesting a stop, or

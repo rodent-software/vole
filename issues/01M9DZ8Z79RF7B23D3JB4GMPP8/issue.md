@@ -1,6 +1,6 @@
 ---
 title: "A live run page reloads itself and comes back stale after a background tab"
-state: open
+state: closed
 author: keenan
 created: 2026-12-09T17:57:59Z
 labels:
