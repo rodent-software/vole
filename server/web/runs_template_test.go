@@ -27,7 +27,7 @@ func TestRunsListRendersEveryRow(t *testing.T) {
 	data := map[string]any{
 		"Page": Page{RepoName: "demo"},
 		"Name": "demo", "State": "", "Total": 148,
-		"Queued": 3, "Running": 2, "Success": 140, "Failed": 2, "Error": 1, "Canceled": 0,
+		"Queued": 3, "Running": 2, "Success": 140, "Failed": 2, "ErrorCount": 1, "Canceled": 0,
 		"CanAdmin": false, "CloneURL": "https://example.test/demo.git", "SSHURL": "ssh://git@example.test/demo.git", "Site": "",
 		"Runs": []*runs.Run{
 			{ID: "first", Job: "build", JobName: "Build", Workflow: "ci.yaml", WorkflowName: "Verify", Branch: "main", SHA: "1111111111", Trigger: "push", TriggerAction: "pushed", Status: runs.StatusSuccess, Attempts: 1, Created: now, Started: now, Finished: now.Add(time.Second), HasLog: true},
@@ -95,6 +95,39 @@ func TestRunsListRendersEveryRow(t *testing.T) {
 	}
 }
 
+// A count is not a message. The chrome draws Page.Error under the repository
+// header, and the runs page carries a count of runs that could not run beside
+// its other counts. A view field named Error shadows the embedded string and
+// turns the count into a red banner on a page with nothing wrong with it, so
+// this renders the real view: a map stands in for the page in the tests above,
+// and a missing key renders as no banner whatever the view is called.
+func TestTheRunsPageDoesNotDrawARunCountAsAFlash(t *testing.T) {
+	w := newTestWeb(t)
+	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
+
+	view := runsListView{
+		Page:       Page{Title: "demo · runs", RepoName: "demo"},
+		Name:       "demo",
+		Total:      447,
+		Success:    382,
+		Failed:     23,
+		Canceled:   30,
+		ErrorCount: 12,
+	}
+
+	var out strings.Builder
+	if err := w.Tmpl.ExecuteTemplate(&out, "runs", view); err != nil {
+		t.Fatalf("runs template: %v", err)
+	}
+	body := out.String()
+	if strings.Contains(body, `class="flash bad"`) {
+		t.Fatalf("the runs page drew a flash for a run count:\n%s", body)
+	}
+	if !strings.Contains(body, `Could not run <span class="chip-count">12</span>`) {
+		t.Fatalf("the chips do not count the runs that could not run:\n%s", body)
+	}
+}
+
 // A run that never started is not a run that failed. The list and the run page both
 // have to say which one it was, and the run page has to carry the runner's own
 // reason: reading the log to discover that the machine, not the commit, broke is the
@@ -124,7 +157,7 @@ func TestARunThatNeverStartedSaysWhy(t *testing.T) {
 		list[k] = v
 	}
 	list["State"] = ""
-	list["Total"], list["Success"], list["Failed"], list["Error"] = 1, 0, 0, 1
+	list["Total"], list["Success"], list["Failed"], list["ErrorCount"] = 1, 0, 0, 1
 	list["Runs"] = []*runs.Run{run}
 	list["Pager"] = newPager(1, listPageSize, 1, func(n int) string { return "/demo/runs" })
 

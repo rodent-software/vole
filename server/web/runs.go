@@ -632,20 +632,25 @@ func (w *Web) RunArtifact(rw http.ResponseWriter, r *http.Request) {
 // counts, the rows, and the pager move together: a run that starts or finishes
 // changes all three, and leaving one behind is a page that disagrees with
 // itself. LiveURL is where the poll asks for the next copy.
+//
+// The count of runs that could not run is ErrorCount, not Error: Page carries the
+// string the chrome renders as a flash, and a field of another type under the same
+// name shadows it. A non-zero count then reads as a message, so the page drew the
+// number in a red banner and could never show a real one.
 type runsListView struct {
 	Page
-	Name     string
-	Runs     []*runs.Run
-	State    string
-	Success  int
-	Failed   int
-	Error    int
-	Running  int
-	Queued   int
-	Canceled int
-	Total    int
-	Pager    pager
-	LiveURL  string
+	Name       string
+	Runs       []*runs.Run
+	State      string
+	Success    int
+	Failed     int
+	ErrorCount int
+	Running    int
+	Queued     int
+	Canceled   int
+	Total      int
+	Pager      pager
+	LiveURL    string
 }
 
 // runsList reads the queue once for the page and for the poll that refreshes it.
@@ -676,8 +681,8 @@ func (w *Web) runsList(m *repo.Meta, r *http.Request) (runsListView, error) {
 	return runsListView{
 		Page: w.page(r, m.Name+" · runs"), Name: m.Name, Runs: shown, State: state,
 		Success: counts[runs.StatusSuccess], Failed: counts[runs.StatusFailed],
-		Error:   counts[runs.StatusError],
-		Running: counts[runs.StatusRunning], Queued: counts[runs.StatusQueued],
+		ErrorCount: counts[runs.StatusError],
+		Running:    counts[runs.StatusRunning], Queued: counts[runs.StatusQueued],
 		Canceled: counts[runs.StatusCanceled], Total: total, Pager: pg,
 		LiveURL: runLiveURL(m.Name, state, page),
 	}, nil

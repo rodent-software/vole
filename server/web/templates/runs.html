@@ -32,7 +32,7 @@
   <a class="chip{{if eq .State "success"}} active{{end}}" href="/{{.Name}}/runs?state=success">Succeeded <span class="chip-count">{{.Success}}</span></a>
   <a class="chip{{if eq .State "failed"}} active{{end}}" href="/{{.Name}}/runs?state=failed">Failed <span class="chip-count">{{.Failed}}</span></a>
   <a class="chip{{if eq .State "canceled"}} active{{end}}" href="/{{.Name}}/runs?state=canceled">Canceled <span class="chip-count">{{.Canceled}}</span></a>
-  <a class="chip{{if eq .State "error"}} active{{end}}" href="/{{.Name}}/runs?state=error">Could not run <span class="chip-count">{{.Error}}</span></a>
+  <a class="chip{{if eq .State "error"}} active{{end}}" href="/{{.Name}}/runs?state=error">Could not run <span class="chip-count">{{.ErrorCount}}</span></a>
 </div>
 
 {{if .Runs}}
