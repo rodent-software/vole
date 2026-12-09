@@ -1,6 +1,6 @@
 ---
 title: "Delete the image definition reader Vole used before Pacafiles"
-state: open
+state: merged
 author: keenan
 base: main
 head: b632be493aa46f0fa4f50ac3e26ae2b4c38fc1b5
@@ -8,6 +8,10 @@ head_ref: remove-image-legacy-reader
 closes:
   - 01M9E8BMYQW7X18YCBZ708PPJ6
 created: 2026-12-09T21:27:08Z
+merged_base: 4441281c18e6b94dcfe83ff13c900b4f6fd74f56
+merged_head: b632be493aa46f0fa4f50ac3e26ae2b4c38fc1b5
+merged_by: keenan
+merged_at: 2026-12-09T21:45:07Z
 ---
 Closes #471. The old `version`/`from`/`env`/`run` reader was an upgrade shim: the pre-receive check runs on the server, so a repository could not push a conversion to an instance that had not learned Pacafiles. Both repositories with definitions are now converted (#472 here, and Paca's #103), both pass CI, and the instance and its runner run the release that reads Pacafiles. The shim can go.
 

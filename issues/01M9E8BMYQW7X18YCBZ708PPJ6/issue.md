@@ -1,6 +1,6 @@
 ---
 title: "Convert .vole/images to Pacafiles and delete the legacy reader"
-state: open
+state: closed
 author: keenan
 created: 2026-12-09T20:36:44Z
 labels:
