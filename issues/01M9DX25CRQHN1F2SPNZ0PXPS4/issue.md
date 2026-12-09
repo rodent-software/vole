@@ -7,6 +7,8 @@ labels:
   - bug
   - p2
   - web
+assignees:
+  - keenan
 ---
 ## What happens
 
