@@ -1513,9 +1513,9 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   50% { opacity: 0.35; }
 }
 
-/* A hidden tab is not being refreshed, and a queued or running word is the only
-   kind that can go out of date. Their dots go hollow and still. A finished run
-   never changes. */
+/* An unfocused window is not being refreshed, and a queued or running word is
+   the only kind that can go out of date. Their dots go hollow and still. A
+   finished run never changes. */
 .is-stale .status.running::before,
 .is-stale .status.queued::before {
   background: transparent;

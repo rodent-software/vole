@@ -1,6 +1,15 @@
 // Page behaviour the server does not render: clipboard copy, select-to-submit,
 // and a confirmation on destructive forms. The pages need this file.
 
+// A return to a page refreshes once even when the browser reports the window as
+// unfocused for the first frame. The normal unfocused pause resumes after the
+// refresh has started; the window is only a few seconds wide.
+let returningUntil = 0;
+const returning = () => Date.now() <= returningUntil;
+const noteReturn = () => {
+  returningUntil = Date.now() + 2000;
+};
+
 // copyText puts a string on the clipboard, falling back to a hidden textarea
 // where the clipboard API is unavailable (an insecure origin, an older browser).
 // The callback runs when the copy is believed to have happened.
@@ -590,7 +599,8 @@ const fitTextarea = (area) => {
   const card = document.querySelector('[data-live-run]');
   if (!card) return;
 
-  const hidden = () => document.visibilityState === 'hidden';
+  const focused = () => document.hasFocus();
+  const paused = () => document.visibilityState === 'hidden' || (!focused() && !returning());
   const stale = () => card.dispatchEvent(new CustomEvent('vole-stale', { bubbles: true }));
   const fresh = () => card.dispatchEvent(new CustomEvent('vole-fresh', { bubbles: true }));
 
@@ -645,7 +655,7 @@ const fitTextarea = (area) => {
       inflight: false,
       wake() {
         if (this.stopped) return;
-        if (hidden()) {
+        if (paused()) {
           stale();
           return;
         }
@@ -658,7 +668,7 @@ const fitTextarea = (area) => {
 
     const schedule = () => {
       if (state.stopped) return;
-      if (hidden()) {
+      if (paused()) {
         stale();
         return;
       }
@@ -723,7 +733,7 @@ const fitTextarea = (area) => {
       }
     }
 
-    if (hidden()) stale();
+    if (paused()) stale();
     else tick();
   }
 
@@ -910,12 +920,12 @@ const since = (unix, now) => {
   });
 })();
 
-// Live regions. A hidden tab is not being watched, so its polls stop asking the
-// server for an answer nobody reads. A visible but unfocused window keeps
-// polling: it may be sitting beside the one in use. Returning to a visible tab
-// refreshes at once instead of waiting out the interval: htmx polls listen for
-// vole-refresh, and the run page's step tail resumes on the same event. Only
-// queued and running rows are marked; a finished run cannot change its word.
+// Live regions. A page in an unfocused window is not being watched, so its polls
+// stop asking the server for an answer nobody reads. Returning to the window
+// refreshes at once instead of waiting out the interval, even if the browser
+// reports no focus for the first frame: htmx polls listen for vole-refresh, and
+// the run page's step tail resumes on the same event. Only queued and running
+// rows are marked; a finished run cannot change its word.
 //
 // HTMX compiles an hx-trigger filter with Function(), which the CSP forbids
 // (script-src 'self'), so the skip is here, on htmx:beforeRequest, and not in the
@@ -947,11 +957,11 @@ const since = (unix, now) => {
   document.addEventListener('vole-stale', (event) => mark(regionOf(event.target)));
   document.addEventListener('vole-fresh', (event) => fresh(regionOf(event.target)));
 
-  // A poll that comes due while the tab is hidden is skipped, and that is the
-  // moment its answer stops being current. A visible window keeps polling: it
-  // may be watched even when it does not have focus.
+  // A poll that comes due while the window is unfocused or hidden is skipped,
+  // and that is the moment its answer stops being current. The return refresh
+  // is let through for its short window, then the pause resumes.
   document.body.addEventListener('htmx:beforeRequest', (event) => {
-    if (document.visibilityState !== 'hidden') return;
+    if (document.hasFocus() || returning()) return;
     const element = event.detail.elt;
     const trigger = element && element.getAttribute ? element.getAttribute('hx-trigger') : '';
     if (!trigger || !/(^|,)\s*every\s/.test(trigger)) return;
@@ -964,6 +974,7 @@ const since = (unix, now) => {
 
   const refresh = () => {
     if (document.visibilityState === 'hidden') return;
+    noteReturn();
     document.body.dispatchEvent(new CustomEvent('vole-refresh'));
   };
   window.addEventListener('focus', refresh);
