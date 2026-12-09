@@ -1,6 +1,6 @@
 ---
 title: "Remove workflow services"
-state: open
+state: merged
 author: keenan
 base: main
 head: c1ed2aec845421272613f9b6450cfa2dcf1f5ddc
@@ -8,6 +8,10 @@ head_ref: remove-workflow-services
 closes:
   - 01M9DYQFW1ZZR8HM6V2WEVPC8A
 created: 2026-12-09T18:38:49Z
+merged_base: f0af7ebe32c33381e9d68a84d31d74d075ae4af7
+merged_head: c1ed2aec845421272613f9b6450cfa2dcf1f5ddc
+merged_by: keenan
+merged_at: 2026-12-09T18:47:47Z
 ---
 Choose option 1 from the issue: remove the field instead of keeping a schema that
 no backend can satisfy or growing a new background-process feature here.

@@ -1,6 +1,6 @@
 ---
 title: "Remove or replace workflow services: now that Paca cannot start them"
-state: open
+state: closed
 author: keenan
 created: 2026-12-09T17:48:26Z
 labels:
