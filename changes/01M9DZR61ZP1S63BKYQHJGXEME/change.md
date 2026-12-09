@@ -24,14 +24,15 @@ final asks for the live refresh instead of reloading the document. The old
 version endpoint remains for the no-script path and the queued-page integration
 test; a fragment request with current versions answers 204.
 
-The background-tab failure was in the focus gate. Polling and the return
-refresh both required `document.hasFocus()`, so a tab that became visible
-before or without a focus event dropped the refresh. Polling now pauses only
-when the tab is hidden and refreshes as soon as it is visible. Opening a log
-step no longer sets the `detached` flag that stopped version checks entirely.
+The background-tab failure was in the focus gate. Polling pauses while the
+window is unfocused, and the return refresh required the same focus check, so a
+tab that became visible before (or without) a focus event dropped the refresh.
+A return now opens a short window for the polls and the step tail, then the
+pause resumes. Opening a log step no longer sets the `detached` flag that
+stopped version checks entirely.
 
 Verification: `gofmt`, `go vet ./...`, `go test ./...`, `-race` on the server
 and web packages, `node --check` on `app.js`, and `vole workflow check` pass.
-The integration test now covers the queued page's htmx answer: 204 when the
+The integration test covers the queued page's htmx answer: 204 when the
 versions are current, the head-and-summary fragment when stale, logs untouched
 for a summary-only change.
