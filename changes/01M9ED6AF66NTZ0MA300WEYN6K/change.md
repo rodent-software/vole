@@ -1,6 +1,6 @@
 ---
 title: "Patch a live run's step rows instead of rebuilding them"
-state: open
+state: merged
 author: keenan
 base: main
 head: dbe485f709242ac99fced23907b894af9d69c2af
@@ -8,6 +8,10 @@ head_ref: stable-run-step-rows
 closes:
   - 01M9ED58F45DFT3SFBYV1DSNBM
 created: 2026-12-09T22:01:12Z
+merged_base: b632be493aa46f0fa4f50ac3e26ae2b4c38fc1b5
+merged_head: dbe485f709242ac99fced23907b894af9d69c2af
+merged_by: keenan
+merged_at: 2026-12-09T22:16:07Z
 ---
 The run page polls while a job is queued or running, and every step start or
 finish moved the logs version, which replaced the whole `#run-logs` section. Each

@@ -1,6 +1,6 @@
 ---
 title: "The run page rebuilds its step rows on every update"
-state: open
+state: closed
 author: keenan
 created: 2026-12-09T22:00:37Z
 labels:
