@@ -175,7 +175,11 @@ func TestARunThatNeverStartedSaysWhy(t *testing.T) {
 	}
 	page["Run"] = run
 	page["Duration"], page["Wait"] = time.Second, time.Second
-	page["Steps"] = []runStepView{{Number: 1, Name: "format", Status: "canceled", Label: "not run"}}
+	page["Steps"] = []runStepView{
+		{Setup: true, Name: runs.SetupStepName, Status: "failed", Label: "could not set up",
+			Duration: time.Second, LogURL: "/demo/runs/" + run.ID + "/log?attempt=2&setup=1"},
+		{Number: 1, Name: "format", Status: "canceled", Label: "not run"},
+	}
 	page["Logs"] = []runs.LogRef{{Attempt: 2, Size: 96}}
 	page["LogAttempt"] = 2
 	page["HasLog"], page["Live"] = true, false
@@ -189,14 +193,75 @@ func TestARunThatNeverStartedSaysWhy(t *testing.T) {
 		"could not run",
 		`building image-file &#34;verify&#34; exited 125`,
 		"never started",
-		"the commit is not what failed",
+		"The commit is not what failed",
+		runs.SetupStepName,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the run page does not say %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, `class="status failed"`) {
-		t.Fatal("a run that never started is drawn as a failed run")
+	// The clock card is a clock. The runner's reason belongs in the setup step that
+	// stopped, where a reader looks for what the machine did, not beside the duration.
+	start := strings.Index(body, `class="run-summary"`)
+	end := strings.Index(body, `<h2 class="with-more">`)
+	if start < 0 || end < start {
+		t.Fatalf("the page has no summary or log section:\n%s", body)
+	}
+	if summary := body[start:end]; strings.Contains(summary, "building image-file") {
+		t.Fatalf("the duration card still carries the runner's failure:\n%s", summary)
+	}
+	if !strings.Contains(body, `class="status error"`) {
+		t.Fatal("a run that never started is not drawn as an error")
+	}
+}
+
+// The setup step is the runner's own work, stored as step 0. It comes first in the
+// page's list so a reader can see how long the machine took, and it opens its own
+// byte range rather than consuming a workflow step's number.
+func TestRunStepsCarriesTheSetupStep(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	run := &runs.Run{
+		ID: "r", Repo: "demo", Attempts: 1, Status: runs.StatusSuccess,
+		Steps: []runs.Step{{Name: "build"}},
+	}
+	rec := &runs.Record{
+		Attempt: 1,
+		Setup: &runs.StepResult{
+			Name: runs.SetupStepName, Started: now, Finished: now.Add(2 * time.Second),
+			LogOffset: 0, LogSize: 30,
+		},
+		Steps: []runs.StepResult{{
+			Name: "build", Started: now.Add(2 * time.Second), Finished: now.Add(5 * time.Second),
+			LogOffset: 30, LogSize: 20,
+		}},
+	}
+	steps := runSteps(run, rec, nil, "demo")
+	if len(steps) != 2 {
+		t.Fatalf("runSteps = %+v, want setup and one step", steps)
+	}
+	setup, build := steps[0], steps[1]
+	if !setup.Setup || setup.Name != runs.SetupStepName || setup.Duration != 2*time.Second {
+		t.Fatalf("setup row = %+v", setup)
+	}
+	if setup.LogURL != "/demo/runs/r/log?attempt=1&setup=1" {
+		t.Fatalf("setup log URL = %q", setup.LogURL)
+	}
+	if build.Setup || build.Number != 1 || build.Name != "build" || build.Duration != 3*time.Second {
+		t.Fatalf("first workflow step = %+v", build)
+	}
+	if build.LogURL != "/demo/runs/r/log?attempt=1&step=1" {
+		t.Fatalf("workflow step log URL = %q", build.LogURL)
+	}
+	// A successful run opens on its first workflow step, not on the image build
+	// that preceded it. A failed setup is still the row a reader should land on.
+	if got := defaultStepLogURL(steps, "demo", run.ID, 1, true); got != build.LogURL {
+		t.Fatalf("default log URL = %q, want the first workflow step", got)
+	}
+	failed := steps
+	failed[0].Status, failed[0].Label = "failed", "could not set up"
+	if got := defaultStepLogURL(failed, "demo", run.ID, 1, true); got != setup.LogURL {
+		t.Fatalf("default log URL = %q, want the failed setup", got)
 	}
 }
 

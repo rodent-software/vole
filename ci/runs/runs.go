@@ -1734,6 +1734,17 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, digest string, no
 				return false, err
 			}
 		}
+		if setup := rec.Setup; setup != nil {
+			// Step 0 sorts before the workflow's steps and can never collide with
+			// one: they are numbered from 1.
+			if _, err := tx.Exec(`INSERT INTO run_steps
+				(run_id, attempt, number, name, started, finished, exit, log_offset, log_size)
+				VALUES (?,?,0,?,?,?,?,?,?)`,
+				id, rec.Attempt, setup.Name, setup.Started.UnixNano(), setup.Finished.UnixNano(),
+				setup.Exit, setup.LogOffset, setup.LogSize); err != nil {
+				return false, err
+			}
+		}
 		if _, err := tx.Exec(`DELETE FROM run_attempt_artifacts WHERE run_id = ? AND attempt = ?`,
 			id, rec.Attempt); err != nil {
 			return false, err
@@ -1870,7 +1881,7 @@ func (s *Store) Attempt(id string, attempt int) (*Record, error) {
 			return nil, fmt.Errorf("runs: %s attempt %d: bad secret list: %w", id, attempt, err)
 		}
 	}
-	rows, err := s.db.Query(`SELECT name, started, finished, exit, log_offset, log_size
+	rows, err := s.db.Query(`SELECT number, name, started, finished, exit, log_offset, log_size
 		FROM run_steps WHERE run_id = ? AND attempt = ? ORDER BY number`, id, attempt)
 	if err != nil {
 		return nil, err
@@ -1878,13 +1889,20 @@ func (s *Store) Attempt(id string, attempt int) (*Record, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var step StepResult
+		var number int
 		var started, stepFinished int64
-		if err := rows.Scan(&step.Name, &started, &stepFinished, &step.Exit,
+		if err := rows.Scan(&number, &step.Name, &started, &stepFinished, &step.Exit,
 			&step.LogOffset, &step.LogSize); err != nil {
 			return nil, err
 		}
 		step.Started = time.Unix(0, started).UTC()
 		step.Finished = time.Unix(0, stepFinished).UTC()
+		if number == 0 {
+			// The setup step sorts before the workflow's steps, which keep their
+			// 1-based numbers. A record from before this row existed has none.
+			rec.Setup = &step
+			continue
+		}
 		rec.Steps = append(rec.Steps, step)
 	}
 	if err := rows.Err(); err != nil {

@@ -347,6 +347,12 @@ mode-`0600` `secrets.env` beside it. The runner sources that file before each
 step, keeping values out of command arguments. It removes the directory with the
 job.
 
+The run page shows the runner's work before the first step — the clone, the image
+build or pull, the environment, and any services — as its **Set up runner** step.
+The step carries the machine's own output and how long it took, so a job that
+stops there shows its error where the build output is, and a running job shows
+the image build as it happens.
+
 ## Network
 
 `--network` states the most networking this runner offers: `none` by default or

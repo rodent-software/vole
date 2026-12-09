@@ -911,6 +911,13 @@ func stepEventFor(job *runnerJob, number int, status string, result runs.StepRes
 	}
 }
 
+// setupEventFor is the setup step's live transition. The setup step is number 0,
+// which no workflow step can be, so the page can tell the runner's own work from a
+// step the workflow declared.
+func setupEventFor(job *runnerJob, status string, result runs.StepResult) runs.StepEvent {
+	return stepEventFor(job, 0, status, result)
+}
+
 func (s *runnerSession) close() {
 	s.mu.Lock()
 	_ = s.enc.Encode(runnerRequest{Op: "bye"})
@@ -940,6 +947,35 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	log.SetMask(mask)
 	stream := s.startLogStream(job, log)
 	defer stream.stop()
+	// The setup step starts with the job, so the time a reader sees is the machine's
+	// own work: the checkout, the image build or pull, the environment, and the files
+	// the job runs with. It is recorded like a workflow step, with its own log range,
+	// and a failure before the first step lands in it rather than in a card beside the
+	// duration. The timer starts before the checkout, but the live event waits until
+	// there is a checkout to report from.
+	setup := runs.StepResult{Name: runs.SetupStepName, Started: time.Now().UTC()}
+	setupOpen := false
+	beginSetup := func() {
+		setupOpen = true
+		s.step(job, runs.StepEvent{
+			Attempt: job.Attempt, Number: 0, Name: runs.SetupStepName,
+			Status: runs.StatusRunning, Started: setup.Started, LogOffset: setup.LogOffset,
+		})
+	}
+	// endSetup closes the setup step once. Flushing first keeps the range's end where
+	// the setup output ended, and the first workflow step's header lands after it, so
+	// the two ranges never overlap.
+	endSetup := func(status string, exit int) {
+		if !setupOpen {
+			return
+		}
+		setupOpen = false
+		log.Flush()
+		setup.Finished = time.Now().UTC()
+		setup.Exit = exit
+		setup.LogSize = log.Len() - setup.LogOffset
+		s.step(job, setupEventFor(job, status, setup))
+	}
 	co, err := prepareWorktree(remote, cache, job.Repo, job.SHA, job.ID, job.Attempt)
 	if err != nil {
 		// No checkout means no branch to commit a record to, so there is nothing to
@@ -949,6 +985,13 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		return
 	}
 	defer co.cleanup()
+	beginSetup()
+	// report sends the attempt and its setup step. Every finish path goes through
+	// here so a successful setup is not lost when a later step decides the result.
+	report := func(out attemptOutcome) {
+		out.Setup = &setup
+		s.finish(remote, co, job, log, stream, out, box)
+	}
 	// The cache is held from here until after the container is gone, so eviction
 	// cannot take a namespace this job has mounted. The lock is taken before the
 	// container starts and released after it stops: the other order would leave a
@@ -960,9 +1003,8 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		// Fail it with a record rather than guessing at the host.
 		const noImage = "this run has no image; re-queue it from a workflow that declares image or image-file"
 		fmt.Fprintf(log, "\n%s\n", noImage)
-		s.finish(remote, co, job, log, stream, attemptOutcome{
-			Exit: 1, Failure: runs.FailureSetup, Message: noImage,
-		}, box)
+		endSetup(runs.StatusFailed, 1)
+		report(attemptOutcome{Exit: 1, Failure: runs.FailureSetup, Message: noImage})
 		return
 	}
 	// The sandbox is created by the executor, which is what a second backend
@@ -978,6 +1020,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		msg := mask.String(fmt.Sprintf(format, args...))
 		fmt.Fprintf(os.Stderr, "vole runner: %s\n", msg)
 		fmt.Fprintf(log, "\n%s\n", msg)
+		endSetup(runs.StatusFailed, 1)
 		out := attemptOutcome{Exit: 1, Steps: steps}
 		if len(steps) == 0 {
 			// Nothing was tested. The attempt stopped in the runner's own setup (the
@@ -987,7 +1030,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 			out.Failure = runs.FailureSetup
 			out.Message = failureLine(msg)
 		}
-		s.finish(remote, co, job, log, stream, out, box)
+		report(out)
 	}
 	// A job that asked to act as an account it cannot act as is broken as written, not
 	// degraded: fail it before the image is pulled and say why.
@@ -1058,7 +1101,8 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		if errors.Is(err, execute.ErrCanceled) {
 			// The build was stopped on a heartbeat, and the log already says why. The
 			// attempt still has a story: report it with the work that did happen.
-			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: 1}, box)
+			endSetup(runs.StatusCanceled, 1)
+			report(attemptOutcome{Exit: 1})
 			return
 		}
 		fail("%s", err)
@@ -1174,6 +1218,10 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	releaseImages()
 	releaseImages = nil
 
+	// The setup is done and the environment is up. Close the step before the first
+	// workflow step's header so the step list says how long the machine took.
+	endSetup(runs.StatusSuccess, 0)
+
 	steps = make([]runs.StepResult, 0, len(job.Steps))
 	// The job's budget starts with its first step. An image build has its own cap, so a
 	// slow pull must not eat the time the steps were given.
@@ -1230,7 +1278,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 			s.step(job, stepEventFor(job, i+1, runs.StatusCanceled, result))
 			steps = append(steps, result)
 			stopWithLogs(jobBox, log)
-			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: code, Steps: steps}, box)
+			report(attemptOutcome{Exit: code, Steps: steps})
 			return
 		}
 		if code != 0 {
@@ -1240,7 +1288,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 			s.step(job, stepEventFor(job, i+1, runs.StatusFailed, result))
 			steps = append(steps, result)
 			stopWithLogs(jobBox, log)
-			s.finish(remote, co, job, log, stream, attemptOutcome{Exit: code, Steps: steps}, box)
+			report(attemptOutcome{Exit: code, Steps: steps})
 			return
 		}
 		s.step(job, stepEventFor(job, i+1, runs.StatusSuccess, result))
@@ -1273,9 +1321,9 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fail("%s", err)
 		return
 	}
-	s.finish(remote, co, job, log, stream, attemptOutcome{
+	report(attemptOutcome{
 		Steps: steps, Artifacts: arts, ReleaseArtifacts: releaseArts,
-	}, box)
+	})
 }
 
 // cacheFor returns the mount for one job's cache and the lock that keeps eviction
@@ -1346,6 +1394,7 @@ func trimJobCache(ctx context.Context, root string, max int64) {
 // than folded into it.
 type attemptOutcome struct {
 	Exit             int
+	Setup            *runs.StepResult
 	Steps            []runs.StepResult
 	Artifacts        []runnerArtifact
 	ReleaseArtifacts []runnerArtifact
@@ -1391,6 +1440,9 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		for i := range out.Steps {
 			out.Steps[i].LogOffset, out.Steps[i].LogSize = 0, 0
 		}
+		if out.Setup != nil {
+			out.Setup.LogOffset, out.Setup.LogSize = 0, 0
+		}
 	}
 	artifacts := make([]runs.Artifact, 0, len(out.Artifacts))
 	for _, a := range out.Artifacts {
@@ -1401,6 +1453,7 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA, Job: job.Job,
 		StepsSHA: job.StepsSHA, Exit: out.Exit, Finished: time.Now().UTC(),
 		Signer: s.name, Steps: out.Steps, Artifacts: artifacts,
+		Setup:   out.Setup,
 		Failure: out.Failure, FailureMessage: out.Message,
 		// The machine this attempt ran on. The runner binary's own build target,
 		// which is the honest thing it can say: a live probe would add a subprocess

@@ -110,18 +110,34 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 		}
 		stepNumber = n
 	}
+	// ?setup=1 opens the runner's own setup step, which is stored as number 0 and is
+	// not one of the workflow's steps. It is a request of its own rather than
+	// ?step=0, because zero already means "the whole attempt".
+	setupLog := r.URL.Query().Get("setup") == "1"
+	if setupLog && stepNumber > 0 {
+		w.notFound(rw, r)
+		return
+	}
 	// A step is a byte range in the attempt's log. While the run is live the
 	// range comes from the runner's step events rather than the finish record, so
 	// the running step can be tailed and a finished step is already stable.
 	var stepStart, stepEnd int64
 	stepFinal := false
-	if stepNumber > 0 {
+	if stepNumber > 0 || setupLog {
 		if rec != nil {
-			if stepNumber > len(rec.Steps) {
+			var step runs.StepResult
+			switch {
+			case setupLog && rec.Setup == nil:
 				w.notFound(rw, r)
 				return
+			case setupLog:
+				step = *rec.Setup
+			case stepNumber > len(rec.Steps):
+				w.notFound(rw, r)
+				return
+			default:
+				step = rec.Steps[stepNumber-1]
 			}
-			step := rec.Steps[stepNumber-1]
 			if step.LogSize <= 0 || step.LogOffset < 0 || step.LogOffset+step.LogSize > size {
 				w.notFound(rw, r)
 				return
@@ -135,7 +151,11 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 			}
 			found := false
 			for _, ev := range live {
-				if ev.Number != stepNumber {
+				if setupLog {
+					if ev.Number != 0 {
+						continue
+					}
+				} else if ev.Number != stepNumber {
 					continue
 				}
 				if ev.LogOffset < 0 || ev.LogOffset > size {
@@ -171,7 +191,7 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 
 	offset, length := int64(0), size
 	switch {
-	case stepNumber > 0 && after >= 0:
+	case (stepNumber > 0 || setupLog) && after >= 0:
 		if after < stepStart {
 			after = stepStart
 		}
@@ -186,7 +206,7 @@ func (w *Web) RunLog(rw http.ResponseWriter, r *http.Request) {
 		}
 		offset, length = after, size-after
 		rw.Header().Set("Cache-Control", "no-store")
-	case stepNumber > 0:
+	case stepNumber > 0 || setupLog:
 		offset, length = stepStart, stepEnd-stepStart
 	}
 	if stepFinal {
@@ -215,15 +235,72 @@ type runStepView struct {
 	Duration time.Duration
 	Started  time.Time
 	LogURL   string
+	// Setup marks the runner's own work before the workflow's first step. It is
+	// stored as step 0 and drawn first, so it never consumes a workflow step number
+	// and a reader can see how long the machine took before the job started.
+	Setup bool
 	// LogOffset is where the step's output starts in the attempt's log. The live
 	// viewer starts its byte counter here, because ?after= is an absolute offset
 	// even when the response is narrowed to one step's range.
 	LogOffset int64
 }
 
+// setupStepFromRecord is the finished setup step as a row. A failed setup is the
+// reason the run is in the error state, so it is the row a reader should land on.
+func setupStepFromRecord(run *runs.Run, step runs.StepResult, repo, runID string, attempt int) runStepView {
+	status, label := "success", "ok"
+	if step.Exit != 0 {
+		status, label = "failed", "could not set up"
+		if run.Status == runs.StatusCanceled {
+			status, label = "canceled", "stopped"
+		}
+	}
+	v := runStepView{Setup: true, Name: runs.SetupStepName, Status: status, Label: label,
+		Duration: step.Duration(), Started: step.Started, LogOffset: step.LogOffset}
+	if step.LogSize > 0 {
+		v.LogURL = fmt.Sprintf("/%s/runs/%s/log?attempt=%d&setup=1", repo, runID, attempt)
+	}
+	return v
+}
+
+// setupStepFromEvent is the same row for a live attempt, before its finish record
+// exists. Its log is already tail-able from the event's range.
+func setupStepFromEvent(run *runs.Run, ev runs.StepEvent, repo, runID string, attempt int) runStepView {
+	v := runStepView{Setup: true, Name: runs.SetupStepName, Status: ev.Status,
+		Started: ev.Started, Duration: ev.Duration(), LogOffset: ev.LogOffset}
+	switch ev.Status {
+	case runs.StatusRunning:
+		v.Label = "running"
+	case runs.StatusSuccess:
+		v.Label = "ok"
+	case runs.StatusFailed:
+		v.Label = "could not set up"
+	case runs.StatusCanceled:
+		v.Label = "stopped"
+	default:
+		v.Label = ev.Status
+	}
+	if run.Status == runs.StatusCanceled && ev.Status == runs.StatusFailed {
+		v.Status, v.Label = "canceled", "stopped"
+	}
+	v.LogURL = fmt.Sprintf("/%s/runs/%s/log?attempt=%d&setup=1", repo, runID, attempt)
+	return v
+}
+
 func runSteps(run *runs.Run, rec *runs.Record, live []runs.StepEvent, repo string) []runStepView {
 	var out []runStepView
 	if rec != nil {
+		if rec.Setup != nil {
+			out = append(out, setupStepFromRecord(run, *rec.Setup, repo, run.ID, rec.Attempt))
+		} else if run.Status == runs.StatusError {
+			// A record from before setup was recorded still says the job never reached
+			// a step. Keep the row so its reason remains on the page beside the steps
+			// rather than only in the attempt's log; the whole attempt is its output.
+			out = append(out, runStepView{
+				Setup: true, Name: runs.SetupStepName, Status: "failed", Label: "could not set up",
+				LogURL: fmt.Sprintf("/%s/runs/%s/log?attempt=%d", repo, run.ID, rec.Attempt),
+			})
+		}
 		for i := range rec.Steps {
 			step := rec.Steps[i]
 			status, label := "success", "ok"
@@ -257,6 +334,18 @@ func runSteps(run *runs.Run, rec *runs.Record, live []runs.StepEvent, repo strin
 			})
 		}
 		return out
+	}
+
+	var setup *runs.StepEvent
+	for i := range live {
+		if live[i].Number == 0 {
+			ev := live[i]
+			setup = &ev
+			break
+		}
+	}
+	if setup != nil {
+		out = append(out, setupStepFromEvent(run, *setup, repo, run.ID, run.Attempts))
 	}
 	liveByNumber := make(map[int]runs.StepEvent, len(live))
 	for _, ev := range live {
@@ -302,23 +391,28 @@ func runSteps(run *runs.Run, rec *runs.Record, live []runs.StepEvent, repo strin
 }
 
 // defaultStepLogURL picks the step a run opens: the running step while it is
-// live, the first failure once it is done, otherwise the first step that
-// captured output. A record with no ranges falls back to the attempt's full log,
-// which is then the only output there is.
+// live, the first failure once it is done, otherwise the first workflow step that
+// captured output. The setup step is passed over for that last case — its image
+// build is not what a successful run page should open on — but it is still the
+// fallback when no workflow step wrote anything. A record with no ranges falls back
+// to the attempt's full log, which is then the only output there is.
 func defaultStepLogURL(steps []runStepView, repo, runID string, attempt int, allowFull bool) string {
-	var running, failed, first string
+	var running, failed, first, fallback string
 	for _, step := range steps {
 		if step.LogURL == "" {
 			continue
 		}
-		if first == "" {
-			first = step.LogURL
+		if fallback == "" {
+			fallback = step.LogURL
 		}
 		if running == "" && step.Status == "running" {
 			running = step.LogURL
 		}
 		if failed == "" && step.Status == "failed" {
 			failed = step.LogURL
+		}
+		if first == "" && !step.Setup {
+			first = step.LogURL
 		}
 	}
 	switch {
@@ -328,6 +422,8 @@ func defaultStepLogURL(steps []runStepView, repo, runID string, attempt int, all
 		return failed
 	case first != "":
 		return first
+	case fallback != "":
+		return fallback
 	case allowFull && attempt > 0:
 		return fmt.Sprintf("/%s/runs/%s/log?attempt=%d", repo, runID, attempt)
 	}

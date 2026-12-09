@@ -107,6 +107,47 @@ func TestStepEventsAreScopedToTheRunAndLease(t *testing.T) {
 	}
 }
 
+// The setup step is the runner's own work, so it is number 0 and carries the
+// runner's name for it. The page can tail it before the first workflow step starts;
+// a step event that claims a workflow number this run never pinned is still refused.
+func TestTheSetupStepIsLiveBeforeTheFirstStep(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	c := h.runner(t, h.keyPath)
+	run, job := h.leaseRun(t, c, "build")
+
+	started := time.Now().UTC()
+	ev := runs.StepEvent{
+		Attempt: job.Attempt, Number: 0, Name: runs.SetupStepName,
+		Status: runs.StatusRunning, Started: started,
+	}
+	if rep := c.call(runnerRequest{Op: "step", Run: job.ID, Step: &ev}); !rep.OK {
+		t.Fatalf("setup start was refused: %+v", rep)
+	}
+	live, err := h.runs.LiveSteps(run.ID, run.Attempts)
+	if err != nil || len(live) != 1 || live[0].Number != 0 || live[0].Name != runs.SetupStepName {
+		t.Fatalf("live steps = %+v, %v", live, err)
+	}
+
+	// Number 0 is the setup step, not a place to put a workflow step the run never
+	// declared.
+	bad := ev
+	bad.Name = job.Steps[0].Name
+	if rep := c.call(runnerRequest{Op: "step", Run: job.ID, Step: &bad}); rep.Error == "" {
+		t.Fatal("a setup event named after a workflow step was accepted")
+	}
+
+	ev.Status, ev.Finished, ev.LogSize = runs.StatusSuccess, started.Add(3*time.Second), 12
+	if rep := c.call(runnerRequest{Op: "step", Run: job.ID, Step: &ev}); !rep.OK {
+		t.Fatalf("setup finish was refused: %+v", rep)
+	}
+	live, err = h.runs.LiveSteps(run.ID, run.Attempts)
+	if err != nil || len(live) != 1 || live[0].Status != runs.StatusSuccess ||
+		live[0].Duration() != 3*time.Second || live[0].LogSize != 12 {
+		t.Fatalf("finished live setup = %+v, %v", live, err)
+	}
+}
+
 // The CLI cancel asks the instance, not a clone: the queue and the access rules are
 // both server-side. It is the same action the browser offers, over the key the
 // account pushes with, and it writes the same audit record.

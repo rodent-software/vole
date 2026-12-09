@@ -497,8 +497,19 @@ func (s *Server) serveRunner(ch Session, user string) {
 					req.Run, req.Step.Attempt, run.Attempts)})
 				continue
 			}
-			if req.Step.Number < 1 || req.Step.Number > len(run.Steps) ||
-				run.Steps[req.Step.Number-1].Name != req.Step.Name {
+			// Step 0 is the runner's own setup, which no workflow step can be: the
+			// workflow's steps are numbered from 1. Every other event has to name a
+			// step the pinned workflow declared.
+			switch {
+			case req.Step.Number == 0 && req.Step.Name != runs.SetupStepName:
+				_ = enc.Encode(runnerReply{Op: "step", Error: fmt.Sprintf(
+					"%s: the setup step is named %q", req.Run, req.Step.Name)})
+				continue
+			case req.Step.Number < 0 || req.Step.Number > len(run.Steps):
+				_ = enc.Encode(runnerReply{Op: "step", Error: fmt.Sprintf(
+					"%s: step %d does not match the pinned workflow", req.Run, req.Step.Number)})
+				continue
+			case req.Step.Number > 0 && run.Steps[req.Step.Number-1].Name != req.Step.Name:
 				_ = enc.Encode(runnerReply{Op: "step", Error: fmt.Sprintf(
 					"%s: step %d does not match the pinned workflow", req.Run, req.Step.Number)})
 				continue

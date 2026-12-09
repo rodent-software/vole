@@ -53,9 +53,6 @@
     {{end}}
     {{if eq .Run.Status "canceled"}}
     <span class="status-note">{{if .Run.CancelRequested}}Stopped while running{{else}}Canceled while queued{{end}}{{if .Run.CancelActor}} by <strong>{{.Run.CancelActor}}</strong>{{end}}</span>
-    {{else if eq .Run.Status "error"}}
-    <span class="status-note">{{if .Run.FailureMessage}}the runner said <code>{{.Run.FailureMessage}}</code>{{else}}the runner did not record why{{end}}</span>
-    <span class="status-note">Re-run it once the machine can build; the commit is not what failed.</span>
     {{else if and (eq .Run.Status "running") .Run.CancelRequested}}
     <span class="status-note">Stopping{{if .Run.CancelActor}} at the request of <strong>{{.Run.CancelActor}}</strong>{{end}} at the runner's next heartbeat</span>
     {{end}}
@@ -106,13 +103,17 @@
        the exception: app.js tails its range in place while the attempt is live. */}}
   {{$live := and $.Live (eq .Status "running") .LogURL}}
   {{$default := and .LogURL (eq .LogURL $.DefaultLogURL)}}
-  <details class="run-log{{if .LogURL}} run-step-log{{end}}"{{if and .LogURL (not $live)}} hx-get="{{.LogURL}}" hx-trigger="{{if $default}}load once{{else}}toggle once{{end}}" hx-target="find pre" hx-swap="textContent"{{end}}{{if $default}} open{{end}}>
+  <details class="run-log{{if .LogURL}} run-step-log{{end}}"{{if .Setup}} id="setup-step"{{end}}{{if and .LogURL (not $live)}} hx-get="{{.LogURL}}" hx-trigger="{{if $default}}load once{{else}}toggle once{{end}}" hx-target="find pre" hx-swap="textContent"{{end}}{{if $default}} open{{end}}>
     <summary>
-      <span class="run-step-num">{{.Number}}</span>
+      {{if .Setup}}{{icon "server"}}{{else}}<span class="run-step-num">{{.Number}}</span>{{end}}
       <span class="run-step-name">{{.Name}}</span>
       <span class="status {{.Status}}">{{.Label}}</span>
       <span class="run-step-meta">{{if and (eq .Status "running") (not .Started.IsZero)}}<span data-clock-from="{{.Started.Unix}}">{{duration .Duration}}</span>{{else if .Duration}}{{duration .Duration}}{{else}}—{{end}}</span>
     </summary>
+    {{/* A setup failure is the reason the run is in the error state, so the runner's
+         own reason belongs here, in the step that stopped, rather than beside the
+         duration. The log below repeats it with the output around it. */}}
+    {{if and .Setup (eq .Status "failed")}}<p class="run-log-empty">{{if $.Run.FailureMessage}}the runner said <code>{{$.Run.FailureMessage}}</code>. {{else}}The runner did not record why. {{end}}The commit is not what failed; re-run it once the machine can build.</p>{{end}}
     {{if $live}}<pre class="run-log-text" data-live-step-log data-log-url="{{.LogURL}}" data-log-offset="{{.LogOffset}}"></pre>
     {{else if .LogURL}}<pre class="run-log-text"></pre>
     {{else}}<p class="run-log-empty">{{if eq .Status "running"}}Waiting for output from this step.{{else if eq .Label "pending"}}Waiting for this step.{{else if eq .Label "waiting"}}Waiting for this step.{{else if eq .Label "queued"}}Waiting for a runner.{{else if eq .Label "not run"}}Not run.{{else}}No output was captured for this step.{{end}}</p>{{end}}

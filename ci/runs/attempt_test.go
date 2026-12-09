@@ -263,6 +263,11 @@ func TestASetupFailureIsNotAFailedAttempt(t *testing.T) {
 	rec.Steps = nil
 	rec.Failure = FailureSetup
 	rec.FailureMessage = `building image-file "verify" exited 125`
+	rec.LogSize = 64
+	rec.Setup = &StepResult{
+		Name: SetupStepName, Started: now, Finished: now.Add(2 * time.Second),
+		Exit: 1, LogOffset: 0, LogSize: 64,
+	}
 	ok, err := s.RecordAttempt(leased.ID, "runner", rec, now)
 	if err != nil || !ok {
 		t.Fatalf("RecordAttempt = %v, %v", ok, err)
@@ -288,6 +293,41 @@ func TestASetupFailureIsNotAFailedAttempt(t *testing.T) {
 	}
 	if len(stored.Steps) != 0 {
 		t.Fatalf("a setup failure recorded steps: %+v", stored.Steps)
+	}
+	if stored.Setup == nil || stored.Setup.Name != SetupStepName || stored.Setup.Exit == 0 ||
+		stored.Setup.LogSize != 64 {
+		t.Fatalf("the setup step did not survive the round trip: %+v", stored.Setup)
+	}
+}
+
+// The setup step is stored as step 0 so it survives a reload beside the workflow's
+// steps without taking one of their numbers. The row a reader sees first is the
+// machine's own work, with the job's first step still numbered 1.
+func TestTheSetupStepRoundTripsBeforeTheSteps(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	leased := leasedRun(t, s, "demo", "runner")
+
+	rec := recordFor(leased, "runner", 0, now)
+	rec.LogSize = 100
+	rec.Setup = &StepResult{
+		Name: SetupStepName, Started: now.Add(-time.Second), Finished: now,
+		LogOffset: 0, LogSize: 40,
+	}
+	rec.Steps[0].LogOffset, rec.Steps[0].LogSize = 40, 60
+	if ok, err := s.RecordAttempt(leased.ID, "runner", rec, now); err != nil || !ok {
+		t.Fatalf("RecordAttempt = %v, %v", ok, err)
+	}
+	stored, err := s.Attempt(leased.ID, leased.Attempts)
+	if err != nil || stored == nil {
+		t.Fatalf("attempt = %+v, %v", stored, err)
+	}
+	if stored.Setup == nil || stored.Setup.Duration() != time.Second || stored.Setup.LogSize != 40 {
+		t.Fatalf("stored setup = %+v", stored.Setup)
+	}
+	if len(stored.Steps) != 1 || stored.Steps[0].Name != "build" || stored.Steps[0].LogOffset != 40 {
+		t.Fatalf("stored steps = %+v", stored.Steps)
 	}
 }
 
@@ -316,5 +356,26 @@ func TestASetupFailureHasToBeConsistent(t *testing.T) {
 	twoLines.FailureMessage = "the image build failed\nthen the disk filled"
 	if _, err := s.RecordAttempt(leased.ID, "runner", twoLines, now); err == nil {
 		t.Fatal("a two-line failure message was accepted")
+	}
+	// The setup row has to be the runner's own step, and it has to sit before the
+	// job's steps rather than overlapping the first one.
+	misnamed := recordFor(leased, "runner", 1, now)
+	misnamed.Steps = nil
+	misnamed.Failure = FailureSetup
+	misnamed.Setup = &StepResult{
+		Name: "image", Started: now, Finished: now.Add(time.Second), Exit: 1,
+	}
+	if _, err := s.RecordAttempt(leased.ID, "runner", misnamed, now); err == nil {
+		t.Fatal("a setup step with another name was accepted")
+	}
+	overlap := recordFor(leased, "runner", 0, now)
+	overlap.LogSize = 100
+	overlap.Setup = &StepResult{
+		Name: SetupStepName, Started: now, Finished: now.Add(time.Second),
+		LogOffset: 0, LogSize: 50,
+	}
+	overlap.Steps[0].LogOffset, overlap.Steps[0].LogSize = 40, 10
+	if _, err := s.RecordAttempt(leased.ID, "runner", overlap, now); err == nil {
+		t.Fatal("a setup step overlapping the first workflow step was accepted")
 	}
 }

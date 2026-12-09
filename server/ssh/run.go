@@ -277,6 +277,21 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 			fmt.Fprintf(ch, "  %d. %-24s %s\n", i+1, step.Name, label)
 		}
 	} else {
+		if rec.Setup != nil {
+			status, label := "ok", ""
+			if rec.Setup.Exit != 0 {
+				status, label = "failed", fmt.Sprintf(" (exit %d)", rec.Setup.Exit)
+				if run.Status == runs.StatusCanceled {
+					status, label = "stopped", ""
+				}
+			}
+			log := ""
+			if rec.Setup.LogSize > 0 {
+				log = ", log " + format.Bytes(rec.Setup.LogSize)
+			}
+			fmt.Fprintf(ch, "  -  %-24s %-8s %s%s%s\n", rec.Setup.Name, status,
+				format.Duration(rec.Setup.Duration()), log, label)
+		}
 		for i, step := range rec.Steps {
 			status, label := "ok", ""
 			if step.Exit != 0 {

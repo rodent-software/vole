@@ -76,6 +76,13 @@ func (s StepEvent) Duration() time.Duration {
 // commit, because nothing in it was tested.
 const FailureSetup = "setup"
 
+// SetupStepName is the runner's own work shown as the first row of a run's step
+// list: the checkout, the image build or pull, the environment, and the files the
+// job runs with. It is a step for the reader's sake and for the clock, not a step
+// the workflow declared, so it is stored as step 0 and never consumes a workflow
+// step number. A record written before setup was recorded has no Setup at all.
+const SetupStepName = "Set up runner"
+
 // MaxFailureMessage bounds the one line a record keeps for a failure. It is display
 // text beside a status, not a second log.
 const MaxFailureMessage = 300
@@ -118,6 +125,11 @@ type Record struct {
 	Secrets []SecretRef
 	// LogSize is how many bytes the attempt's log holds. Zero means no log.
 	LogSize int64
+	// Setup is the runner's own work before the first workflow step, when the runner
+	// recorded it. It is step 0 in the stored attempt: it has its own timing and log
+	// range, and a setup failure carries the runner's reason here rather than in a
+	// card beside the duration.
+	Setup *StepResult
 	// Steps are the steps that ran, in order.
 	Steps []StepResult
 	// Artifacts are the files the attempt published.
@@ -172,6 +184,27 @@ func (r Record) Validate() error {
 		return fmt.Errorf("runs: the failure message is not one line of text")
 	}
 	var previousEnd int64
+	if setup := r.Setup; setup != nil {
+		switch {
+		case setup.Name != SetupStepName:
+			return fmt.Errorf("runs: the setup step is named %q", setup.Name)
+		case setup.Started.IsZero() || setup.Finished.IsZero():
+			return fmt.Errorf("runs: the setup step has no start or finish time")
+		case setup.Finished.Before(setup.Started):
+			return fmt.Errorf("runs: the setup step finished before it started")
+		case setup.LogOffset < 0 || setup.LogSize < 0:
+			return fmt.Errorf("runs: the setup step has a negative log range")
+		case setup.LogSize > 0 && r.LogSize == 0:
+			return fmt.Errorf("runs: the setup step names log bytes but the record has no log")
+		case setup.LogSize > 0 && setup.LogOffset+setup.LogSize > r.LogSize:
+			return fmt.Errorf("runs: the setup step log range is past the end of the log")
+		case setup.Exit == 0 && r.Failure == FailureSetup:
+			return fmt.Errorf("runs: a setup failure cannot have a successful setup step")
+		}
+		if setup.LogSize > 0 {
+			previousEnd = setup.LogOffset + setup.LogSize
+		}
+	}
 	for i, step := range r.Steps {
 		where := fmt.Sprintf("step %d", i+1)
 		switch {
