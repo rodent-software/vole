@@ -1,6 +1,6 @@
 ---
 title: "Stop the runs page drawing its error count as a flash"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6018339a4e21fe09a057b49bf1114dbfaef79242
@@ -8,6 +8,10 @@ head_ref: fix-runs-error-banner
 closes:
   - 01M9DX25CRQHN1F2SPNZ0PXPS4
 created: 2026-12-09T17:23:36Z
+merged_base: 7b2dd7445dfcd3134efc3134838749039f635a3a
+merged_head: 6018339a4e21fe09a057b49bf1114dbfaef79242
+merged_by: keenan
+merged_at: 2026-12-09T17:35:21Z
 ---
 ## What this fixes
 

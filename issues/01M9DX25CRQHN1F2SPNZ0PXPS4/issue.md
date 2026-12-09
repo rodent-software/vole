@@ -1,6 +1,6 @@
 ---
 title: "P2: The runs page draws the could-not-run count as an error banner"
-state: open
+state: closed
 author: keenan
 created: 2026-12-09T17:19:18Z
 labels:
