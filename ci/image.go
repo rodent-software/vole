@@ -211,10 +211,9 @@ func ImageDigest(content string) string {
 	return fmt.Sprintf("%x", sum)
 }
 
-// ImageDef is a validated .vole/images definition, reduced to what a Vole runner
-// builds. A Pacafile is Paca's document; what is left here is the part the runner
-// acts on, so the executor never reads a field it does not honour. A legacy
-// definition has no File and no Platform until the old reader is deleted.
+// ImageDef is a validated .vole/images Pacafile, reduced to what a Vole runner
+// builds. The document is Paca's; what is left here is the part the runner acts
+// on, so the executor never reads a field it does not honour.
 type ImageDef struct {
 	// File is the parsed Pacafile, including its raw bytes and digest.
 	File pacafile.File
@@ -275,8 +274,9 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 		bad("file is empty")
 		return nil, problems
 	}
-	if legacyShape(content) {
-		return parseLegacyImage(where, name, content)
+	if notPacafile(content) {
+		bad("a .vole/images file is a Pacafile: add apiVersion, kind, metadata and spec (see docs/workflows.md#image-reference)")
+		return nil, problems
 	}
 	doc, err := pacafile.Parse([]byte(content))
 	if err != nil {
@@ -428,75 +428,11 @@ func localReference(ref artifact.Reference) bool {
 		(ref.Scheme == "paca" && (ref.Name == "local" || strings.HasPrefix(ref.Name, "local/")))
 }
 
-// legacyImageDef is the .vole/images format Vole used before Pacafiles. It is
-// read only so a repository can still push while the instance it pushes to runs
-// a release that predates Pacafiles: the pre-receive check is the server's, so
-// the format has to be accepted on both sides of the upgrade. Delete this reader
-// and oldImageShape once every instance running has the Pacafile release.
-type legacyImageDef struct {
-	Version int               `yaml:"version"`
-	From    string            `yaml:"from"`
-	Env     map[string]string `yaml:"env"`
-	Run     []string          `yaml:"run"`
-}
-
-// parseLegacyImage reads the old shape with its old rules: a local prepared name
-// or a tag is allowed in from, and its single env: applied to both the build and
-// the image. It is translated into the same ImageDef the rest of Vole uses, so
-// there is still one executor and one cache key.
-func parseLegacyImage(where, name, content string) (*ImageDef, []string) {
-	var problems []string
-	bad := func(format string, args ...any) {
-		problems = append(problems, fmt.Sprintf("%s: %s", where, fmt.Sprintf(format, args...)))
-	}
-	var rw legacyImageDef
-	dec := yaml.NewDecoder(strings.NewReader(content))
-	dec.KnownFields(true)
-	if err := dec.Decode(&rw); err != nil {
-		bad("%s", tidyYAMLError(err))
-		return nil, problems
-	}
-	if rw.Version == 0 {
-		bad("version is required (currently 1)")
-	} else if rw.Version != 1 {
-		bad("version %d is not supported; this server runs version 1", rw.Version)
-	}
-	from := strings.TrimSpace(rw.From)
-	if err := ValidImageRef(from); err != nil {
-		bad("from: %v", err)
-	}
-	env := imageEnv("env", rw.Env, bad)
-	if len(rw.Run) > MaxImageRuns {
-		bad("%d build steps, limit %d", len(rw.Run), MaxImageRuns)
-	}
-	var steps []ImageStep
-	for i, raw := range rw.Run {
-		cmd := strings.TrimSpace(raw)
-		switch {
-		case cmd == "":
-			bad("run[%d]: command is empty", i)
-		case len(cmd) > MaxStepBytes:
-			bad("run[%d]: command is %d bytes, limit %d", i, len(cmd), MaxStepBytes)
-		case strings.ContainsAny(cmd, "\r\n"):
-			bad("run[%d]: command must be one line (use && to join commands)", i)
-		default:
-			steps = append(steps, ImageStep{Run: cmd})
-		}
-	}
-	if len(problems) > 0 {
-		return nil, problems
-	}
-	return &ImageDef{
-		Name: name, From: from, BuildEnv: env, Env: env,
-		Shell: "/bin/sh -c", Steps: steps,
-	}, nil
-}
-
-// legacyShape reports whether content is a definition in the format Vole used
-// before Pacafiles. A Pacafile is recognised by a key only it has, so a document
-// that is missing apiVersion is still parsed as a Pacafile and reported by Paca
-// as missing it, rather than being read as a different format.
-func legacyShape(content string) bool {
+// notPacafile reports whether content has none of the keys a Pacafile starts
+// with. It exists only to turn "field version is not a known Pacafile key" into a
+// sentence that names the change, for a repository still holding the format Vole
+// read before Pacafiles.
+func notPacafile(content string) bool {
 	var keys map[string]any
 	if err := yaml.Unmarshal([]byte(content), &keys); err != nil {
 		return false

@@ -270,9 +270,7 @@ jobs:
 ```
 
 A `.vole/images` file is a Pacafile: the schema is Paca's, and Vole adds only the
-policy in the [image reference](#image-reference). The old `version`/`from` shape
-is still read during the upgrade; see
-[Migrating from the old shape](#migrating-from-the-old-shape). Vole pins the exact definition
+policy in the [image reference](#image-reference). Vole pins the exact definition
 with the queued run. The runner builds it in a guest and caches the result by
 digest. Image build commands execute repository code, so review changes to
 definitions with the same care as workflow steps. See also
@@ -1564,7 +1562,7 @@ spec:
 | Location | Directly under `.vole/images/`; subdirectories are rejected |
 | Extension | `.yaml` or `.yml`, as for a workflow |
 | Reference | `image-file: <name>`; the extension is optional |
-| Name | A Pacafile's `metadata.name` must equal the file's base name |
+| Name | `metadata.name` must equal the file's base name |
 | Maximum file size | 64 KiB |
 | Maximum build steps | 100 |
 | Maximum step command | 64 KiB |
@@ -1669,38 +1667,6 @@ a contributor tip that changes a definition also approves that build.
   `.vole/images/`, even if no job references it.
 - The exact definition text and its digest are pinned with each run; the runner
   builds the pinned text, not what the checkout says later.
-
-### Migrating from the old shape
-
-Before Pacafiles, a definition was written as a first-level `version`, `from`,
-`env`, and `run`:
-
-```yaml
-version: 1
-from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
-env:
-  CGO_ENABLED: "0"
-run:
-  - apt-get update && apt-get install -y --no-install-recommends jq
-```
-
-Vole still reads that shape with its old rules, because the pre-receive check is
-run by the server: a repository has to be able to push while the instance it
-pushes to has not yet been upgraded. There, a local prepared name or a tag in
-`from` is accepted, the single `env:` applies to both the build and the job, and
-no `platform` is required. New and migrated definitions are Pacafiles.
-
-To migrate one:
-
-- add `apiVersion`, `kind`, `metadata` with the file's name, and `spec`;
-- add `spec.platform` with the job's guest, and `spec.build.shell`;
-- pin `spec.from.image` by digest;
-- move runtime variables to `spec.image.env` and build-only ones to
-  `spec.build.env`;
-- turn each `run` entry into a `spec.build.steps` entry;
-- add a local `spec.output`.
-
-The old reader is removed once every instance runs a release with Pacafiles.
 
 ### Image complete example
 

@@ -116,46 +116,14 @@ func TestImageDefinitionProblems(t *testing.T) {
 	}
 }
 
-func TestLegacyImageDefinitionParses(t *testing.T) {
+func TestImageDefinitionRefusesTheOldShape(t *testing.T) {
 	t.Parallel()
-	content := "version: 1\nfrom: paca://forge.example.com/paca/images/golang:1.27-bookworm\nenv:\n  CGO_ENABLED: \"0\"\nrun:\n  - go version\n  - go install example.com/tool@v1.2.3\n"
-	def, problems := ParseImage(".vole/images/go.yaml", content)
-	if len(problems) > 0 {
-		t.Fatalf("legacy definition rejected: %v", problems)
-	}
-	if def.From != "paca://forge.example.com/paca/images/golang:1.27-bookworm" || len(def.Steps) != 2 {
-		t.Fatalf("definition = %+v", def)
-	}
-	// The old shape had one env: for both the build and the image, and no
-	// platform; keeping that is what makes the transition transparent.
-	if def.BuildEnv["CGO_ENABLED"] != "0" || def.Env["CGO_ENABLED"] != "0" {
-		t.Fatalf("env = %v / %v", def.BuildEnv, def.Env)
-	}
-	if def.Platform.OS != "" || def.File.APIVersion != "" {
-		t.Fatalf("legacy definition gained a platform or a Pacafile: %+v", def)
-	}
-	if def.Shell != "/bin/sh -c" || def.Steps[1].Run != "go install example.com/tool@v1.2.3" {
-		t.Fatalf("definition = %+v", def)
-	}
-}
-
-func TestLegacyImageDefinitionProblems(t *testing.T) {
-	t.Parallel()
-	cases := []struct{ name, body, want string }{
-		{"no version", "from: alpine\n", "version is required"},
-		{"bad version", "version: 2\nfrom: alpine\n", "not supported"},
-		{"no from", "version: 1\n", "image reference is required"},
-		{"oci from", "version: 1\nfrom: golang:1.27-bookworm\n", "OCI image reference"},
-		{"bad env", "version: 1\nfrom: alpine\nenv:\n  bad-name: x\n", "environment variable name"},
-		{"multiline run", "version: 1\nfrom: alpine\nrun:\n  - \"echo one\\necho two\"\n", "one line"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if _, problems := ParseImage(".vole/images/x.yaml", tc.body); !strings.Contains(strings.Join(problems, " "), tc.want) {
-				t.Fatalf("problems = %v, want %q", problems, tc.want)
-			}
-		})
+	// The format Vole read before Pacafiles. It is refused by name so someone
+	// following an old example knows what changed, not by a YAML field error.
+	content := "version: 1\nfrom: paca://forge.example.com/paca/images/golang:1.27-bookworm\nenv:\n  CGO_ENABLED: \"0\"\nrun:\n  - go version\n"
+	_, problems := ParseImage(".vole/images/go.yaml", content)
+	if joined := strings.Join(problems, " "); !strings.Contains(joined, "is a Pacafile") {
+		t.Fatalf("problems = %v, want the Pacafile migration message", problems)
 	}
 }
 
@@ -297,7 +265,7 @@ func TestCheckResolvesImageFile(t *testing.T) {
 	// A definition that does not parse is one problem, not also a missing file.
 	_, problems = CheckWithImages(files, map[string]string{".vole/images/go.yaml": "version: 1\n"})
 	joined := strings.Join(problems, " ")
-	if !strings.Contains(joined, "image reference is required") || strings.Contains(joined, "has no") {
+	if !strings.Contains(joined, "is a Pacafile") || strings.Contains(joined, "has no") {
 		t.Fatalf("invalid definition problems = %v", problems)
 	}
 

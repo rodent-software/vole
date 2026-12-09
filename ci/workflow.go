@@ -1483,10 +1483,8 @@ func CheckWithImages(files, images map[string]string) ([]*Workflow, []string) {
 			}
 			// A Pacafile builds one guest. Leasing the job to a runner of another
 			// platform would build the wrong image on that host, so the pair is checked
-			// where the definition is, not after the VM starts. A legacy definition
-			// names no guest, so its job keeps the old behaviour.
-			if found.def.Platform.OS != "" &&
-				(job.Platform != found.def.Platform.OS || job.Architecture != found.def.Platform.Arch) {
+			// where the definition is, not after the VM starts.
+			if job.Platform != found.def.Platform.OS || job.Architecture != found.def.Platform.Arch {
 				problems = append(problems, fmt.Sprintf(
 					"%s: jobs.%s: platform %s/%s does not match %s, which builds %s/%s",
 					wf.Path, job.ID, job.Platform, job.Architecture, found.path,

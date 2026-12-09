@@ -104,17 +104,12 @@ func FuzzParseImage(f *testing.F) {
 		if len(problems) > 0 {
 			t.Fatalf("%q was accepted with problems: %v", content, problems)
 		}
-		// A Pacafile must be digest-pinned and name a guest. The legacy shape keeps
-		// its old rules, including a tag or a local name in from.
-		if def.File.APIVersion != "" {
-			if !strings.Contains(def.From, "@sha256:") {
-				t.Fatalf("%q was accepted with an unpinned from %q", content, def.From)
-			}
-			if def.Platform.OS == "" || def.Platform.Arch == "" {
-				t.Fatalf("%q was accepted without a platform", content)
-			}
-		} else if err := ValidImageRef(def.From); err != nil {
-			t.Fatalf("%q was accepted with from %q: %v", content, def.From, err)
+		// A Pacafile must be digest-pinned and name a guest.
+		if !strings.Contains(def.From, "@sha256:") {
+			t.Fatalf("%q was accepted with an unpinned from %q", content, def.From)
+		}
+		if def.Platform.OS == "" || def.Platform.Arch == "" {
+			t.Fatalf("%q was accepted without a platform", content)
 		}
 		if len(def.Steps) == 0 {
 			t.Fatalf("%q was accepted with no build steps", content)
