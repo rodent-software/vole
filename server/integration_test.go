@@ -3651,7 +3651,24 @@ func TestWorkflowUsesAFileImage(t *testing.T) {
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	f.publish(f.repo)
 
-	definition := "version: 1\nfrom: paca://forge.example.com/paca/images/alpine:3.22\nrun:\n  - echo image-built\n"
+	definition := `apiVersion: paca.dev/v1alpha1
+kind: Image
+metadata:
+  name: go
+spec:
+  platform:
+    os: linux
+    arch: amd64
+  from:
+    image: paca://forge.example.com/paca/images/alpine:3.22@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  build:
+    shell: /bin/sh -c
+    steps:
+      - run: echo image-built
+  output:
+    type: paca
+    ref: paca://local/go:latest
+`
 	work := workRepo(t, map[string]string{
 		".vole/workflows/ci.yaml": `version: 1
 jobs:

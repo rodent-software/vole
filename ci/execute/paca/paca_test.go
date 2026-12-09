@@ -320,7 +320,9 @@ func TestPrepareRejectsUnknownLocalName(t *testing.T) {
 func TestPrepareBuildsAnImageFileRecipe(t *testing.T) {
 	exec, log := fakePaca(t)
 	ctx := context.Background()
-	definition := "version: 1\nfrom: tahoe\nrun:\n  - echo built\n"
+	ref := pacaRef(t, "paca://forge.example.com/paca/images/base@sha256:"+strings.Repeat("a", 64))
+	base := preparedBase(t, exec, ref, false)
+	definition := imageFileDefinition("build", ref.String(), "echo built")
 	name, release, err := exec.Prepare(ctx, execute.Image{
 		File: "build", Definition: definition, Digest: "recipe-digest",
 	}, io.Discard, execute.Direct{})
@@ -337,7 +339,7 @@ func TestPrepareBuildsAnImageFileRecipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"create tahoe --name " + want + "-build",
+		"create " + base + " --name " + want + "-build",
 		"exec " + want + "-build --user root --cwd / -- /bin/sh -c echo built",
 		"image commit " + want + "-build " + want + " --force",
 	} {
@@ -349,7 +351,9 @@ func TestPrepareBuildsAnImageFileRecipe(t *testing.T) {
 
 func TestPrepareBuildsALinuxImageFileRecipe(t *testing.T) {
 	exec, log := fakePaca(t)
-	definition := "version: 1\nfrom: linux-base\nrun:\n  - echo built\n"
+	ref := pacaRef(t, "paca://forge.example.com/paca/images/linux-base@sha256:"+strings.Repeat("b", 64))
+	base := preparedBase(t, exec, ref, true)
+	definition := imageFileDefinition("build", ref.String(), "echo built")
 	name, release, err := exec.Prepare(context.Background(), execute.Image{
 		File: "build", Definition: definition, Digest: "linux-recipe-digest",
 	}, io.Discard, execute.Direct{})
@@ -363,7 +367,7 @@ func TestPrepareBuildsALinuxImageFileRecipe(t *testing.T) {
 	}
 	calls := readCalls(t, log)
 	for _, want := range []string{
-		"create linux-base --name " + want + "-build",
+		"create " + base + " --name " + want + "-build",
 		"exec " + want + "-build --user root --cwd / -- /bin/sh -c echo built",
 		"image commit " + want + "-build " + want + " --force",
 	} {
@@ -373,6 +377,95 @@ func TestPrepareBuildsALinuxImageFileRecipe(t *testing.T) {
 	}
 	if strings.Contains(calls, "image import ") || strings.Contains(calls, "image prepare ") {
 		t.Fatalf("a Linux image-file build still exported and re-imported:\n%s", calls)
+	}
+}
+
+// preparedBase makes a paca:// base already present, the way an earlier job or a
+// manual pull would leave it, and returns its local name.
+func preparedBase(t *testing.T, exec *Executor, ref ci.PacaImageRef, linux bool) string {
+	t.Helper()
+	name := imageNameForPacaRef(ref)
+	dir := filepath.Join(exec.home, "vms", name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agent.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if linux {
+		config := `{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}`
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(config), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return name
+}
+
+func imageFileDefinition(name, from string, steps ...string) string {
+	var b strings.Builder
+	b.WriteString("apiVersion: paca.dev/v1alpha1\nkind: Image\n")
+	b.WriteString("metadata:\n  name: " + name + "\n")
+	b.WriteString("spec:\n  platform:\n    os: linux\n    arch: amd64\n")
+	b.WriteString("  from:\n    image: " + from + "\n")
+	b.WriteString("  build:\n    shell: /bin/sh -c\n    steps:\n")
+	for _, step := range steps {
+		b.WriteString("      - run: " + step + "\n")
+	}
+	b.WriteString("  output:\n    type: paca\n    ref: paca://local/" + name + ":latest\n")
+	return b.String()
+}
+
+func TestPrepareImageFileSeparatesBuildAndImageEnv(t *testing.T) {
+	exec, log := fakePaca(t)
+	ref := pacaRef(t, "paca://forge.example.com/paca/images/linux-base@sha256:"+strings.Repeat("c", 64))
+	preparedBase(t, exec, ref, true)
+	definition := `apiVersion: paca.dev/v1alpha1
+kind: Image
+metadata:
+  name: build
+spec:
+  platform:
+    os: linux
+    arch: amd64
+  from:
+    image: ` + ref.String() + `
+  build:
+    shell: /bin/sh -c
+    env:
+      B: "2"
+    steps:
+      - run: echo built
+        env:
+          A: "1"
+  image:
+    env:
+      C: "3"
+  output:
+    type: paca
+    ref: paca://local/build:latest
+`
+	name, release, err := exec.Prepare(context.Background(), execute.Image{
+		File: "build", Definition: definition, Digest: "env-digest",
+	}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	calls := readCalls(t, log)
+	want := "exec " + name + "-build --user root --cwd / --env A=1 --env B=2 -- /bin/sh -c echo built"
+	if !strings.Contains(calls, want) {
+		t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+	}
+	// spec.image.env is recorded in the image, not passed to the build step.
+	config, err := os.ReadFile(filepath.Join(exec.home, "vms", name, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(config), "C=3") {
+		t.Fatalf("image config has no image env:\n%s", config)
+	}
+	if strings.Contains(calls, "C=3") {
+		t.Fatalf("the image env reached a build step:\n%s", calls)
 	}
 }
 

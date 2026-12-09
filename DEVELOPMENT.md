@@ -198,8 +198,8 @@ release build, packages, repository metadata, and signatures are release-path
 work: they run on a tag, and a maintainer checks them by hand with
 `vole workflow run release` on a tagged checkout (see [RELEASING.md](RELEASING.md)).
 Its steps live in
-[`.vole/workflows/verify.yaml`](.vole/workflows/verify.yaml), and its container
-image and environment live in
+[`.vole/workflows/verify.yaml`](.vole/workflows/verify.yaml), and the image it
+runs in, a Pacafile, is
 [`.vole/images/verify.yaml`](.vole/images/verify.yaml).
 
 A local run needs Paca, its Linux guest assets, and network access for module and

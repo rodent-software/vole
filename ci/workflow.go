@@ -262,7 +262,7 @@ type Job struct {
 	// ImageFile names the custom definition when `image-file:` was used. It is empty
 	// for a direct image reference.
 	ImageFile string
-	// ImageDefinition is the pinned definition text for an image-file job. It is set
+	// ImageDefinition is the pinned Pacafile text for an image-file job. It is set
 	// when the workflow is validated against the tree, so a queued run keeps the
 	// definition it was queued from.
 	ImageDefinition string
@@ -1425,6 +1425,7 @@ func CheckWithImages(files, images map[string]string) ([]*Workflow, []string) {
 	type foundImage struct {
 		path    string
 		content string
+		def     *ImageDef
 	}
 	byName := map[string]foundImage{}
 	imagePaths := make([]string, 0, len(images))
@@ -1454,15 +1455,14 @@ func CheckWithImages(files, images map[string]string) ([]*Workflow, []string) {
 		}
 		def, probs := ParseImage(p, images[p])
 		problems = append(problems, probs...)
-		if def == nil {
-			continue
-		}
 		if prev, exists := byName[name]; exists {
 			problems = append(problems, fmt.Sprintf(
 				"%s: image name %q is already defined by %s", p, name, prev.path))
 			continue
 		}
-		byName[name] = foundImage{path: p, content: images[p]}
+		// A definition that did not parse is still recorded, so the job that names it
+		// reports the parse problem rather than a second, misleading "has no" one.
+		byName[name] = foundImage{path: p, content: images[p], def: def}
 	}
 
 	for _, wf := range out {
@@ -1476,6 +1476,21 @@ func CheckWithImages(files, images map[string]string) ([]*Workflow, []string) {
 				problems = append(problems, fmt.Sprintf(
 					"%s: jobs.%s.image-file: %q has no %s",
 					wf.Path, job.ID, job.ImageFile, ImagePath(job.ImageFile)))
+				continue
+			}
+			if found.def == nil {
+				continue
+			}
+			// A Pacafile builds one guest. Leasing the job to a runner of another
+			// platform would build the wrong image on that host, so the pair is checked
+			// where the definition is, not after the VM starts. A legacy definition
+			// names no guest, so its job keeps the old behaviour.
+			if found.def.Platform.OS != "" &&
+				(job.Platform != found.def.Platform.OS || job.Architecture != found.def.Platform.Arch) {
+				problems = append(problems, fmt.Sprintf(
+					"%s: jobs.%s: platform %s/%s does not match %s, which builds %s/%s",
+					wf.Path, job.ID, job.Platform, job.Architecture, found.path,
+					found.def.Platform.OS, found.def.Platform.Arch))
 				continue
 			}
 			job.ImageDefinition = found.content
@@ -1903,7 +1918,6 @@ func tidyYAMLError(err error) string {
 		" not found in type ci.rawJob",
 		" not found in type ci.rawStep",
 		" not found in type ci.rawWorkflow",
-		" not found in type ci.rawImageDef",
 		" not found in type ci.raw",
 	} {
 		msg = strings.ReplaceAll(msg, suffix, " is not a known key here")

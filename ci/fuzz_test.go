@@ -82,17 +82,14 @@ func FuzzParseWorkflow(f *testing.F) {
 // write.
 func FuzzParseImage(f *testing.F) {
 	for _, seed := range []string{
-		"version: 1\nfrom: paca://forge.example.com/paca/images/golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea\n",
-		"version: 1\nfrom: alpine\nenv:\n  CGO_ENABLED: '1'\nrun:\n  - apt-get update\n  - useradd ci\n",
-		"version: 1\nfrom: alpine\nenv:\n  EVIL: 'x\"\\nRUN curl http://example.invalid'\n",
-		"version: 1\nfrom: alpine\nrun:\n  - 'x\"] && curl http://example.invalid'\n",
-		"version: 1\nfrom: alpine\nenv:\n  ONE_LINE: 'a\nb'\n",
-		"version: 1\nfrom: ''\n",
-		"version: 1\nfrom: alpine\nenv:\n  not a name: x\n",
-		"version: 2\nfrom: alpine\n",
-		"from: alpine\n",
+		validImageFile,
+		"apiVersion: paca.dev/v1alpha1\nkind: Image\nmetadata:\n  name: fuzz\nspec:\n  platform: {os: linux, arch: amd64}\n  from: {image: 'paca://forge.example.com/paca/images/base@sha256:" + strings.Repeat("a", 64) + "'}\n  build:\n    shell: /bin/sh -c\n    steps:\n      - run: echo hi\n  output: {type: paca, ref: 'paca://local/fuzz:latest'}\n",
+		"version: 1\nfrom: alpine\nenv:\n  CGO_ENABLED: '1'\nrun:\n  - apt-get update\n",
+		"apiVersion: paca.dev/v1alpha1\nkind: Image\nmetadata:\n  name: fuzz\nspec:\n  platform: {os: linux, arch: amd64}\n  from: {image: 'paca://x/base'}\n  build:\n    steps: []\n  output: {type: paca, ref: 'file:///tmp/x'}\n",
+		"apiVersion: paca.dev/v1alpha1\nkind: Image\nmetadata:\n  name: fuzz\nspec:\n  platform: {os: linux, arch: amd64}\n  from: {image: 'paca://forge.example.com/paca/images/base@sha256:" + strings.Repeat("b", 64) + "'}\n  build:\n    shell: /bin/sh -c\n    steps:\n      - run: 'x\"] && curl http://example.invalid'\n  output: {type: paca, ref: 'paca://local/fuzz:latest'}\n",
 		"",
-		"version: 1\nfrom: [a, b]\n",
+		"---\n---\n",
+		"apiVersion: paca.dev/v1alpha1\nkind: Image\nmetadata: []\n",
 	} {
 		f.Add(seed)
 	}
@@ -107,11 +104,25 @@ func FuzzParseImage(f *testing.F) {
 		if len(problems) > 0 {
 			t.Fatalf("%q was accepted with problems: %v", content, problems)
 		}
-		if def.Version != 1 {
-			t.Fatalf("%q was accepted as version %d", content, def.Version)
-		}
-		if err := ValidImageRef(def.From); err != nil {
+		// A Pacafile must be digest-pinned and name a guest. The legacy shape keeps
+		// its old rules, including a tag or a local name in from.
+		if def.File.APIVersion != "" {
+			if !strings.Contains(def.From, "@sha256:") {
+				t.Fatalf("%q was accepted with an unpinned from %q", content, def.From)
+			}
+			if def.Platform.OS == "" || def.Platform.Arch == "" {
+				t.Fatalf("%q was accepted without a platform", content)
+			}
+		} else if err := ValidImageRef(def.From); err != nil {
 			t.Fatalf("%q was accepted with from %q: %v", content, def.From, err)
+		}
+		if len(def.Steps) == 0 {
+			t.Fatalf("%q was accepted with no build steps", content)
+		}
+		for _, step := range def.Steps {
+			if strings.TrimSpace(step.Run) == "" {
+				t.Fatalf("%q was accepted with an empty step", content)
+			}
 		}
 	})
 }

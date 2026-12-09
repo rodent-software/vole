@@ -188,7 +188,7 @@ federation, custom domains with automatic certificates, horizontal scaling, or a
 Kubernetes deployment story. These are not part of Vole today.
 
 CI isolation is a runner responsibility: every job names a Paca image in the
-workflow, or references a definition under `.vole/images`, and the runner executes
+workflow, or references a Pacafile under `.vole/images`, and the runner executes
 it in a VM. The runner pulls or builds the image and owns Paca and its image store;
 the server only pins the image and definition and records what ran. An OCI
 reference is refused: Vole does not pull, flatten, or import OCI images.

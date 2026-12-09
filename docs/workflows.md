@@ -21,7 +21,7 @@ replace the image and test command in the example.
 !!! note "Local runs need Paca"
     A local job runs in a Paca VM: a Linux microVM on a Linux host, or a macOS
     guest on Apple silicon. A `paca://` image is pulled from Paca's store and a
-    local prepared image is used as-is; an image-file recipe is built in a guest
+    local prepared image is used as-is; an image-file Pacafile is built in a guest
     from another Paca image. The job tree is copied in and back out. A pushed job
     runs on a runner; see
     [Set up a runner](deploy/linux.md#set-up-a-runner-on-linux).
@@ -72,7 +72,7 @@ vole workflow run verify -j test
 
 Vole executes the steps in a Paca VM built from the named image, not directly on
 your machine. It copies your uncommitted files in, stops at the first failure,
-and returns that step's exit status. An image-file recipe is built in the guest
+and returns that step's exit status. An image-file Pacafile is built in the guest
 and reused by digest.
 
 Local runs skip triggers and `runs-on`, and do not publish artifacts or sites.
@@ -231,18 +231,33 @@ jobs:
       - run: go test ./...
 ```
 
-For a reusable toolchain, define `.vole/images/go.yaml`:
+For a reusable toolchain, define a Pacafile at `.vole/images/go.yaml`:
 
 ```yaml
-version: 1
-from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
-env:
-  CGO_ENABLED: "0"
-run:
-  - apt-get update && apt-get install -y --no-install-recommends jq
+apiVersion: paca.dev/v1alpha1
+kind: Image
+metadata:
+  name: go
+spec:
+  platform:
+    os: linux
+    arch: amd64
+    boot: rootfs
+  from:
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:<digest>
+  build:
+    shell: /bin/sh -c
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends jq
+  image:
+    env:
+      CGO_ENABLED: "0"
+  output:
+    type: paca
+    ref: paca://local/go:latest
 ```
 
-Reference it by base name:
+Reference it by name:
 
 ```yaml
 jobs:
@@ -254,10 +269,13 @@ jobs:
       - run: go test ./...
 ```
 
-Vole pins the definition with the queued run. The runner builds it in a guest
-and caches the result by digest. Image build commands execute repository code, so
-review changes to definitions with the same care as workflow steps. See the
-[image reference](#image-reference) and
+A `.vole/images` file is a Pacafile: the schema is Paca's, and Vole adds only the
+policy in the [image reference](#image-reference). The old `version`/`from` shape
+is still read during the upgrade; see
+[Migrating from the old shape](#migrating-from-the-old-shape). Vole pins the exact definition
+with the queued run. The runner builds it in a guest and caches the result by
+digest. Image build commands execute repository code, so review changes to
+definitions with the same care as workflow steps. See also
 [runner image builds](runner.md#images-and-image-builds).
 
 ## Network
@@ -456,8 +474,8 @@ describes retries and storage.
 ## Workflow reference
 
 This section lists every field Vole accepts in `.vole/workflows/*.yaml`, with
-its defaults and limits. For `.vole/images` definitions, see
-[Image reference](#image-reference).
+its defaults and limits. A `.vole/images` file is a Pacafile; see
+[Image reference](#image-reference) for where it lives and what Vole requires.
 
 Unknown keys are rejected. A workflow is validated when it is pushed and again by
 `vole workflow check`, so a typo fails before a job is queued.
@@ -953,7 +971,7 @@ already a Paca artifact, or [build and publish one](images.md#rebuild-and-publis
 
 #### `image-file`
 
-The name of a definition under `.vole/images/`:
+The name of a Pacafile under `.vole/images/`:
 
 ```yaml
 jobs:
@@ -971,8 +989,11 @@ with a letter or digit. A definition must live directly under `.vole/images/`, n
 in a subdirectory. Two files for the same name (`go.yaml` and `go.yml`) are
 rejected as ambiguous.
 
-The definition is validated and pinned when the run is queued. See
-[Image reference](#image-reference) for its fields and limits.
+The definition is validated and pinned when the run is queued. A Pacafile
+declares its own `platform` and `architecture`, and they must match the job's, so
+a definition cannot build on a runner of the wrong guest. See
+[Image reference](#image-reference) for Vole's policy and the
+[Images](images.md) section for the base images to build from.
 
 #### `platform` and `architecture`
 
@@ -1502,29 +1523,56 @@ jobs:
 
 ## Image reference
 
-This section lists every field Vole accepts in a `.vole/images/*.yaml`
-definition, with its defaults and limits. Workflows reference the definition with
-`image-file`; the [job examples](#images) above show it in use.
+A `.vole/images/*.yaml` file is a **Pacafile**: Paca's authoring format for one
+image. Vole parses it with Paca's own `pacafile` package, so the schema, the field
+names, and the error text come from Paca (`docs/pacafile.md` in the Paca
+repository). This section covers where the file lives, the policy Vole adds, and
+what the runner does with it.
 
-Unknown keys are rejected. Every definition under `.vole/images/` is parsed when a
-workflow is pushed, even if no job references it, so a broken definition fails the
-push that introduced it.
+```yaml
+# .vole/images/go.yaml
+apiVersion: paca.dev/v1alpha1
+kind: Image
+metadata:
+  name: go
+spec:
+  platform:
+    os: linux
+    arch: amd64
+    boot: rootfs
+  from:
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
+  build:
+    shell: /bin/sh -c
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends jq
+      - run: go install example.com/tool@v1.2.3
+  image:
+    env:
+      CGO_ENABLED: "0"
+  output:
+    type: paca
+    ref: paca://local/go:latest
+```
 
-### Image file location and limits
+### Location, naming, and limits
 
 | Item | Value |
 |---|---|
 | Location | Directly under `.vole/images/`; subdirectories are rejected |
-| Extension | `.yaml` or `.yml` |
-| Reference | `image-file: <name>`; the extension is optional in the reference |
+| Extension | `.yaml` or `.yml`, as for a workflow |
+| Reference | `image-file: <name>`; the extension is optional |
+| Name | A Pacafile's `metadata.name` must equal the file's base name |
 | Maximum file size | 64 KiB |
-| Schema version | `1` |
-| Maximum `env` entries | 64 |
-| Maximum `run` entries | 100 |
-| Maximum single command size | 64 KiB after trimming |
-| Maximum env value size | 8 KiB |
+| Maximum build steps | 100 |
+| Maximum step command | 64 KiB |
+| Maximum `env` entries | 64 per mapping |
+| Maximum `env` value | 8 KiB |
 
-A definition is named by its filename without the extension:
+A definition is named by its filename without the extension, and
+`metadata.name` must match, so the file and the reference agree:
 
 ```text
 .vole/images/go.yaml      -> image-file: go
@@ -1532,18 +1580,100 @@ A definition is named by its filename without the extension:
 .vole/images/release.yaml -> image-file: release
 ```
 
-Names are 1–64 characters: lowercase letters, digits, `.`, `_` and `-`, starting
-with a letter or digit. Two files for one name (`go.yaml` and `go.yml`) are
-rejected as ambiguous.
+Two files for one name (`go.yaml` and `go.yml`) are rejected as ambiguous.
 
-### Image top-level fields
+### What Vole requires
 
-| Field | Type | Required | Default | Meaning |
-|---|---|---|---|---|
-| `version` | integer | yes | — | Schema version. Must be `1`. |
-| `from` | string | yes | — | Base image: a `paca://` reference to a prepared Paca image. A tag works; a digest (`image@sha256:...`) makes the build reproducible. |
-| `env` | mapping | no | none | Environment variables set in the image. |
-| `run` | list of strings | no | none | Build commands, applied in order. |
+Paca defines the fields. Vole refuses a Pacafile it could not build the way it
+says, at push time rather than halfway through a job:
+
+- **A guest that matches the job.** `spec.platform.os` and `arch` must equal the
+  job's `platform` and `architecture`.
+- **A pinned base.** `spec.from.image` is a `paca://` reference with an
+  `@sha256:` digest. Vole does not import an OCI or local image, and a floating
+  tag would make a later build a different image.
+- **A local output.** `spec.output.ref` is `paca://local/...` or `file://...`.
+  The runner names the built image by definition digest and never publishes one;
+  publishing a base image is Paca's own pipeline.
+- **A shell.** Paca requires `spec.build.shell` (or a step's `shell`) for a `run`
+  step. `/bin/sh -c` is the usual choice.
+- **Run steps only.** `copy` and `reboot` are refused: the image is built before
+  the job tree is mounted, and a job image is not rebooted while it is built.
+
+### Fields the runner honours
+
+| Field | Meaning |
+|---|---|
+| `spec.platform` | The guest, checked against the job |
+| `spec.from.image` | The pinned base |
+| `spec.build.shell`, `user`, `workdir` | Defaults for the build steps |
+| `spec.build.env` | Environment for the build steps only |
+| `spec.build.steps[].run` | A command, run in order, as root by default |
+| `spec.build.steps[].env`, `cwd`, `user`, `shell` | Per-step overrides |
+| `spec.image.env` | Environment recorded in the image and used by the job |
+
+Every other field is refused rather than silently ignored: `spec.resources` (the
+runner sets the VM's limits), `spec.context` (there is no build context),
+`spec.build.timeout` (the job's timeout bounds the run), `build.cache`, `secrets`,
+`caches`, `network: none`, the step-level equivalents, and `spec.image.entrypoint`,
+`cmd`, `workingDir` and `user` (the runner supplies the command and its user).
+
+### Environment
+
+`spec.build.env` shapes the build; `spec.image.env` becomes part of the image and
+applies when the job runs. They are separate because they do different things: a
+variable a build step needs is not automatically set at runtime, and the other way
+round. A job's own `env:` applies last and wins, so a workflow can point a shared
+image at a different cache directory without editing the definition.
+
+The runner mounts `/cache` and sets no variables for it; `spec.image.env` is where
+a definition opts in. Point the toolchain's own variables at it and downloads are
+reused between jobs:
+
+```yaml
+  image:
+    env:
+      GOMODCACHE: "/cache/go-mod"
+      GOCACHE: "/cache/go-build"
+```
+
+`/tmp` is a memory-backed tmpfs and `HOME` points there for everything else; the
+XDG convention (`XDG_CACHE_HOME: /cache/xdg`) covers tools that follow it. See
+[Runners § Caching](runner.md#caching). Check that anything calling `getpwuid` has
+a passwd entry for the uid the job runs as — see
+[Runners § How a job runs](runner.md#how-a-job-runs).
+
+### Execution and caching
+
+The runner boots the `from:` image in a small Linux guest, runs the steps as root,
+and commits the live guest rootfs under the SHA-256 of the exact definition file.
+A later job with the same definition reuses that image; a changed definition is a
+different digest and a new build. A package manager can chown files during the
+build because the overlay belongs to the guest, not to the unprivileged runner.
+
+The resulting job image must contain `/bin/sh` (or whatever the build's `shell`
+names), because Vole runs each step through it. If the definition has a `run`
+step, its base must provide that shell too.
+
+The image build uses Paca's NAT device when the runner can provide one, because a
+package manager fetches packages. The job's `network:` does not constrain the
+build. The builder has no host mounts and no build secrets from Vole.
+
+An image definition is code: its build runs in a guest on the runner, so approving
+a contributor tip that changes a definition also approves that build.
+
+### Validation and pinning
+
+- Paca's parser validates the whole document; unknown keys are errors.
+- Vole's policy checks run at push time, for every definition under
+  `.vole/images/`, even if no job references it.
+- The exact definition text and its digest are pinned with each run; the runner
+  builds the pinned text, not what the checkout says later.
+
+### Migrating from the old shape
+
+Before Pacafiles, a definition was written as a first-level `version`, `from`,
+`env`, and `run`:
 
 ```yaml
 version: 1
@@ -1552,155 +1682,53 @@ env:
   CGO_ENABLED: "0"
 run:
   - apt-get update && apt-get install -y --no-install-recommends jq
-  - go install example.com/tool@v1.2.3
 ```
 
-#### Image `version`
+Vole still reads that shape with its old rules, because the pre-receive check is
+run by the server: a repository has to be able to push while the instance it
+pushes to has not yet been upgraded. There, a local prepared name or a tag in
+`from` is accepted, the single `env:` applies to both the build and the job, and
+no `platform` is required. New and migrated definitions are Pacafiles.
 
-The only supported value is `1`:
+To migrate one:
 
-```yaml
-version: 1
-```
+- add `apiVersion`, `kind`, `metadata` with the file's name, and `spec`;
+- add `spec.platform` with the job's guest, and `spec.build.shell`;
+- pin `spec.from.image` by digest;
+- move runtime variables to `spec.image.env` and build-only ones to
+  `spec.build.env`;
+- turn each `run` entry into a `spec.build.steps` entry;
+- add a local `spec.output`.
 
-#### Image `from`
-
-The base image for the definition. It uses the same image-reference validation as
-`image:` in a workflow, and it is a Paca image:
-
-- A `paca://` reference names a prepared image in Paca's store; a bare name names
-  a prepared image on the local host.
-- An OCI reference is refused. The base is never pulled, flattened, or imported.
-- A leading `-`, `..`, or a `file:` prefix is rejected. Any scheme other than
-  `paca://` is rejected.
-
-```yaml
-from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
-```
-
-Pin the base image by digest when reproducibility matters. A mutable tag can
-change what a later build produces.
-
-#### Image `env`
-
-A mapping of environment variable names to values, applied to the image:
-
-```yaml
-env:
-  CGO_ENABLED: "0"
-  MESSAGE: "hello world"
-```
-
-| Constraint | Value |
-|---|---|
-| Maximum entries | 64 |
-| Key syntax | `^[A-Za-z_][A-Za-z0-9_]*$` |
-| Maximum value size | 8 KiB |
-| Line endings | Values must be one line; `CR`/`LF` are rejected |
-
-Keys are emitted in sorted order, so the generated build is deterministic.
-
-#### Image `run`
-
-Build commands, run in order after `from` and `env`:
-
-```yaml
-run:
-  - apt-get update && apt-get install -y --no-install-recommends jq
-  - go install example.com/tool@v1.2.3
-```
-
-| Constraint | Value |
-|---|---|
-| Maximum entries | 100 |
-| Empty commands | Rejected |
-| Maximum size | 64 KiB after trimming |
-| Line endings | One line; `CR`/`LF` are rejected |
-| Shell | Each command runs through `/bin/sh -c` |
-
-Chain commands with `&&` rather than using multiple lines:
-
-```yaml
-run:
-  - apt-get update && apt-get install -y --no-install-recommends git make
-```
-
-`run` entries execute through `/bin/sh -c` in the guest, as root. Package
-managers can chown files because the build uses the guest's writable overlay, not
-a host bind mount.
-
-### What an image can and cannot express
-
-The format deliberately supports only `from`, `env`, and `run`. It does not
-support:
-
-- `COPY`, `ADD`, or a build context from the repository
-- multi-stage builds
-- `ARG`
-- `WORKDIR`, `USER`, `ENTRYPOINT`, `CMD`, `HEALTHCHECK`, or `SHELL`
-- build secrets or host mounts
-
-The runner controls the job's working directory (`/workspace`) and user. The image
-supplies the toolchain and the shell.
-
-The image build uses Paca's NAT device when the runner can provide one, because a
-package manager fetches packages. The job's `network:` does not constrain the
-build. The builder has no host mounts and no build secrets from Vole.
-
-### Image execution and caching
-
-The runner boots the `from:` image in a small Linux guest, runs the recipe's
-commands as root, and commits the live guest rootfs under the SHA-256 of the
-exact definition file. A later job with the same definition reuses that image. A
-changed definition is a different digest and a new build.
-
-An image definition is code: its build runs in a guest on the runner, so approving
-a contributor tip that changes a definition also approves that build.
-
-The resulting job image must contain `/bin/sh`, because Vole runs each step with
-`/bin/sh -c`. If `run` is non-empty, the base image used for `from` must also
-provide `/bin/sh`, because build commands run that way.
-
-Nothing a job writes inside the VM survives the run, except what it puts in
-the cache: the runner mounts a directory at `/cache` and sets no variables for it,
-so `env` is where a definition opts in. Point the toolchain's own variables at it
-and its downloads are reused between jobs:
-
-```yaml
-env:
-  GOMODCACHE: "/cache/go-mod"
-  GOCACHE: "/cache/go-build"
-```
-
-A job may also set its own `env`, which is applied after the image's and wins; it
-is the way to point at `/cache` when the image is a direct reference rather than a
-definition. `/tmp` is a memory-backed tmpfs and `HOME` points there for everything
-else; the XDG convention (`XDG_CACHE_HOME: /cache/xdg`) covers tools that follow it.
-See [Runners § Caching](runner.md#caching).
-Check that anything calling `getpwuid` has a passwd entry for the uid the job runs
-as — see [Runners § How a job runs](runner.md#how-a-job-runs).
-
-### Image validation and pinning
-
-- `version` must be `1`.
-- Unknown keys are errors.
-- The definition must live directly under `.vole/images/`, not in a subdirectory.
-- Both `.yaml` and `.yml` are accepted, but not two files for the same name.
-- Every definition is parsed at push time, even if unreferenced.
-- The exact definition text and its digest are pinned with each run.
+The old reader is removed once every instance runs a release with Pacafiles.
 
 ### Image complete example
 
 ```yaml
 # .vole/images/release-toolchain.yaml
-version: 1
-from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
-env:
-  CGO_ENABLED: "0"
-  SOURCE_DATE_EPOCH: "0"
-run:
-  - apt-get update && apt-get install -y --no-install-recommends git make jq
-  - go install example.com/release-tool@v1.4.0
+apiVersion: paca.dev/v1alpha1
+kind: Image
+metadata:
+  name: release-toolchain
+spec:
+  platform:
+    os: linux
+    arch: amd64
+    boot: rootfs
+  from:
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
+  build:
+    shell: /bin/sh -c
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends git make jq
+      - run: go install example.com/release-tool@v1.4.0
+  image:
+    env:
+      CGO_ENABLED: "0"
+      SOURCE_DATE_EPOCH: "0"
+  output:
+    type: paca
+    ref: paca://local/release-toolchain:latest
 ```
 
 ```yaml

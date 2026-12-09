@@ -191,10 +191,9 @@ func (e *Executor) checkLinuxAssets() error {
 }
 
 // Prepare resolves a local prepared Paca image, pulls a paca:// reference, or
-// builds an image-file recipe into a new prepared image. The recipe is the same
-// `from`/`env`/`run` shape, and its base is another Paca image. Vole does not
-// pull, flatten, or import OCI images, so an OCI reference is refused here even
-// if a caller got past the workflow and runner validators.
+// builds a pinned Pacafile into a new prepared image. Its base is another Paca
+// image. Vole does not pull, flatten, or import OCI images, so an OCI reference
+// is refused here even if a caller got past the workflow and runner validators.
 func (e *Executor) Prepare(
 	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
@@ -320,7 +319,7 @@ func (e *Executor) prepareDefinition(
 	}
 	defer release()
 
-	build := imageNameForDigest(in.Digest, in.Definition) + "-build"
+	build := name + "-build"
 	e.remove(build)
 	defer e.remove(build)
 
@@ -329,41 +328,23 @@ func (e *Executor) prepareDefinition(
 		if err := e.buildLinuxImage(ctx, base, name, build, def, out, run); err != nil {
 			return "", nil, err
 		}
-		if err := e.mergeProcessEnv(name, def.Env); err != nil {
+	} else {
+		createArgs := []string{"create", base, "--name", build,
+			"--boot-timeout", defaultBootTimeout, "--network", networkArg(baseFacts.OS, "bridge")}
+		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, createArgs...), out); code != 0 {
+			return "", nil, prepareError("create image build "+name, code, lost, canceled)
+		}
+		if err := e.runImageSteps(ctx, build, def, out, run); err != nil {
 			return "", nil, err
 		}
-		if !prepared(e.home, name) {
-			return "", nil, fmt.Errorf("paca executor: image-file build %q is not prepared", name)
+		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+			"exec", build, "--", "/bin/sync"), out); code != 0 {
+			return "", nil, prepareError("sync image build", code, lost, canceled)
 		}
-		return name, func() {}, nil
-	}
-	createArgs := []string{"create", base, "--name", build,
-		"--boot-timeout", defaultBootTimeout, "--network", networkArg(baseFacts.OS, "bridge")}
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, createArgs...), out); code != 0 {
-		return "", nil, prepareError("create image build "+name, code, lost, canceled)
-	}
-	env := make([]string, 0, len(def.Env))
-	for key := range def.Env {
-		env = append(env, key)
-	}
-	sort.Strings(env)
-	for index, command := range def.Run {
-		args := []string{"exec", build, "--user", "root", "--cwd", "/"}
-		for _, key := range env {
-			args = append(args, "--env", key+"="+def.Env[key])
+		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+			"image", "commit", build, name, "--force"), out); code != 0 {
+			return "", nil, prepareError("commit image "+name, code, lost, canceled)
 		}
-		args = append(args, "--", "/bin/sh", "-c", command)
-		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, args...), out); code != 0 {
-			return "", nil, prepareError(fmt.Sprintf("image-file run[%d]", index), code, lost, canceled)
-		}
-	}
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-		"exec", build, "--", "/bin/sync"), out); code != 0 {
-		return "", nil, prepareError("sync image build", code, lost, canceled)
-	}
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-		"image", "commit", build, name, "--force"), out); code != 0 {
-		return "", nil, prepareError("commit image "+name, code, lost, canceled)
 	}
 	if err := e.mergeProcessEnv(name, def.Env); err != nil {
 		return "", nil, err
@@ -374,7 +355,7 @@ func (e *Executor) prepareDefinition(
 	return name, func() {}, nil
 }
 
-// buildLinuxImage builds an image-file recipe in a Linux guest. A package
+// buildLinuxImage builds a Pacafile in a Linux guest. A package
 // manager chowns files, and a virtiofs copy of a host rootfs cannot satisfy that
 // as an unprivileged runner: the guest's root is not the host's root. So the
 // build runs with a disk-backed overlay, where root owns everything, and Paca
@@ -395,20 +376,8 @@ func (e *Executor) buildLinuxImage(
 		return prepareError("create image build "+name, code, lost, canceled)
 	}
 	defer e.remove(build)
-	env := make([]string, 0, len(def.Env))
-	for key := range def.Env {
-		env = append(env, key)
-	}
-	sort.Strings(env)
-	for index, command := range def.Run {
-		args := []string{"exec", build, "--user", "root", "--cwd", "/"}
-		for _, key := range env {
-			args = append(args, "--env", key+"="+def.Env[key])
-		}
-		args = append(args, "--", "/bin/sh", "-c", command)
-		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, args...), out); code != 0 {
-			return prepareError(fmt.Sprintf("image-file run[%d]", index), code, lost, canceled)
-		}
+	if err := e.runImageSteps(ctx, build, def, out, run); err != nil {
+		return err
 	}
 	// Paca exports the live guest rootfs through the agent, imports it with the
 	// archive's modes, and carries the run's config and agent marker forward.
@@ -421,6 +390,60 @@ func (e *Executor) buildLinuxImage(
 		return fmt.Errorf("paca executor: image-file build %q is not prepared", name)
 	}
 	return nil
+}
+
+// runImageSteps runs a Pacafile's build steps in a created guest, one `paca exec`
+// per step. A step's own env, cwd, user and shell override the build's, which is
+// the same precedence Paca's builder applies.
+func (e *Executor) runImageSteps(
+	ctx context.Context, build string, def *ci.ImageDef, out io.Writer, run execute.Runner,
+) error {
+	for index, step := range def.Steps {
+		env := make(map[string]string, len(def.BuildEnv)+len(step.Env))
+		for key, value := range def.BuildEnv {
+			env[key] = value
+		}
+		for key, value := range step.Env {
+			env[key] = value
+		}
+		keys := make([]string, 0, len(env))
+		for key := range env {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		args := []string{"exec", build,
+			"--user", firstNonEmpty(step.User, def.User, "root"),
+			"--cwd", firstNonEmpty(step.Cwd, def.Workdir, "/"),
+		}
+		for _, key := range keys {
+			args = append(args, "--env", key+"="+env[key])
+		}
+		args = append(args, "--")
+		args = append(args, shellCommand(firstNonEmpty(step.Shell, def.Shell), step.Run)...)
+		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, args...), out); code != 0 {
+			return prepareError(fmt.Sprintf("image-file run[%d]", index), code, lost, canceled)
+		}
+	}
+	return nil
+}
+
+// shellCommand turns a Pacafile shell prefix and a step command into the argv a
+// guest runs. The shell is a command line, like /bin/sh -euc, not a path.
+func shellCommand(shell, command string) []string {
+	fields := strings.Fields(shell)
+	if len(fields) == 0 {
+		fields = []string{"/bin/sh", "-c"}
+	}
+	return append(fields, command)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func imageNameForDigest(digest, definition string) string {

@@ -123,7 +123,8 @@ in the path.
 
 A base image is a prepared Paca artifact: a distribution rootfs, Paca's guest
 agent, and a pinned manifest. Workflows use it directly with `image:`, or as the
-`from:` of an `image-file:` recipe that installs the packages their steps need.
+`from:` of a Pacafile under `.vole/images/` that installs the packages their steps
+need.
 
 The Paca project publishes the set here; its definitions and rebuild script live
 in the Paca repository too. The exact reference is part of the manifest digest,
@@ -205,8 +206,10 @@ paca image push my-toolchain \
 ```
 
 Then pin the digest it prints in the workflow; the base-image table above has the
-digests the project's own builds published. An image-file recipe is the right
-place for packages that only one job set needs; keep the base small and shared.
+digests the project's own builds published. A Pacafile under `.vole/images/` is
+the right place for packages only one job set needs; keep the base small and
+shared. The [image reference](workflows.md#image-reference) lists what Vole adds
+to a definition.
 
 A local prepared image name still works for `vole workflow run` on a machine
 that already has the image. It is not a substitute for a published reference in

@@ -10,24 +10,38 @@ package ci
 //
 //	image: tahoe-base
 //
-// It can also name a definition kept under .vole/images:
+// It can also name a Pacafile kept under .vole/images:
 //
 //	image-file: go
 //
 // which resolves .vole/images/go.yaml:
 //
-//	version: 1
-//	from: paca://forge.example.com/paca/images/debian:bookworm@sha256:...
-//	env:
-//	  CGO_ENABLED: "0"
-//	run:
-//	  - apt-get update && apt-get install -y --no-install-recommends jq
+//	apiVersion: paca.dev/v1alpha1
+//	kind: Image
+//	metadata:
+//	  name: go
+//	spec:
+//	  platform: {os: linux, arch: amd64, boot: rootfs}
+//	  from:
+//	    image: paca://forge.example.com/paca/images/debian:bookworm@sha256:...
+//	  build:
+//	    shell: /bin/sh -c
+//	    steps:
+//	      - run: apt-get update && apt-get install -y --no-install-recommends jq
+//	  image:
+//	    env:
+//	      CGO_ENABLED: "0"
+//	  output:
+//	    type: paca
+//	    ref: paca://local/go:latest
 //
-// The file is a small, validated build recipe. It is pinned when the job is
-// queued, so editing the definition later cannot change what an already-queued
-// run builds. A Paca runner boots the from: image, runs the commands as root in
-// the guest, and commits the result as a new Linux image. Both the base and the
-// result are Paca artifacts: Vole does not pull, flatten, or import OCI images.
+// The schema is Paca's, parsed by Paca's own pacafile package: Vole does not keep
+// a second image format. What this file adds is policy — where the file lives,
+// what the runner honours, and what must be pinned — because a definition is
+// code: its build runs in a guest on the runner. The text is pinned when the job
+// is queued, so editing the definition later cannot change what an already-queued
+// run builds. Both the base and the result are Paca artifacts: Vole does not
+// pull, flatten, or import OCI images.
 
 import (
 	"crypto/sha256"
@@ -38,6 +52,9 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"rodent.software/paca/artifact"
+	"rodent.software/paca/pacafile"
 )
 
 const (
@@ -194,44 +211,251 @@ func ImageDigest(content string) string {
 	return fmt.Sprintf("%x", sum)
 }
 
-// ImageDef is a validated custom image recipe.
+// ImageDef is a validated .vole/images definition, reduced to what a Vole runner
+// builds. A Pacafile is Paca's document; what is left here is the part the runner
+// acts on, so the executor never reads a field it does not honour. A legacy
+// definition has no File and no Platform until the old reader is deleted.
 type ImageDef struct {
-	Version int
-	From    string
-	Env     map[string]string
-	Run     []string
+	// File is the parsed Pacafile, including its raw bytes and digest.
+	File pacafile.File
+	// Name is the image-file name: the file's base name without its extension.
+	Name string
+	// Platform is the guest the definition builds.
+	Platform pacafile.Platform
+	// From is the digest-pinned base image.
+	From string
+	// BuildEnv is spec.build.env: environment for the build steps only.
+	BuildEnv map[string]string
+	// Env is spec.image.env: the environment recorded in the image.
+	Env map[string]string
+	// Shell, User and Workdir are the build defaults from spec.build.
+	Shell   string
+	User    string
+	Workdir string
+	// Steps are the build steps, in order.
+	Steps []ImageStep
 }
 
-type rawImageDef struct {
+// ImageStep is one spec.build.steps entry. Only run steps are accepted: a Vole
+// runner builds the image before the job tree is mounted, so there is no context
+// to copy from, and a job image is never rebooted while it is built.
+type ImageStep struct {
+	Run   string
+	Env   map[string]string
+	Cwd   string
+	User  string
+	Shell string
+}
+
+// ParseImage validates one .vole/images Pacafile. Every problem is reported.
+//
+// Paca's parser owns the schema, the field names, and the error text. The checks
+// that follow are Vole's policy: a definition the runner could not build the way
+// it says is refused at push time, not halfway through a job.
+func ParseImage(where, content string) (*ImageDef, []string) {
+	var problems []string
+	bad := func(format string, args ...any) {
+		problems = append(problems, fmt.Sprintf("%s: %s", where, fmt.Sprintf(format, args...)))
+	}
+
+	if strings.TrimSpace(where) == "" {
+		bad("an image-file name is required")
+		return nil, problems
+	}
+	name, err := ImageName(path.Base(where))
+	if err != nil {
+		bad("%v", err)
+		return nil, problems
+	}
+	if len(content) > MaxImageFileBytes {
+		bad("file is %d bytes, limit %d", len(content), MaxImageFileBytes)
+		return nil, problems
+	}
+	if strings.TrimSpace(content) == "" {
+		bad("file is empty")
+		return nil, problems
+	}
+	if legacyShape(content) {
+		return parseLegacyImage(where, name, content)
+	}
+	doc, err := pacafile.Parse([]byte(content))
+	if err != nil {
+		bad("%s", tidyPacafileError(err))
+		return nil, problems
+	}
+
+	def := &ImageDef{
+		File:     doc,
+		Name:     name,
+		Platform: doc.Spec.Platform,
+		From:     strings.TrimSpace(doc.Spec.From.Image),
+		Shell:    strings.TrimSpace(doc.Spec.Build.Shell),
+		User:     strings.TrimSpace(doc.Spec.Build.User),
+		Workdir:  strings.TrimSpace(doc.Spec.Build.Workdir),
+	}
+	if doc.Metadata.Name != name {
+		bad("metadata.name %q must match the definition name %q", doc.Metadata.Name, name)
+	}
+	from, err := artifact.ParseReference(def.From)
+	switch {
+	case !strings.HasPrefix(strings.ToLower(def.From), pacaRefScheme):
+		bad("spec.from.image must be a paca:// reference: Vole does not import an OCI or local image (%q)", def.From)
+	case err != nil:
+		bad("spec.from.image: %v", err)
+	case from.Digest == "":
+		bad("spec.from.image %q is not pinned; add @sha256:<digest> to the base so a rebuild is the same image", def.From)
+	}
+	out, err := artifact.ParseReference(doc.Spec.Output.Ref)
+	switch {
+	case err != nil:
+		bad("spec.output.ref: %v", err)
+	case !localReference(out):
+		bad("spec.output.ref must be local, paca://local/... or file://...: the runner names the image by definition digest and does not publish it")
+	}
+	if doc.Spec.Resources.CPU != 0 || doc.Spec.Resources.Memory != "" || doc.Spec.Resources.Disk != "" {
+		bad("spec.resources is not supported: the runner sets the VM's limits from the workflow and its own flags")
+	}
+	if doc.Spec.Context.Dir != "" || doc.Spec.Context.Ignore != "" {
+		bad("spec.context is not supported: the image is built before the job tree is mounted")
+	}
+	if doc.Spec.Build.Timeout != "" {
+		bad("spec.build.timeout is not supported: the job's timeout bounds the run")
+	}
+	if doc.Spec.Build.Cache {
+		bad("spec.build.cache is not supported: the runner caches the built image by definition digest")
+	}
+	if doc.Spec.Build.Network == "none" {
+		bad("spec.build.network: none is not supported: a package manager needs the build network")
+	}
+	if len(doc.Spec.Build.Secrets) > 0 {
+		bad("spec.build.secrets is not supported: a Vole image build has no secrets")
+	}
+	if len(doc.Spec.Build.Caches) > 0 {
+		bad("spec.build.caches is not supported: a Vole image build has no host mounts")
+	}
+	if len(doc.Spec.Image.Entrypoint) > 0 {
+		bad("spec.image.entrypoint is not supported: the runner supplies the command")
+	}
+	if len(doc.Spec.Image.Cmd) > 0 {
+		bad("spec.image.cmd is not supported: the runner supplies the command")
+	}
+	if doc.Spec.Image.WorkingDir != "" {
+		bad("spec.image.workingDir is not supported: set spec.build.workdir or a step's cwd")
+	}
+	if doc.Spec.Image.User != "" {
+		bad("spec.image.user is not supported: set spec.build.user or a step's user")
+	}
+	def.BuildEnv = imageEnv("spec.build.env", doc.Spec.Build.Env, bad)
+	def.Env = imageEnv("spec.image.env", doc.Spec.Image.Env, bad)
+
+	if len(doc.Spec.Build.Steps) > MaxImageRuns {
+		bad("%d build steps, limit %d", len(doc.Spec.Build.Steps), MaxImageRuns)
+	}
+	for i, step := range doc.Spec.Build.Steps {
+		where := fmt.Sprintf("spec.build.steps[%d]", i)
+		switch {
+		case step.Copy != nil:
+			bad("%s: copy is not supported: the image is built before the job tree is mounted", where)
+			continue
+		case step.Reboot != nil:
+			bad("%s: reboot is not supported", where)
+			continue
+		case step.Run == nil:
+			continue
+		}
+		switch {
+		case step.Timeout != "":
+			bad("%s: timeout is not supported: the job's timeout bounds the run", where)
+		case step.Cache:
+			bad("%s: cache is not supported: the runner caches the built image by definition digest", where)
+		case len(step.Secrets) > 0:
+			bad("%s: secrets are not supported: a Vole image build has no secrets", where)
+		case len(step.Caches) > 0:
+			bad("%s: caches are not supported: a Vole image build has no host mounts", where)
+		}
+		command := strings.TrimSpace(*step.Run)
+		if len(*step.Run) > MaxStepBytes {
+			bad("%s: command is %d bytes, limit %d", where, len(*step.Run), MaxStepBytes)
+		}
+		def.Steps = append(def.Steps, ImageStep{
+			Run:   command,
+			Env:   imageEnv(where+".env", step.Env, bad),
+			Cwd:   strings.TrimSpace(step.Cwd),
+			User:  strings.TrimSpace(step.User),
+			Shell: strings.TrimSpace(step.Shell),
+		})
+	}
+	if len(doc.Spec.Build.Steps) == 0 {
+		bad("spec.build.steps must not be empty")
+	}
+	if len(problems) > 0 {
+		return nil, problems
+	}
+	return def, nil
+}
+
+// imageEnv validates one environment mapping and returns the usable entries.
+func imageEnv(where string, in map[string]string, bad func(string, ...any)) map[string]string {
+	if len(in) > MaxImageEnv {
+		bad("%s: %d entries, limit %d", where, len(in), MaxImageEnv)
+	}
+	out := make(map[string]string, len(in))
+	keys := make([]string, 0, len(in))
+	for key := range in {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		value := in[key]
+		switch {
+		case !envNameRE.MatchString(key):
+			bad("%s: %q is not an environment variable name", where, key)
+		case len(value) > MaxImageValue:
+			bad("%s.%s: value is %d bytes, limit %d", where, key, len(value), MaxImageValue)
+		case strings.ContainsAny(value, "\r\n"):
+			bad("%s.%s: value must be one line", where, key)
+		default:
+			out[key] = value
+		}
+	}
+	return out
+}
+
+// localReference reports whether ref names local state rather than a remote
+// store, the same rule Paca uses when it decides whether a push was asked for.
+func localReference(ref artifact.Reference) bool {
+	return ref.Scheme == "file" ||
+		(ref.Scheme == "paca" && (ref.Name == "local" || strings.HasPrefix(ref.Name, "local/")))
+}
+
+// legacyImageDef is the .vole/images format Vole used before Pacafiles. It is
+// read only so a repository can still push while the instance it pushes to runs
+// a release that predates Pacafiles: the pre-receive check is the server's, so
+// the format has to be accepted on both sides of the upgrade. Delete this reader
+// and oldImageShape once every instance running has the Pacafile release.
+type legacyImageDef struct {
 	Version int               `yaml:"version"`
 	From    string            `yaml:"from"`
 	Env     map[string]string `yaml:"env"`
 	Run     []string          `yaml:"run"`
 }
 
-// ParseImage validates one .vole/images file. Every problem is reported.
-func ParseImage(path, content string) (*ImageDef, []string) {
+// parseLegacyImage reads the old shape with its old rules: a local prepared name
+// or a tag is allowed in from, and its single env: applied to both the build and
+// the image. It is translated into the same ImageDef the rest of Vole uses, so
+// there is still one executor and one cache key.
+func parseLegacyImage(where, name, content string) (*ImageDef, []string) {
 	var problems []string
 	bad := func(format string, args ...any) {
-		problems = append(problems, fmt.Sprintf("%s: %s", path, fmt.Sprintf(format, args...)))
+		problems = append(problems, fmt.Sprintf("%s: %s", where, fmt.Sprintf(format, args...)))
 	}
-
-	if len(content) > MaxImageFileBytes {
-		bad("file is %d bytes, limit %d", len(content), MaxImageFileBytes)
-		return nil, problems
-	}
-	var rw rawImageDef
+	var rw legacyImageDef
 	dec := yaml.NewDecoder(strings.NewReader(content))
 	dec.KnownFields(true)
 	if err := dec.Decode(&rw); err != nil {
-		if err.Error() == "EOF" {
-			bad("file is empty")
-			return nil, problems
-		}
 		bad("%s", tidyYAMLError(err))
 		return nil, problems
 	}
-
 	if rw.Version == 0 {
 		bad("version is required (currently 1)")
 	} else if rw.Version != 1 {
@@ -241,32 +465,11 @@ func ParseImage(path, content string) (*ImageDef, []string) {
 	if err := ValidImageRef(from); err != nil {
 		bad("from: %v", err)
 	}
-	if len(rw.Env) > MaxImageEnv {
-		bad("%d environment entries, limit %d", len(rw.Env), MaxImageEnv)
-	}
-	env := make(map[string]string, len(rw.Env))
-	keys := make([]string, 0, len(rw.Env))
-	for k := range rw.Env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		v := rw.Env[k]
-		switch {
-		case !envNameRE.MatchString(k):
-			bad("env: %q is not an environment variable name", k)
-		case len(v) > MaxImageValue:
-			bad("env.%s: value is %d bytes, limit %d", k, len(v), MaxImageValue)
-		case strings.ContainsAny(v, "\r\n"):
-			bad("env.%s: value must be one line", k)
-		default:
-			env[k] = v
-		}
-	}
+	env := imageEnv("env", rw.Env, bad)
 	if len(rw.Run) > MaxImageRuns {
 		bad("%d build steps, limit %d", len(rw.Run), MaxImageRuns)
 	}
-	var run []string
+	var steps []ImageStep
 	for i, raw := range rw.Run {
 		cmd := strings.TrimSpace(raw)
 		switch {
@@ -277,11 +480,58 @@ func ParseImage(path, content string) (*ImageDef, []string) {
 		case strings.ContainsAny(cmd, "\r\n"):
 			bad("run[%d]: command must be one line (use && to join commands)", i)
 		default:
-			run = append(run, cmd)
+			steps = append(steps, ImageStep{Run: cmd})
 		}
 	}
 	if len(problems) > 0 {
 		return nil, problems
 	}
-	return &ImageDef{Version: rw.Version, From: from, Env: env, Run: run}, nil
+	return &ImageDef{
+		Name: name, From: from, BuildEnv: env, Env: env,
+		Shell: "/bin/sh -c", Steps: steps,
+	}, nil
+}
+
+// legacyShape reports whether content is a definition in the format Vole used
+// before Pacafiles. A Pacafile is recognised by a key only it has, so a document
+// that is missing apiVersion is still parsed as a Pacafile and reported by Paca
+// as missing it, rather than being read as a different format.
+func legacyShape(content string) bool {
+	var keys map[string]any
+	if err := yaml.Unmarshal([]byte(content), &keys); err != nil {
+		return false
+	}
+	for _, key := range []string{"apiVersion", "kind", "metadata", "spec"} {
+		if _, ok := keys[key]; ok {
+			return false
+		}
+	}
+	return true
+}
+
+// tidyPacafileError drops the Go type names yaml.v3 leaks into Paca's messages,
+// which mean nothing to someone editing a definition.
+func tidyPacafileError(err error) string {
+	msg := err.Error()
+	msg = strings.TrimPrefix(msg, "parse Pacafile: ")
+	msg = strings.ReplaceAll(msg, "yaml: unmarshal errors:\n  ", "")
+	for _, suffix := range []string{
+		" not found in type pacafile.File",
+		" not found in type pacafile.Metadata",
+		" not found in type pacafile.Spec",
+		" not found in type pacafile.Platform",
+		" not found in type pacafile.From",
+		" not found in type pacafile.Resources",
+		" not found in type pacafile.Context",
+		" not found in type pacafile.Build",
+		" not found in type pacafile.Step",
+		" not found in type pacafile.CopyStep",
+		" not found in type pacafile.RebootStep",
+		" not found in type pacafile.Image",
+		" not found in type pacafile.Output",
+	} {
+		msg = strings.ReplaceAll(msg, suffix, " is not a known Pacafile key here")
+	}
+	msg = strings.ReplaceAll(msg, "yaml: ", "")
+	return strings.TrimSpace(msg)
 }
