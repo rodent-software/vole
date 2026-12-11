@@ -946,26 +946,19 @@ jobs:
 func TestWorkflowRunBuildsAnImageFile(t *testing.T) {
 	state := fakeRuntime(t)
 	root := t.TempDir()
-	writeImageFile(t, root, "go.yaml", `apiVersion: paca.dev/v1alpha1
-kind: Image
-metadata:
-  name: go
-spec:
-  platform:
-    os: linux
-    arch: amd64
-  from:
-    image: paca://forge.example.com/paca/images/golang:1.27-bookworm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-  build:
-    shell: /bin/sh -c
-    steps:
-      - run: echo hello
-  image:
-    env:
-      CGO_ENABLED: "0"
-  output:
-    type: paca
-    ref: paca://local/go:latest
+	writeImageFile(t, root, "go.yaml", `version: v1alpha2
+name: go
+platform:
+  os: linux
+  arch: amd64
+from: paca://forge.example.com/paca/images/golang:1.27-bookworm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo hello
+image:
+  env:
+    CGO_ENABLED: "0"
 `)
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
