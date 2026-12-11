@@ -3,7 +3,7 @@ title: "Runner: read Pacafile v1alpha2"
 state: open
 author: keenan
 base: main
-head: 95dec1600a529662b8df1fd283b1ae0a93ef0e12
+head: 4bef34fd57f65e09ed82fc99b520db4e1cb8b5fe
 head_ref: pacafile-v1alpha2
 created: 2026-12-11T18:23:42Z
 ---
