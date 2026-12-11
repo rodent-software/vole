@@ -9,33 +9,25 @@ import (
 
 const digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-const validImageFile = `apiVersion: paca.dev/v1alpha1
-kind: Image
-metadata:
-  name: go
-spec:
-  platform:
-    os: linux
-    arch: amd64
-    boot: rootfs
-  from:
-    image: paca://forge.example.com/paca/images/golang:1.27-bookworm@` + digest + `
-  build:
-    shell: /bin/sh -c
-    env:
-      BUILD_ONLY: "1"
-    steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends jq
-      - run: go install example.com/tool@v1.2.3
-        env:
-          STEP_ONLY: "1"
-  image:
-    env:
-      CGO_ENABLED: "0"
-      MESSAGE: "hello world"
-  output:
-    type: paca
-    ref: paca://local/go:latest
+const validImageFile = `version: v1alpha2
+name: go
+platform:
+  os: linux
+  arch: amd64
+from: paca://forge.example.com/paca/images/golang:1.27-bookworm@` + digest + `
+build:
+  shell: /bin/sh -c
+  env:
+    BUILD_ONLY: "1"
+  steps:
+    - run: apt-get update && apt-get install -y --no-install-recommends jq
+    - run: go install example.com/tool@v1.2.3
+      env:
+        STEP_ONLY: "1"
+image:
+  env:
+    CGO_ENABLED: "0"
+    MESSAGE: "hello world"
 `
 
 func TestImageDefinitionParses(t *testing.T) {
@@ -44,7 +36,7 @@ func TestImageDefinitionParses(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatalf("valid image rejected: %v", problems)
 	}
-	if def.Name != "go" || def.File.APIVersion != "paca.dev/v1alpha1" {
+	if def.Name != "go" || def.File.Version != "v1alpha2" {
 		t.Fatalf("definition = %+v", def)
 	}
 	wantFrom := "paca://forge.example.com/paca/images/golang:1.27-bookworm@" + digest
@@ -82,20 +74,19 @@ func TestImageDefinitionProblems(t *testing.T) {
 	cases := []struct {
 		name, body, want string
 	}{
-		{"no apiVersion", strings.Replace(validImageFile, "apiVersion: paca.dev/v1alpha1\n", "", 1), "apiVersion"},
-		{"wrong kind", replace("kind: Image", "kind: Pod"), "unsupported kind"},
+		{"wrong version", replace("version: v1alpha2", "version: v9"), "unsupported version"},
 		{"name mismatch", replace("name: go", "name: other"), "must match"},
 		{"oci base", replace("paca://forge.example.com/paca/images/golang:1.27-bookworm@"+digest, "golang:1.27-bookworm"), "paca://"},
 		{"floating base", replace("@"+digest, ""), "not pinned"},
-		{"remote output", replace("paca://local/go:latest", "paca://forge.example.com/paca/images/go:latest"), "must be local"},
-		{"resources", replace("  from:\n", "  resources:\n    cpu: 4\n  from:\n"), "resources"},
-		{"context", replace("  from:\n", "  context:\n    dir: .\n  from:\n"), "context"},
-		{"build secrets", replace("    shell: /bin/sh -c\n", "    shell: /bin/sh -c\n    secrets:\n      - id: token\n        target: /run/secret\n"), "secrets"},
-		{"network none", replace("    shell: /bin/sh -c\n", "    shell: /bin/sh -c\n    network: none\n"), "network"},
-		{"step timeout", replace("      - run: go install example.com/tool@v1.2.3\n", "      - run: go install example.com/tool@v1.2.3\n        timeout: 5m\n"), "timeout"},
-		{"step cache", replace("      - run: go install example.com/tool@v1.2.3\n", "      - run: go install example.com/tool@v1.2.3\n        cache: true\n"), "cache"},
-		{"bad env", replace("  image:\n    env:\n", "  image:\n    env:\n      bad-name: x\n"), "environment variable name"},
-		{"multiline env", replace("      MESSAGE: \"hello world\"\n", "      MESSAGE: \"one\\ntwo\"\n"), "one line"},
+		{"missing platform", replace("platform:\n  os: linux\n  arch: amd64\n", ""), "platform.os and platform.arch are required"},
+		{"resources", replace("from:", "resources:\n  cpu: 4\nfrom:"), "resources"},
+		{"context", replace("from:", "context: .\nfrom:"), "context"},
+		{"build secrets", replace("  shell: /bin/sh -c\n", "  shell: /bin/sh -c\n  secrets:\n    token: /run/secret\n"), "secrets"},
+		{"network none", replace("  shell: /bin/sh -c\n", "  shell: /bin/sh -c\n  network: none\n"), "network"},
+		{"step timeout", replace("    - run: go install example.com/tool@v1.2.3\n", "    - run: go install example.com/tool@v1.2.3\n      timeout: 5m\n"), "timeout"},
+		{"step cache", replace("    - run: go install example.com/tool@v1.2.3\n", "    - run: go install example.com/tool@v1.2.3\n      cache: true\n"), "cache"},
+		{"bad env", replace("image:\n  env:\n", "image:\n  env:\n    bad-name: x\n"), "environment variable name"},
+		{"multiline env", replace("    MESSAGE: \"hello world\"\n", "    MESSAGE: \"one\\ntwo\"\n"), "one line"},
 		{"oversized run", replace("go install example.com/tool@v1.2.3", strings.Repeat("x", MaxStepBytes+1)), "limit"},
 	}
 	for _, tc := range cases {
@@ -109,8 +100,8 @@ func TestImageDefinitionProblems(t *testing.T) {
 
 	// A copy step is refused where it appears: a Vole runner builds the image
 	// before the job tree is mounted.
-	copyStep := replace("      - run: go install example.com/tool@v1.2.3\n        env:\n          STEP_ONLY: \"1\"\n",
-		"      - copy:\n          from: scripts\n          to: /tmp/scripts\n")
+	copyStep := replace("    - run: go install example.com/tool@v1.2.3\n      env:\n        STEP_ONLY: \"1\"\n",
+		"    - copy:\n        from: scripts\n        to: /tmp/scripts\n")
 	if _, problems := ParseImage(".vole/images/go.yaml", copyStep); !strings.Contains(strings.Join(problems, " "), "copy is not supported") {
 		t.Fatalf("copy step problems = %v", problems)
 	}
@@ -221,14 +212,11 @@ func TestPacaImageReferences(t *testing.T) {
 
 // testPacafile is a minimal definition for a given name and guest.
 func testPacafile(name, osName, arch string) string {
-	return "apiVersion: paca.dev/v1alpha1\n" +
-		"kind: Image\n" +
-		"metadata:\n  name: " + name + "\n" +
-		"spec:\n" +
-		"  platform:\n    os: " + osName + "\n    arch: " + arch + "\n" +
-		"  from:\n    image: paca://forge.example.com/paca/images/golang:1.27-bookworm@" + digest + "\n" +
-		"  build:\n    shell: /bin/sh -c\n    steps:\n      - run: go version\n" +
-		"  output:\n    type: paca\n    ref: paca://local/" + name + ":latest\n"
+	return "version: v1alpha2\n" +
+		"name: " + name + "\n" +
+		"platform:\n  os: " + osName + "\n  arch: " + arch + "\n" +
+		"from: paca://forge.example.com/paca/images/golang:1.27-bookworm@" + digest + "\n" +
+		"build:\n  shell: /bin/sh -c\n  steps:\n    - run: go version\n"
 }
 
 func TestCheckResolvesImageFile(t *testing.T) {
@@ -257,8 +245,8 @@ func TestCheckResolvesImageFile(t *testing.T) {
 	}
 
 	// Unreferenced definitions are still validated.
-	_, problems = CheckWithImages(nil, map[string]string{".vole/images/bad.yaml": "apiVersion: paca.dev/v1alpha1\n"})
-	if !strings.Contains(strings.Join(problems, " "), "kind") {
+	_, problems = CheckWithImages(nil, map[string]string{".vole/images/bad.yaml": "version: v1alpha2\n"})
+	if !strings.Contains(strings.Join(problems, " "), "name is required") {
 		t.Fatalf("unreferenced bad definition problems = %v", problems)
 	}
 

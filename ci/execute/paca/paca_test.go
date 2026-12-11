@@ -403,15 +403,14 @@ func preparedBase(t *testing.T, exec *Executor, ref ci.PacaImageRef, linux bool)
 
 func imageFileDefinition(name, from string, steps ...string) string {
 	var b strings.Builder
-	b.WriteString("apiVersion: paca.dev/v1alpha1\nkind: Image\n")
-	b.WriteString("metadata:\n  name: " + name + "\n")
-	b.WriteString("spec:\n  platform:\n    os: linux\n    arch: amd64\n")
-	b.WriteString("  from:\n    image: " + from + "\n")
-	b.WriteString("  build:\n    shell: /bin/sh -c\n    steps:\n")
+	b.WriteString("version: v1alpha2\n")
+	b.WriteString("name: " + name + "\n")
+	b.WriteString("platform:\n  os: linux\n  arch: amd64\n")
+	b.WriteString("from: " + from + "\n")
+	b.WriteString("build:\n  shell: /bin/sh -c\n  steps:\n")
 	for _, step := range steps {
-		b.WriteString("      - run: " + step + "\n")
+		b.WriteString("    - run: " + step + "\n")
 	}
-	b.WriteString("  output:\n    type: paca\n    ref: paca://local/" + name + ":latest\n")
 	return b.String()
 }
 
@@ -419,30 +418,23 @@ func TestPrepareImageFileSeparatesBuildAndImageEnv(t *testing.T) {
 	exec, log := fakePaca(t)
 	ref := pacaRef(t, "paca://forge.example.com/paca/images/linux-base@sha256:"+strings.Repeat("c", 64))
 	preparedBase(t, exec, ref, true)
-	definition := `apiVersion: paca.dev/v1alpha1
-kind: Image
-metadata:
-  name: build
-spec:
-  platform:
-    os: linux
-    arch: amd64
-  from:
-    image: ` + ref.String() + `
-  build:
-    shell: /bin/sh -c
-    env:
-      B: "2"
-    steps:
-      - run: echo built
-        env:
-          A: "1"
-  image:
-    env:
-      C: "3"
-  output:
-    type: paca
-    ref: paca://local/build:latest
+	definition := `version: v1alpha2
+name: build
+platform:
+  os: linux
+  arch: amd64
+from: ` + ref.String() + `
+build:
+  shell: /bin/sh -c
+  env:
+    B: "2"
+  steps:
+    - run: echo built
+      env:
+        A: "1"
+image:
+  env:
+    C: "3"
 `
 	name, release, err := exec.Prepare(context.Background(), execute.Image{
 		File: "build", Definition: definition, Digest: "env-digest",
@@ -456,7 +448,7 @@ spec:
 	if !strings.Contains(calls, want) {
 		t.Fatalf("calls:\n%s\nmissing %q", calls, want)
 	}
-	// spec.image.env is recorded in the image, not passed to the build step.
+	// image.env is recorded in the image, not passed to the build step.
 	config, err := os.ReadFile(filepath.Join(exec.home, "vms", name, "config.json"))
 	if err != nil {
 		t.Fatal(err)

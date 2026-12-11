@@ -275,7 +275,7 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 		return nil, problems
 	}
 	if notPacafile(content) {
-		bad("a .vole/images file is a Pacafile: add apiVersion, kind, metadata and spec (see docs/workflows.md#image-reference)")
+		bad("a .vole/images file is a Pacafile: add name, from and build (see docs/workflows.md#image-reference)")
 		return nil, problems
 	}
 	doc, err := pacafile.Parse([]byte(content))
@@ -284,75 +284,72 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 		return nil, problems
 	}
 
+	var platform pacafile.Platform
+	if doc.Platform != nil {
+		platform = *doc.Platform
+	}
 	def := &ImageDef{
 		File:     doc,
 		Name:     name,
-		Platform: doc.Spec.Platform,
-		From:     strings.TrimSpace(doc.Spec.From.Image),
-		Shell:    strings.TrimSpace(doc.Spec.Build.Shell),
-		User:     strings.TrimSpace(doc.Spec.Build.User),
-		Workdir:  strings.TrimSpace(doc.Spec.Build.Workdir),
+		Platform: platform,
+		From:     strings.TrimSpace(doc.From),
+		Shell:    strings.TrimSpace(doc.Build.Shell),
+		User:     strings.TrimSpace(doc.Build.User),
+		Workdir:  strings.TrimSpace(doc.Build.Workdir),
 	}
-	if doc.Metadata.Name != name {
-		bad("metadata.name %q must match the definition name %q", doc.Metadata.Name, name)
+	if doc.Name != name {
+		bad("name %q must match the definition name %q", doc.Name, name)
+	}
+	if doc.Platform == nil || platform.OS == "" || platform.Arch == "" {
+		bad("platform.os and platform.arch are required: a job image names the guest it builds")
 	}
 	from, err := artifact.ParseReference(def.From)
 	switch {
 	case !strings.HasPrefix(strings.ToLower(def.From), pacaRefScheme):
-		bad("spec.from.image must be a paca:// reference: Vole does not import an OCI or local image (%q)", def.From)
+		bad("from must be a paca:// reference: Vole does not import an OCI or local image (%q)", def.From)
 	case err != nil:
-		bad("spec.from.image: %v", err)
+		bad("from: %v", err)
 	case from.Digest == "":
-		bad("spec.from.image %q is not pinned; add @sha256:<digest> to the base so a rebuild is the same image", def.From)
+		bad("from %q is not pinned; add @sha256:<digest> to the base so a rebuild is the same image", def.From)
 	}
-	out, err := artifact.ParseReference(doc.Spec.Output.Ref)
-	switch {
-	case err != nil:
-		bad("spec.output.ref: %v", err)
-	case !localReference(out):
-		bad("spec.output.ref must be local, paca://local/... or file://...: the runner names the image by definition digest and does not publish it")
+	if doc.Resources.CPU != 0 || doc.Resources.Memory != "" {
+		bad("resources is not supported: the runner sets the VM's limits from the workflow and its own flags")
 	}
-	if doc.Spec.Resources.CPU != 0 || doc.Spec.Resources.Memory != "" || doc.Spec.Resources.Disk != "" {
-		bad("spec.resources is not supported: the runner sets the VM's limits from the workflow and its own flags")
+	if doc.Context.Dir != "" {
+		bad("context is not supported: the image is built before the job tree is mounted")
 	}
-	if doc.Spec.Context.Dir != "" || doc.Spec.Context.Ignore != "" {
-		bad("spec.context is not supported: the image is built before the job tree is mounted")
+	if doc.Build.Timeout != "" {
+		bad("build.timeout is not supported: the job's timeout bounds the run")
 	}
-	if doc.Spec.Build.Timeout != "" {
-		bad("spec.build.timeout is not supported: the job's timeout bounds the run")
+	if doc.Build.Network == "none" {
+		bad("build.network: none is not supported: a package manager needs the build network")
 	}
-	if doc.Spec.Build.Cache {
-		bad("spec.build.cache is not supported: the runner caches the built image by definition digest")
+	if len(doc.Build.Secrets) > 0 {
+		bad("build.secrets is not supported: a Vole image build has no secrets")
 	}
-	if doc.Spec.Build.Network == "none" {
-		bad("spec.build.network: none is not supported: a package manager needs the build network")
+	if len(doc.Build.Caches) > 0 {
+		bad("build.caches is not supported: a Vole image build has no host mounts")
 	}
-	if len(doc.Spec.Build.Secrets) > 0 {
-		bad("spec.build.secrets is not supported: a Vole image build has no secrets")
+	if len(doc.Image.Entrypoint) > 0 {
+		bad("image.entrypoint is not supported: the runner supplies the command")
 	}
-	if len(doc.Spec.Build.Caches) > 0 {
-		bad("spec.build.caches is not supported: a Vole image build has no host mounts")
+	if len(doc.Image.Cmd) > 0 {
+		bad("image.cmd is not supported: the runner supplies the command")
 	}
-	if len(doc.Spec.Image.Entrypoint) > 0 {
-		bad("spec.image.entrypoint is not supported: the runner supplies the command")
+	if doc.Image.Workdir != "" {
+		bad("image.workdir is not supported: set build.workdir or a step's workdir")
 	}
-	if len(doc.Spec.Image.Cmd) > 0 {
-		bad("spec.image.cmd is not supported: the runner supplies the command")
+	if doc.Image.User != "" {
+		bad("image.user is not supported: set build.user or a step's user")
 	}
-	if doc.Spec.Image.WorkingDir != "" {
-		bad("spec.image.workingDir is not supported: set spec.build.workdir or a step's cwd")
-	}
-	if doc.Spec.Image.User != "" {
-		bad("spec.image.user is not supported: set spec.build.user or a step's user")
-	}
-	def.BuildEnv = imageEnv("spec.build.env", doc.Spec.Build.Env, bad)
-	def.Env = imageEnv("spec.image.env", doc.Spec.Image.Env, bad)
+	def.BuildEnv = imageEnv("build.env", doc.Build.Env, bad)
+	def.Env = imageEnv("image.env", doc.Image.Env, bad)
 
-	if len(doc.Spec.Build.Steps) > MaxImageRuns {
-		bad("%d build steps, limit %d", len(doc.Spec.Build.Steps), MaxImageRuns)
+	if len(doc.Build.Steps) > MaxImageRuns {
+		bad("%d build steps, limit %d", len(doc.Build.Steps), MaxImageRuns)
 	}
-	for i, step := range doc.Spec.Build.Steps {
-		where := fmt.Sprintf("spec.build.steps[%d]", i)
+	for i, step := range doc.Build.Steps {
+		where := fmt.Sprintf("build.steps[%d]", i)
 		switch {
 		case step.Copy != nil:
 			bad("%s: copy is not supported: the image is built before the job tree is mounted", where)
@@ -380,13 +377,13 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 		def.Steps = append(def.Steps, ImageStep{
 			Run:   command,
 			Env:   imageEnv(where+".env", step.Env, bad),
-			Cwd:   strings.TrimSpace(step.Cwd),
+			Cwd:   strings.TrimSpace(step.Workdir),
 			User:  strings.TrimSpace(step.User),
 			Shell: strings.TrimSpace(step.Shell),
 		})
 	}
-	if len(doc.Spec.Build.Steps) == 0 {
-		bad("spec.build.steps must not be empty")
+	if len(doc.Build.Steps) == 0 {
+		bad("build.steps must not be empty")
 	}
 	if len(problems) > 0 {
 		return nil, problems
@@ -421,13 +418,6 @@ func imageEnv(where string, in map[string]string, bad func(string, ...any)) map[
 	return out
 }
 
-// localReference reports whether ref names local state rather than a remote
-// store, the same rule Paca uses when it decides whether a push was asked for.
-func localReference(ref artifact.Reference) bool {
-	return ref.Scheme == "file" ||
-		(ref.Scheme == "paca" && (ref.Name == "local" || strings.HasPrefix(ref.Name, "local/")))
-}
-
 // notPacafile reports whether content has none of the keys a Pacafile starts
 // with. It exists only to turn "field version is not a known Pacafile key" into a
 // sentence that names the change, for a repository still holding the format Vole
@@ -437,12 +427,24 @@ func notPacafile(content string) bool {
 	if err := yaml.Unmarshal([]byte(content), &keys); err != nil {
 		return false
 	}
-	for _, key := range []string{"apiVersion", "kind", "metadata", "spec"} {
+	for _, key := range []string{"build", "apiVersion", "kind", "metadata", "spec"} {
 		if _, ok := keys[key]; ok {
 			return false
 		}
 	}
-	return true
+	// The format Vole read before Pacafiles had top-level env and run, and
+	// version was a number rather than a Pacafile version string.
+	for _, key := range []string{"run", "env"} {
+		if _, ok := keys[key]; ok {
+			return true
+		}
+	}
+	if version, ok := keys["version"]; ok {
+		if _, isString := version.(string); !isString {
+			return true
+		}
+	}
+	return false
 }
 
 // tidyPacafileError drops the Go type names yaml.v3 leaks into Paca's messages,
@@ -453,10 +455,7 @@ func tidyPacafileError(err error) string {
 	msg = strings.ReplaceAll(msg, "yaml: unmarshal errors:\n  ", "")
 	for _, suffix := range []string{
 		" not found in type pacafile.File",
-		" not found in type pacafile.Metadata",
-		" not found in type pacafile.Spec",
 		" not found in type pacafile.Platform",
-		" not found in type pacafile.From",
 		" not found in type pacafile.Resources",
 		" not found in type pacafile.Context",
 		" not found in type pacafile.Build",
@@ -464,7 +463,6 @@ func tidyPacafileError(err error) string {
 		" not found in type pacafile.CopyStep",
 		" not found in type pacafile.RebootStep",
 		" not found in type pacafile.Image",
-		" not found in type pacafile.Output",
 	} {
 		msg = strings.ReplaceAll(msg, suffix, " is not a known Pacafile key here")
 	}
