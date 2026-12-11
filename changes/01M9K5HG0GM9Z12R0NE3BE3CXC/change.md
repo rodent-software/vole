@@ -1,11 +1,15 @@
 ---
 title: "Runner: read Pacafile v1alpha2"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4bef34fd57f65e09ed82fc99b520db4e1cb8b5fe
 head_ref: pacafile-v1alpha2
 created: 2026-12-11T18:23:42Z
+merged_base: dbe485f709242ac99fced23907b894af9d69c2af
+merged_head: 4bef34fd57f65e09ed82fc99b520db4e1cb8b5fe
+merged_by: keenan
+merged_at: 2026-12-11T18:40:01Z
 ---
 ## Summary
 
