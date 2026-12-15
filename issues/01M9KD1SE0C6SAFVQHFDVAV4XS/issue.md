@@ -1,6 +1,6 @@
 ---
 title: "User uploaded attachments"
-state: open
+state: closed
 author: keenan
 created: 2026-12-11T20:34:56Z
 labels:

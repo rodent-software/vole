@@ -1,6 +1,6 @@
 ---
 title: "Add LFS-backed attachments to issues and change requests"
-state: open
+state: merged
 author: keenan
 base: main
 head: acc592e0ef5b3378d1c7060fa9bcccd4dc9c8c57
@@ -8,6 +8,10 @@ head_ref: issue-attachments
 closes:
   - 01M9KD1SE0C6SAFVQHFDVAV4XS
 created: 2026-12-15T17:16:14Z
+merged_base: 1ea7461aa2c7bcbbfabde9714c78eb59fd60d098
+merged_head: acc592e0ef5b3378d1c7060fa9bcccd4dc9c8c57
+merged_by: keenan
+merged_at: 2026-12-15T17:22:16Z
 ---
 Adds user uploaded attachments to issues, change requests, and their comments.
 
