@@ -53,6 +53,14 @@ resulting commit remains checkoutable. A repository can download only objects
 referenced by its own history; knowing another object's hash does not grant
 access to it.
 
+## Attach files to issues and change requests
+
+Issues, change requests, and their comments can carry attachments stored as Git
+LFS pointers on the `vole` branch. Upload them from a clone with `--attach` or
+`vole issue attach` / `vole change attach`, or from the browser's forms. They are
+served through the same repository access rules as the rest of the forge; a
+private repository's attachments are not publicly readable.
+
 ## Lock a file before editing
 
 Lock artwork, audio, models, levels, and other files that cannot be merged:

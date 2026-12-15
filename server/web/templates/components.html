@@ -71,6 +71,10 @@
      was written about, read from the blob as it stood then, and marks the card as
      stale when the file has moved on. Edit swaps .Target, so the card does not
      need to know which thread it is in. */}}
+{{define "attachment_list"}}
+{{if .}}<ul class="attachments">{{range .}}<li><a href="{{.URL}}">{{icon "file"}}<span>{{.Name}}</span></a> <span class="muted">{{bytes .Size}}</span></li>{{end}}</ul>{{end}}
+{{end}}
+
 {{define "comment_card"}}
 <article class="comment{{if .Deleted}} deleted{{end}}" id="c-{{.ID}}">
   {{if .Deleted}}
@@ -100,6 +104,7 @@
     </div>
   </header>
   <div class="comment-body md">{{.Body}}</div>
+  {{template "attachment_list" .Attachments}}
   {{if .Snippet}}
   <details class="comment-snippet">
     <summary>
@@ -113,9 +118,10 @@
   </details>
   {{end}}
   {{if .CanEdit}}
-  <form class="comment-edit-form" data-comment-edit-form hidden method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="{{.Target}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']">
+  <form class="comment-edit-form" data-comment-edit-form hidden method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="{{.Target}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <textarea name="body" required data-autosize>{{.Source}}</textarea>
+    <label>Add attachments <input type="file" name="attachments" multiple></label>
     <div class="form-actions">
       <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
       <button type="submit">Save</button>
@@ -148,7 +154,7 @@
   {{end}}
 
   {{if .CanDiscuss}}
-  <form id="{{.Composer}}" method="post" action="{{.PostURL}}" class="form-block discussion-composer" hx-post="{{.PostURL}}" hx-target="#{{.Section}}" hx-swap="outerHTML"{{if .PushURL}} hx-push-url="{{.PushURL}}"{{end}} hx-disabled-elt="find button[type='submit']">
+  <form id="{{.Composer}}" method="post" action="{{.PostURL}}" class="form-block discussion-composer" hx-post="{{.PostURL}}" hx-target="#{{.Section}}" hx-swap="outerHTML"{{if .PushURL}} hx-push-url="{{.PushURL}}"{{end}} hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="reply_to" value="" data-reply-input>
     {{with .Target}}<input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="line" value="{{.Line}}"><input type="hidden" name="side" value="{{.Side}}">{{end}}
@@ -157,6 +163,7 @@
       <button class="link" type="button" data-reply-clear>Cancel reply</button>
     </div>
     <textarea name="body" required placeholder="Leave a comment. Markdown is welcome." aria-label="Comment"{{if .Target}} autofocus{{end}}></textarea>
+    <label>Attachments <input type="file" name="attachments" multiple></label>
     <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
   </form>
   {{end}}

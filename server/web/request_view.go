@@ -209,6 +209,7 @@ type requestPageView struct {
 	requestSidebarView
 	Tab            string
 	Description    template.HTML
+	Attachments    []attachmentView
 	CommentTarget  *commentTarget
 	LineCommentURL string
 	Thread         threadView
@@ -657,10 +658,12 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 	if r.URL.Query().Get("merging") == "1" {
 		sidebar.Notice = "Merging when the combined result passes. Use Cancel merge to stop waiting."
 	}
+	base := requestAttachmentBase(m.Name, req.ID)
 	w.render(rw, "request", requestPageView{
 		requestSidebarView: sidebar,
 		Tab:                "conversation",
-		Description:        w.renderMarkdown(m.Name, req.Description),
+		Description:        w.renderMarkdownWithAttachments(m.Name, req.Description, base),
+		Attachments:        attachmentViews(req.Attachments, base),
 		CommentTarget:      commentTargetFromQuery(r),
 		LineCommentURL:     "/" + m.Name + "/changes/" + req.ID,
 		Thread:             w.requestThreadFrom(r, m, req, commentTargetFromQuery(r), "", comments),

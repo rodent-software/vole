@@ -469,12 +469,14 @@
   <div class="comment-body md">
     {{if .Description}}{{.Description}}{{else}}<p class="muted">No description.</p>{{end}}
   </div>
+  {{template "attachment_list" .Attachments}}
   {{if .CanEdit}}
-  <form class="comment-edit-form details-edit-form" data-comment-edit-form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/edit" hx-post="/{{.Name}}/changes/{{.Request.ID}}/edit" hx-target="#request-description" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']"{{if not .Details.Description.Active}} hidden{{end}}>
+  <form class="comment-edit-form details-edit-form" data-comment-edit-form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/edit" hx-post="/{{.Name}}/changes/{{.Request.ID}}/edit" hx-target="#request-description" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data"{{if not .Details.Description.Active}} hidden{{end}}>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="field" value="body">
     {{if .Details.Description.Error}}<p class="error">{{.Details.Description.Error}}</p>{{end}}
     <textarea name="body" data-autosize aria-label="Description">{{if .Details.Description.Active}}{{.Details.Description.Value}}{{else}}{{.Request.Description}}{{end}}</textarea>
+    <label>Add attachments <input type="file" name="attachments" multiple></label>
     <div class="form-actions">
       <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
       <button type="submit">{{icon "check"}}Save</button>

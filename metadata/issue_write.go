@@ -62,6 +62,9 @@ func CreateIssue(g *git.Repo, iss *Issue, author string) error {
 			return fmt.Errorf("issues: %s already exists", iss.ID)
 		}
 		files[base+issueName] = raw
+		if err := writeAttachmentPointers(files, issueAttachmentPrefix(iss.ID, ""), "issue", iss.Attachments); err != nil {
+			return err
+		}
 		return nil
 	}, fmt.Sprintf("issue: %s (%s)", iss.Title, iss.ID), actorOr(author, iss.Author))
 	return err
@@ -107,6 +110,9 @@ func updateIssue(g *git.Repo, id string, mutate func(*Issue) error, actor, messa
 			return "", err
 		}
 		files[base+issueName] = raw
+		if err := writeAttachmentPointers(files, issueAttachmentPrefix(id, ""), "issue", iss.Attachments); err != nil {
+			return "", err
+		}
 		out = iss
 		return actorOr(actor, iss.Author), nil
 	}, message)
@@ -143,7 +149,13 @@ func AddIssueComment(g *git.Repo, id string, c *Comment, actor string) error {
 		if _, exists := files[path]; exists {
 			return "", fmt.Errorf("issues: comment %s already exists", c.ID)
 		}
+		if err := validateAttachments("comment", c.Attachments); err != nil {
+			return "", fmt.Errorf("issues: %w", err)
+		}
 		files[path] = raw
+		if err := writeAttachmentPointers(files, issueAttachmentPrefix(id, c.ID), "comment", c.Attachments); err != nil {
+			return "", fmt.Errorf("issues: %w", err)
+		}
 		return c.Author, nil
 	}, fmt.Sprintf("issue: comment on %s", id))
 	return err
@@ -208,11 +220,13 @@ func DeleteIssueComment(g *git.Repo, issueID, commentID, actor string) (*Comment
 		c.Deleted = true
 		c.Body = ""
 		c.Anchor = nil
+		c.Attachments = nil
 		raw, err := RenderComment(c)
 		if err != nil {
 			return "", err
 		}
 		files[path] = raw
+		deleteAttachmentPointers(files, issueAttachmentPrefix(issueID, commentID))
 		out = c
 		return actorOr(actor, c.Author), nil
 	}, fmt.Sprintf("issue: delete comment %s on %s", commentID, issueID))
@@ -339,6 +353,9 @@ func validateIssueForWrite(iss *Issue) error {
 		if !assigneeRE.MatchString(a) {
 			problems = append(problems, fmt.Sprintf("invalid assignee %q (an account name: lowercase letters, digits, dash, underscore)", a))
 		}
+	}
+	if err := validateAttachments("issue", iss.Attachments); err != nil {
+		problems = append(problems, err.Error())
 	}
 	if len(problems) > 0 {
 		return &ValidationError{Problems: problems}

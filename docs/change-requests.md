@@ -179,6 +179,14 @@ vole change update 2 -m "Corrected explanation; the reviewed head is unchanged."
 leave the base, head, and approvals untouched because approvals name commits,
 not prose.
 
+## Attach files to a change
+
+Use `--attach <file>` with `change new`, `change update`, or `change comment`, or
+`vole change attach <id> <file>...`. In Markdown, link the file relative to the
+request or comment with an `attachments/` path such as `attachments/run.log`.
+The browser forms offer the same upload control and list each file with a
+download link.
+
 ## Link issues to a change
 
 The request's `closes:` metadata, not prose such as `Fixes #1`, closes issues

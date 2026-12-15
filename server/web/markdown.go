@@ -55,6 +55,10 @@ type treeDoc struct {
 	// name is an example rather than somebody being spoken to. The same bodies
 	// are the ones CI evaluates mentions in.
 	Mentions bool
+	// AttachmentBase is the URL prefix under which relative `attachments/...`
+	// links and images resolve for an issue, change request, or comment. It is
+	// empty for documents that have no attachment directory.
+	AttachmentBase string
 }
 
 // renderMarkdown converts untrusted commit content into HTML that is safe to put
@@ -68,6 +72,13 @@ type treeDoc struct {
 // the page and a workflow agree about who was addressed.
 func (w *Web) renderMarkdown(repoName, src string) template.HTML {
 	return w.renderTreeMarkdown(treeDoc{Repo: repoName, Mentions: true}, src)
+}
+
+// renderMarkdownWithAttachments is renderMarkdown for an issue, change request,
+// or comment body: relative links and images under attachments/ resolve to the
+// forge route that serves the LFS object.
+func (w *Web) renderMarkdownWithAttachments(repoName, src, attachmentBase string) template.HTML {
+	return w.renderTreeMarkdown(treeDoc{Repo: repoName, Mentions: true, AttachmentBase: attachmentBase}, src)
 }
 
 // renderInstanceMarkdown renders the landing page's introduction. An instance
@@ -262,6 +273,11 @@ func docHref(doc treeDoc, dest string, image bool) (string, bool) {
 	if doc.Instance {
 		return instanceAssetHref(dest)
 	}
+	if doc.AttachmentBase != "" {
+		if href, ok := attachmentHref(doc.AttachmentBase, dest); ok {
+			return href, true
+		}
+	}
 	if doc.Ref == "" || dest == "" || strings.HasPrefix(dest, "/") {
 		return "", false
 	}
@@ -311,6 +327,31 @@ func docHref(doc treeDoc, dest string, image bool) (string, bool) {
 	default:
 		return base + "blob/" + ref + "/" + target + suffix, true
 	}
+}
+
+// attachmentHref resolves a relative `attachments/<path>` written in an issue,
+// change request, or comment body against that owner's download route.
+func attachmentHref(base, dest string) (string, bool) {
+	if base == "" || dest == "" || strings.HasPrefix(dest, "/") {
+		return "", false
+	}
+	u, err := url.Parse(dest)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return "", false
+	}
+	name, suffix := dest, ""
+	if i := strings.IndexAny(dest, "?#"); i >= 0 {
+		name, suffix = dest[:i], dest[i:]
+	}
+	const prefix = "attachments/"
+	if !strings.HasPrefix(name, prefix) {
+		return "", false
+	}
+	rel := path.Clean(strings.TrimPrefix(name, prefix))
+	if rel == "." || rel == "" || strings.HasPrefix(rel, "../") || rel == ".." || strings.HasPrefix(rel, "/") {
+		return "", false
+	}
+	return base + "/" + pathURL(rel) + suffix, true
 }
 
 // instanceAssetHref points a relative destination in the instance introduction

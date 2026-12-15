@@ -36,6 +36,26 @@ Repeat `-l` to add more labels and use `-a <account>` to assign the issue. Use
 `-F <file>` instead of `-m` to read the description from a Markdown file, or
 `-F -` to read it from standard input.
 
+Attach files with a repeated `--attach <file>` option. Files are stored in the
+repository's LFS object store and referenced from Markdown by a relative
+`attachments/` path, such as `attachments/crash.png`:
+
+```sh
+vole issue new --title "Crash with screenshot" \
+  -m "The screenshot is in attachments/crash.png" \
+  --attach crash.png
+```
+
+You can also add a file to an existing issue or one of its comments:
+
+```sh
+vole issue attach 1 crash.png
+vole issue comment 1 -m "Here is the log." --attach run.log
+```
+
+The browser's new-issue, edit, and comment forms offer the same file control, and
+each issue and comment lists its attachments with download links.
+
 ## Find and read issues
 
 List open issues, then read one:
@@ -172,7 +192,15 @@ Each issue and comment is a separate file:
 ```text
 issues/<ulid>/issue.md
 issues/<ulid>/comments/<ulid>.md
+issues/<ulid>/attachments/<path>
+issues/<ulid>/comments/<ulid>/attachments/<path>
 ```
+
+An attachment is a standard Git LFS pointer on the `vole` branch; the bytes live
+in the repository's LFS store. In Markdown, link it relative to the owner using
+an `attachments/` path such as `attachments/screenshot.png` (for an image, the
+same path in Markdown image syntax). The forge serves it at
+`/<repo>/issues/<issue>/attachments/<path>` or the matching comment path.
 
 An issue file contains YAML front matter followed by its Markdown body:
 

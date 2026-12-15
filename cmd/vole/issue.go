@@ -21,6 +21,7 @@ var issueGroup = &group{
 		{long: "file", short: "F", arg: "<file|->", desc: "read the body from a file; - reads standard input"},
 		{long: "reply-to", arg: "<comment-id>", desc: "the comment this one replies to"},
 		{long: "label", short: "l", arg: "<label>", desc: "a label to add; repeatable"},
+		{long: "attach", arg: "<file>", desc: "a file to attach; repeatable"},
 		{long: "assign", short: "a", arg: "<account>", desc: "an account to assign; repeatable"},
 		{long: "unassign", arg: "<account>", desc: "an account to remove from the assignees; repeatable"},
 		{long: "assignee", arg: "<account>", desc: "only issues assigned to this account; repeatable"},
@@ -30,11 +31,12 @@ var issueGroup = &group{
 		{long: "no-push", boolean: true, desc: "commit locally without pushing"},
 	},
 	Subs: []subcommand{
-		{Name: "new", Synopsis: "issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <account>]...", Flags: []string{"title", "message", "file", "label", "assign", "remote", "no-push"}},
-		{Name: "comment", Synopsis: "issue comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>]", Flags: []string{"message", "file", "reply-to", "remote", "no-push"}},
-		{Name: "edit-comment", Synopsis: "issue edit-comment <id> <comment-id> [-m <text> | -F <file>]", Flags: []string{"message", "file", "remote", "no-push"}},
+		{Name: "new", Synopsis: "issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <account>]... [--attach <file>]...", Flags: []string{"title", "message", "file", "label", "assign", "attach", "remote", "no-push"}},
+		{Name: "comment", Synopsis: "issue comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>] [--attach <file>]...", Flags: []string{"message", "file", "reply-to", "attach", "remote", "no-push"}},
+		{Name: "edit-comment", Synopsis: "issue edit-comment <id> <comment-id> [-m <text> | -F <file>] [--attach <file>]...", Flags: []string{"message", "file", "attach", "remote", "no-push"}},
 		{Name: "rm-comment", Synopsis: "issue rm-comment <id> <comment-id>", Flags: []string{"remote", "no-push"}},
-		{Name: "edit", Synopsis: "issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]... [-a <account>]... [--unassign <account>]...", Flags: []string{"title", "message", "file", "label", "assign", "unassign", "remote", "no-push"}},
+		{Name: "edit", Synopsis: "issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]... [-a <account>]... [--unassign <account>]... [--attach <file>]...", Flags: []string{"title", "message", "file", "label", "assign", "unassign", "attach", "remote", "no-push"}},
+		{Name: "attach", Synopsis: "issue attach <id> <file-or-directory>...", Flags: []string{"remote"}},
 		{Name: "assign", Synopsis: "issue assign <id> <account>...", Flags: []string{"remote", "no-push"}},
 		{Name: "unassign", Synopsis: "issue unassign <id> <account>...", Flags: []string{"remote", "no-push"}},
 		{Name: "close", Synopsis: "issue close <id>", Flags: []string{"remote", "no-push"}},
@@ -116,6 +118,13 @@ func cmdIssue(args []string) error {
 		if err != nil {
 			return err
 		}
+		if f.given("attach") {
+			arts, err := uploadAttachments(c, f.all("attach"))
+			if err != nil {
+				return err
+			}
+			iss.Attachments = arts
+		}
 		reapply := func() error { return metadata.CreateIssue(c.Repo, iss, author) }
 		if err := reapply(); err != nil {
 			return err
@@ -162,6 +171,13 @@ func cmdIssue(args []string) error {
 		if err != nil {
 			return err
 		}
+		if f.given("attach") {
+			arts, err := uploadAttachments(c, f.all("attach"))
+			if err != nil {
+				return err
+			}
+			cm.Attachments = arts
+		}
 		cm.ReplyTo = replyTo
 		reapply := func() error { return metadata.AddIssueComment(c.Repo, id, cm, author) }
 		if err := reapply(); err != nil {
@@ -178,6 +194,31 @@ func cmdIssue(args []string) error {
 		// The id goes to stdout because `edit-comment` and `rm-comment` take one,
 		// and an id nobody can see is an id nobody can use.
 		fmt.Println(cm.ID)
+		return nil
+
+	case "attach":
+		if len(f.rest) < 2 {
+			return usagef("usage: vole issue attach <id> <file-or-directory>...")
+		}
+		id, err := c.ResolveIssueID(f.rest[0])
+		if err != nil {
+			return err
+		}
+		arts, err := uploadAttachments(c, f.rest[1:])
+		if err != nil {
+			return err
+		}
+		reapply := func() error {
+			return metadata.WriteIssueAttachments(c.Repo, id, "", arts,
+				fmt.Sprintf("issue: attach %d file(s)", len(arts)), author)
+		}
+		if err := reapply(); err != nil {
+			return err
+		}
+		if err := c.CommitAndPush(noPush, reapply); err != nil {
+			return err
+		}
+		fmt.Printf("attached %d file(s) to %s\n", len(arts), id)
 		return nil
 
 	case "assign", "unassign":
@@ -224,7 +265,7 @@ func cmdIssue(args []string) error {
 	case "edit":
 		if len(f.rest) != 1 {
 			return usagef("usage: vole issue edit <id> [--title <title>] [-m <text> | -F <file>] " +
-				"[-l <label>]... [-a <account>]... [--unassign <account>]...")
+				"[-l <label>]... [-a <account>]... [--unassign <account>]... [--attach <file>]...")
 		}
 		id, err := c.ResolveIssueID(f.rest[0])
 		if err != nil {
@@ -254,8 +295,15 @@ func cmdIssue(args []string) error {
 		assign := metadata.NormalizeAssignees(f.all("assign"))
 		unassign := metadata.NormalizeAssignees(f.all("unassign"))
 		if title == "" && !f.given("message") && !f.given("file") && !f.given("label") &&
-			len(assign) == 0 && len(unassign) == 0 {
-			return usagef("nothing to edit: give --title, -m/-F, -l, -a or --unassign")
+			len(assign) == 0 && len(unassign) == 0 && !f.given("attach") {
+			return usagef("nothing to edit: give --title, -m/-F, -l, -a, --unassign or --attach")
+		}
+		var addArts []metadata.Attachment
+		if f.given("attach") {
+			var err error
+			if addArts, err = uploadAttachments(c, f.all("attach")); err != nil {
+				return err
+			}
 		}
 		updated, err := c.ApplyIssue(id, func(i *metadata.Issue) error {
 			next := *i
@@ -281,6 +329,9 @@ func cmdIssue(args []string) error {
 				}
 				next.Assignees = metadata.SortedNames(set)
 			}
+			if len(addArts) > 0 {
+				next.Attachments = mergeAttachments(i.Attachments, addArts)
+			}
 			if metadata.Same(*i, next) {
 				return metadata.ErrNoChange
 			}
@@ -299,7 +350,7 @@ func cmdIssue(args []string) error {
 
 	case "edit-comment", "rm-comment":
 		if len(f.rest) != 2 {
-			return usagef("usage: vole issue %s <id> <comment-id> [-m <text> | -F <file>]", sub)
+			return usagef("usage: vole issue %s <id> <comment-id> [-m <text> | -F <file>] [--attach <file>]...", sub)
 		}
 		id, err := c.ResolveIssueID(f.rest[0])
 		if err != nil {
@@ -318,10 +369,22 @@ func cmdIssue(args []string) error {
 				return usagef("a comment needs a body: use -m or -F")
 			}
 		}
+		var addArts []metadata.Attachment
+		if sub == "edit-comment" && f.given("attach") {
+			if addArts, err = uploadAttachments(c, f.all("attach")); err != nil {
+				return err
+			}
+		}
 		reapply := func() error {
 			if sub == "edit-comment" {
-				_, err := metadata.EditIssueComment(c.Repo, id, cid, body, author)
-				return err
+				if _, err := metadata.EditIssueComment(c.Repo, id, cid, body, author); err != nil {
+					return err
+				}
+				if len(addArts) > 0 {
+					return metadata.WriteIssueAttachments(c.Repo, id, cid, addArts,
+						fmt.Sprintf("issue: attach %d file(s) to comment %s", len(addArts), cid), author)
+				}
+				return nil
 			}
 			_, err := metadata.DeleteIssueComment(c.Repo, id, cid, author)
 			return err
@@ -431,6 +494,7 @@ func cmdIssue(args []string) error {
 				fmt.Printf("assignees: %s\n", strings.Join(iss.Assignees, ", "))
 			}
 			fmt.Printf("\n%s\n", strings.TrimRight(iss.Description, "\n"))
+			printAttachments(iss.Attachments)
 			for _, cm := range iss.Comments {
 				body := strings.TrimRight(cm.Body, "\n")
 				if cm.Deleted {
@@ -438,6 +502,7 @@ func cmdIssue(args []string) error {
 				}
 				fmt.Printf("\n--- %s %s (%s) ---\n%s", cm.ID, cm.Author,
 					cm.Created.Format(time.RFC3339), body+"\n")
+				printAttachments(cm.Attachments)
 			}
 			return nil
 		}

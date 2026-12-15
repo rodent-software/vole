@@ -146,6 +146,11 @@ func issueTouchTimes(g *git.Repo, rev string) (map[string]int64, error) {
 	for path, when := range touched {
 		id, ok := metadata.IssueIDFromPath(path)
 		if !ok {
+			if info, attached := metadata.ParseIssueAttachmentPath(path); attached {
+				id, ok = info.ID, true
+			}
+		}
+		if !ok {
 			continue
 		}
 		if when > times[id] {

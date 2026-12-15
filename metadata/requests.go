@@ -63,6 +63,7 @@ type Request struct {
 	State       string // open | merged | closed
 	Created     time.Time
 	Description string
+	Attachments []Attachment
 	// MergedBase is what Base pointed at before the landing. It is the "before" side
 	// of a merged request: once the head is in the base, a diff against the base as
 	// it is now is empty, so the record has to name where the branch started from.
@@ -236,14 +237,30 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 	}
 	sort.Strings(paths)
 
+	type pendingAttachment struct {
+		requestID string
+		commentID string
+		path      string
+		a         Attachment
+	}
+	var pending []pendingAttachment
 	for _, path := range paths {
 		if !strings.HasPrefix(path, ChangesDir+"/") {
 			continue
 		}
 		m := requestPathRE.FindStringSubmatch(path)
 		if m == nil {
+			if info, ok := ParseRequestAttachmentPath(path); ok {
+				a, prob := parseAttachmentPointer(path, info.Name, contents[path])
+				if prob != "" {
+					problems = append(problems, prob)
+					continue
+				}
+				pending = append(pending, pendingAttachment{requestID: info.ID, commentID: info.CommentID, path: path, a: a})
+				continue
+			}
 			problems = append(problems, fmt.Sprintf(
-				"%s: not part of the change format (expected %s/<ulid>/%s, approvals/<account>.md or comments/<ulid>.md)", path, ChangesDir, changeName))
+				"%s: not part of the change format (expected %s/<ulid>/%s, approvals/<account>.md, comments/<ulid>.md or attachments/<path>)", path, ChangesDir, changeName))
 			continue
 		}
 		id := m[1]
@@ -273,11 +290,39 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 			req.Comments = append(req.Comments, c)
 		}
 	}
+	for _, p := range pending {
+		req := byID[p.requestID]
+		if req == nil {
+			problems = append(problems, fmt.Sprintf("%s: attachment belongs to missing change %s", p.path, p.requestID))
+			continue
+		}
+		if p.commentID == "" {
+			req.Attachments = append(req.Attachments, p.a)
+			continue
+		}
+		found := false
+		for i := range req.Comments {
+			if req.Comments[i].ID == p.commentID {
+				req.Comments[i].Attachments = append(req.Comments[i].Attachments, p.a)
+				found = true
+				break
+			}
+		}
+		if !found {
+			problems = append(problems, fmt.Sprintf("%s: attachment belongs to missing comment %s", p.path, p.commentID))
+		}
+	}
 
 	out := make([]*Request, 0, len(byID))
 	for _, req := range byID {
 		if req.Title == "" {
 			problems = append(problems, fmt.Sprintf("%s/%s/%s: title is required", ChangesDir, req.ID, changeName))
+		}
+		sort.Slice(req.Attachments, func(i, j int) bool { return req.Attachments[i].Name < req.Attachments[j].Name })
+		for i := range req.Comments {
+			sort.Slice(req.Comments[i].Attachments, func(a, b int) bool {
+				return req.Comments[i].Attachments[a].Name < req.Comments[i].Attachments[b].Name
+			})
 		}
 		// Self-approval is not an approval. Catching it here rather than at the
 		// gate means the author learns immediately instead of after a rejection.

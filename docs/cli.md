@@ -339,11 +339,12 @@ See [Accounts and access](accounts-and-access.md#remote-administration).
 ## Issues
 
 ```sh
-vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <account>]...
-vole issue comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>]
-vole issue edit-comment <id> <comment-id> [-m <text> | -F <file>]
+vole issue new --title <title> [-m <text> | -F <file>] [-l <label>]... [-a <account>]... [--attach <file>]...
+vole issue comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>] [--attach <file>]...
+vole issue edit-comment <id> <comment-id> [-m <text> | -F <file>] [--attach <file>]...
 vole issue rm-comment <id> <comment-id>
-vole issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]... [-a <account>]... [--unassign <account>]...
+vole issue edit <id> [--title <title>] [-m <text> | -F <file>] [-l <label>]... [-a <account>]... [--unassign <account>]... [--attach <file>]...
+vole issue attach <id> <file-or-directory>...
 vole issue assign <id> <account>...
 vole issue unassign <id> <account>...
 vole issue close <id>
@@ -368,6 +369,7 @@ can edit or delete it.
 | `-F, --file <file\|->` | new, comment, edit-comment, edit | read the body from a file; - reads standard input |
 | `--reply-to <comment-id>` | comment | the comment this one replies to |
 | `-l, --label <label>` | new, edit, list | a label to add; repeatable |
+| `--attach <file>` | new, comment, edit-comment, edit | a file to attach; repeatable |
 | `-a, --assign <account>` | new, edit | an account to assign; repeatable |
 | `--unassign <account>` | edit | an account to remove from the assignees; repeatable |
 | `--assignee <account>` | list | only issues assigned to this account; repeatable |
@@ -381,17 +383,18 @@ See [Issues](issues.md).
 ## Change requests
 
 ```sh
-vole change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>]
+vole change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>] [--attach <file>]...
 vole change list [--state <state>] [--format <fmt>]
 vole change show <id>
-vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]
-vole change edit-comment <id> <comment-id> [-m <text> | -F <file>]
+vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]...
+vole change edit-comment <id> <comment-id> [-m <text> | -F <file>] [--attach <file>]...
 vole change rm-comment <id> <comment-id>
-vole change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]
+vole change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes] [--attach <file>]...
 vole change approve <id> [--as <account>]
 vole change merge <id>
 vole change close <id>
 vole change reopen <id>
+vole change attach <id> <file-or-directory>...
 ```
 
 `change` also accepts `request`, `requests` and `cr` as compatibility aliases.
@@ -433,6 +436,7 @@ delete; an admin may repair somebody else's, audited.
 | `--format <fmt>` | list | a template, or json |
 | `--no-push` | new, comment, edit-comment, rm-comment, update, approve, close, reopen | commit locally without pushing |
 | `--no-closes` | update | clear the issues the request closes |
+| `--attach <file>` | new, comment, edit-comment, update | a file to attach; repeatable |
 
 See [Change requests](change-requests.md).
 

@@ -181,6 +181,7 @@ type issueChange struct {
 type issuePageView struct {
 	issueSidebarView
 	Description   template.HTML
+	Attachments   []attachmentView
 	Thread        threadView
 	Backlinks     []git.Commit
 	LinkedChanges []issueChange
@@ -225,7 +226,7 @@ func (w *Web) issueThread(r *http.Request, m *repo.Meta, iss *metadata.Issue, er
 		EmptyText:   "No comments yet.",
 		Topic:       iss.ID,
 		ThreadError: errMsg,
-	}, w.commentViews(m, iss.Comments))
+	}, w.commentViews(m, "issue", iss.ID, iss.Comments))
 }
 
 // IssueView renders one issue and its thread. The issue and its comments come
@@ -246,9 +247,11 @@ func (w *Web) IssueView(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sidebar := w.issueSidebar(r, m, iss, "")
+	base := issueAttachmentBase(m.Name, iss.ID)
 	w.render(rw, "issue", issuePageView{
 		issueSidebarView: sidebar,
-		Description:      w.renderMarkdown(m.Name, iss.Description),
+		Description:      w.renderMarkdownWithAttachments(m.Name, iss.Description, base),
+		Attachments:      attachmentViews(iss.Attachments, base),
 		Thread:           w.issueThread(r, m, iss, ""),
 		Backlinks:        w.backlinks(m, iss.ID),
 		LinkedChanges:    w.issueLinkedChanges(memoOf(r), m, iss.ID),

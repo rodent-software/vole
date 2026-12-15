@@ -29,7 +29,7 @@ import (
 )
 
 func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
-	ctx, ok := w.beginWrite(rw, r, maxFormBody)
+	ctx, ok := w.beginWrite(rw, r, w.formBodyLimit(r, maxFormBody))
 	if !ok {
 		return
 	}
@@ -55,6 +55,12 @@ func (w *Web) CreateIssue(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(rw, err.Error(), http.StatusBadRequest)
 		return
+	}
+	if arts, err := w.readUploadedAttachments(r, m); err != nil {
+		http.Error(rw, "cannot attach files: "+err.Error(), http.StatusBadRequest)
+		return
+	} else {
+		iss.Attachments = arts
 	}
 	if err := metadata.CreateIssue(m.Git(), iss, ctx.Name); err != nil {
 		w.serverError(rw, r, "cannot create the issue: "+err.Error())
@@ -225,7 +231,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 // did not push. For a contributor the branch must be inside their own namespace;
 // for write and admin it may be any normal branch.
 func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
-	ctx, ok := w.beginWrite(rw, r, maxFormBody)
+	ctx, ok := w.beginWrite(rw, r, w.formBodyLimit(r, maxFormBody))
 	if !ok {
 		return
 	}
@@ -290,6 +296,12 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 	if ctx.ACL.RequiresLinkedIssue() && len(req.Closes) == 0 {
 		http.Error(rw, "This repository requires at least one linked issue when a change is opened. Add an issue in Closes.", http.StatusBadRequest)
 		return
+	}
+	if arts, err := w.readUploadedAttachments(r, m); err != nil {
+		http.Error(rw, "cannot attach files: "+err.Error(), http.StatusBadRequest)
+		return
+	} else {
+		req.Attachments = arts
 	}
 	if err := metadata.CreateRequest(m.Git(), req, ctx.Name); err != nil {
 		w.serverError(rw, r, "cannot open the change: "+err.Error())

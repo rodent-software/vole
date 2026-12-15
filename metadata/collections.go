@@ -87,7 +87,18 @@ func Same(a, b Issue) bool {
 	if a.Title != b.Title || a.State != b.State || a.Description != b.Description {
 		return false
 	}
-	return sameList(a.Labels, b.Labels) && sameList(a.Assignees, b.Assignees)
+	if !sameList(a.Labels, b.Labels) || !sameList(a.Assignees, b.Assignees) {
+		return false
+	}
+	if len(a.Attachments) != len(b.Attachments) {
+		return false
+	}
+	for i := range a.Attachments {
+		if a.Attachments[i] != b.Attachments[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func sameList(a, b []string) bool {

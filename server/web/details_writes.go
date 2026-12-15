@@ -44,9 +44,11 @@ type detailsEdit struct {
 func (w *Web) issueDetailsView(r *http.Request, m *repo.Meta, iss *metadata.Issue, edit detailsEdit) issuePageView {
 	sidebar := w.issueSidebar(r, m, iss, "")
 	sidebar.Details = edit
+	base := issueAttachmentBase(m.Name, iss.ID)
 	return issuePageView{
 		issueSidebarView: sidebar,
-		Description:      w.renderMarkdown(m.Name, iss.Description),
+		Description:      w.renderMarkdownWithAttachments(m.Name, iss.Description, base),
+		Attachments:      attachmentViews(iss.Attachments, base),
 	}
 }
 
@@ -55,10 +57,12 @@ func (w *Web) requestDetailsView(r *http.Request, m *repo.Meta, req *metadata.Re
 	edit.Inline = true
 	sidebar := w.requestSidebar(r, m, req, "", "")
 	sidebar.Details = edit
+	base := requestAttachmentBase(m.Name, req.ID)
 	return requestPageView{
 		requestSidebarView: sidebar,
 		Tab:                "conversation",
-		Description:        w.renderMarkdown(m.Name, req.Description),
+		Description:        w.renderMarkdownWithAttachments(m.Name, req.Description, base),
+		Attachments:        attachmentViews(req.Attachments, base),
 	}
 }
 
@@ -127,7 +131,7 @@ func (w *Web) IssueEditPage(rw http.ResponseWriter, r *http.Request) {
 // leaves the other field as the file has it now, so a draft in the other editor
 // is not overwritten by a save the reader did not make.
 func (w *Web) UpdateIssueDetails(rw http.ResponseWriter, r *http.Request) {
-	ctx, ok := w.beginWrite(rw, r, maxFormBody)
+	ctx, ok := w.beginWrite(rw, r, w.formBodyLimit(r, maxFormBody))
 	if !ok {
 		return
 	}
@@ -197,6 +201,19 @@ func (w *Web) UpdateIssueDetails(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.audit("web.issue.edit", ctx.Name, m.Name, id)
+		if arts, aerr := w.readUploadedAttachments(r, m); aerr != nil {
+			w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+aerr.Error(), bodyFragment)
+			return
+		} else if len(arts) > 0 {
+			if aerr := metadata.WriteIssueAttachments(m.Git(), id, "", arts,
+				"issue: attach files (web)", ctx.Name); aerr != nil {
+				w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+aerr.Error(), bodyFragment)
+				return
+			}
+			if fresh, ferr := index.LoadIssue(m, id); ferr == nil {
+				updated = fresh
+			}
+		}
 		if !htmxRequest(r) {
 			http.Redirect(rw, r, "/"+m.Name+"/issues/"+id, http.StatusSeeOther)
 			return
@@ -226,6 +243,16 @@ func (w *Web) UpdateIssueDetails(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.audit("web.issue.edit", ctx.Name, m.Name, id)
+		if arts, aerr := w.readUploadedAttachments(r, m); aerr != nil {
+			w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+aerr.Error(), fullFragment)
+			return
+		} else if len(arts) > 0 {
+			if aerr := metadata.WriteIssueAttachments(m.Git(), id, "", arts,
+				"issue: attach files (web)", ctx.Name); aerr != nil {
+				w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+aerr.Error(), fullFragment)
+				return
+			}
+		}
 		http.Redirect(rw, r, "/"+m.Name+"/issues/"+id, http.StatusSeeOther)
 	}
 }
@@ -264,7 +291,7 @@ func (w *Web) RequestEditPage(rw http.ResponseWriter, r *http.Request) {
 // and the tree is checked afterwards like every other write that touches a
 // change.
 func (w *Web) UpdateRequestDetails(rw http.ResponseWriter, r *http.Request) {
-	ctx, ok := w.beginWrite(rw, r, maxFormBody)
+	ctx, ok := w.beginWrite(rw, r, w.formBodyLimit(r, maxFormBody))
 	if !ok {
 		return
 	}
@@ -323,6 +350,19 @@ func (w *Web) UpdateRequestDetails(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.audit("web.request.edit", ctx.Name, m.Name, id)
+		if arts, aerr := w.readUploadedAttachments(r, m); aerr != nil {
+			w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+aerr.Error(), bodyFragment)
+			return
+		} else if len(arts) > 0 {
+			if aerr := metadata.WriteRequestAttachments(m.Git(), id, "", arts,
+				"request: attach files (web)", ctx.Name); aerr != nil {
+				w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+aerr.Error(), bodyFragment)
+				return
+			}
+			if fresh, ferr := w.requestAt(nil, m, id); ferr == nil {
+				updated = fresh
+			}
+		}
 		w.checkRequestsAfterEdit(m, id)
 		if !htmxRequest(r) {
 			http.Redirect(rw, r, "/"+m.Name+"/changes/"+id, http.StatusSeeOther)
@@ -346,6 +386,16 @@ func (w *Web) UpdateRequestDetails(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.audit("web.request.edit", ctx.Name, m.Name, id)
+		if arts, aerr := w.readUploadedAttachments(r, m); aerr != nil {
+			w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+aerr.Error(), fullFragment)
+			return
+		} else if len(arts) > 0 {
+			if aerr := metadata.WriteRequestAttachments(m.Git(), id, "", arts,
+				"request: attach files (web)", ctx.Name); aerr != nil {
+				w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+aerr.Error(), fullFragment)
+				return
+			}
+		}
 		w.checkRequestsAfterEdit(m, id)
 		http.Redirect(rw, r, "/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 	}

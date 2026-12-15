@@ -78,15 +78,17 @@ type Issue struct {
 	Labels      []string
 	Assignees   []string
 	Description string
+	Attachments []Attachment
 	Comments    []Comment
 	Path        string // relative path of the issue directory
 }
 
 type Comment struct {
-	ID      string
-	Author  string
-	Created time.Time
-	Body    string
+	ID          string
+	Author      string
+	Created     time.Time
+	Body        string
+	Attachments []Attachment
 	// ReplyTo names the comment this one answers. Any comment may be replied to;
 	// the web renders one level of nesting by collecting a root's descendants.
 	ReplyTo string
@@ -207,13 +209,29 @@ func ParseIssues(contents map[string]string) ([]*Issue, error) {
 	}
 	sort.Strings(paths)
 
+	type pendingAttachment struct {
+		issueID   string
+		commentID string
+		path      string
+		a         Attachment
+	}
+	var pending []pendingAttachment
 	for _, path := range paths {
 		if !strings.HasPrefix(path, IssuesDir+"/") {
 			continue
 		}
 		m := issuePathRE.FindStringSubmatch(path)
 		if m == nil {
-			problems = append(problems, fmt.Sprintf("%s: not part of the issue format (expected issues/<ulid>/issue.md or comments/<ulid>.md)", path))
+			if a, prob, ok := parseIssueAttachment(path, contents[path]); ok {
+				if prob != "" {
+					problems = append(problems, prob)
+					continue
+				}
+				info, _ := ParseIssueAttachmentPath(path)
+				pending = append(pending, pendingAttachment{issueID: info.ID, commentID: info.CommentID, path: path, a: a})
+				continue
+			}
+			problems = append(problems, fmt.Sprintf("%s: not part of the issue format (expected issues/<ulid>/issue.md, comments/<ulid>.md or attachments/<path>)", path))
 			continue
 		}
 		id := m[1]
@@ -234,6 +252,28 @@ func ParseIssues(contents map[string]string) ([]*Issue, error) {
 			iss.Comments = append(iss.Comments, c)
 		}
 	}
+	for _, p := range pending {
+		iss := byID[p.issueID]
+		if iss == nil {
+			problems = append(problems, fmt.Sprintf("%s: attachment belongs to missing issue %s", p.path, p.issueID))
+			continue
+		}
+		if p.commentID == "" {
+			iss.Attachments = append(iss.Attachments, p.a)
+			continue
+		}
+		found := false
+		for i := range iss.Comments {
+			if iss.Comments[i].ID == p.commentID {
+				iss.Comments[i].Attachments = append(iss.Comments[i].Attachments, p.a)
+				found = true
+				break
+			}
+		}
+		if !found {
+			problems = append(problems, fmt.Sprintf("%s: attachment belongs to missing comment %s", p.path, p.commentID))
+		}
+	}
 
 	out := make([]*Issue, 0, len(byID))
 	for _, iss := range byID {
@@ -243,6 +283,12 @@ func ParseIssues(contents map[string]string) ([]*Issue, error) {
 			}
 		}
 		sort.Slice(iss.Comments, func(a, b int) bool { return iss.Comments[a].ID < iss.Comments[b].ID })
+		sort.Slice(iss.Attachments, func(a, b int) bool { return iss.Attachments[a].Name < iss.Attachments[b].Name })
+		for i := range iss.Comments {
+			sort.Slice(iss.Comments[i].Attachments, func(a, b int) bool {
+				return iss.Comments[i].Attachments[a].Name < iss.Comments[i].Attachments[b].Name
+			})
+		}
 		problems = append(problems, commentReplyProblems(iss.Comments, iss.Path)...)
 		out = append(out, iss)
 	}

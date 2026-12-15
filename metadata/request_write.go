@@ -47,6 +47,9 @@ func validateRequestForWrite(r *Request) error {
 	if problems := bodyProblems("body", r.Description); len(problems) > 0 {
 		return fmt.Errorf("requests: %s", problems[0])
 	}
+	if err := validateAttachments("request", r.Attachments); err != nil {
+		return fmt.Errorf("requests: %w", err)
+	}
 	if !assigneeRE.MatchString(r.Author) {
 		return fmt.Errorf("requests: author %q is not an account name", r.Author)
 	}
@@ -129,6 +132,9 @@ func CreateRequest(g *git.Repo, r *Request, actor string) error {
 			return err
 		}
 		files[base+changeName] = raw
+		if err := writeAttachmentPointers(files, requestAttachmentPrefix(r.ID, ""), "request", r.Attachments); err != nil {
+			return fmt.Errorf("requests: %w", err)
+		}
 		return nil
 	}, fmt.Sprintf("request: %s (%s)", r.Title, r.ID), actor)
 	return err
@@ -615,6 +621,9 @@ func validateComment(c *Comment) error {
 	if strings.TrimSpace(c.Author) == "" {
 		return fmt.Errorf("requests: a comment needs an author")
 	}
+	if err := validateAttachments("comment", c.Attachments); err != nil {
+		return fmt.Errorf("requests: %w", err)
+	}
 	return nil
 }
 
@@ -648,6 +657,9 @@ func AddRequestComment(g *git.Repo, requestID string, c *Comment, actor string) 
 			return fmt.Errorf("requests: comment %s already exists", c.ID)
 		}
 		files[path] = raw
+		if err := writeAttachmentPointers(files, requestAttachmentPrefix(requestID, c.ID), "comment", c.Attachments); err != nil {
+			return fmt.Errorf("requests: %w", err)
+		}
 		return nil
 	}, fmt.Sprintf("request: comment on %s", requestID), c.Author)
 	return err
@@ -711,11 +723,13 @@ func DeleteRequestComment(g *git.Repo, requestID, commentID, actor string) (*Com
 		c.Deleted = true
 		c.Body = ""
 		c.Anchor = nil
+		c.Attachments = nil
 		raw, err := RenderComment(c)
 		if err != nil {
 			return "", err
 		}
 		files[path] = raw
+		deleteAttachmentPointers(files, requestAttachmentPrefix(requestID, commentID))
 		out = c
 		return actorOr(actor, c.Author), nil
 	}, fmt.Sprintf("request: delete comment %s on %s", commentID, requestID))

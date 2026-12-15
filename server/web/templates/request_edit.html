@@ -9,7 +9,7 @@
   </div>
 </div>
 
-<form method="post" action="/{{.Name}}/changes/{{.ID}}/edit" class="form-block">
+<form method="post" action="/{{.Name}}/changes/{{.ID}}/edit" class="form-block" enctype="multipart/form-data">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
     {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
@@ -18,6 +18,9 @@
     </label>
     <label>Description
       <textarea name="body" data-autosize placeholder="Why should this land?">{{.Description}}</textarea>
+    </label>
+    <label>Attachments
+      <input type="file" name="attachments" multiple>
     </label>
   </div>
   <div class="form-actions">

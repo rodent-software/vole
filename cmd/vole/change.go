@@ -33,19 +33,21 @@ var changeGroup = &group{
 		{long: "format", arg: "<fmt>", desc: "a template, or json"},
 		{long: "no-push", boolean: true, desc: "commit locally without pushing"},
 		{long: "no-closes", boolean: true, desc: "clear the issues the request closes"},
+		{long: "attach", arg: "<file>", desc: "a file to attach; repeatable"},
 	},
 	Subs: []subcommand{
-		{Name: "new", Synopsis: "change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>]", Flags: []string{"title", "base", "head", "closes", "message", "file", "remote", "no-push"}},
+		{Name: "new", Synopsis: "change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>] [--attach <file>]...", Flags: []string{"title", "base", "head", "closes", "message", "file", "attach", "remote", "no-push"}},
 		{Name: "list", Synopsis: "change list [--state <state>] [--format <fmt>]", Flags: []string{"state", "format", "remote"}, Notes: []string{"`--format json` prints one JSON object per request; any other value is used as a template."}},
 		{Name: "show", Synopsis: "change show <id>", Flags: []string{"remote"}, Notes: []string{"Prints the combined result and whether the landing is ready."}},
-		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>]", Flags: []string{"message", "file", "path", "line", "side", "reply-to", "remote", "no-push"}},
-		{Name: "edit-comment", Synopsis: "change edit-comment <id> <comment-id> [-m <text> | -F <file>]", Flags: []string{"message", "file", "remote", "no-push"}},
+		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]...", Flags: []string{"message", "file", "path", "line", "side", "reply-to", "attach", "remote", "no-push"}},
+		{Name: "edit-comment", Synopsis: "change edit-comment <id> <comment-id> [-m <text> | -F <file>] [--attach <file>]...", Flags: []string{"message", "file", "attach", "remote", "no-push"}},
 		{Name: "rm-comment", Synopsis: "change rm-comment <id> <comment-id>", Flags: []string{"remote", "no-push"}},
-		{Name: "update", Synopsis: "change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]", Flags: []string{"title", "message", "file", "base", "head", "closes", "no-closes", "remote", "no-push"}, Notes: []string{"`--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request."}},
+		{Name: "update", Synopsis: "change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes] [--attach <file>]...", Flags: []string{"title", "message", "file", "base", "head", "closes", "no-closes", "attach", "remote", "no-push"}, Notes: []string{"`--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request."}},
 		{Name: "approve", Synopsis: "change approve <id> [--as <account>]", Flags: []string{"as", "remote", "no-push"}, Notes: []string{"An approval is only accepted from the account it names, and never by the author's own account."}},
 		{Name: "merge", Synopsis: "change merge <id>", Flags: []string{"remote"}, Notes: []string{"Lands the request. When the combined result is still building it says the request will merge when the result passes, which is the same merge-when-ready a click on the page arms."}},
 		{Name: "close", Synopsis: "change close <id>", Flags: []string{"remote", "no-push"}},
 		{Name: "reopen", Synopsis: "change reopen <id>", Flags: []string{"remote", "no-push"}},
+		{Name: "attach", Synopsis: "change attach <id> <file-or-directory>...", Flags: []string{"remote"}},
 	},
 	Notes: []string{
 		"`change` also accepts `request`, `requests` and `cr` as compatibility aliases.\n" +
@@ -141,6 +143,13 @@ func cmdChange(args []string) error {
 		if err != nil {
 			return err
 		}
+		if f.given("attach") {
+			arts, err := uploadAttachments(c, f.all("attach"))
+			if err != nil {
+				return err
+			}
+			r.Attachments = arts
+		}
 		r.HeadRef = head.Branch
 		// A linked issue is a promise that landing this request closes it, so the ids
 		// are checked when the request is written rather than at the merge: a typo
@@ -235,6 +244,13 @@ func cmdChange(args []string) error {
 			if err != nil {
 				return err
 			}
+			if f.given("attach") {
+				arts, err := uploadAttachments(c, f.all("attach"))
+				if err != nil {
+					return err
+				}
+				cm.Attachments = arts
+			}
 			cm.Anchor = anchor
 			cm.ReplyTo = replyTo
 			reapply := func() error { return metadata.AddRequestComment(c.Repo, r.ID, cm, author) }
@@ -253,10 +269,23 @@ func cmdChange(args []string) error {
 			return nil
 		}
 
+		var commentArts []metadata.Attachment
+		if sub == "edit-comment" && f.given("attach") {
+			var err error
+			if commentArts, err = uploadAttachments(c, f.all("attach")); err != nil {
+				return err
+			}
+		}
 		reapply := func() error {
 			if sub == "edit-comment" {
-				_, err := metadata.EditRequestComment(c.Repo, r.ID, commentID, body, author)
-				return err
+				if _, err := metadata.EditRequestComment(c.Repo, r.ID, commentID, body, author); err != nil {
+					return err
+				}
+				if len(commentArts) > 0 {
+					return metadata.WriteRequestAttachments(c.Repo, r.ID, commentID, commentArts,
+						fmt.Sprintf("request: attach %d file(s) to comment %s", len(commentArts), commentID), author)
+				}
+				return nil
 			}
 			_, err := metadata.DeleteRequestComment(c.Repo, r.ID, commentID, author)
 			return err
@@ -272,6 +301,31 @@ func cmdChange(args []string) error {
 			verb = "deleted"
 		}
 		fmt.Fprintf(os.Stderr, "%s comment %s on %s\n", verb, format.ID(commentID), r.ID)
+		return nil
+
+	case "attach":
+		if len(f.rest) < 2 {
+			return usagef("usage: vole change attach <id> <file-or-directory>...")
+		}
+		r, err := metadata.FindRequest(c.Repo, f.rest[0])
+		if err != nil {
+			return err
+		}
+		arts, err := uploadAttachments(c, f.rest[1:])
+		if err != nil {
+			return err
+		}
+		reapply := func() error {
+			return metadata.WriteRequestAttachments(c.Repo, r.ID, "", arts,
+				fmt.Sprintf("request: attach %d file(s)", len(arts)), author)
+		}
+		if err := reapply(); err != nil {
+			return err
+		}
+		if err := c.CommitAndPush(noPush, reapply); err != nil {
+			return err
+		}
+		fmt.Printf("attached %d file(s) to %s\n", len(arts), r.ID)
 		return nil
 
 	case "list":
@@ -355,6 +409,7 @@ func cmdChange(args []string) error {
 		if strings.TrimSpace(r.Description) != "" {
 			fmt.Printf("\n%s\n", strings.TrimRight(r.Description, "\n"))
 		}
+		printAttachments(r.Attachments)
 		for _, cm := range r.Comments {
 			body := strings.TrimRight(cm.Body, "\n")
 			if cm.Deleted {
@@ -362,12 +417,13 @@ func cmdChange(args []string) error {
 			}
 			fmt.Printf("\n--- %s %s (%s) ---\n%s", cm.ID, cm.Author,
 				cm.Created.Format(time.RFC3339), body+"\n")
+			printAttachments(cm.Attachments)
 		}
 		return nil
 
 	case "update":
 		if len(f.rest) != 1 {
-			return usagef("usage: vole change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes]")
+			return usagef("usage: vole change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes] [--attach <file>]...")
 		}
 		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
@@ -430,8 +486,16 @@ func cmdChange(args []string) error {
 			}
 			linksChanged = !equalIDs(closes, r.Closes)
 		}
-		if !baseChanged && !headMoved && !linksChanged && !proseChanged {
-			return usagef("nothing to update: pass --title <title>, -m/-F, --base <branch>, --head <rev> or --closes <issue>")
+		var updateArts []metadata.Attachment
+		attachmentsChanged := f.given("attach")
+		if attachmentsChanged {
+			var err error
+			if updateArts, err = uploadAttachments(c, f.all("attach")); err != nil {
+				return err
+			}
+		}
+		if !baseChanged && !headMoved && !linksChanged && !proseChanged && !attachmentsChanged {
+			return usagef("nothing to update: pass --title <title>, -m/-F, --base <branch>, --head <rev>, --closes <issue> or --attach <file>")
 		}
 		var out *metadata.Request
 		reapply := func() error {
@@ -455,7 +519,14 @@ func cmdChange(args []string) error {
 			if headMoved {
 				out, uerr = metadata.SetRequestHead(c.Repo, r.ID, head, headRef, author)
 			}
-			return uerr
+			if uerr != nil {
+				return uerr
+			}
+			if len(updateArts) > 0 {
+				return metadata.WriteRequestAttachments(c.Repo, r.ID, "", updateArts,
+					fmt.Sprintf("request: attach %d file(s)", len(updateArts)), author)
+			}
+			return nil
 		}
 		if err := reapply(); err != nil {
 			return err

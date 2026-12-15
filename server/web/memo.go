@@ -184,7 +184,11 @@ func (w *Web) requestAt(memo *requestMemo, m *repo.Meta, id string) (*metadata.R
 		if err := w.ensureIndex(memo, m); err != nil {
 			return nil, err
 		}
-		return w.Index.Request(m.ID, id)
+		req, err := w.Index.Request(m.ID, id)
+		if err == nil {
+			w.enrichRequestAttachments(m, req)
+		}
+		return req, err
 	}
 	head, err := w.metadataHead(memo, m)
 	if err != nil {
@@ -207,7 +211,15 @@ func (w *Web) issueAt(memo *requestMemo, m *repo.Meta, id string) (*metadata.Iss
 		if err := w.ensureIndex(memo, m); err != nil {
 			return nil, err
 		}
-		return w.Index.Issue(m.ID, id)
+		iss, err := w.Index.Issue(m.ID, id)
+		if err == nil {
+			w.enrichIssueAttachments(m, iss)
+		}
+		return iss, err
 	}
-	return index.LoadIssue(m, id)
+	iss, err := index.LoadIssue(m, id)
+	if err == nil {
+		w.enrichIssueAttachments(m, iss)
+	}
+	return iss, err
 }

@@ -173,6 +173,8 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{name}/issues/{id}/state", w.ChangeIssueState)
 	mux.HandleFunc("POST /{name}/issues/{id}/labels", w.SetIssueLabels)
 	mux.HandleFunc("POST /{name}/issues/{id}/assignees", w.SetIssueAssignees)
+	mux.HandleFunc("GET /{name}/issues/{id}/attachments/{path...}", w.IssueAttachment)
+	mux.HandleFunc("GET /{name}/issues/{id}/comments/{comment}/attachments/{path...}", w.IssueAttachment)
 
 	// Change requests: conversation, the Commits, Files and Runs tabs, and the
 	// approval and comment writes.
@@ -195,6 +197,8 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{name}/changes/{id}/comments", w.AddRequestComment)
 	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/edit", w.EditRequestComment)
 	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/delete", w.DeleteRequestComment)
+	mux.HandleFunc("GET /{name}/changes/{id}/attachments/{path...}", w.RequestAttachment)
+	mux.HandleFunc("GET /{name}/changes/{id}/comments/{comment}/attachments/{path...}", w.RequestAttachment)
 	mux.HandleFunc("POST /{name}/changes/{id}/state", w.ChangeRequestState)
 	mux.HandleFunc("POST /{name}/changes/{id}/target", w.UpdateRequestTarget)
 	mux.HandleFunc("POST /{name}/changes/{id}/issues", w.UpdateRequestIssues)

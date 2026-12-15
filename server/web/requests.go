@@ -352,7 +352,7 @@ func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []commentView
 		return blob
 	}
 	snippetBlobs := map[string][]string{}
-	comments := w.commentViews(m, req.Comments)
+	comments := w.commentViews(m, "request", req.ID, req.Comments)
 	for i := range comments {
 		c := &comments[i]
 		if c.Anchor == nil || c.Deleted {

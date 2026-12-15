@@ -50,6 +50,8 @@ type commentView struct {
 	Body template.HTML
 	// Source is the raw body, for the edit form and for "copy text".
 	Source string
+	// Attachments are this comment's files, with download URLs.
+	Attachments []attachmentView
 	// Current reports whether the file still holds the content this comment was
 	// written about. It is only meaningful on an anchored comment: a stale comment
 	// keeps its place in the thread and loses its marker on the diff.
@@ -79,13 +81,21 @@ type commentView struct {
 // does not thread them: a caller that needs to enrich a comment first (a change
 // request adds the anchor state) works on the flat list, where every comment is
 // reachable.
-func (w *Web) commentViews(m *repo.Meta, comments []metadata.Comment) []commentView {
+func (w *Web) commentViews(m *repo.Meta, kind, topicID string, comments []metadata.Comment) []commentView {
 	out := make([]commentView, 0, len(comments))
+	baseFor := func(commentID string) string {
+		if kind == "request" {
+			return requestCommentAttachmentBase(m.Name, topicID, commentID)
+		}
+		return issueCommentAttachmentBase(m.Name, topicID, commentID)
+	}
 	for _, c := range comments {
+		base := baseFor(c.ID)
 		out = append(out, commentView{
-			Comment: c,
-			Body:    w.renderMarkdown(m.Name, c.Body),
-			Source:  c.Body,
+			Comment:     c,
+			Body:        w.renderMarkdownWithAttachments(m.Name, c.Body, base),
+			Source:      c.Body,
+			Attachments: attachmentViews(c.Attachments, base),
 		})
 	}
 	return out

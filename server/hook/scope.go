@@ -184,6 +184,56 @@ func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []st
 			continue
 		}
 		switch {
+		case metadata.IsIssueAttachmentPath(path), metadata.IsRequestAttachmentPath(path):
+			// An attachment belongs to the issue, change, or comment it sits
+			// beside. Adding or removing one is as much the owner's edit as
+			// editing the body, and follows the same authorship rule.
+			var (
+				info  metadata.AttachmentPathInfo
+				isReq bool
+				owner string
+				found bool
+			)
+			if i, ok := metadata.ParseIssueAttachmentPath(path); ok {
+				info = i
+			} else if i, ok := metadata.ParseRequestAttachmentPath(path); ok {
+				info, isReq = i, true
+			} else {
+				problems = append(problems, fmt.Sprintf("%s: not an attachment path", path))
+				continue
+			}
+			ownerPath := ""
+			if isReq {
+				if info.CommentID != "" {
+					ownerPath = metadata.RequestCommentPath(info.ID, info.CommentID)
+				} else {
+					ownerPath = metadata.ChangesDir + "/" + info.ID + "/change.md"
+				}
+			} else {
+				if info.CommentID != "" {
+					ownerPath = metadata.IssueCommentPath(info.ID, info.CommentID)
+				} else {
+					ownerPath = metadata.IssuesDir + "/" + info.ID + "/issue.md"
+				}
+			}
+			for _, commit := range []string{c.old, c.new} {
+				if commit == "" || commit == git.ZeroSHA {
+					continue
+				}
+				if a, ok := authorAt(g, commit, ownerPath); ok {
+					owner, found = a, true
+					break
+				}
+			}
+			if !found {
+				problems = append(problems, fmt.Sprintf(
+					"%s: cannot read whose attachment this is", path))
+				continue
+			}
+			if owner != actor {
+				problems = append(problems, fmt.Sprintf(
+					"%s: %s may not change attachments on %s's item", path, actor, owner))
+			}
 		case metadata.IsIssueCommentPath(path), metadata.IsRequestCommentPath(path):
 			// Adding a comment is discussing. Changing or removing one is the author's,
 			// and commentOwnership already checked that against the old blob.

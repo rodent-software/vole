@@ -10,6 +10,7 @@ package web
 
 import (
 	"net/http"
+	"strings"
 
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/repo"
@@ -58,6 +59,17 @@ func (w *Web) beginWrite(rw http.ResponseWriter, r *http.Request, maxBody int64)
 // into form values would either buffer every byte in memory or lose the paths a
 // directory upload carries. The handler reads the parts itself and checks the
 // CSRF field once it has them, before anything is stored.
+// formBodyLimit is the body cap for a prose form: the ordinary text bound,
+// raised to the attachment limit only when the browser submitted multipart
+// content (a form with an optional file control uses multipart even when no file
+// is chosen).
+func (w *Web) formBodyLimit(r *http.Request, plain int64) int64 {
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		return w.attachLimit()
+	}
+	return plain
+}
+
 func (w *Web) beginMultipartWrite(rw http.ResponseWriter, r *http.Request, maxBody int64) (*writeContext, bool) {
 	pr, ok := w.requireHTMLUser(rw, r)
 	if !ok {
@@ -135,7 +147,13 @@ func (w *Web) readForm(rw http.ResponseWriter, r *http.Request, maxBody int64) b
 	// The bound comes before the parse, so the CSRF check below can read the form
 	// value without a client deciding how much of it there is.
 	r.Body = http.MaxBytesReader(rw, r.Body, maxBody)
-	if err := r.ParseForm(); err != nil {
+	var err error
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		err = r.ParseMultipartForm(8 << 20)
+	} else {
+		err = r.ParseForm()
+	}
+	if err != nil {
 		http.Error(rw, "cannot read the form", http.StatusBadRequest)
 		return false
 	}

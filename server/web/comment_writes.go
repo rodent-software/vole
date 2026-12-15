@@ -36,6 +36,7 @@ type commentTopic struct {
 	newComment func(body, author string, now time.Time) (*metadata.Comment, error)
 	add        func(c *metadata.Comment, author string) error
 	edit       func(commentID, body, author string) error
+	attach     func(commentID string, arts []metadata.Attachment, author string) error
 	remove     func(commentID, author string) error
 	// anchorFor resolves a line anchor; nil on a surface that keeps none (an issue
 	// has no diff to point into).
@@ -91,6 +92,10 @@ func (w *Web) issueTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta) 
 			_, err := metadata.EditIssueComment(m.Git(), id, commentID, body, author)
 			return err
 		},
+		attach: func(commentID string, arts []metadata.Attachment, author string) error {
+			return metadata.WriteIssueAttachments(m.Git(), id, commentID, arts,
+				"issue: attach files to comment "+commentID, author)
+		},
 		remove: func(commentID, author string) error {
 			_, err := metadata.DeleteIssueComment(m.Git(), id, commentID, author)
 			return err
@@ -134,6 +139,10 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 		edit: func(commentID, body, author string) error {
 			_, err := metadata.EditRequestComment(m.Git(), id, commentID, body, author)
 			return err
+		},
+		attach: func(commentID string, arts []metadata.Attachment, author string) error {
+			return metadata.WriteRequestAttachments(m.Git(), id, commentID, arts,
+				"request: attach files to comment "+commentID, author)
 		},
 		remove: func(commentID, author string) error {
 			_, err := metadata.DeleteRequestComment(m.Git(), id, commentID, author)
@@ -204,7 +213,7 @@ type topicLoader func(rw http.ResponseWriter, r *http.Request, m *repo.Meta) (*c
 // addComment is one implementation of "add a comment": what a comment is, where a
 // reply and an anchor point, and what the response looks like afterwards.
 func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoader) {
-	ctx, ok := w.beginWrite(rw, r, maxFormBody)
+	ctx, ok := w.beginWrite(rw, r, w.formBodyLimit(r, maxFormBody))
 	if !ok {
 		return
 	}
@@ -248,6 +257,12 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 		w.fail(rw, r, http.StatusBadRequest, err.Error(), t.view)
 		return
 	}
+	if arts, err := w.readUploadedAttachments(r, ctx.Repo); err != nil {
+		w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+err.Error(), t.view)
+		return
+	} else {
+		c.Attachments = arts
+	}
 	c.Anchor, c.ReplyTo = anchor, replyTo
 	if err := t.add(c, ctx.Name); err != nil {
 		// Nothing was written, so the anchor the reader was shown is not where the
@@ -262,7 +277,7 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 // editComment rewrites one comment. Only its author, or an admin repairing a
 // thread, may do so.
 func (w *Web) editComment(rw http.ResponseWriter, r *http.Request, load topicLoader) {
-	ctx, ok := w.beginWrite(rw, r, maxFormBody)
+	ctx, ok := w.beginWrite(rw, r, w.formBodyLimit(r, maxFormBody))
 	if !ok {
 		return
 	}
@@ -288,6 +303,15 @@ func (w *Web) editComment(rw http.ResponseWriter, r *http.Request, load topicLoa
 	if err := t.edit(commentID, body, ctx.Name); err != nil {
 		w.fail(rw, r, http.StatusBadRequest, "cannot edit the comment: "+err.Error(), t.view)
 		return
+	}
+	if arts, err := w.readUploadedAttachments(r, ctx.Repo); err != nil {
+		w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+err.Error(), t.view)
+		return
+	} else if len(arts) > 0 {
+		if err := t.attach(commentID, arts, ctx.Name); err != nil {
+			w.fail(rw, r, http.StatusBadRequest, "cannot attach files: "+err.Error(), t.view)
+			return
+		}
 	}
 	w.finishComment(rw, r, ctx, t, t.auditEdit,
 		ctx.Repo.Name, commentAuditDetail(t.id, commentID, c.Author, ctx.Name),

@@ -215,10 +215,14 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		case strings.HasPrefix(path, metadata.IssuesDir+"/"):
 			if id, ok := metadata.IssueIDFromPath(path); ok {
 				issueIDs[id] = true
+			} else if info, ok := metadata.ParseIssueAttachmentPath(path); ok {
+				issueIDs[info.ID] = true
 			}
 		case strings.HasPrefix(path, metadata.ChangesDir+"/"):
 			if id, ok := metadata.RequestIDFromPath(path); ok {
 				requestIDs[id] = true
+			} else if info, ok := metadata.ParseRequestAttachmentPath(path); ok {
+				requestIDs[info.ID] = true
 			}
 		case strings.HasPrefix(path, metadata.ReleasesDir+"/"):
 			releasesChanged = true
