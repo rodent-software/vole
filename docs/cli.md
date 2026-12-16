@@ -629,7 +629,7 @@ there is one, so a reviewer can copy a failing id without opening the browser.
 
 `list` — `--format` understands `%(id)`, `%(shortid)`, `%(status)`, `%(workflow)`, `%(job)`, `%(branch)`, `%(sha)`, `%(trigger)`, `%(trigger_title)`, `%(exit)`, `%(attempts)`, `%(log)` and `%(created)`.
 
-`show` — Prints the status, commit, trigger, steps with their exit codes and durations, each attempt's log size, the published artifacts, and whether the result counts as a check.
+`show` — Prints the status, commit, trigger, steps with their exit codes and durations, each attempt's log size, the published artifacts, the coverage summary, and whether the result counts as a check.
 
 `logs` — Writes the bytes the runner wrote, with nothing added, so it can be redirected or piped. It opens the attempt the run is on, or the newest logged attempt once the run has finished.
 

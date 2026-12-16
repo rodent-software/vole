@@ -406,6 +406,7 @@ and its digests are in [Images § Base images](images.md#base-images); see also 
 |---|---|
 | Logs | 32 MiB per attempt; the runner keeps the beginning and appends a truncation notice |
 | Artifacts | At most 32 workflow patterns, 256 files, and 4 GiB per run, checked before upload |
+| Coverage | One declared raw report per job, at most 32 MiB; uploaded like an artifact and parsed by the server |
 | Job cache | `--cache-size` evicts whole least-recently-written namespaces; active namespaces are deferred |
 | VMs | `--memory` and `--cpus` apply per VM, so parallel jobs multiply them |
 | Checkout disk | `--disk-reserve` checks free space once per second and stops a job below the reserve |
@@ -415,10 +416,16 @@ Set an explicit memory limit; Paca's image default is 2 GiB. The disk reserve is
 a detected threshold, not a hard filesystem quota. Put `--dir` on a dedicated
 filesystem when a hard boundary is required.
 
-The runner revalidates repository, commit, ref, path, artifact, environment, and
-step fields before acting on a lease. Absolute paths, traversal, malformed commit
-ids, and values unsafe for a guest command are rejected even if a server-side
-check was bypassed.
+The runner revalidates repository, commit, ref, path, artifact, coverage, environment,
+and step fields before acting on a lease. Absolute paths, traversal, malformed
+commit ids, and values unsafe for a guest command are rejected even if a
+server-side check was bypassed.
+
+A job that declares `coverage:` writes that exact file in its checkout. After the
+steps pass, the runner uploads it through the same object transfer as artifacts
+and reports the pointer in its finish record. The server parses the stored bytes
+into the run's coverage summary; the raw report is a GC root alongside artifacts
+and counts against the repository's object quota.
 
 ## Caching
 

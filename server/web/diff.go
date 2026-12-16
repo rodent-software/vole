@@ -124,6 +124,10 @@ type diffLine struct {
 	OldNo int
 	NewNo int
 	Text  string
+	// Coverage is "covered" or "uncovered" on an added line named by a coverage
+	// report, and empty when no report names the line. It is filled in by the
+	// request view, not by the diff parser.
+	Coverage string
 	// Comments are review comments anchored to this line, filled in by the request
 	// view rather than by the parser. They are rendered beneath the line so the
 	// reviewer can read the note where it applies.

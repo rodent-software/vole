@@ -62,6 +62,21 @@ func TestJobFieldsAreRevalidated(t *testing.T) {
 		{"artifact climbs out", func(j *runnerJob) { j.Artifacts = []string{"../secret"} }, "artifacts"},
 		{"artifact is absolute", func(j *runnerJob) { j.Artifacts = []string{"/etc/passwd"} }, "artifacts"},
 		{"release artifact climbs out", func(j *runnerJob) { j.ReleaseArtifacts = []string{"../../x"} }, "release_artifacts"},
+		{"coverage climbs out", func(j *runnerJob) {
+			j.CoveragePath, j.CoverageFormat = "../coverage.out", "lcov"
+		}, "coverage.path"},
+		{"coverage is a glob", func(j *runnerJob) {
+			j.CoveragePath, j.CoverageFormat = "coverage/*", "lcov"
+		}, "coverage.path"},
+		{"coverage format is unknown", func(j *runnerJob) {
+			j.CoveragePath, j.CoverageFormat = "coverage.out", "codecov"
+		}, "coverage.format"},
+		{"coverage format without path", func(j *runnerJob) {
+			j.CoverageFormat = "lcov"
+		}, "coverage"},
+		{"coverage path without format", func(j *runnerJob) {
+			j.CoveragePath = "coverage.out"
+		}, "coverage"},
 		{"image file climbs out", func(j *runnerJob) { j.Image = "file:../x"; j.ImageFile = "../x"; j.ImageSHA = strings.Repeat("ab", 32) }, "image"},
 		{"image file has no digest", func(j *runnerJob) { j.Image = "file:go"; j.ImageFile = "go" }, "digest"},
 		{"image is a flag", func(j *runnerJob) { j.Image = "--privileged" }, "image"},

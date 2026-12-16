@@ -215,6 +215,47 @@ jobs:
 	}
 }
 
+// TestCoverageDeclarationIsValidated pins the coverage declaration: one literal file
+// and a format the server can parse, checked before the job is queued.
+func TestCoverageDeclarationIsValidated(t *testing.T) {
+	t.Parallel()
+	ok := `version: 1
+jobs:
+  test:
+    image: paca://forge.example.com/paca/images/alpine:3.22
+    platform: linux
+    architecture: amd64
+    steps:
+      - run: go test -coverprofile=coverage.out ./...
+    coverage:
+      path: coverage.out
+      format: go-coverprofile
+`
+	wf, problems := Parse("ci.yaml", ok)
+	if len(problems) > 0 {
+		t.Fatalf("a valid coverage declaration was refused: %v", problems)
+	}
+	if wf.Jobs[0].Coverage == nil || wf.Jobs[0].Coverage.Path != "coverage.out" ||
+		wf.Jobs[0].Coverage.Format != "go-coverprofile" {
+		t.Fatalf("coverage = %+v", wf.Jobs[0].Coverage)
+	}
+
+	for _, tc := range []struct{ name, body string }{
+		{"empty path", "    coverage:\n      path: \"\"\n      format: lcov\n"},
+		{"absolute path", "    coverage:\n      path: /tmp/coverage.out\n      format: lcov\n"},
+		{"climbs out", "    coverage:\n      path: ../coverage.out\n      format: lcov\n"},
+		{"glob", "    coverage:\n      path: coverage/*\n      format: lcov\n"},
+		{"unknown format", "    coverage:\n      path: coverage.out\n      format: codecov\n"},
+		{"missing format", "    coverage:\n      path: coverage.out\n"},
+		{"unknown key", "    coverage:\n      path: coverage.out\n      format: lcov\n      minimum: 80\n"},
+	} {
+		body := "version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n" + tc.body
+		if _, problems := Parse("ci.yaml", body); len(problems) == 0 {
+			t.Errorf("%s was accepted", tc.name)
+		}
+	}
+}
+
 // TestPagesDeclarationIsValidated covers the site deploy declaration: one directory,
 // one job per workflow, and nothing that would make "which tree is the site" a
 // question.

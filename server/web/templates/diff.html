@@ -58,12 +58,12 @@
     {{range .Lines}}
     {{$side := "new"}}{{$path := $file.NewPath}}
     {{if eq .Kind "del"}}{{$side = "old"}}{{$path = $file.OldPath}}{{end}}
-    <tr class="{{.Kind}}">
+    <tr class="{{.Kind}}{{if .Coverage}} cov-{{.Coverage}}{{end}}">
       <td class="comment-cell">
         {{if and $.LineCommentURL $path}}<a href="{{$.LineCommentURL}}?path={{urlquery $path}}&amp;line={{if eq $side "old"}}{{.OldNo}}{{else}}{{.NewNo}}{{end}}&amp;side={{$side}}#request-comment-form" hx-get="{{$.LineCommentURL}}/comment-form?path={{urlquery $path}}&amp;line={{if eq $side "old"}}{{.OldNo}}{{else}}{{.NewNo}}{{end}}&amp;side={{$side}}" hx-target="closest tr" hx-swap="afterend" data-inline-comment-add title="Comment on this line" aria-label="Comment on this line">{{icon "plus"}}</a>{{end}}
       </td>
       <td class="ln">{{if .OldNo}}{{.OldNo}}{{end}}</td>
-      <td class="ln">{{if .NewNo}}{{.NewNo}}{{end}}</td>
+      <td class="ln">{{if .NewNo}}{{.NewNo}}{{end}}{{if .Coverage}}<span class="cov-mark cov-{{.Coverage}}" title="{{if eq .Coverage "covered"}}covered{{else}}not covered{{end}}"></span>{{end}}</td>
       <td class="code" data-highlight-side="{{$side}}">{{.Text}}</td>
     </tr>
     {{if .Comments}}

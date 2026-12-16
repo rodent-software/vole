@@ -119,6 +119,7 @@ type reviewMainView struct {
 	Files          []diffFile
 	Added          int
 	Removed        int
+	Coverage       *changedCoverageView
 	AlreadyMerged  bool
 	LineCommentURL string
 }
@@ -189,6 +190,12 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 		}
 		attachRequestComments(main.Files, comments)
 		main.Added, main.Removed = diffSummary(main.Files)
+		if reports := w.coverageForCommit(m.Name, req.Head); len(reports) > 0 {
+			cov := annotateDiffCoverage(main.Files, reports)
+			if cov.Added > 0 {
+				main.Coverage = &cov
+			}
+		}
 	}
 	if htmxRequest(r) {
 		w.render(rw, "review_main", main, 0)

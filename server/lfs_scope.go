@@ -47,6 +47,11 @@ func (s *Server) scopeLFSStore() {
 						runOIDs[repo] = append(runOIDs[repo], oids...)
 					}
 				}
+				if covs, err := rn.CoverageOIDs(); err == nil {
+					for repo, oids := range covs {
+						runOIDs[repo] = append(runOIDs[repo], oids...)
+					}
+				}
 				rn.Close()
 			}
 		}

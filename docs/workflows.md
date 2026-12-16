@@ -361,6 +361,31 @@ artifacts. The runner that builds the job needs the `runner` role; `reader` alon
 cannot lease a job or upload an artifact. See
 [`artifacts`](#artifacts).
 
+## Coverage reports
+
+Declare one coverage report beside `artifacts` to have Vole parse it, summarize
+it on the run page, and mark covered changed lines on a change request:
+
+```yaml
+jobs:
+  test:
+    platform: linux
+    architecture: amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
+    steps:
+      - run: go test -coverprofile=coverage.out ./...
+    coverage:
+      path: coverage.out
+      format: go-coverprofile
+```
+
+The raw report is uploaded through the same object transfer as artifacts and
+stays downloadable from the run page. The server parses it into line coverage;
+a report it cannot parse is recorded beside the run without changing the test
+result. Changed-line coverage uses the reports attached to the commit under
+review and unions their covered lines. Thresholds are a step concern in v1: fail
+the step with your tool's own coverage check when a limit must block a merge.
+
 ## Build a release
 
 On an annotated tag workflow, mark artifacts with `release: true`:
@@ -491,6 +516,7 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum artifact declarations per job | 32 |
 | Maximum artifact files per run | 256 |
 | Maximum artifact bytes per run | 4 GiB |
+| Maximum coverage report | 32 MiB, one declared report per job |
 | Maximum attempt log | 32 MiB (then truncated with a note) |
 | Maximum `runs-on` labels per job | 8 |
 | Maximum step command size | 64 KiB |
@@ -890,6 +916,7 @@ letter. At least one job is required.
 | `timeout` | duration string | no | none | Wall clock the job's steps share. |
 | `steps` | list | yes | — | Commands the job runs. At least one is required. |
 | `artifacts` | list | no | none | Files the job publishes. |
+| `coverage` | mapping | no | none | Coverage report the job publishes and Vole parses. |
 | `pages` | mapping | no | none | Directory published as the repository's website. |
 
 Exactly one of `image` and `image-file` must be present. Declaring both, or
@@ -1365,6 +1392,38 @@ artifacts. The runner must hold the `runner` role to upload artifacts and attach
 them to a release; maintainers and admins count implicitly. See
 [Releases](releases.md).
 
+#### `coverage`
+
+Declares one coverage report for the job:
+
+```yaml
+coverage:
+  path: coverage.out
+  format: go-coverprofile
+```
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `path` | string | yes | — | Literal report file relative to the checkout. |
+| `format` | string | yes | — | `go-coverprofile`, `lcov`, or `cobertura`. |
+
+`path` is one regular file, not a glob or directory. It must be relative to the
+checkout, at most 256 bytes, and cannot contain `..`. A report larger than 32 MiB
+is refused. The runner revalidates both fields before acting on a lease. On a
+successful job the declared file must exist or the job fails; on a failed job no
+coverage is uploaded.
+
+The runner uploads the raw report; the server parses it. A parse failure is kept
+with the run result rather than failing the job, and the report itself is still
+downloadable. Source paths are normalized to checkout-relative paths; Go
+coverprofiles map through the committed `go.mod` module path.
+
+The run page shows the parsed total and per-file breakdown. The change-request
+Files tab marks added lines covered or uncovered and reports changed-line
+coverage; multiple reports on the same commit are unioned by line, not averaged.
+There is no threshold field in the workflow: a limit that must block landing is an
+ordinary step failure, so the required check remains the job's own result.
+
 #### `pages`
 
 Publishes one directory as the repository's website.
@@ -1502,10 +1561,11 @@ jobs:
       GOMODCACHE: /cache/go-mod
     steps:
       - name: unit tests
-        run: go test ./...
+        run: go test -coverprofile=coverage.out ./...
         timeout: 20m
-    artifacts:
-      - path: coverage/*
+    coverage:
+      path: coverage.out
+      format: go-coverprofile
   release:
     name: Build release
     platform: linux
