@@ -29,10 +29,15 @@ scripts/build-linux-guest.sh
 scripts/install-linux-assets.sh
 ```
 
-The installer puts the kernel, initramfs, and scratch disk under
-`$PACA_HOME/assets/linux`, and Cloud Hypervisor under `$PACA_HOME/bin`.
-`virtiofsd` is expected from the host package; set `PACA_VIRTIOFSD` when it is
-not on `PATH`.
+The installer puts the kernel and initramfs under `$PACA_HOME/assets/linux`.
+amd64 and arm64 use Paca's built-in direct KVM VMM; other architectures also
+need Cloud Hypervisor under `$PACA_HOME/bin`. `virtiofsd` is expected from the
+host package; set `PACA_VIRTIOFSD` when it is not on `PATH`.
+
+On Windows, install the Linux HCS assets with `paca assets install-linux`; they
+land under `%ProgramData%\Paca\assets\linux` as `vmlinuz` and
+`paca-initramfs.cpio.gz`. A Windows runner offers `linux/amd64` jobs, which run
+through HCS direct kernel boot.
 
 ## Who can run jobs and report results {: #who-can-run-jobs-and-report-results }
 
@@ -172,7 +177,7 @@ networking gives a Linux guest its NAT device and a macOS guest its NAT device.
 | Variable | Meaning |
 |---|---|
 | `PACA_BIN` | Paca binary. Default: `paca` on `PATH`. |
-| `PACA_HOME` | Paca state directory. Default: `~/.paca`. |
+| `PACA_HOME` | Paca state directory. Default: `~/.paca`, or `%ProgramData%\Paca` on Windows. |
 | `PACA_VIRTIOFSD` | virtiofsd binary for Linux guests. |
 | `PACA_LINUX_KERNEL` | Override the kernel path for Linux guests. |
 | `PACA_LINUX_INITRAMFS` | Override the base initramfs path for Linux guests. |
@@ -392,7 +397,7 @@ age that no VM uses are removed. A prune pass that races a job resolving or
 starting an image gives way to the job.
 
 Paca pulls with the runner's SSH identity and its own remote configuration
-(`PACA_REMOTE`, `PACA_PREFIX`, or `~/.paca/remotes.json`). Vole passes no
+(`PACA_REMOTE`, `PACA_PREFIX`, or `<PACA_HOME>/remotes.json`). Vole passes no
 credential of its own, and neither Docker nor Podman is needed on the host.
 
 Image definitions execute code on the runner. Pin base images by digest and

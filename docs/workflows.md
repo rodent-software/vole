@@ -19,8 +19,8 @@ Start on the `main` branch of a Go module with tests. For another toolchain,
 replace the image and test command in the example.
 
 !!! note "Local runs need Paca"
-    A local job runs in a Paca VM: a Linux microVM on a Linux host, or a macOS
-    guest on Apple silicon. A `paca://` image is pulled from Paca's store and a
+    A local job runs in a Paca VM: a Linux microVM on a Linux host, a Linux HCS
+    guest on a Windows host, or a macOS guest on Apple silicon. A `paca://` image is pulled from Paca's store and a
     local prepared image is used as-is; an image-file Pacafile is built in a guest
     from another Paca image. The job tree is copied in and back out. A pushed job
     runs on a runner; see

@@ -7,8 +7,9 @@
 // image, creating an environment for one job, running a shell step in it while the
 // lease stays alive, and removing it afterwards.
 //
-// A job's steps run in a Paca VM: a Linux microVM on a Linux host, or a macOS
-// guest on Apple silicon. The image is imported into Paca's rootfs or disk format
+// A job's steps run in a Paca VM: a Linux microVM on a Linux host, a Linux HCS
+// guest on a Windows host, or a macOS guest on Apple silicon. The image is
+// imported into Paca's rootfs or disk format
 // and the steps go through `paca exec`, so there is no container runtime on the
 // host. The interface is stated in terms of what a job needs, and a backend that
 // cannot honour part of it says so through Capabilities instead of quietly

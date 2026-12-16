@@ -555,16 +555,18 @@ security boundary. The SSH host key is verified against your known_hosts, and an
 unknown or changed host is refused. Populate the file with
 `ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.
 
-Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,
-or a macOS guest on Apple silicon. A workflow's image: is a paca:// reference
+Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host
+or a Linux HCS guest on a Windows host, or a macOS guest on Apple silicon.
+A workflow's image: is a paca:// reference
 pulled from Paca's own store or a local prepared image name; an image-file
 definition is a Pacafile, built in a guest from another Paca image and cached
 by its digest. Network none withholds the VM
 network device; network bridge uses the VM's NAT. Memory and CPU limits become
 VM settings. Service containers are not available, so a job that declares one
 is refused before it starts. The guest paths are /workspace, /cache and
-/run/vole. Linux hosts need Paca's guest kernel, initramfs, and Cloud
-Hypervisor; a Linux job fails with a sentence when they are missing.
+/run/vole. Linux guests need Paca's guest kernel and initramfs; amd64 and
+arm64 use the built-in direct KVM VMM, while other architectures also need
+Cloud Hypervisor. A Linux job fails with a sentence when they are missing.
 
 Job cache. Each job gets a writable directory at /cache, kept under --dir/cache
 and reused by later jobs of the same repository and image. The runner mounts it
