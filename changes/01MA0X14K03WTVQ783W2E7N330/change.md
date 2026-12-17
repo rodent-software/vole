@@ -3,8 +3,8 @@ title: "Use guest slugs for workflow jobs"
 state: open
 author: keenan
 base: main
-head: 9a62be7e068411ba19f3dfe5cbd009a4181608ba
-head_ref: matrix-workflows
+head: 1d1689f8c7d88322f89f456bbb1c5bf3e6b31e41
+head_ref: guest-slugs
 closes:
   - 01MA0VC10404NZWEK7Y5ZNK2TC
 created: 2026-12-17T02:24:19Z
