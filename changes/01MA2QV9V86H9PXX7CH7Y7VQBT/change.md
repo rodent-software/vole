@@ -1,6 +1,6 @@
 ---
 title: "Add SSH keys from the web admin account page"
-state: open
+state: merged
 author: keenan
 base: main
 head: b77fd3c4ba62ca852b7a01186576bd54cf924660
@@ -8,6 +8,10 @@ head_ref: admin-add-ssh-key
 closes:
   - 01MA2QQNT6RBC7YT9MFVCG1BCZ
 created: 2026-12-17T19:32:14Z
+merged_base: 035e7ce8170f466de80e93cd6bebd33f41b24e8d
+merged_head: 2a8b76b1bf2f8ea5054e362bb55771cb6e11d45a
+merged_by: keenan
+merged_at: 2026-12-17T20:49:34Z
 ---
 The web admin account page lists SSH keys and lets an admin remove them, but offered no way to attach a new key to an existing account. Admins had to drop back to `vole admin account add-key` over SSH, which is awkward for bots without browser sign-in.
 

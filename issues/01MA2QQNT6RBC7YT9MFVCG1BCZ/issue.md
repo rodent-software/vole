@@ -1,6 +1,6 @@
 ---
 title: "Add SSH keys to accounts from the web admin page"
-state: open
+state: closed
 author: keenan
 created: 2026-12-17T19:30:15Z
 labels:
