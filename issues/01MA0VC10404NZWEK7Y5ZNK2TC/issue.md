@@ -1,76 +1,56 @@
 ---
-title: "Add first-class matrix support to workflows"
+title: "Use guest slugs instead of platform/architecture"
 state: open
 author: keenan
 created: 2026-12-17T01:55:19Z
 assignees:
   - keenan
 ---
-Workflows need a way to run the same job across a set of machine targets without copying the whole job definition for each OS/architecture. Paca is the immediate case: its verification needs to run on multiple `platform`/`architecture` guests, each with its own image, and other workflows will want matrices for toolchain versions and similar parameters.
+Workflow jobs currently declare their guest with two separate fields, `platform:` and `architecture:`. They are always required together, and a matrix was proposed to run the same job across several guests, but the explicit-job model already covers that need and a matrix adds substantial extra semantics.
 
 ## Design
 
-Treat a matrix as a static expansion at workflow validation/queue time into ordinary jobs. Do not add GitHub-style `${{ }}` expressions and do not make the scheduler or runner matrix-aware.
-
-A job may declare `matrix` as an ordered list of named cases. Each case is a partial job override and must set a unique `name`; the shared job provides the default fields and the `steps`.
-
-Allowed per-case fields:
-- `description` (optional display override)
-- `platform`, `architecture`
-- `image`, `image-file`
-- `runs-on`, `network`, `timeout`
-- `env` (merged over the job's `env`)
-
-`steps`, `secrets`, and `acts-as` stay shared in v1. Steps read case-specific values from `env`; there is no substitution inside `run`.
-
-Example:
+Replace the pair with one typed slug:
 
 ```yaml
-version: 1
 jobs:
-  paca:
-    name: Paca guest
-    matrix:
-      - name: linux-amd64
-        platform: linux
-        architecture: amd64
-        image-file: paca-linux-amd64
-      - name: linux-arm64
-        platform: linux
-        architecture: arm64
-        image-file: paca-linux-arm64
-      - name: macos-arm64
-        platform: macos
-        architecture: arm64
-        image-file: paca-macos-arm64
-    env:
-      CGO_ENABLED: "0"
+  test:
+    guest: linux-amd64
+    image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: go test ./...
 ```
 
-Each case expands to a concrete job with key `paca@linux-amd64` (using `@`, which cannot occur in a declared job ID, so generated keys cannot collide with hand-written jobs). Add a base-job grouping field on `Job` and the pinned `Run` so CLI/UI selection can address the family and individual variants without parsing keys.
+Supported workflow slugs are `linux-amd64`, `linux-arm64`, and `macos-arm64`. Windows guests remain refused by validation until a Vole executor can run them. The slug is parsed into the existing internal platform/architecture pair, so the scheduler, lease wire, image guest check, and run records do not change.
 
-Because expansion happens before queueing, the existing scheduler, guest leasing, image pinning, attestations, required-check gate, combined-result reuse, cancellation, and reruns all see normal jobs. The gate requires every expanded variant; a failure or missing run for any variant blocks landing. Required checks should be understood as one check per variant.
+The older `platform:`/`architecture:` pair remains accepted while existing workflow files migrate; using both spellings on one job is rejected. The repository's own `.vole/workflows` files switch to `guest:` in a follow-up once the deployed instance understands it (pre-receive still runs the old validator during this change).
 
-## Limits and validation
+No matrix: jobs stay independent. For the same steps on several guests, write one job per guest and share fields with YAML anchors and merge keys:
 
-- Validate every expanded variant with the existing job checks, including matching `image-file` guests.
-- Cap matrix cases per job (16) and expanded jobs per workflow (50), applied during validation.
-- Reject duplicate case names and malformed names.
-- Reject `pages` on a matrix job unless it expands to exactly one variant.
-- Reject release artifacts (`release: true`) on a multi-variant job; overlapping release paths from separate runs need an explicit collision policy first.
+```yaml
+jobs:
+  paca-linux-amd64: &paca
+    guest: linux-amd64
+    image-file: paca-linux-amd64
+    steps:
+      - run: go test ./...
 
-## CLI and local runs
+  paca-linux-arm64:
+    <<: *paca
+    guest: linux-arm64
+    image-file: paca-linux-arm64
 
-- `vole workflow run --job paca` selects all variants; `--job paca@linux-amd64` selects one.
-- An unfiltered local run executes variants this machine can host and reports skipped guests; explicitly selecting an unavailable variant still refuses.
-- `vole run list`/UI distinguish the base job from its variants and pin the base job with the run.
+  paca-macos-arm64:
+    <<: *paca
+    guest: macos-arm64
+    image-file: paca-macos-arm64
+```
+
+Local runs use `--guest <os>-<arch>` instead of `--platform` and `--architecture`.
 
 ## Acceptance
 
-- Parsing and validation accept the example, expand it deterministically, and reject duplicate names, unknown case fields, bad guests/images, and over-limit expansion.
-- A push queues one run per variant with the right pinned platform, architecture, image, labels, env, and base-job grouping.
-- Required checks require all variants; a missing/failed variant is a gap and combined-result reuse works per variant.
-- Local selection runs/filters variants as above, with tests for `--job` family and variant selection.
-- Documentation updates the workflow reference and removes matrix from the unsupported list.
+- `guest:` parses and validates valid slugs, rejects bad/unsupported slugs, and produces the same pinned Platform/Architecture fields as before.
+- Legacy `platform:`/`architecture:` remains accepted; mixing spellings fails.
+- Local `vole workflow run --guest linux-amd64` overrides the offered guest, and the generated CLI reference is updated.
+- Documentation replaces the platform/architecture reference with `guest`, documents YAML merge-key reuse, and removes matrix from the plan.
