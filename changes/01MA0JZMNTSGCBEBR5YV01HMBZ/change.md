@@ -1,6 +1,6 @@
 ---
 title: "paca: support local Windows HCS Linux guests"
-state: open
+state: merged
 author: keenan
 base: main
 head: eb33a4d323331f8548a6ef243566386ea308d148
@@ -8,6 +8,10 @@ head_ref: fix/windows-local-guests
 closes:
   - 01MA0GTR5HZAKJVC432WG8PCV9
 created: 2026-12-16T23:28:44Z
+merged_base: 61c756e4328b9d60f91ec43940cf03adf1c0c450
+merged_head: 492e361685958f8201525c22b418902463e6a6ea
+merged_by: keenan
+merged_at: 2026-12-17T00:33:21Z
 ---
 Fixes #482.
 

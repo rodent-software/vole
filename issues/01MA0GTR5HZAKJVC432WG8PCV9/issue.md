@@ -1,6 +1,6 @@
 ---
 title: "Local workflow run on Windows does not advertise Linux HCS guests and checks stale Linux VMM assets"
-state: open
+state: closed
 author: keenan
 created: 2026-12-16T22:51:07Z
 labels:
