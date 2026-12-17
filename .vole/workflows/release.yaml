@@ -27,8 +27,7 @@ on:
     tags: ["v*"]
 jobs:
   release:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image-file: release
     network: bridge
     secrets: [RELEASE_GPG_KEY]
