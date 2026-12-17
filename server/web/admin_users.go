@@ -211,6 +211,23 @@ func (w *Web) RevokeAdminUserSessions(rw http.ResponseWriter, r *http.Request) {
 	http.Redirect(rw, r, "/-/users/"+acct.Name, http.StatusSeeOther)
 }
 
+func (w *Web) AddAdminUserKey(rw http.ResponseWriter, r *http.Request) {
+	acct, pr, ok := w.adminUserPost(rw, r)
+	if !ok {
+		return
+	}
+	key := strings.TrimSpace(r.PostFormValue("key"))
+	if key == "" {
+		w.render(rw, "admin_user", w.adminUserView(r, acct, "Paste an SSH public key to add."), http.StatusBadRequest)
+		return
+	}
+	if _, err := w.Ident.AddKey(acct.Name, key, pr.account.Name); err != nil {
+		w.render(rw, "admin_user", w.adminUserView(r, acct, err.Error()), http.StatusBadRequest)
+		return
+	}
+	http.Redirect(rw, r, "/-/users/"+acct.Name, http.StatusSeeOther)
+}
+
 func (w *Web) RemoveAdminUserKey(rw http.ResponseWriter, r *http.Request) {
 	acct, pr, ok := w.adminUserPost(rw, r)
 	if !ok {

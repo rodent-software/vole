@@ -123,6 +123,7 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /-/users/{name}/retire", w.RetireAdminUser)
 	mux.HandleFunc("POST /-/users/{name}/invite", w.InviteAdminUser)
 	mux.HandleFunc("POST /-/users/{name}/sessions/revoke", w.RevokeAdminUserSessions)
+	mux.HandleFunc("POST /-/users/{name}/keys", w.AddAdminUserKey)
 	mux.HandleFunc("POST /-/users/{name}/keys/remove", w.RemoveAdminUserKey)
 }
 
