@@ -281,11 +281,11 @@ See [Backup and restore § Back up an instance](backup-and-restore.md#back-up-an
 ### service
 
 ```sh
-vole service install [--config <path>] [--account <account>] [--log-file <path>]
-vole service uninstall
-vole service start
-vole service stop
-vole service status
+vole service install [--role serve|runner] [--account <account>] [--password-stdin] [--log-file <path>] [--config <path>] [vole runner options]
+vole service uninstall [--role serve|runner]
+vole service start [--role serve|runner]
+vole service stop [--role serve|runner]
+vole service status [--role serve|runner]
 ```
 
 `install` — Registers `Vole` with the Windows service manager to run this binary as
@@ -301,6 +301,16 @@ Linux package's post-install step does; no account is created.
 `data_dir` must be an absolute path: a service starts in %SystemRoot%\System32,
 not in the directory it was installed from.
 
+`install` — `--role runner` registers a separate `VoleRunner` service that runs `vole runner`
+with the same options as the runner command (for example --remote, --dir,
+--known-hosts and --guest). --remote, --account, and either --known-hosts or
+--insecure-host-key are required. --dir defaults to %ProgramData%\Vole\runner
+and --log-file to <dir>\runner.log. A user account needs --password-stdin;
+NT AUTHORITY\SYSTEM and virtual accounts need no password. The runner account
+must be able to manage Hyper-V VMs, read and write Paca's home directory, and
+read the runner's SSH key. --once is refused for a service because a process
+that exits after one job would restart in a loop.
+
 `uninstall` — Stops the service if it is running and removes it. The data directory and the configuration file are left in place.
 
 `start` — Starts the installed service and waits until it reports running.
@@ -312,8 +322,31 @@ not in the directory it was installed from.
 | Option | Used by | Meaning |
 |---|---|---|
 | `-c, --config <path>` | install | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
-| `--account <account>` | install | the account the service runs as (default NT SERVICE\Vole) |
-| `--log-file <path>` | install | where the service appends its log (default <data_dir>/logs/serve.log) |
+| `--role <serve\|runner>` | all | which service to manage: serve (default) or runner |
+| `--account <account>` | install | the account the service runs as (default NT SERVICE\Vole; runner requires --account) |
+| `--password-stdin` | install | read the service account password from standard input |
+| `--log-file <path>` | install | where the service appends its log (default: under its data or runner directory) |
+| `-r, --remote <url>` | install | the instance to lease jobs from, as ssh://git@host:port |
+| `--dir <path>` | install | where checkouts and the cache live (default: the user cache directory, under vole-runner) |
+| `--repos <name>` | install | only take jobs for this repository; repeatable, and it cannot grant access |
+| `--label <name>` | install | a machine or pool label this runner carries, such as gpu; repeatable |
+| `--guest <platform>/<arch>` | install | a guest this runner can boot, such as linux/arm64; repeatable, and the default comes from the executor |
+| `--once` | install | run one job, then exit |
+| `--jobs <n>` | install | how many jobs to run at once (default 1) |
+| `--executor <name>` | install | accepted for compatibility; the only backend is paca |
+| `--network <mode>` | install | none (default) or bridge: the most this machine offers a job |
+| `--memory <size>` | install | memory limit per job (for example 4G); empty uses the image's default |
+| `--cpus <n>` | install | CPU limit per job; empty uses the image's default |
+| `--container-network <mode>` | install | deprecated alias for --network |
+| `--container-memory <size>` | install | deprecated alias for --memory |
+| `--container-cpus <n>` | install | deprecated alias for --cpus |
+| `--disk-reserve <size>` | install | free space kept under --dir (default 2G; 0 disables the check) |
+| `--cache-size <size>` | install | cap for the job cache (default 5G) |
+| `--git-cache-size <size>` | install | cap for the saved checkouts (default 10G; 0 keeps every one) |
+| `--image-max-age <duration>` | install | prune unused images older than this age (default 168h; 0 keeps every image) |
+| `--no-cache` | install | mount the cache but empty it after every job |
+| `--known-hosts <path>` | install | a known_hosts file to verify the instance against |
+| `--insecure-host-key` | install | accept any host key; for tests and throwaway instances only |
 
 See [Deploy on Windows](deploy/windows.md), [Install on Windows](install.md#install-on-windows).
 
@@ -540,7 +573,7 @@ See [Sites](sites.md).
 ### runner
 
 ```sh
-vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--guest <platform>/<arch>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
+vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--log-file <path>] [--repos <name>]... [--label <name>]... [--guest <platform>/<arch>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
 ```
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH
@@ -583,10 +616,15 @@ have cross the network. The clone is never mounted into a job: the workflow's
 checkout is a copy with its own .git, so a hook or a changed config dies with
 the job.
 
+On Windows, `vole service install --role runner ...` registers a VoleRunner
+service that runs this command at boot and drains jobs on stop; --log-file
+is what a service uses instead of a console. See `vole service -h`.
+
 | Option | Used by | Meaning |
 |---|---|---|
 | `-r, --remote <url>` | — | the instance to lease jobs from, as ssh://git@host:port |
 | `--dir <path>` | — | where checkouts and the cache live (default: the user cache directory, under vole-runner) |
+| `--log-file <path>` | — | append the log to this file instead of stderr, which a service needs |
 | `--repos <name>` | — | only take jobs for this repository; repeatable, and it cannot grant access |
 | `--label <name>` | — | a machine or pool label this runner carries, such as gpu; repeatable |
 | `--guest <platform>/<arch>` | — | a guest this runner can boot, such as linux/arm64; repeatable, and the default comes from the executor |

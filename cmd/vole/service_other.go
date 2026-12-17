@@ -2,7 +2,10 @@
 
 package main
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+)
 
 // serviceCommand is the non-Windows answer: the verbs are listed everywhere so
 // the reference is the same, but a service manager is the platform's business.
@@ -13,3 +16,7 @@ func serviceCommand(verb string, f *flags) error {
 // serveAsWindowsService never takes over outside Windows; `serve` is a console
 // process and the signal context stops it.
 func serveAsWindowsService(f *flags) (bool, error) { return false, nil }
+
+// runnerAsWindowsService never takes over outside Windows; `runner` is a console
+// process and the signal context stops it.
+func runnerAsWindowsService(run func(context.Context) error) (bool, error) { return false, nil }

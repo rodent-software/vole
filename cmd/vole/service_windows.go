@@ -10,9 +10,11 @@ package main
 // session — so `serve` has to be the service, with no wrapper between them.
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,27 +84,61 @@ const (
 	serviceName        = "Vole"
 	serviceDisplayName = "Vole software forge"
 	serviceDescription = "A software forge: Git over SSH and HTTP, issues, change requests, and CI."
+
+	runnerServiceName        = "VoleRunner"
+	runnerServiceDisplayName = "Vole CI runner"
+	runnerServiceDescription = "Leases CI jobs from a Vole instance and runs them in Paca VMs."
 )
 
+// serviceTarget names the service one command operates on. The forge server and
+// the runner are separate services so either can be installed, stopped, or
+// upgraded without touching the other.
+type serviceTarget struct {
+	name, displayName, description string
+}
+
+var (
+	serveServiceTarget  = serviceTarget{serviceName, serviceDisplayName, serviceDescription}
+	runnerServiceTarget = serviceTarget{runnerServiceName, runnerServiceDisplayName, runnerServiceDescription}
+)
+
+func serviceTargetFor(f *flags) (serviceTarget, error) {
+	role, err := serviceRole(f)
+	if err != nil {
+		return serviceTarget{}, err
+	}
+	if role == "runner" {
+		return runnerServiceTarget, nil
+	}
+	return serveServiceTarget, nil
+}
+
 func serviceCommand(verb string, f *flags) error {
+	target, err := serviceTargetFor(f)
+	if err != nil {
+		return err
+	}
 	switch verb {
 	case "install":
-		return serviceInstall(f)
+		return serviceInstall(f, target)
 	case "uninstall":
-		return serviceUninstall()
+		return serviceUninstall(target)
 	case "start":
-		return serviceStart()
+		return serviceStart(target)
 	case "stop":
-		return serviceStop()
+		return serviceStop(target)
 	case "status":
-		return serviceStatus()
+		return serviceStatus(target)
 	}
 	return usagef("unknown service command %q", verb)
 }
 
-func serviceInstall(f *flags) error {
+func serviceInstall(f *flags, target serviceTarget) error {
 	if err := requireElevated(); err != nil {
 		return err
+	}
+	if target.name == runnerServiceName {
+		return serviceInstallRunner(f, target)
 	}
 	cfgPath := strings.TrimSpace(f.one("config"))
 	if cfgPath == "" {
@@ -147,7 +183,11 @@ func serviceInstall(f *flags) error {
 	}
 	account := strings.TrimSpace(f.one("account"))
 	if account == "" {
-		account = `NT SERVICE\` + serviceName
+		account = `NT SERVICE\` + target.name
+	}
+	password, err := servicePassword(f)
+	if err != nil {
+		return err
 	}
 
 	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CREATE_SERVICE)
@@ -156,11 +196,11 @@ func serviceInstall(f *flags) error {
 	}
 	defer windows.CloseServiceHandle(manager)
 
-	namePtr, err := windows.UTF16PtrFromString(serviceName)
+	namePtr, err := windows.UTF16PtrFromString(target.name)
 	if err != nil {
 		return err
 	}
-	displayPtr, err := windows.UTF16PtrFromString(serviceDisplayName)
+	displayPtr, err := windows.UTF16PtrFromString(target.displayName)
 	if err != nil {
 		return err
 	}
@@ -180,12 +220,12 @@ func serviceInstall(f *flags) error {
 	handle, err := windows.CreateService(manager, namePtr, displayPtr,
 		windows.SERVICE_ALL_ACCESS, windows.SERVICE_WIN32_OWN_PROCESS,
 		windows.SERVICE_AUTO_START, windows.SERVICE_ERROR_NORMAL,
-		commandPtr, nil, nil, nil, accountPtr, nil)
+		commandPtr, nil, nil, nil, accountPtr, password)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_SERVICE_EXISTS) {
-			return fmt.Errorf("%s is already installed; run `vole service uninstall` first", serviceName)
+			return fmt.Errorf("%s is already installed; run `vole service uninstall --role %s` first", target.name, serviceRoleName(target))
 		}
-		return fmt.Errorf("create the %s service: %w", serviceName, err)
+		return fmt.Errorf("create the %s service: %w", target.name, err)
 	}
 	// A half-written service is worse than none: if any of the steps below fails,
 	// the registration is rolled back rather than left with defaults.
@@ -197,7 +237,7 @@ func serviceInstall(f *flags) error {
 		_ = windows.CloseServiceHandle(handle)
 	}()
 
-	if err := setServiceDescription(handle, serviceDescription); err != nil {
+	if err := setServiceDescription(handle, target.description); err != nil {
 		return err
 	}
 	if err := setServiceDelayedStart(handle); err != nil {
@@ -225,19 +265,10 @@ func serviceInstall(f *flags) error {
 	// Prepare what the service account needs before it first starts. The account
 	// is not this process, so the lists are written for it explicitly; the runtime
 	// check then sees the account it runs as and agrees.
-	serviceSID, err := lookupSID(account)
-	if err != nil {
-		return fmt.Errorf("resolve %s: %w", account, err)
-	}
-	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	principals, err := servicePrincipals(account)
 	if err != nil {
 		return err
 	}
-	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
-	if err != nil {
-		return err
-	}
-	principals := []*windows.SID{serviceSID, system, administrators}
 	if err := prepareForService(cfg.DataDir, principals); err != nil {
 		return err
 	}
@@ -259,12 +290,12 @@ func serviceInstall(f *flags) error {
 	// The event source is best effort: a service that cannot write here is still
 	// a service, and the log file carries the detail either way.
 	eventSource := true
-	if err := eventlog.InstallAsEventCreate(serviceName, eventlog.Info|eventlog.Warning|eventlog.Error); err != nil {
+	if err := eventlog.InstallAsEventCreate(target.name, eventlog.Info|eventlog.Warning|eventlog.Error); err != nil {
 		eventSource = false
 	}
 	installed = true
 
-	fmt.Printf("installed the %s service\n", serviceName)
+	fmt.Printf("installed the %s service\n", target.name)
 	fmt.Printf("  runs:     %s\n", commandLine)
 	fmt.Printf("  account:  %s\n", account)
 	fmt.Printf("  data:     %s\n", cfg.DataDir)
@@ -277,6 +308,166 @@ func serviceInstall(f *flags) error {
 	fmt.Printf("  vole service start\n")
 	fmt.Printf("  vole admin --config \"%s\" account invite <name>\n", cfgPath)
 	fmt.Println("  open the firewall for 80, 443, and 2222 as needed; see docs/deploy/windows.md")
+	return nil
+}
+
+func serviceRoleName(target serviceTarget) string {
+	if target.name == runnerServiceName {
+		return "runner"
+	}
+	return "serve"
+}
+
+// servicePassword reads a user account's password from standard input when the
+// operator asked for one. The value never appears in the command line or in the
+// service's stored argument list; the SCM keeps it.
+func servicePassword(f *flags) (*uint16, error) {
+	if !f.has("password-stdin") {
+		return nil, nil
+	}
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("read the service password: %w", err)
+	}
+	line = strings.TrimRight(line, "\r\n")
+	if line == "" {
+		return nil, errors.New("--password-stdin read an empty password")
+	}
+	return windows.UTF16PtrFromString(line)
+}
+
+func servicePrincipals(account string) ([]*windows.SID, error) {
+	serviceSID, err := lookupSID(account)
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", account, err)
+	}
+	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	if err != nil {
+		return nil, err
+	}
+	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return nil, err
+	}
+	return []*windows.SID{serviceSID, system, administrators}, nil
+}
+
+func serviceInstallRunner(f *flags, target serviceTarget) error {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	plan, err := planRunnerService(f, cwd, filepath.Join(filepath.Dir(defaultServiceConfigPath()), "runner"))
+	if err != nil {
+		return err
+	}
+	account := strings.TrimSpace(f.one("account"))
+	if account == "" {
+		return usagef("service install --role runner requires --account <account>; use NT AUTHORITY\\SYSTEM or a dedicated user with --password-stdin")
+	}
+	password, err := servicePassword(f)
+	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if exe, err = filepath.Abs(exe); err != nil {
+		return err
+	}
+	commandLine := windowsCommandLine(exe, plan.Args)
+
+	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CREATE_SERVICE)
+	if err != nil {
+		return fmt.Errorf("open the service manager: %w", err)
+	}
+	defer windows.CloseServiceHandle(manager)
+
+	namePtr, err := windows.UTF16PtrFromString(target.name)
+	if err != nil {
+		return err
+	}
+	displayPtr, err := windows.UTF16PtrFromString(target.displayName)
+	if err != nil {
+		return err
+	}
+	accountPtr, err := windows.UTF16PtrFromString(account)
+	if err != nil {
+		return err
+	}
+	commandPtr, err := windows.UTF16PtrFromString(commandLine)
+	if err != nil {
+		return err
+	}
+	handle, err := windows.CreateService(manager, namePtr, displayPtr,
+		windows.SERVICE_ALL_ACCESS, windows.SERVICE_WIN32_OWN_PROCESS,
+		windows.SERVICE_AUTO_START, windows.SERVICE_ERROR_NORMAL,
+		commandPtr, nil, nil, nil, accountPtr, password)
+	if err != nil {
+		if errors.Is(err, windows.ERROR_SERVICE_EXISTS) {
+			return fmt.Errorf("%s is already installed; run `vole service uninstall --role runner` first", target.name)
+		}
+		return fmt.Errorf("create the %s service: %w", target.name, err)
+	}
+	installed := false
+	defer func() {
+		if !installed {
+			_ = windows.DeleteService(handle)
+		}
+		_ = windows.CloseServiceHandle(handle)
+	}()
+	if err := setServiceDescription(handle, target.description); err != nil {
+		return err
+	}
+	if err := setServiceDelayedStart(handle); err != nil {
+		return err
+	}
+	if err := setServiceRecovery(handle); err != nil {
+		return err
+	}
+	if err := setServiceSIDType(handle, windows.SERVICE_SID_TYPE_RESTRICTED); err != nil {
+		return err
+	}
+
+	principals, err := servicePrincipals(account)
+	if err != nil {
+		return err
+	}
+	if err := prepareForService(plan.Dir, principals); err != nil {
+		return err
+	}
+	logDir := filepath.Dir(plan.LogFile)
+	if err := os.MkdirAll(logDir, 0o750); err != nil {
+		return fmt.Errorf("create %s: %w", logDir, err)
+	}
+	if err := secure.HardenFor(logDir, true, principals); err != nil {
+		return err
+	}
+	if _, err := os.Stat(plan.LogFile); err == nil {
+		if err := secure.HardenFor(plan.LogFile, false, principals); err != nil {
+			return err
+		}
+	}
+
+	eventSource := true
+	if err := eventlog.InstallAsEventCreate(target.name, eventlog.Info|eventlog.Warning|eventlog.Error); err != nil {
+		eventSource = false
+	}
+	installed = true
+
+	fmt.Printf("installed the %s service\n", target.name)
+	fmt.Printf("  runs:     %s\n", commandLine)
+	fmt.Printf("  account:  %s\n", account)
+	fmt.Printf("  dir:      %s\n", plan.Dir)
+	fmt.Printf("  log:      %s\n", plan.LogFile)
+	if !eventSource {
+		fmt.Println("  note: the event-log source could not be installed; lifecycle errors will appear only in the log file")
+	}
+	fmt.Println("  note: the account must be able to manage Hyper-V VMs, read and write Paca's home directory, and read the runner's SSH key")
+	fmt.Println()
+	fmt.Println("next:")
+	fmt.Println("  vole service start --role runner")
 	return nil
 }
 
@@ -305,11 +496,11 @@ func prepareForService(dataDir string, principals []*windows.SID) error {
 	})
 }
 
-func serviceUninstall() error {
+func serviceUninstall(target serviceTarget) error {
 	if err := requireElevated(); err != nil {
 		return err
 	}
-	handle, err := openService(windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS | windows.DELETE)
+	handle, err := openService(target, windows.SERVICE_STOP|windows.SERVICE_QUERY_STATUS|windows.DELETE)
 	if err != nil {
 		return err
 	}
@@ -317,45 +508,45 @@ func serviceUninstall() error {
 
 	status := windows.SERVICE_STATUS{}
 	if err := windows.QueryServiceStatus(handle, &status); err != nil {
-		return fmt.Errorf("query %s: %w", serviceName, err)
+		return fmt.Errorf("query %s: %w", target.name, err)
 	}
 	if status.CurrentState != windows.SERVICE_STOPPED {
 		if err := windows.ControlService(handle, windows.SERVICE_CONTROL_STOP, &status); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-			return fmt.Errorf("stop %s: %w", serviceName, err)
+			return fmt.Errorf("stop %s: %w", target.name, err)
 		}
-		if err := waitForState(handle, windows.SERVICE_STOPPED, 5*time.Minute); err != nil {
+		if err := waitForState(handle, target, windows.SERVICE_STOPPED, 5*time.Minute); err != nil {
 			return err
 		}
 	}
 	if err := windows.DeleteService(handle); err != nil {
-		return fmt.Errorf("delete %s: %w", serviceName, err)
+		return fmt.Errorf("delete %s: %w", target.name, err)
 	}
-	_ = eventlog.Remove(serviceName)
-	fmt.Printf("removed the %s service; its data directory and configuration were left in place\n", serviceName)
+	_ = eventlog.Remove(target.name)
+	fmt.Printf("removed the %s service; its data directory and configuration were left in place\n", target.name)
 	return nil
 }
 
-func serviceStart() error {
-	handle, err := openService(windows.SERVICE_START | windows.SERVICE_QUERY_STATUS)
+func serviceStart(target serviceTarget) error {
+	handle, err := openService(target, windows.SERVICE_START|windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return err
 	}
 	defer windows.CloseServiceHandle(handle)
 
 	if err := windows.StartService(handle, 0, nil); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
-		return fmt.Errorf("start %s: %w", serviceName, err)
+		return fmt.Errorf("start %s: %w", target.name, err)
 	}
 	// Starting is quick, but the server opens its database and listeners before
 	// it reports running; a large instance takes longer than the call does.
-	if err := waitForState(handle, windows.SERVICE_RUNNING, 2*time.Minute); err != nil {
+	if err := waitForState(handle, target, windows.SERVICE_RUNNING, 2*time.Minute); err != nil {
 		return err
 	}
-	fmt.Printf("%s is running\n", serviceName)
+	fmt.Printf("%s is running\n", target.name)
 	return nil
 }
 
-func serviceStop() error {
-	handle, err := openService(windows.SERVICE_STOP | windows.SERVICE_QUERY_STATUS)
+func serviceStop(target serviceTarget) error {
+	handle, err := openService(target, windows.SERVICE_STOP|windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return err
 	}
@@ -363,27 +554,27 @@ func serviceStop() error {
 
 	status := windows.SERVICE_STATUS{}
 	if err := windows.QueryServiceStatus(handle, &status); err != nil {
-		return fmt.Errorf("query %s: %w", serviceName, err)
+		return fmt.Errorf("query %s: %w", target.name, err)
 	}
 	if status.CurrentState == windows.SERVICE_STOPPED {
-		fmt.Printf("%s is already stopped\n", serviceName)
+		fmt.Printf("%s is already stopped\n", target.name)
 		return nil
 	}
 	if err := windows.ControlService(handle, windows.SERVICE_CONTROL_STOP, &status); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
-		return fmt.Errorf("stop %s: %w", serviceName, err)
+		return fmt.Errorf("stop %s: %w", target.name, err)
 	}
 	// The server drains in-flight CI jobs before it closes, which is what makes a
 	// deploy cost a job rather than an attempt; the wait is longer than the drain
 	// budget so a normal stop never looks like a failure.
-	if err := waitForState(handle, windows.SERVICE_STOPPED, 5*time.Minute); err != nil {
+	if err := waitForState(handle, target, windows.SERVICE_STOPPED, 5*time.Minute); err != nil {
 		return err
 	}
-	fmt.Printf("%s is stopped\n", serviceName)
+	fmt.Printf("%s is stopped\n", target.name)
 	return nil
 }
 
-func serviceStatus() error {
-	handle, err := openService(windows.SERVICE_QUERY_STATUS | windows.SERVICE_QUERY_CONFIG)
+func serviceStatus(target serviceTarget) error {
+	handle, err := openService(target, windows.SERVICE_QUERY_STATUS|windows.SERVICE_QUERY_CONFIG)
 	if err != nil {
 		return err
 	}
@@ -391,9 +582,9 @@ func serviceStatus() error {
 
 	status := windows.SERVICE_STATUS{}
 	if err := windows.QueryServiceStatus(handle, &status); err != nil {
-		return fmt.Errorf("query %s: %w", serviceName, err)
+		return fmt.Errorf("query %s: %w", target.name, err)
 	}
-	fmt.Printf("%s is %s\n", serviceName, stateName(status.CurrentState))
+	fmt.Printf("%s is %s\n", target.name, stateName(status.CurrentState))
 
 	// The command line is the part that is easy to get wrong on a machine with
 	// more than one installation: it says which config and log the service uses.
@@ -438,7 +629,7 @@ func (h *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, 
 	status <- svc.Status{State: svc.StartPending, CheckPoint: 1, WaitHint: 60_000}
 	sess, err := openServe(h.flags)
 	if err != nil {
-		reportEvent(eventlog.Error, "Vole could not start: %v", err)
+		reportEvent(serviceName, eventlog.Error, "Vole could not start: %v", err)
 		return true, 1
 	}
 	defer sess.close()
@@ -454,7 +645,7 @@ func (h *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, 
 		case err := <-done:
 			if err != nil {
 				sess.log.Error("stopped with an error", "err", err)
-				reportEvent(eventlog.Error, "Vole stopped with an error: %v", err)
+				reportEvent(serviceName, eventlog.Error, "Vole stopped with an error: %v", err)
 				return true, 1
 			}
 			return false, 0
@@ -477,7 +668,75 @@ func (h *serviceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, 
 						pending.Stop()
 						if err != nil {
 							sess.log.Error("stopped with an error", "err", err)
-							reportEvent(eventlog.Error, "Vole could not stop cleanly: %v", err)
+							reportEvent(serviceName, eventlog.Error, "Vole could not stop cleanly: %v", err)
+							return true, 1
+						}
+						return false, 0
+					case <-pending.C:
+					}
+				}
+			}
+		}
+	}
+}
+
+// runnerAsWindowsService takes over when the SCM started `vole runner`, and
+// returns handled=false for every console run. The runner itself is unchanged:
+// the service handler only supplies the context that stops the drain loop.
+func runnerAsWindowsService(run func(context.Context) error) (bool, error) {
+	running, err := svc.IsWindowsService()
+	if err != nil {
+		return true, fmt.Errorf("detect the service context: %w", err)
+	}
+	if !running {
+		return false, nil
+	}
+	if err := svc.Run(runnerServiceName, &runnerServiceHandler{run: run}); err != nil {
+		return true, fmt.Errorf("run as a Windows service: %w", err)
+	}
+	return true, nil
+}
+
+// runnerServiceHandler is the runner's control loop. A stop cancels the runner
+// context, which stops new leases and lets jobs in flight finish and report; the
+// checkpoint keeps reporting while that drain is under way.
+type runnerServiceHandler struct {
+	run func(context.Context) error
+}
+
+func (h *runnerServiceHandler) Execute(_ []string, requests <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
+	status <- svc.Status{State: svc.StartPending, CheckPoint: 1, WaitHint: 60_000}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- h.run(ctx) }()
+	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				reportEvent(runnerServiceName, eventlog.Error, "Vole runner stopped with an error: %v", err)
+				return true, 1
+			}
+			return false, 0
+		case c := <-requests:
+			switch c.Cmd {
+			case svc.Interrogate:
+				status <- c.CurrentStatus
+			case svc.Stop, svc.Shutdown:
+				reportEvent(runnerServiceName, eventlog.Info, "Vole runner stopping after the jobs in flight complete")
+				cancel()
+				checkPoint := uint32(1)
+				pending := time.NewTicker(10 * time.Second)
+				for {
+					status <- svc.Status{State: svc.StopPending, CheckPoint: checkPoint, WaitHint: 60_000}
+					checkPoint++
+					select {
+					case err := <-done:
+						pending.Stop()
+						if err != nil {
+							reportEvent(runnerServiceName, eventlog.Error, "Vole runner could not stop cleanly: %v", err)
 							return true, 1
 						}
 						return false, 0
@@ -564,40 +823,43 @@ func requireElevated() error {
 	return nil
 }
 
-func openService(access uint32) (windows.Handle, error) {
+func openService(target serviceTarget, access uint32) (windows.Handle, error) {
 	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		return 0, fmt.Errorf("open the service manager: %w", err)
 	}
 	defer windows.CloseServiceHandle(manager)
-	namePtr, err := windows.UTF16PtrFromString(serviceName)
+	namePtr, err := windows.UTF16PtrFromString(target.name)
 	if err != nil {
 		return 0, err
 	}
 	handle, err := windows.OpenService(manager, namePtr, access)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
-			return 0, fmt.Errorf("%s is not installed; run `vole service install --config <path>` first", serviceName)
+			if target.name == runnerServiceName {
+				return 0, fmt.Errorf("%s is not installed; run `vole service install --role runner ...` first", target.name)
+			}
+			return 0, fmt.Errorf("%s is not installed; run `vole service install --config <path>` first", target.name)
 		}
-		return 0, fmt.Errorf("open the %s service: %w", serviceName, err)
+		return 0, fmt.Errorf("open the %s service: %w", target.name, err)
 	}
 	return handle, nil
 }
 
 // waitForState polls until the service reaches want, which is how a start or a
 // stop reports the outcome rather than only the control call.
-func waitForState(handle windows.Handle, want uint32, timeout time.Duration) error {
+func waitForState(handle windows.Handle, target serviceTarget, want uint32, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
 		status := windows.SERVICE_STATUS{}
 		if err := windows.QueryServiceStatus(handle, &status); err != nil {
-			return fmt.Errorf("query %s: %w", serviceName, err)
+			return fmt.Errorf("query %s: %w", target.name, err)
 		}
 		if status.CurrentState == want {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%s is %s after %s, expected %s", serviceName, stateName(status.CurrentState), timeout, stateName(want))
+			return fmt.Errorf("%s is %s after %s, expected %s", target.name, stateName(status.CurrentState), timeout, stateName(want))
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
@@ -625,8 +887,8 @@ func stateName(state uint32) string {
 
 // reportEvent writes to the Application log, which is where an operator looks
 // when a service will not start and there is no console to read.
-func reportEvent(kind uint16, format string, args ...any) {
-	log, err := eventlog.Open(serviceName)
+func reportEvent(source string, kind uint16, format string, args ...any) {
+	log, err := eventlog.Open(source)
 	if err != nil {
 		return
 	}

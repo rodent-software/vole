@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -22,6 +23,7 @@ var runnerGroup = &group{
 	Flags: []flagSpec{
 		{long: "remote", short: "r", arg: "<url>", desc: "the instance to lease jobs from, as ssh://git@host:port"},
 		{long: "dir", arg: "<path>", desc: "where checkouts and the cache live (default: the user cache directory, under vole-runner)"},
+		{long: "log-file", arg: "<path>", desc: "append the log to this file instead of stderr, which a service needs"},
 		{long: "repos", arg: "<name>", desc: "only take jobs for this repository; repeatable, and it cannot grant access"},
 		{long: "label", arg: "<name>", desc: "a machine or pool label this runner carries, such as gpu; repeatable"},
 		{long: "guest", arg: "<platform>/<arch>", desc: "a guest this runner can boot, such as linux/arm64; repeatable, and the default comes from the executor"},
@@ -43,8 +45,8 @@ var runnerGroup = &group{
 		{long: "insecure-host-key", boolean: true, desc: "accept any host key; for tests and throwaway instances only"},
 	},
 	Subs: []subcommand{{
-		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--repos <name>]... [--label <name>]... [--guest <platform>/<arch>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
-		Flags:    []string{"remote", "dir", "repos", "label", "guest", "once", "jobs", "executor", "network", "memory", "cpus", "container-network", "container-memory", "container-cpus", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
+		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--log-file <path>] [--repos <name>]... [--label <name>]... [--guest <platform>/<arch>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
+		Flags:    []string{"remote", "dir", "log-file", "repos", "label", "guest", "once", "jobs", "executor", "network", "memory", "cpus", "container-network", "container-memory", "container-cpus", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
 	}},
 	Notes: []string{
 		"Leases CI jobs from a Vole instance and runs them. Authentication is the SSH\n" +
@@ -82,6 +84,9 @@ var runnerGroup = &group{
 			"have cross the network. The clone is never mounted into a job: the workflow's\n" +
 			"checkout is a copy with its own .git, so a hook or a changed config dies with\n" +
 			"the job.",
+		"On Windows, `vole service install --role runner ...` registers a VoleRunner\n" +
+			"service that runs this command at boot and drains jobs on stop; --log-file\n" +
+			"is what a service uses instead of a console. See `vole service -h`.",
 	},
 	See: []seeAlso{{"CI runners", "deploy/linux.md#set-up-a-runner-on-linux"}, {"Runners", "runner.md"}},
 }
@@ -101,72 +106,21 @@ func cmdRunner(args []string) error {
 	if len(f.rest) > 0 {
 		return usagef("unexpected argument %q", f.rest[0])
 	}
-	// Checkouts, the job cache, and the spool are written by this process and by
-	// the VMs it starts; a restrictive umask keeps them out of the reach of other
-	// accounts on a shared machine.
-	secure.Restrict()
-	// One slot is the default, and a slot is a job at a time: --jobs 0 would mean a
-	// runner that never works, which is never what somebody meant to type.
-	jobs := 1
-	if raw := f.one("jobs"); raw != "" {
-		jobs, err = strconv.Atoi(raw)
-		if err != nil || jobs < 1 {
-			return usagef("--jobs %q is not a number of jobs (1 or more)", raw)
+	// Redirect before building options so the host-key warning also reaches the
+	// log file, and leave the file open for main's final error line on exit.
+	if path := strings.TrimSpace(f.one("log-file")); path != "" {
+		if err := redirectRunnerLog(path); err != nil {
+			return err
 		}
 	}
-	cacheMax := int64(0)
-	if raw := f.one("cache-size"); raw != "" {
-		cacheMax, err = jobcache.ParseSize(raw)
-		if err != nil {
-			return usagef("--cache-size %v", err)
-		}
+	opts, err := runnerOptionsFromFlags(f)
+	if err != nil {
+		return err
 	}
-	// A saved checkout is worth more than a job cache and costs less to make: it is
-	// kept by default, and only a size the operator names takes it away. -1 means the
-	// agent's default, 0 means keep every checkout.
-	gitCacheMax := int64(-1)
-	if raw := f.one("git-cache-size"); raw != "" {
-		if strings.TrimSpace(raw) == "0" {
-			gitCacheMax = 0
-		} else if gitCacheMax, err = jobcache.ParseSize(raw); err != nil {
-			return usagef("--git-cache-size %v", err)
-		}
+	run := func(ctx context.Context) error { return agent.Run(ctx, opts) }
+	if handled, err := runnerAsWindowsService(run); handled {
+		return err
 	}
-	// The disk reserve is on by default: a runner that fills its own filesystem is out
-	// of service for every repository it serves, so the bound is the runner's problem
-	// rather than the operator's memory. 0 turns it off for a --dir on its own sized
-	// filesystem.
-	diskReserve := int64(2 << 30)
-	if raw := f.one("disk-reserve"); raw != "" {
-		if strings.TrimSpace(raw) == "0" {
-			diskReserve = 0
-		} else if diskReserve, err = jobcache.ParseSize(raw); err != nil {
-			return usagef("--disk-reserve %v", err)
-		}
-	}
-	// Image storage is owned by Paca, so it is bounded by age rather than by
-	// bytes. The default bounds a runner nobody configured; 0 keeps every image,
-	// for a machine whose images are managed elsewhere.
-	imageMaxAge := 168 * time.Hour
-	if raw := f.one("image-max-age"); raw != "" {
-		if imageMaxAge, err = time.ParseDuration(strings.TrimSpace(raw)); err != nil || imageMaxAge < 0 {
-			return usagef("--image-max-age %q is not a duration (use a positive duration, or 0 to keep every image)", raw)
-		}
-	}
-	// Host-key policy for this runner and every git child it starts. The explicit
-	// flag replaces what the environment asked for, so a test can be explicit and an
-	// operator can point at a file.
-	keys := client.HostKeysFromEnv()
-	if p := strings.TrimSpace(f.one("known-hosts")); p != "" {
-		keys.KnownHosts = p
-		keys.Insecure = false
-	}
-	if f.has("insecure-host-key") {
-		keys.Insecure = true
-		fmt.Fprintln(os.Stderr, "vole runner: WARNING: --insecure-host-key accepts any SSH host key; use it only for tests")
-	}
-	client.SetHostKeys(keys)
-	os.Setenv("GIT_SSH_COMMAND", client.GitSSHCommand())
 
 	// A terminated runner stops leasing and lets the jobs it already has finish and
 	// report: killing a build that is nearly done wastes the work and leaves the run
@@ -189,6 +143,99 @@ func cmdRunner(args []string) error {
 		}
 	}()
 
+	err = run(ctx)
+	close(finished)
+	return err
+}
+
+// redirectRunnerLog appends runner diagnostics to path, which is what a Windows
+// service has instead of a console. The file is created through the secret store
+// like every other file the runner owns.
+func redirectRunnerLog(path string) error {
+	if dir := filepath.Dir(path); dir != "." && dir != string(filepath.Separator) {
+		if err := secure.Mkdir(dir); err != nil {
+			return err
+		}
+	}
+	w, err := secure.OpenAppend(path)
+	if err != nil {
+		return err
+	}
+	os.Stderr = w
+	return nil
+}
+
+// runnerOptionsFromFlags turns the command line into the agent's options once, so
+// a console run and a service run validate and configure the same runner.
+func runnerOptionsFromFlags(f *flags) (agent.Options, error) {
+	// Checkouts, the job cache, and the spool are written by this process and by
+	// the VMs it starts; a restrictive umask keeps them out of the reach of other
+	// accounts on a shared machine.
+	secure.Restrict()
+	var err error
+	// One slot is the default, and a slot is a job at a time: --jobs 0 would mean a
+	// runner that never works, which is never what somebody meant to type.
+	jobs := 1
+	if raw := f.one("jobs"); raw != "" {
+		jobs, err = strconv.Atoi(raw)
+		if err != nil || jobs < 1 {
+			return agent.Options{}, usagef("--jobs %q is not a number of jobs (1 or more)", raw)
+		}
+	}
+	cacheMax := int64(0)
+	if raw := f.one("cache-size"); raw != "" {
+		cacheMax, err = jobcache.ParseSize(raw)
+		if err != nil {
+			return agent.Options{}, usagef("--cache-size %v", err)
+		}
+	}
+	// A saved checkout is worth more than a job cache and costs less to make: it is
+	// kept by default, and only a size the operator names takes it away. -1 means the
+	// agent's default, 0 means keep every checkout.
+	gitCacheMax := int64(-1)
+	if raw := f.one("git-cache-size"); raw != "" {
+		if strings.TrimSpace(raw) == "0" {
+			gitCacheMax = 0
+		} else if gitCacheMax, err = jobcache.ParseSize(raw); err != nil {
+			return agent.Options{}, usagef("--git-cache-size %v", err)
+		}
+	}
+	// The disk reserve is on by default: a runner that fills its own filesystem is out
+	// of service for every repository it serves, so the bound is the runner's problem
+	// rather than the operator's memory. 0 turns it off for a --dir on its own sized
+	// filesystem.
+	diskReserve := int64(2 << 30)
+	if raw := f.one("disk-reserve"); raw != "" {
+		if strings.TrimSpace(raw) == "0" {
+			diskReserve = 0
+		} else if diskReserve, err = jobcache.ParseSize(raw); err != nil {
+			return agent.Options{}, usagef("--disk-reserve %v", err)
+		}
+	}
+	// Image storage is owned by Paca, so it is bounded by age rather than by
+	// bytes. The default bounds a runner nobody configured; 0 keeps every image,
+	// for a machine whose images are managed elsewhere.
+	imageMaxAge := 168 * time.Hour
+	if raw := f.one("image-max-age"); raw != "" {
+		if imageMaxAge, err = time.ParseDuration(strings.TrimSpace(raw)); err != nil || imageMaxAge < 0 {
+			return agent.Options{}, usagef("--image-max-age %q is not a duration (use a positive duration, or 0 to keep every image)", raw)
+		}
+	}
+	// Host-key policy for this runner and every git child it starts. The explicit
+	// flag replaces what the environment asked for, so a test can be explicit and an
+	// operator can point at a file.
+	keys := client.HostKeysFromEnv()
+	if p := strings.TrimSpace(f.one("known-hosts")); p != "" {
+		keys.KnownHosts = p
+		keys.Insecure = false
+	}
+	if f.has("insecure-host-key") {
+		keys.Insecure = true
+		fmt.Fprintln(os.Stderr, "vole runner: WARNING: --insecure-host-key accepts any SSH host key; use it only for tests")
+	}
+	client.SetHostKeys(keys)
+	os.Setenv("GIT_SSH_COMMAND", client.GitSSHCommand())
+
 	network := f.one("network")
 	if network == "" {
 		network = f.one("container-network")
@@ -204,8 +251,7 @@ func cmdRunner(args []string) error {
 	if cpus == "" {
 		cpus = f.one("container-cpus")
 	}
-
-	err = agent.Run(ctx, agent.Options{
+	return agent.Options{
 		Remote:           f.one("remote"),
 		Dir:              f.one("dir"),
 		Repos:            f.all("repos"),
@@ -222,7 +268,5 @@ func cmdRunner(args []string) error {
 		CacheMaxBytes:    cacheMax,
 		GitCacheMaxBytes: gitCacheMax,
 		ImageMaxAge:      imageMaxAge,
-	})
-	close(finished)
-	return err
+	}, nil
 }
