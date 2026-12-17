@@ -1,6 +1,6 @@
 ---
 title: "Add first-class code coverage reports to CI runs and changes"
-state: open
+state: closed
 author: keenan
 created: 2026-12-16T18:55:35Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "Add first-class CI coverage reports"
-state: open
+state: merged
 author: keenan
 base: main
 head: 61c756e4328b9d60f91ec43940cf03adf1c0c450
@@ -8,6 +8,10 @@ head_ref: ci-coverage
 closes:
   - 01MA03BFWY484NJ0D34JHCZKV1
 created: 2026-12-16T19:23:04Z
+merged_base: acc592e0ef5b3378d1c7060fa9bcccd4dc9c8c57
+merged_head: 61c756e4328b9d60f91ec43940cf03adf1c0c450
+merged_by: keenan
+merged_at: 2026-12-17T00:33:14Z
 ---
 Adds first-class coverage reports to CI jobs and change requests, implementing #480.
 
