@@ -1,6 +1,6 @@
 ---
 title: "Windows CI runner is documented in runner.md but deploy/windows.md says it is unsupported, and nothing installs it unattended"
-state: open
+state: closed
 author: keenan
 created: 2026-12-17T00:16:47Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "Document Windows CI runners and unattended setup"
-state: open
+state: merged
 author: keenan
 base: main
 head: c30266ec962f2222745b08c77301f886c58e9100
@@ -8,6 +8,10 @@ head_ref: fix/windows-runner-docs
 closes:
   - 01MA0NQKZBXH2ZMJMXHZ51YNAV
 created: 2026-12-17T00:23:25Z
+merged_base: e7ed00a436e836d8b4d2600b8e18b1fd9fa224c5
+merged_head: 7f4c5fc55a2b83bee80cf4f8c9cec2b9f2ddead7
+merged_by: keenan
+merged_at: 2026-12-17T00:34:23Z
 ---
 Closes #484.
 
