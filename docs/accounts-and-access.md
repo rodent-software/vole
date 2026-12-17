@@ -180,7 +180,9 @@ and index rebuilds remain host-only operations.
 
 In the browser, instance admins use **Admin** for status, accounts, runners,
 configuration, and the audit log. The account directory's **Manage** action
-opens role, credential, session, enrollment, and retirement controls.
+opens role, SSH key, session, enrollment, and retirement controls. An admin can
+add an SSH public key to an account from its page as well as remove existing
+keys.
 
 From a repository clone, check the account and effective role for your current
 key:

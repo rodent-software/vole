@@ -171,6 +171,78 @@ func TestAdminUsersLifecycle(t *testing.T) {
 	}
 }
 
+// An admin can attach an SSH key to an existing account from its management
+// page. The form uses the same identity validation and audit path as the CLI,
+// including refusing a key that is already on the account or another account.
+func TestAdminAddsSSHKey(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	if _, err := f.srv.Identity.SetAdmin(f.ownerID, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	sess, cookie := f.browserSession(t, f.ownerID)
+	f.addWriter(t)
+	writer, err := f.srv.Identity.Find(f.writerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, body := f.browserGet(t, "/-/users/"+writer.Name, cookie)
+	if resp.StatusCode != 200 || !strings.Contains(body, `action="/-/users/`+writer.Name+`/keys"`) {
+		t.Fatalf("account page has no add-key form (%d):\n%s", resp.StatusCode, body)
+	}
+
+	addedPub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_admin_add"))
+	resp, body = f.browserPost(t, "/-/users/"+writer.Name+"/keys", cookie, url.Values{
+		"csrf": {sess.CSRF}, "key": {addedPub},
+	})
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/-/users/"+writer.Name {
+		t.Fatalf("add key = %d %q:\n%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	writer, err = f.srv.Identity.Find(writer.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(writer.Keys) != 2 {
+		t.Fatalf("writer keys after add = %d, want 2", len(writer.Keys))
+	}
+
+	// A key already on the account is refused and changes nothing.
+	resp, body = f.browserPost(t, "/-/users/"+writer.Name+"/keys", cookie, url.Values{
+		"csrf": {sess.CSRF}, "key": {addedPub},
+	})
+	if resp.StatusCode != 400 || !strings.Contains(body, "already has that key") {
+		t.Fatalf("duplicate key = %d:\n%s", resp.StatusCode, body)
+	}
+	// Another account's key is refused rather than reassigned.
+	resp, body = f.browserPost(t, "/-/users/"+writer.Name+"/keys", cookie, url.Values{
+		"csrf": {sess.CSRF}, "key": {f.keyPub},
+	})
+	if resp.StatusCode != 400 || !strings.Contains(body, "already registered to keenan") {
+		t.Fatalf("foreign key = %d:\n%s", resp.StatusCode, body)
+	}
+	// A value that is not an SSH public key is refused.
+	resp, body = f.browserPost(t, "/-/users/"+writer.Name+"/keys", cookie, url.Values{
+		"csrf": {sess.CSRF}, "key": {"not a key"},
+	})
+	if resp.StatusCode != 400 || !strings.Contains(body, "not an SSH public key") {
+		t.Fatalf("invalid key = %d:\n%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserPost(t, "/-/users/"+writer.Name+"/keys", cookie, url.Values{
+		"csrf": {sess.CSRF}, "key": {""},
+	})
+	if resp.StatusCode != 400 || !strings.Contains(body, "Paste an SSH public key") {
+		t.Fatalf("missing key = %d:\n%s", resp.StatusCode, body)
+	}
+	writer, err = f.srv.Identity.Find(writer.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(writer.Keys) != 2 {
+		t.Fatalf("refused adds changed keys to %d", len(writer.Keys))
+	}
+}
+
 // A bot has no browser sign-in, so its first credential is an SSH key. The
 // Accounts page collects one and creates the same account the CLI would, with the
 // same kind, role, and audit line.
@@ -268,9 +340,23 @@ func TestAdminUsersRequiresInstanceAdmin(t *testing.T) {
 		t.Fatalf("anonymous users page = %d, want login redirect", resp.StatusCode)
 	}
 	f.addWriter(t)
-	_, writerCookie := f.browserSession(t, f.writerID)
+	writerSess, writerCookie := f.browserSession(t, f.writerID)
 	if resp, _ := f.browserGet(t, "/-/users", writerCookie); resp.StatusCode != 404 {
 		t.Fatalf("non-admin users page = %d, want 404", resp.StatusCode)
+	}
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_non_admin"))
+	resp, _ := f.browserPost(t, "/-/users/keenan/keys", writerCookie, url.Values{
+		"csrf": {writerSess.CSRF}, "key": {pub},
+	})
+	if resp.StatusCode != 404 {
+		t.Fatalf("non-admin add key = %d, want 404", resp.StatusCode)
+	}
+	owner, err := f.srv.Identity.Find("keenan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(owner.Keys) != 1 {
+		t.Fatalf("non-admin add changed keenan's keys to %d", len(owner.Keys))
 	}
 }
 
