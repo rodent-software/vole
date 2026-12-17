@@ -1,6 +1,6 @@
 ---
 title: "platform: windows is accepted by workflow validation but no runner can execute it"
-state: open
+state: closed
 author: keenan
 created: 2026-12-17T00:16:56Z
 labels:

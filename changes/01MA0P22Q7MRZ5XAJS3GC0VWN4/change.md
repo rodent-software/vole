@@ -1,6 +1,6 @@
 ---
 title: "Refuse platform: windows at workflow validation"
-state: open
+state: merged
 author: keenan
 base: main
 head: dbd9bfa0e923fb2eb75d0a86cbb87b558b38aa34
@@ -8,6 +8,10 @@ head_ref: fix/reject-windows-platform-jobs
 closes:
   - 01MA0NQWH7M1AJZEJEVCAYJHVE
 created: 2026-12-17T00:22:30Z
+merged_base: 492e361685958f8201525c22b418902463e6a6ea
+merged_head: e7ed00a436e836d8b4d2600b8e18b1fd9fa224c5
+merged_by: keenan
+merged_at: 2026-12-17T00:33:43Z
 ---
 Closes #485.
 
