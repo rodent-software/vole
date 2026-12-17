@@ -3,7 +3,7 @@ title: "Add a Windows service mode for the CI runner"
 state: open
 author: keenan
 base: main
-head: 0f019cd5eb2d152c4dc58e6834a26690f9a815be
+head: e3d0b72ad9cf1deacb39c7c4aca7990a1022a1b6
 head_ref: feat/windows-runner-service
 created: 2026-12-17T00:44:18Z
 ---
