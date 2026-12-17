@@ -1,11 +1,15 @@
 ---
 title: "Add a Windows service mode for the CI runner"
-state: open
+state: merged
 author: keenan
 base: main
 head: e3d0b72ad9cf1deacb39c7c4aca7990a1022a1b6
 head_ref: feat/windows-runner-service
 created: 2026-12-17T00:44:18Z
+merged_base: 7f4c5fc55a2b83bee80cf4f8c9cec2b9f2ddead7
+merged_head: e3d0b72ad9cf1deacb39c7c4aca7990a1022a1b6
+merged_by: keenan
+merged_at: 2026-12-17T00:58:10Z
 ---
 Adds a real Windows service mode for the CI runner, following the design already
 used by `vole serve` so the runner gets boot start, failure recovery, status, and
