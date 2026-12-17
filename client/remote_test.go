@@ -123,6 +123,34 @@ func TestGitSSHCommandCarriesThePolicy(t *testing.T) {
 	}
 }
 
+// A Windows known_hosts path has backslashes that a shell would consume as
+// escapes; a path with spaces would be split. The command git runs must keep
+// each option and path as one shell word.
+func TestGitSSHCommandQuotesKnownHostsPath(t *testing.T) {
+	t.Cleanup(func() { SetHostKeys(HostKeys{}) })
+	t.Setenv("GIT_SSH_COMMAND", "")
+	t.Setenv("VOLE_SSH_COMMAND", "")
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{
+			path: `C:\Users\ci runner\.ssh\known_hosts`,
+			want: `'UserKnownHostsFile=C:\Users\ci runner\.ssh\known_hosts'`,
+		},
+		{
+			path: `/tmp/it's known_hosts`,
+			want: `'UserKnownHostsFile=/tmp/it'\''s known_hosts'`,
+		},
+	} {
+		SetHostKeys(HostKeys{KnownHosts: tc.path})
+		got := GitSSHCommand()
+		if !strings.Contains(got, tc.want) {
+			t.Errorf("GitSSHCommand() = %q, want %q", got, tc.want)
+		}
+	}
+}
+
 // TestRepoURLKeepsTheSSHUser: the user in an instance URL is the account sshd
 // runs as. Vole's own listener ignored it, so dropping it was invisible; behind
 // sshd a checkout without it asks for an account that cannot exist.
