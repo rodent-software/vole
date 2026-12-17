@@ -38,6 +38,7 @@ func TestJobPlatformIsRequiredAndValidated(t *testing.T) {
 		{"unknown architecture", "linux", "mips", "not an architecture"},
 		{"manifest spelling", "darwin", "arm64", "write platform: macos"},
 		{"alias architecture", "linux", "aarch64", "write architecture: arm64"},
+		{"windows unsupported", "windows", "amd64", "windows guests are not supported"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, problems := Parse("ci.yaml", body(tc.platform, tc.arch))
@@ -59,7 +60,6 @@ func TestParseGuest(t *testing.T) {
 		{"linux/amd64", Guest{PlatformLinux, ArchAMD64}},
 		{"linux/arm64", Guest{PlatformLinux, ArchARM64}},
 		{"macos/arm64", Guest{PlatformMacOS, ArchARM64}},
-		{"windows/amd64", Guest{PlatformWindows, ArchAMD64}},
 	} {
 		got, err := ParseGuest(tc.src)
 		if err != nil || got != tc.want {
@@ -69,7 +69,7 @@ func TestParseGuest(t *testing.T) {
 			t.Fatalf("Guest.String() = %q, want %q", got.String(), tc.src)
 		}
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/amd64", "darwin/arm64", "linux/x86_64", "Linux/amd64"} {
+	for _, bad := range []string{"", "linux", "linux/", "/amd64", "darwin/arm64", "windows/amd64", "linux/x86_64", "Linux/amd64"} {
 		if _, err := ParseGuest(bad); err == nil {
 			t.Fatalf("ParseGuest(%q) was accepted", bad)
 		}

@@ -880,7 +880,7 @@ letter. At least one job is required.
 | `description` | string | no | none | One-line summary of what the job does. |
 | `image` | string | one of `image` / `image-file` | — | `paca://` image or local prepared Paca image the job runs in. |
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
-| `platform` | `linux`, `macos`, or `windows` | yes | — | Guest operating system the job runs in. |
+| `platform` | `linux` or `macos` | yes | — | Guest operating system the job runs in. |
 | `architecture` | `amd64` or `arm64` | yes | — | Guest CPU architecture the job runs in. |
 | `runs-on` | string or list of strings | no | any runner of the right guest | Machine or pool labels the job requires, such as `gpu`. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
@@ -1009,12 +1009,13 @@ jobs:
       - run: go build ./...
 ```
 
-`platform` is one of `linux`, `macos`, or `windows`. `architecture` is `amd64` or
-`arm64`. `windows` is accepted by the schema for the HCS backend, but Paca cannot
-boot a Windows guest yet, so no runner advertises it. A runner advertises the
-pairs it can actually boot, and the scheduler only leases the job to one that
-offers this pair. An image whose manifest records a different guest is refused
-before the VM starts.
+`platform` is one of `linux` or `macos`. `architecture` is `amd64` or `arm64`.
+Windows guests are refused at validation: Paca can boot them on Hyper-V/HCS and
+Apple silicon Virtualization.framework, but no Vole executor runs Windows guest
+jobs yet, so accepting the pair would leave it queued forever. A runner
+advertises the pairs it can actually boot, and the scheduler only leases the job
+to one that offers this pair. An image whose manifest records a different guest
+is refused before the VM starts.
 
 The workflow spelling is `macos`; Paca writes the same guest as `darwin` in an
 image manifest. Vole maps the two, so `platform: macos` matches a macOS image.

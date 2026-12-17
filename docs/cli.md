@@ -689,7 +689,7 @@ mounts it and empties it after every job.
 | `--input <k=v>` | dispatch | a declared input; repeatable |
 | `-j, --job <id>` | run | only jobs with this id; repeatable |
 | `--executor <name>` | run | accepted for compatibility; the only backend is paca |
-| `--platform <name>` | run | the guest platform this local run offers: linux, macos or windows |
+| `--platform <name>` | run | the guest platform this local run offers: linux or macos |
 | `--architecture <arch>` | run | the guest architecture this local run offers: amd64 or arm64 |
 | `--network <mode>` | run | none, or bridge (the default for a local run) |
 | `--memory <size>` | run | memory limit per VM (for example 4G) |

@@ -39,18 +39,22 @@ func (g Guest) String() string { return g.Platform + "/" + g.Arch }
 func (g Guest) IsZero() bool { return g.Platform == "" && g.Arch == "" }
 
 // ValidPlatform reports why platform is not one a job may name. The set is the
-// guests Paca can boot today; a value outside it is a typo or a backend that does
-// not exist yet, and both are better refused at the push than left queued.
+// guests a Vole runner can execute today; a value outside it is a typo or a
+// backend that does not exist yet, and both are better refused at the push than
+// left queued forever with no runner to lease it. Paca can boot Windows guests,
+// but no executor runs them yet, so windows is refused rather than accepted.
 func ValidPlatform(platform string) error {
 	switch platform {
-	case PlatformLinux, PlatformMacOS, PlatformWindows:
+	case PlatformLinux, PlatformMacOS:
 		return nil
+	case PlatformWindows:
+		return fmt.Errorf("windows guests are not supported by any Vole runner yet")
 	case "":
-		return fmt.Errorf("a platform is required (linux, macos or windows)")
+		return fmt.Errorf("a platform is required (linux or macos)")
 	case "darwin", "osx":
 		return fmt.Errorf("%q is the image-manifest spelling; write platform: macos", platform)
 	default:
-		return fmt.Errorf("%q is not a platform (linux, macos or windows)", platform)
+		return fmt.Errorf("%q is not a platform (linux or macos)", platform)
 	}
 }
 
