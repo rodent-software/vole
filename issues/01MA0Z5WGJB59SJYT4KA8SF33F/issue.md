@@ -1,6 +1,6 @@
 ---
 title: "Use guest slugs in Vole's own workflows"
-state: open
+state: closed
 author: keenan
 created: 2026-12-17T03:01:52Z
 assignees:
