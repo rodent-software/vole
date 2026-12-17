@@ -66,7 +66,7 @@ func TestGuestForUsesTheAdvertisedPairs(t *testing.T) {
 		{"linux", ci.PlatformLinux, ci.ArchAMD64, true},
 		{"macos", ci.PlatformMacOS, ci.ArchARM64, true},
 		{"wrong arch", ci.PlatformLinux, ci.ArchARM64, false},
-		{"wrong platform", ci.PlatformWindows, ci.ArchAMD64, false},
+		{"wrong platform", ci.PlatformMacOS, ci.ArchAMD64, false},
 		{"legacy run", "", "", true},
 	} {
 		_, err := box.guestFor(&runnerJob{ID: "r1", Platform: tc.platform, Architecture: tc.arch})
@@ -84,6 +84,12 @@ func TestGuestForUsesTheAdvertisedPairs(t *testing.T) {
 	// A partial pair is a broken job, not a wildcard.
 	if _, err := box.guestFor(&runnerJob{ID: "r1", Platform: ci.PlatformLinux}); err == nil {
 		t.Fatal("a job with a platform and no architecture was accepted")
+	}
+
+	// Windows is refused as an unsupported platform, not merely as one this
+	// runner does not advertise, because no executor can run it yet.
+	if _, err := box.guestFor(&runnerJob{ID: "r1", Platform: ci.PlatformWindows, Architecture: ci.ArchAMD64}); err == nil || !strings.Contains(err.Error(), "not supported") {
+		t.Fatalf("a windows job was not refused as unsupported: %v", err)
 	}
 }
 

@@ -226,8 +226,8 @@ type Job struct {
 	// Platform and Architecture are the guest the job runs in, from `platform:` and
 	// `architecture:`. They are required: the scheduler only leases the job to a
 	// runner advertising the same pair, and the executor refuses an image whose own
-	// guest is different. Platform is one of linux, macos or windows; Architecture
-	// is amd64 or arm64.
+	// guest is different. Platform is one of linux or macos; Architecture is amd64
+	// or arm64.
 	Platform     string
 	Architecture string
 	// Labels are the runner labels this job requires (`runs-on`). They describe a
@@ -1216,7 +1216,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 				case PlatformLinux, PlatformMacOS, PlatformWindows, "darwin", "osx":
 					bad("jobs.%s.runs-on: %q is a platform, not a runner label; write platform: %s and architecture: <amd64|arm64>, and keep runs-on for machine labels such as gpu", id, label, NormalizePlatform(label))
 				default:
-					bad("jobs.%s.runs-on: %q is an architecture, not a runner label; write architecture: <amd64|arm64> and platform: <linux|macos|windows>, and keep runs-on for machine labels such as gpu", id, label)
+					bad("jobs.%s.runs-on: %q is an architecture, not a runner label; write architecture: <amd64|arm64> and platform: <linux|macos>, and keep runs-on for machine labels such as gpu", id, label)
 				}
 				continue
 			}
