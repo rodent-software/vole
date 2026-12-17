@@ -12,8 +12,9 @@ binary. After installing, `vole version` confirms that the command is ready.
 | Develop Vole | [Build from source](#build-from-source) | — |
 
 Releases provide Linux and macOS binaries for `amd64` and `arm64`. Windows
-releases are `amd64` only. The same `vole` command provides the CLI and forge
-server; the Windows package does not include the CI runner.
+releases are `amd64` only. The same `vole` command provides the CLI, forge
+server, and CI runner (`vole runner`); the Windows package installs the forge
+server but does not install Paca or configure a runner.
 
 ## Install on Linux
 
@@ -134,8 +135,10 @@ see [Pin a release](#pin-a-release). To install without the script, download
 `msiexec /i`.
 
 Continue with [Deploy on Windows](deploy/windows.md) to configure HTTPS, create
-the first administrator, and open the firewall. Run CI runners on Linux; the
-Windows package provides the forge server and CLI client only.
+the first administrator, and open the firewall. The Windows package installs
+the forge server, CLI, and runner command, but does not install Paca or
+configure a CI runner; [CI runners on Windows](deploy/windows.md#ci-runners-on-windows)
+covers adding one, or use a Linux host.
 
 ## Build from source
 
