@@ -22,7 +22,7 @@ Implements #489 by replacing the separate `platform` and `architecture` workflow
 - The legacy `platform:`/`architecture:` pair remains accepted for compatibility while existing workflow files migrate; mixing it with `guest:` on one job is rejected.
 - Local `vole workflow run` replaces `--platform`/`--architecture` with `--guest <os>-<arch>`; `docs/cli.md` is regenerated.
 - Jobs stay independent; documentation replaces the platform/architecture reference with `guest` and explains sharing steps across guests with YAML anchors/merge keys. No matrix expansion, no base-job run field, and no schema migration.
-- `.vole/workflows` keep the legacy pair in this CR because pre-receive on the running instance still uses the previous validator; moving them to `guest:` should follow deployment of this change.
+- `.vole/workflows` now use `guest: linux-amd64` as well. A matching change updates paca's workflow definitions.
 
 ## Verification
 
