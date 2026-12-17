@@ -14,6 +14,9 @@ You need:
   initramfs, scratch disk, Cloud Hypervisor), and virtiofsd;
 - **Apple silicon host:** Paca, and a prepared macOS image for macOS jobs
   (`tahoe-base` or one built from it);
+- **Windows host:** Hyper-V, Paca with its Linux HCS assets, and `paca.exe` on the
+  runner account's `PATH` or `PACA_BIN`; see
+  [CI runners on Windows](deploy/windows.md#ci-runners-on-windows);
 - network access to the instance's SSH listener;
 - the instance's `paca` repository, or another Paca store named by
   `PACA_REMOTE`;

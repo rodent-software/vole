@@ -184,25 +184,71 @@ what the MSI runs.
 
 ## What is not supported yet
 
-!!! warning "Windows is a server and client, not a runner"
-    CI jobs run in Paca VMs on Linux or Apple silicon. Windows is not a Paca host
-    yet, so the forge serves repositories and queues nothing it cannot build
-    elsewhere.
-
 - **Authenticode signing and winget.** The MSI is unsigned, and there is no
   package-manager entry yet; see
   [#408](https://rodent.software/vole/n/408). arm64 is not built.
+- **Windows guest jobs.** A Windows host runs `linux/amd64` runner jobs through
+  Paca's HCS path. Paca can boot Windows guests, but no Vole executor runs
+  Windows guest jobs yet.
 
 ## Put sshd in front of Vole
 
 Not supported on Windows: the front door needs a Unix-domain socket, `exec`, and
-file modes. Keep `ssh_listen = "tcp"` and the built-in listener on 2222. A
-separate Linux host runs the CI runner.
+file modes. Keep `ssh_listen = "tcp"` and the built-in listener on 2222.
 
 ## CI runners on Windows
 
-The Windows package does not include the CI runner. Run CI on a separate Linux
-machine; see [Set up a runner on Linux](linux.md#set-up-a-runner-on-linux).
+The package installs the forge server and CLI, and its `vole.exe` includes
+`vole runner`; it does not install Paca or configure a runner. A Windows host
+with Hyper-V and Paca's Linux HCS assets can run `linux/amd64` jobs through HCS
+direct kernel boot.
+
+You need a Windows host with Hyper-V, Paca installed with `paca.exe` on the
+runner account's `PATH` (or `PACA_BIN` set), and Paca's Linux guest assets
+installed as that account (`paca assets install-linux`, which writes `vmlinuz`
+and `paca-initramfs.cpio.gz` under `%ProgramData%\Paca\assets\linux`). The
+runner also needs `git.exe` on `PATH`, an SSH key for an account with the
+`runner` role on each repository, and a `known_hosts` file for the instance. See
+[Set up a runner](../runner.md#start-a-runner) and
+[Register and authorize the runner](../runner.md#register-and-authorize-the-runner).
+
+Start it inline to verify the connection:
+
+```powershell
+& "C:\Program Files\Vole\vole.exe" runner `
+  --remote ssh://git@forge.example.com:2222 `
+  --dir C:\ProgramData\Vole\runner `
+  --repos demo `
+  --network bridge `
+  --memory 4G --cpus 2 `
+  --known-hosts C:\ProgramData\Vole\runner_known_hosts `
+  --guest linux/amd64
+```
+
+A Windows runner advertises `linux/amd64` only, for jobs with `platform: linux`
+and `architecture: amd64`.
+
+### Keep the runner running
+
+`vole service` installs only the forge `serve` process. To run the runner
+without a logged-on console session, register a Scheduled Task that starts it at
+boot under an account that can manage Hyper-V VMs and read the runner's SSH key,
+for example in an elevated PowerShell:
+
+```powershell
+$cred = Get-Credential -UserName 'FORGE\ci-runner' -Message 'Vole runner account'
+$args = 'runner --remote ssh://git@forge.example.com:2222 --dir C:\ProgramData\Vole\runner --repos demo --network bridge --memory 4G --cpus 2 --known-hosts C:\ProgramData\Vole\runner_known_hosts --guest linux/amd64'
+$action = New-ScheduledTaskAction -Execute 'C:\Program Files\Vole\vole.exe' -Argument $args
+$trigger = New-ScheduledTaskTrigger -AtStartup
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName 'Vole Runner' -Action $action -Trigger $trigger -Settings $settings -User $cred.UserName -Password $cred.GetNetworkCredential().Password
+```
+
+Paths in the task must be absolute because the service account does not start in
+your checkout. Make sure `paca.exe`, `git.exe`, and `ssh.exe` are on the machine
+`PATH` or set `PACA_BIN` and `PACA_HOME` for the account. The task restarts the
+runner after a failure; `vole runner --once` is also available when an external
+scheduler should own the retry loop.
 
 ## Windows troubleshooting
 
