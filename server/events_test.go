@@ -21,8 +21,7 @@ on:
 jobs:
   notify:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: cat "$VOLE_EVENT_PATH"
 `), "ci")
@@ -66,8 +65,7 @@ on:
 jobs:
   describe:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: echo "$VOLE_EVENT_ACTION"
 `))
@@ -124,8 +122,7 @@ on:
 jobs:
   describe:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: echo "$VOLE_EVENT_ACTION"
 `))
@@ -186,8 +183,7 @@ on:
 jobs:
   deploy:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: cat "$VOLE_EVENT_PATH"
 `))
@@ -233,8 +229,7 @@ on:
 jobs:
   deploy:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: echo deploy
 `))
@@ -288,8 +283,7 @@ on:
 jobs:
   respond:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: cat "$VOLE_EVENT_PATH"
 `), "ci")
@@ -345,8 +339,7 @@ on:
 jobs:
   a:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: echo a
 `,
@@ -356,8 +349,7 @@ on:
 jobs:
   b:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: echo b
 `,

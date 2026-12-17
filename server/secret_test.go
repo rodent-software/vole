@@ -259,8 +259,7 @@ func TestAJobReadsTheSecretsItDeclares(t *testing.T) {
 jobs:
   deploy:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     secrets: [DEPLOY_TOKEN, NOT_SET]
     steps:
       - run: printf 'length=%s newlines=%s missing=%s\n' "${#DEPLOY_TOKEN}" "$(printf %s "$DEPLOY_TOKEN" | wc -l | tr -d ' ')" "${NOT_SET-unset}"
@@ -321,8 +320,7 @@ func TestAJobWithoutItsSecretStillRuns(t *testing.T) {
 jobs:
   deploy:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     secrets: [DEPLOY_TOKEN]
     steps:
       - run: printf 'value=%s\n' "${DEPLOY_TOKEN-unset}"

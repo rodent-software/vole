@@ -226,8 +226,8 @@ Start it inline to verify the connection:
   --guest linux/amd64
 ```
 
-A Windows runner advertises `linux/amd64` only, for jobs with `platform: linux`
-and `architecture: amd64`.
+A Windows runner advertises `linux/amd64` only, for jobs with
+`guest: linux-amd64`.
 
 ### Install the runner as a service
 

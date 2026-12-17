@@ -839,9 +839,12 @@ func decodeDispatchInput(node *yaml.Node) (rawDispatchInput, error) {
 }
 
 type rawJob struct {
-	Name         string    `yaml:"name"`
-	Description  string    `yaml:"description"`
-	Steps        []rawStep `yaml:"steps"`
+	Name        string    `yaml:"name"`
+	Description string    `yaml:"description"`
+	Steps       []rawStep `yaml:"steps"`
+	Guest       string    `yaml:"guest"`
+	// Platform and Architecture are kept only so the old pair gets a migration
+	// message instead of a bare unknown-key error. Nothing reads them as a guest.
 	Platform     string    `yaml:"platform"`
 	Architecture string    `yaml:"architecture"`
 	RunsOn       rawLabels `yaml:"runs-on"`
@@ -1178,21 +1181,38 @@ func Parse(file string, content string) (*Workflow, []string) {
 				job.Image = "file:" + name
 			}
 		}
-		// The guest is a contract field, not a label a workflow author has to remember
-		// to spell from a list. It is required so a missing pair can never silently mean
-		// "any machine", which would put a macOS job on Linux because the author forgot
-		// a line.
-		platform := strings.TrimSpace(jr.Platform)
-		if err := ValidPlatform(platform); err != nil {
-			bad("jobs.%s.platform: %v", id, err)
-		} else {
-			job.Platform = platform
-		}
-		arch := strings.TrimSpace(jr.Architecture)
-		if err := ValidArchitecture(arch); err != nil {
-			bad("jobs.%s.architecture: %v", id, err)
-		} else {
-			job.Architecture = arch
+		// The guest is one contract value, <platform>-<arch>, rather than two fields
+		// that could be paired wrongly. It is required so a missing guest can never
+		// silently mean "any machine", which would put a macOS job on Linux because
+		// the author forgot a line. The old pair remains accepted while existing
+		// workflow files migrate; a job may not mix the two spellings.
+		oldPlatform := strings.TrimSpace(jr.Platform)
+		oldArch := strings.TrimSpace(jr.Architecture)
+		oldSet := oldPlatform != "" || oldArch != ""
+		guestText := strings.TrimSpace(jr.Guest)
+		switch {
+		case guestText != "" && oldSet:
+			bad("jobs.%s: use guest or platform/architecture, not both", id)
+		case guestText != "":
+			if guest, err := ParseGuestSlug(guestText); err != nil {
+				bad("jobs.%s.guest: %v", id, err)
+			} else {
+				job.Platform = guest.Platform
+				job.Architecture = guest.Arch
+			}
+		case oldSet:
+			if err := ValidPlatform(oldPlatform); err != nil {
+				bad("jobs.%s.platform: %v", id, err)
+			} else {
+				job.Platform = oldPlatform
+			}
+			if err := ValidArchitecture(oldArch); err != nil {
+				bad("jobs.%s.architecture: %v", id, err)
+			} else {
+				job.Architecture = oldArch
+			}
+		default:
+			bad("jobs.%s.guest: a guest is required (linux-amd64, linux-arm64 or macos-arm64)", id)
 		}
 		// runs-on is validated here rather than at lease time: a label a job asks for and
 		// no runner can ever carry leaves the job queued forever, which looks like a busy
@@ -1212,12 +1232,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 				continue
 			}
 			if PlatformLabel(label) {
-				switch label {
-				case PlatformLinux, PlatformMacOS, PlatformWindows, "darwin", "osx":
-					bad("jobs.%s.runs-on: %q is a platform, not a runner label; write platform: %s and architecture: <amd64|arm64>, and keep runs-on for machine labels such as gpu", id, label, NormalizePlatform(label))
-				default:
-					bad("jobs.%s.runs-on: %q is an architecture, not a runner label; write architecture: <amd64|arm64> and platform: <linux|macos>, and keep runs-on for machine labels such as gpu", id, label)
-				}
+				bad("jobs.%s.runs-on: %q is a guest or architecture, not a runner label; write guest: <linux|macos>-<amd64|arm64>, and keep runs-on for machine labels such as gpu", id, label)
 				continue
 			}
 			if seenLabels[label] {

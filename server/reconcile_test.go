@@ -118,8 +118,7 @@ const testWorkflow = `version: 1
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - name: test
         run: printf 'ok\n'
@@ -416,8 +415,7 @@ const pagesWorkflow = `version: 1
 jobs:
   build:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     pages:
       path: public
     steps:

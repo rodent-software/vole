@@ -33,8 +33,7 @@ func coverageWorkflow(report string) map[string]string {
 jobs:
   test:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - name: produce coverage
         run: |
@@ -166,8 +165,7 @@ func TestMissingCoverageFailsTheRun(t *testing.T) {
 jobs:
   test:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: echo no report
     coverage:

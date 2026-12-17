@@ -1463,9 +1463,9 @@ type LeaseRequest struct {
 	// Empty means an unlabelled runner, which only matches jobs that ask for nothing.
 	Labels []string
 	// Guests are the platform/architecture pairs this runner can execute, as
-	// `linux/amd64` strings. A job is only leased to a runner advertising the pair it
-	// declared with `platform:` and `architecture:`. Empty matches only runs queued
-	// before those fields existed, which have no pair.
+	// `linux/amd64` strings. A job is only leased to a runner advertising the pair
+	// its `guest:` declared. Empty matches only runs queued before that field
+	// existed, which have no pair.
 	Guests []string
 	// Network is the network this runner can give: NetworkBridge when it was started
 	// able to provide one, otherwise NetworkNone. It is a capability rather than a

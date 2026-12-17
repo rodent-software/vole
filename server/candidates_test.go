@@ -19,7 +19,7 @@ func TestNonFastForwardLandingWaitsForTheCombinedResult(t *testing.T) {
 	writerKey := f.addWriter(t)
 	f.publish(f.repo)
 
-	workflow := "version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo ok\n"
+	workflow := "version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    guest: linux-amd64\n    steps:\n      - run: echo ok\n"
 	if _, errs, err := f.git(workRepo(t, workflowFile(workflow)),
 		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("initial main: %s", errs)

@@ -110,32 +110,27 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	return runWorkflowJobs(root, targets, backend, cacheRoot, reuse, guests, network, memory, cpus)
 }
 
-// localGuests is the platform/architecture set this local run accepts. With no
-// flags it is everything the executor can boot; naming a pair is a deliberate
-// override for a machine whose real capability the operator knows better than the
-// binary does.
+// localGuests is the guest set this local run accepts. With no flag it is
+// everything the executor can boot; naming one is a deliberate override for a
+// machine whose real capability the operator knows better than the binary does.
 func localGuests(backend execute.Executor, f *flags) ([]ci.Guest, error) {
-	platform := strings.TrimSpace(f.one("platform"))
-	arch := strings.TrimSpace(f.one("architecture"))
-	if platform == "" && arch == "" {
+	raw := strings.TrimSpace(f.one("guest"))
+	if raw == "" {
 		guests, err := ci.ParseGuests(backend.Capabilities().Guests)
 		if err != nil {
 			return nil, fmt.Errorf("this executor advertises an invalid guest: %w", err)
 		}
 		return guests, nil
 	}
-	if platform == "" || arch == "" {
-		return nil, usagef("--platform and --architecture must be given together")
-	}
-	guest, err := ci.ParseGuest(platform + "/" + arch)
+	guest, err := ci.ParseGuestSlug(raw)
 	if err != nil {
-		return nil, usagef("--platform %s --architecture %s: %v", platform, arch, err)
+		return nil, usagef("--guest %s: %v", raw, err)
 	}
 	return []ci.Guest{guest}, nil
 }
 
 // localGuestFor refuses a job this run cannot host before the image is pulled. A
-// job for another platform is a different machine, not a slower one, and running
+// job for another guest is a different machine, not a slower one, and running
 // it in the wrong guest would test something the workflow never asked for.
 func localGuestFor(job ci.Job, guests []ci.Guest) error {
 	want := ci.Guest{Platform: job.Platform, Arch: job.Architecture}

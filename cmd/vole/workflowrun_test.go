@@ -328,14 +328,12 @@ func selectionFixture(t *testing.T) string {
 jobs:
   one:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: printf one > one.txt
   two:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: printf two > two.txt
 `)
@@ -346,8 +344,7 @@ on:
 jobs:
   ship:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: printf ship > ship.txt
 `)
@@ -389,8 +386,7 @@ jobs:
     pages:
       path: site/
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - name: first
         run: |
@@ -401,7 +397,7 @@ jobs:
 `)
 
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, stderr)
@@ -488,7 +484,7 @@ func TestWorkflowRunDoesNotRunAWorkflowTwice(t *testing.T) {
 	fakeRuntime(t)
 	root := selectionFixture(t)
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64", "ci", "ci"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64", "ci", "ci"})
 	})
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, stderr)
@@ -505,8 +501,7 @@ func TestWorkflowRunStopsWithStepStatus(t *testing.T) {
 jobs:
   fail:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - name: first
         run: printf 'before\n' > before.txt
@@ -516,7 +511,7 @@ jobs:
         run: printf 'after\n' > after.txt
 `)
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err == nil {
 		t.Fatalf("a failing step did not fail the command:\n%s", stderr)
@@ -540,15 +535,14 @@ func TestWorkflowRunTimesOutAStep(t *testing.T) {
 jobs:
   slow:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - name: wait
         run: sleep 10
         timeout: 100ms
 `)
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err == nil {
 		t.Fatalf("a timed-out step did not fail the command:\n%s", stderr)
@@ -572,15 +566,14 @@ func TestWorkflowRunSharesAJobBudget(t *testing.T) {
 jobs:
   slow:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     timeout: 300ms
     steps:
       - name: wait
         run: sleep 5
 `)
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err == nil {
 		t.Fatalf("a job that spent its budget did not fail the command:\n%s", stderr)
@@ -613,8 +606,7 @@ func TestWorkflowRunStopsWhenTheJobBudgetIsSpent(t *testing.T) {
 jobs:
   slow:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     timeout: 300ms
     steps:
       - name: wait
@@ -623,7 +615,7 @@ jobs:
         run: printf 'ran\n' > ran.txt
 `)
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err == nil {
 		t.Fatalf("a job that spent its budget did not fail the command:\n%s", stderr)
@@ -638,7 +630,7 @@ func TestWorkflowRunUnknownSelection(t *testing.T) {
 
 	// A job name belongs after --job, not in the workflow position.
 	_, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64", "one"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64", "one"})
 	})
 	if !isUsageErr(err) {
 		t.Fatalf("error = %v, want a usage error", err)
@@ -653,7 +645,7 @@ func TestWorkflowRunUnknownSelection(t *testing.T) {
 	}
 
 	_, err = captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64", "ci", "--job", "nope"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64", "ci", "--job", "nope"})
 	})
 	if !isUsageErr(err) {
 		t.Fatalf("error = %v, want a usage error", err)
@@ -671,7 +663,7 @@ func TestWorkflowRunUnknownSelection(t *testing.T) {
 func TestWorkflowRunWithNoWorkflows(t *testing.T) {
 	root := t.TempDir()
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err != nil {
 		t.Fatalf("run in a tree with no workflows: %v", err)
@@ -685,7 +677,7 @@ func TestWorkflowRunRejectsAnInvalidWorkflow(t *testing.T) {
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", "version: 1\njobs: {}\n")
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err == nil || !strings.Contains(err.Error(), "problem(s)") {
 		t.Fatalf("error = %v, want a validation failure", err)
@@ -707,15 +699,14 @@ func TestWorkflowRunUsesTheJobImage(t *testing.T) {
 jobs:
   image:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - name: prove the image
         run: printf 'from-image\n' > inside.txt
 `)
 
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, stderr)
@@ -738,14 +729,13 @@ func TestWorkflowRunRefusesAnOCIImage(t *testing.T) {
 jobs:
   image:
     image: golang:1.27-bookworm
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: go version
 `)
 
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err == nil {
 		t.Fatal("an OCI image was accepted")
@@ -766,8 +756,7 @@ func TestWorkflowRunNeedsPaca(t *testing.T) {
 jobs:
   image:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: printf 'never\n' > never.txt
 `)
@@ -775,7 +764,7 @@ jobs:
 	// An empty PATH has no paca to find.
 	t.Setenv("PATH", t.TempDir())
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err == nil {
 		t.Fatalf("a missing runtime did not fail the run:\n%s", stderr)
@@ -799,13 +788,12 @@ func TestWorkflowRunUsesAJobCache(t *testing.T) {
 jobs:
   cached:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: printf 'ok\n' > out.txt
 `)
 	if _, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -839,8 +827,7 @@ func TestWorkflowRunCanDisableTheCache(t *testing.T) {
 jobs:
   cold:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: printf 'ok\n' > out.txt
 `)
@@ -866,8 +853,7 @@ func TestWorkflowRunPassesTheJobEnvironment(t *testing.T) {
 jobs:
   env:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     env:
       GOCACHE: /cache/go-build
       PROBE: hello
@@ -875,7 +861,7 @@ jobs:
       - run: printf 'ok\n' > out.txt
 `)
 	if _, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -901,21 +887,19 @@ func TestWorkflowRunAppliesTheJobsNetwork(t *testing.T) {
 jobs:
   closed:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     network: none
     steps:
       - run: printf 'ok\n' > closed.txt
   open:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     network: bridge
     steps:
       - run: printf 'ok\n' > open.txt
 `)
 	if _, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -930,7 +914,7 @@ jobs:
 	// The same workflow on a run that cannot provide a bridge: the job that asks for
 	// one stops the run with a message that says what to do about it.
 	_, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64", "--network", "none"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64", "--network", "none"})
 	})
 	if err == nil {
 		t.Fatal("a bridge job ran on a local run started with --network none")
@@ -964,14 +948,13 @@ image:
 jobs:
   build:
     image-file: go
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     steps:
       - run: printf 'built\n' > built.txt
 `)
 
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, stderr)
@@ -998,8 +981,7 @@ func TestWorkflowRunRefusesServices(t *testing.T) {
 jobs:
   test:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     network: bridge
     services:
       db:
@@ -1008,7 +990,7 @@ jobs:
       - run: printf 'never\n' > ran.txt
 `)
 	stderr, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err == nil || !strings.Contains(stderr, "services are not supported") {
 		t.Fatalf("error = %v, want the service refusal\n%s", err, stderr)
@@ -1030,15 +1012,14 @@ func TestWorkflowRunRefusesAJobForAnotherGuest(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   mac:
-    platform: macos
-    architecture: arm64
+    guest: macos-arm64
     image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: echo never
 `)
 
 	_, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "linux", "--architecture", "amd64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err == nil {
 		t.Fatal("a macOS job ran in a linux/amd64 local run")
@@ -1051,7 +1032,7 @@ jobs:
 	}
 }
 
-// The host is not a wildcard, but --platform and --architecture are a deliberate
+// The host is not a wildcard, but --guest is a deliberate
 // override for an operator who knows what this machine can boot. The override does
 // not replace the image contract: an image whose own guest disagrees is still
 // refused before a VM starts.
@@ -1061,15 +1042,14 @@ func TestWorkflowRunOverrideStillChecksTheImage(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   mac:
-    platform: macos
-    architecture: arm64
+    guest: macos-arm64
     image: paca://forge.example.com/paca/images/alpine:3.22
     steps:
       - run: printf 'ok\n' > ran.txt
 `)
 
 	_, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--dir", root, "--platform", "macos", "--architecture", "arm64"})
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "macos-arm64"})
 	})
 	if err == nil {
 		t.Fatal("a linux/amd64 image ran a macos/arm64 job")

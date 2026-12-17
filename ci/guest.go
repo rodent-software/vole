@@ -2,15 +2,15 @@ package ci
 
 // Guest is the platform and architecture a job runs on.
 //
-// A workflow names the guest through two fields, `platform:` and
-// `architecture:`, rather than through a runs-on label. They are contract fields:
-// the scheduler only leases a job to a runner that advertises the same pair, and
-// the executor refuses an image whose own guest is something else. The values are
-// the ones Paca writes into an image manifest, with `macos` as the workflow
-// spelling of Paca's `darwin` guest.
+// A workflow names the guest with one field, `guest: linux-amd64`, rather than
+// through separate platform/architecture fields or a runs-on label. It is a
+// contract field: the scheduler only leases a job to a runner that advertises the
+// same pair, and the executor refuses an image whose own guest is something else.
+// The values are the ones Paca writes into an image manifest, with `macos` as the
+// workflow spelling of Paca's `darwin` guest.
 //
-// One spelling per value, like a secret name: `Linux` and `linux` being different
-// machines is a support question nobody wants.
+// One spelling per value, like a secret name: `Linux-amd64` and `linux-amd64`
+// being different machines is a support question nobody wants.
 
 import (
 	"fmt"
@@ -32,8 +32,11 @@ type Guest struct {
 	Arch     string
 }
 
-// String is the pair as a workflow, a lease and a log write it: linux/arm64.
+// String is the pair as a lease and a runner log write it: linux/arm64.
 func (g Guest) String() string { return g.Platform + "/" + g.Arch }
+
+// Slug is the pair as a workflow writes it: linux-arm64.
+func (g Guest) Slug() string { return g.Platform + "-" + g.Arch }
 
 // IsZero reports whether the pair names nothing.
 func (g Guest) IsZero() bool { return g.Platform == "" && g.Arch == "" }
@@ -52,7 +55,7 @@ func ValidPlatform(platform string) error {
 	case "":
 		return fmt.Errorf("a platform is required (linux or macos)")
 	case "darwin", "osx":
-		return fmt.Errorf("%q is the image-manifest spelling; write platform: macos", platform)
+		return fmt.Errorf("%q is the image-manifest spelling; write macos", platform)
 	default:
 		return fmt.Errorf("%q is not a platform (linux or macos)", platform)
 	}
@@ -66,9 +69,9 @@ func ValidArchitecture(arch string) error {
 	case "":
 		return fmt.Errorf("an architecture is required (amd64 or arm64)")
 	case "aarch64":
-		return fmt.Errorf("%q is not the spelling this schema uses; write architecture: arm64", arch)
+		return fmt.Errorf("%q is not the spelling this schema uses; write arm64", arch)
 	case "x86_64", "x86-64", "amd":
-		return fmt.Errorf("%q is not the spelling this schema uses; write architecture: amd64", arch)
+		return fmt.Errorf("%q is not the spelling this schema uses; write amd64", arch)
 	default:
 		return fmt.Errorf("%q is not an architecture (amd64 or arm64)", arch)
 	}
@@ -107,6 +110,31 @@ func ParseGuest(s string) (Guest, error) {
 	return Guest{Platform: platform, Arch: arch}, nil
 }
 
+// ParseGuestSlug parses the workflow spelling of a guest: linux-amd64.
+// Separate platform and architecture fields are refused by the workflow parser
+// with a migration message, and a slash pair is still the lease-wire spelling.
+func ParseGuestSlug(s string) (Guest, error) {
+	text := strings.TrimSpace(s)
+	if text == "" {
+		return Guest{}, fmt.Errorf("a guest is required (linux-amd64, linux-arm64 or macos-arm64)")
+	}
+	if strings.Contains(text, "/") {
+		return Guest{}, fmt.Errorf("%q uses platform/architecture; write the guest as %s", text, strings.ReplaceAll(text, "/", "-"))
+	}
+	i := strings.LastIndexByte(text, '-')
+	if i <= 0 || i == len(text)-1 {
+		return Guest{}, fmt.Errorf("%q is not a guest slug (try linux-amd64)", text)
+	}
+	platform, arch := text[:i], text[i+1:]
+	if err := ValidPlatform(platform); err != nil {
+		return Guest{}, err
+	}
+	if err := ValidArchitecture(arch); err != nil {
+		return Guest{}, err
+	}
+	return Guest{Platform: platform, Arch: arch}, nil
+}
+
 // ParseGuests parses a list of pairs, keeping order and dropping duplicates.
 func ParseGuests(list []string) ([]Guest, error) {
 	seen := map[Guest]bool{}
@@ -135,7 +163,7 @@ func GuestStrings(guests []Guest) []string {
 }
 
 // PlatformLabel reports whether a runs-on label is really a platform or an
-// architecture. Platform selection moved to `platform:` and `architecture:`, so a
+// architecture. Guest selection moved to `guest: <platform>-<arch>`, so a
 // workflow that still writes `runs-on: [linux]` is refused with a migration
 // message instead of quietly asking for a machine label that nobody carries.
 func PlatformLabel(label string) bool {

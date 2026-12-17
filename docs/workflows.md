@@ -36,8 +36,7 @@ on:
     branches: [main]
 jobs:
   test:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     network: bridge
     steps:
@@ -45,11 +44,11 @@ jobs:
         run: go test ./...
 ```
 
-`platform` and `architecture` are the guest this job runs in, and they are
+`guest` is the machine this job runs in, as one `<os>-<arch>` slug, and it is
 required. `network: bridge` lets the job download Go modules. A job without it
 receives the network its runner offers, which is none by default. `runs-on` is
-optional and names machine labels such as `gpu`, not the platform; when present,
-a runner must have every listed label.
+optional and names machine labels such as `gpu`, not the guest; when present, a
+runner must have every listed label.
 
 ### 2. Validate the file and inspect its triggers
 
@@ -76,10 +75,10 @@ and returns that step's exit status. An image-file Pacafile is built in the gues
 and reused by digest.
 
 Local runs skip triggers and `runs-on`, and do not publish artifacts or sites.
-A job whose `platform:`/`architecture:` pair this machine does not offer is
-refused before an image is pulled; `--platform` and `--architecture` name the pair
-deliberately. Jobs run in declaration order and share the working tree; pushed
-jobs are independent and start from clean checkouts. See
+A job whose `guest` this machine does not offer is refused before an image is
+pulled; `--guest linux-amd64` names one deliberately. Jobs run in declaration
+order and share the working tree; pushed jobs are independent and start from
+clean checkouts. See
 [Local execution differences](#validation-and-pinning)
 and [Run a job locally](#run-a-job-locally).
 
@@ -95,7 +94,7 @@ vole run list --limit 5
 Vole validates the workflow again in pre-receive, queues matching jobs, and
 records each job as a separate run. Use `vole run show <run-id>` for steps and
 results, or `vole run logs <run-id>` for the log. The runner must offer bridge
-networking and match the `linux` label for this example to start.
+networking and the `linux-amd64` guest for this example to start.
 
 ## Run a job locally
 
@@ -110,7 +109,9 @@ vole workflow run -j test
 
 A local run uses the same image build, job timeout, secret, and cache behavior as
 a runner. Its default network capability is `bridge`; use `--network none` to
-reproduce a runner with no network.
+reproduce a runner with no network. A job for a guest this machine cannot boot is
+refused before an image is pulled; `--guest <os>-<arch>` overrides that check
+deliberately.
 
 The runner mounts a reusable cache at `/cache` but does not choose which tools
 use it. Set tool-specific environment variables in the image or job:
@@ -118,8 +119,7 @@ use it. Set tool-specific environment variables in the image or job:
 ```yaml
 jobs:
   test:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     env:
       GOCACHE: /cache/go-build
@@ -155,8 +155,7 @@ on:
         options: [staging, production]
 jobs:
   report:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/alpine:3.22.8-amd64
     steps:
       - run: cat "$VOLE_EVENT_PATH"
@@ -224,8 +223,7 @@ the image by digest when the build must be reproducible:
 ```yaml
 jobs:
   build:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:<digest>
     steps:
       - run: go test ./...
@@ -262,8 +260,7 @@ Reference it by name:
 ```yaml
 jobs:
   build:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image-file: go
     steps:
       - run: go test ./...
@@ -285,8 +282,7 @@ Paca's NAT device; on a macOS guest it is the VM's NAT device.
 ```yaml
 jobs:
   download:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     network: bridge
     steps:
@@ -318,8 +314,7 @@ it declares:
 ```yaml
 jobs:
   deploy:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/alpine:3.22.8-amd64
     secrets: [DEPLOY_TOKEN]
     steps:
@@ -346,8 +341,7 @@ Declare files to upload after all steps pass:
 ```yaml
 jobs:
   build:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     steps:
       - run: make dist
@@ -369,8 +363,7 @@ it on the run page, and mark covered changed lines on a change request:
 ```yaml
 jobs:
   test:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     steps:
       - run: go test -coverprofile=coverage.out ./...
@@ -397,8 +390,7 @@ on:
     tags: ["v*"]
 jobs:
   release:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     steps:
       - run: make dist
@@ -425,8 +417,7 @@ A job can publish a directory as the repository's site:
 ```yaml
 jobs:
   docs:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/alpine:3.22.8-amd64
     steps:
       - run: ./build-site.sh
@@ -898,6 +889,32 @@ A mapping of job IDs to job definitions. Job IDs must match:
 That is 1–32 characters: lowercase letters, digits, `_` and `-`, starting with a
 letter. At least one job is required.
 
+A workflow has no matrix or job graph: every job is independent. For the same
+steps on several machines, declare one job per guest and share the common fields
+with a YAML anchor and merge key:
+
+```yaml
+jobs:
+  paca-linux-amd64: &paca
+    guest: linux-amd64
+    image-file: paca-linux-amd64
+    steps:
+      - run: go test ./...
+
+  paca-linux-arm64:
+    <<: *paca
+    guest: linux-arm64
+    image-file: paca-linux-arm64
+
+  paca-macos-arm64:
+    <<: *paca
+    guest: macos-arm64
+    image-file: paca-macos-arm64
+```
+
+Each expanded job is ordinary: its own name, required check, runner lease, and
+local `--job` selection.
+
 ### Job fields
 
 | Field | Type | Required | Default | Meaning |
@@ -906,8 +923,7 @@ letter. At least one job is required.
 | `description` | string | no | none | One-line summary of what the job does. |
 | `image` | string | one of `image` / `image-file` | — | `paca://` image or local prepared Paca image the job runs in. |
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
-| `platform` | `linux` or `macos` | yes | — | Guest operating system the job runs in. |
-| `architecture` | `amd64` or `arm64` | yes | — | Guest CPU architecture the job runs in. |
+| `guest` | string | yes | — | Guest the job runs in, as `<os>-<arch>`: `linux-amd64`, `linux-arm64`, or `macos-arm64`. |
 | `runs-on` | string or list of strings | no | any runner of the right guest | Machine or pool labels the job requires, such as `gpu`. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
 | `secrets` | string or list of strings | no | none | Repository secrets the job reads, by name. Each name is also the variable a step finds it in. |
@@ -959,8 +975,7 @@ the local host, which is what `vole workflow run` uses:
 ```yaml
 jobs:
   build:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
 ```
 
@@ -973,8 +988,7 @@ the image name:
 ```yaml
 jobs:
   build:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/acme/images/macos@sha256:...
 ```
 
@@ -1001,8 +1015,7 @@ The name of a Pacafile under `.vole/images/`:
 ```yaml
 jobs:
   build:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image-file: go
 ```
 
@@ -1015,37 +1028,38 @@ in a subdirectory. Two files for the same name (`go.yaml` and `go.yml`) are
 rejected as ambiguous.
 
 The definition is validated and pinned when the run is queued. A Pacafile
-declares its own `platform` and `architecture`, and they must match the job's, so
-a definition cannot build on a runner of the wrong guest. See
+declares its own platform and architecture, and they must match the job's
+`guest`, so a definition cannot build on a runner of the wrong guest. See
 [Image reference](#image-reference) for Vole's policy and the
 [Images](images.md) section for the base images to build from.
 
-#### `platform` and `architecture`
+#### `guest`
 
-The guest a job runs in. Both fields are required: a missing pair would be
-ambiguous, and silently meaning "any machine" puts a macOS job on Linux because
-the author forgot a line.
+The guest a job runs in, as one `<os>-<arch>` slug:
 
 ```yaml
 jobs:
   build:
-    platform: linux
-    architecture: arm64
+    guest: linux-arm64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-arm64
     steps:
       - run: go build ./...
 ```
 
-`platform` is one of `linux` or `macos`. `architecture` is `amd64` or `arm64`.
+The supported values are `linux-amd64`, `linux-arm64`, and `macos-arm64`.
 Windows guests are refused at validation: Paca can boot them on Hyper-V/HCS and
 Apple silicon Virtualization.framework, but no Vole executor runs Windows guest
-jobs yet, so accepting the pair would leave it queued forever. A runner
-advertises the pairs it can actually boot, and the scheduler only leases the job
-to one that offers this pair. An image whose manifest records a different guest
-is refused before the VM starts.
+jobs yet, so accepting one would leave it queued forever. A runner advertises
+the guests it can actually boot, and the scheduler only leases the job to one
+that offers this guest. An image whose manifest records a different guest is
+refused before the VM starts.
 
 The workflow spelling is `macos`; Paca writes the same guest as `darwin` in an
-image manifest. Vole maps the two, so `platform: macos` matches a macOS image.
+image manifest. Vole maps the two, so `guest: macos-arm64` matches a macOS image.
+
+The older `platform:` and `architecture:` pair is still accepted while existing
+workflow files migrate, but new workflows should write `guest: <platform>-<arch>`.
+A job cannot use both spellings.
 
 A runner started without `--guest` derives its pairs from what its executor can
 boot: a Linux host offers `linux/<host arch>`, and a macOS arm64 host offers
@@ -1062,7 +1076,7 @@ runs-on: [gpu, fast]
 ```
 
 A runner must carry every listed label to receive the job. An absent or empty
-`runs-on` means any runner of the requested platform may take the job. Duplicate
+`runs-on` means any runner of the requested guest may take the job. Duplicate
 labels are ignored; at most 8 labels may be declared. Each label must match:
 
 ```text
@@ -1072,11 +1086,10 @@ labels are ignored; at most 8 labels may be declared. Each label must match:
 That is 1–32 characters: lowercase letters, digits, `.`, `_` and `-`, starting
 with a letter or digit.
 
-`runs-on` is for a machine or a pool, not a platform. A platform-shaped label
+`runs-on` is for a machine or a pool, not a guest. A guest-shaped label
 (`linux`, `macos`, `darwin`, `windows`, `amd64`, `arm64`, `aarch64`, and their
-spellings) is refused at push with a message naming `platform:` and
-`architecture:` instead. Move the old labels to those fields; keep `runs-on` only
-for real machine labels.
+spellings) is refused at push with a message naming `guest:` instead. Move the
+old labels to `guest: <os>-<arch>`; keep `runs-on` only for real machine labels.
 
 See [Runners § Start a runner](runner.md#start-a-runner) for how a machine
 advertises labels.
@@ -1088,8 +1101,7 @@ Whether the job's VM can reach anything outside it:
 ```yaml
 jobs:
   fetch:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     network: bridge
     steps:
@@ -1131,8 +1143,7 @@ values win, so a job can change something its image set:
 ```yaml
 jobs:
   test:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     env:
       GOCACHE: /cache/go-build
@@ -1170,8 +1181,7 @@ environment variable a step finds it in. One name may be written on its own:
 ```yaml
 jobs:
   deploy:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/alpine:3.22.8-amd64
     secrets: DEPLOY_KEY
     steps:
@@ -1227,8 +1237,7 @@ The bot account the job acts as:
 ```yaml
 jobs:
   triage:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image-file: agent
     acts-as: coding-agent
     steps:
@@ -1274,8 +1283,7 @@ A wall-clock budget for the job's steps, instead of a cap on each step separatel
 ```yaml
 jobs:
   test:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
     timeout: 2h
     steps:
@@ -1290,8 +1298,7 @@ none runs with whatever is left, so one long step is enough to say:
 ```yaml
 jobs:
   agent:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image-file: agent
     timeout: 4h
     steps:
@@ -1466,8 +1473,7 @@ on:
         options: [staging, production]
 jobs:
   deploy:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/alpine:3.22.8-amd64
     steps:
       - run: |
@@ -1521,8 +1527,8 @@ server; `on.change-request` is the event trigger, not the combined-result schedu
 A local `vole workflow run` skips triggers and `runs-on`, publishes no artifacts,
 deploys no site, and has no event payload. It applies a job's `network:` request, so a
 `bridge` job needs `--network bridge` here too. It refuses a job whose
-`platform:`/`architecture:` pair this machine does not offer, unless
-`--platform` and `--architecture` name that pair deliberately. It reads the secrets
+`guest` this machine does not offer, unless `--guest <os>-<arch>` names one
+deliberately. It reads the secrets
 its jobs declare from the instance the checkout's remote names, and leaves the
 variables unset — with a note — where it cannot.
 
@@ -1537,8 +1543,8 @@ variables unset — with a note — where it cannot.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
   A local run executes in the job's image and skips `on.push` and `runs-on`; it does
   apply the job's `network:`, and refuses a `bridge` job when the run was started with
-  `--network none`. It also refuses a job whose platform/architecture this machine
-  does not offer unless `--platform` and `--architecture` override the check.
+  `--network none`. It also refuses a job whose guest this machine does not offer
+  unless `--guest <os>-<arch>` overrides the check.
 
 ### Complete example
 
@@ -1554,8 +1560,7 @@ jobs:
   test:
     name: Unit tests
     description: Runs the test suite against the pinned toolchain.
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
     env:
       GOCACHE: /cache/go-build
@@ -1569,8 +1574,7 @@ jobs:
       format: go-coverprofile
   release:
     name: Build release
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image-file: release-toolchain
     steps:
       - name: build
@@ -1647,7 +1651,7 @@ Paca defines the fields. Vole refuses a Pacafile it could not build the way it
 says, at push time rather than halfway through a job:
 
 - **A guest that matches the job.** `spec.platform.os` and `arch` must equal the
-  job's `platform` and `architecture`.
+  job's `guest` platform and architecture.
 - **A pinned base.** `spec.from.image` is a `paca://` reference with an
   `@sha256:` digest. Vole does not import an OCI or local image, and a floating
   tag would make a later build a different image.
@@ -1766,8 +1770,7 @@ on:
     tags: ["v*"]
 jobs:
   release:
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     image-file: release-toolchain
     steps:
       - name: build

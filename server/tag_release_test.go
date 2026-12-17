@@ -22,8 +22,7 @@ on:
 jobs:
   release:
     image: paca://forge.example.com/paca/images/alpine:3.22
-    platform: linux
-    architecture: amd64
+    guest: linux-amd64
     env:
       RELEASE_KIND: tool
     steps:

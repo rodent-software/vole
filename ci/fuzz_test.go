@@ -16,23 +16,23 @@ import (
 // the properties are about that contract holding for every input.
 func FuzzParseWorkflow(f *testing.F) {
 	for _, seed := range []string{
-		"version: 1\non:\n  push:\n    branches: ['*']\njobs:\n  verify:\n    image: paca://forge.example.com/paca/images/golang:1.27-bookworm\n    platform: linux\n    architecture: amd64\n    steps:\n      - name: build\n        run: go build ./...\n",
-		"version: 1\non:\n  push:\n    tags: ['v*']\njobs:\n  release:\n    image-file: release\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: make dist\n",
-		"version: 1\njobs:\n  a:\n    image: alpine\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n",
+		"version: 1\non:\n  push:\n    branches: ['*']\njobs:\n  verify:\n    image: paca://forge.example.com/paca/images/golang:1.27-bookworm\n    guest: linux-amd64\n    steps:\n      - name: build\n        run: go build ./...\n",
+		"version: 1\non:\n  push:\n    tags: ['v*']\njobs:\n  release:\n    image-file: release\n    guest: linux-amd64\n    steps:\n      - run: make dist\n",
+		"version: 1\njobs:\n  a:\n    image: alpine\n    guest: linux-amd64\n    steps:\n      - run: echo\n",
 		"version: 1\njobs:\n  a:\n    steps:\n      - run: echo\n",
 		// Unknown fields, wrong types, an unsupported version, and a job with no
 		// steps are the shapes a first attempt produces.
-		"version: 1\njobs:\n  a:\n    image: alpine\n    platform: linux\n    architecture: amd64\n    steps: []\n    srcdir: /x\n",
-		"version: 2\njobs:\n  a:\n    image: alpine\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: echo\n",
+		"version: 1\njobs:\n  a:\n    image: alpine\n    guest: linux-amd64\n    steps: []\n    srcdir: /x\n",
+		"version: 2\njobs:\n  a:\n    image: alpine\n    guest: linux-amd64\n    steps:\n      - run: echo\n",
 		"version: 1\njobs: []\n",
-		"version: 1\njobs:\n  a:\n    image: alpine\n    platform: linux\n    architecture: amd64\n    steps: not-a-list\n",
+		"version: 1\njobs:\n  a:\n    image: alpine\n    guest: linux-amd64\n    steps: not-a-list\n",
 		"version: 1\njobs: {}\n",
 		// Tabs are not YAML indentation, and the message a person gets for it is the
 		// first thing they read.
 		"version: 1\njobs:\n\ta:\n\t\timage: alpine\n",
 		"",
 		"---\n---\n",
-		"version: 1\non: {push: {branches: &a ['*'], tags: [*a]}}\njobs:\n  a:\n    image: x\n    platform: linux\n    architecture: amd64\n    steps: [{run: y}]\n",
+		"version: 1\non: {push: {branches: &a ['*'], tags: [*a]}}\njobs:\n  a:\n    image: x\n    guest: linux-amd64\n    steps: [{run: y}]\n",
 	} {
 		f.Add(seed)
 	}

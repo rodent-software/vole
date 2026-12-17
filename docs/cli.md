@@ -695,7 +695,7 @@ See [Workflows](workflows.md), [Runners](runner.md).
 ```sh
 vole workflow check [--dir <path>]
 vole workflow list [--dir <path>]
-vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--platform <name>] [--architecture <arch>] [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]
+vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]
 vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
 ```
 
@@ -703,8 +703,8 @@ A local run executes the steps in the Paca VM the workflow names, bound to this
 working tree, and stops at the first failure. That makes it the run CI performs,
 not a rehearsal on whatever this machine has installed. It ignores trigger
 filters and runs-on, publishes no artifacts, and deploys no site. A job whose
-platform and architecture this machine does not offer is refused before any
-image is pulled; --platform and --architecture name the pair deliberately.
+guest this machine does not offer is refused before any image is pulled;
+--guest names one deliberately, as <os>-<arch>.
 
 Each job gets a cache at /cache, kept under the user cache directory and reused
 by later runs of the same repository and image. As on a runner, nothing is
@@ -729,8 +729,7 @@ mounts it and empties it after every job.
 | `--input <k=v>` | dispatch | a declared input; repeatable |
 | `-j, --job <id>` | run | only jobs with this id; repeatable |
 | `--executor <name>` | run | accepted for compatibility; the only backend is paca |
-| `--platform <name>` | run | the guest platform this local run offers: linux or macos |
-| `--architecture <arch>` | run | the guest architecture this local run offers: amd64 or arm64 |
+| `--guest <os>-<arch>` | run | the guest this local run offers, such as linux-amd64 |
 | `--network <mode>` | run | none, or bridge (the default for a local run) |
 | `--memory <size>` | run | memory limit per VM (for example 4G) |
 | `--cpus <n>` | run | CPU count per VM |
