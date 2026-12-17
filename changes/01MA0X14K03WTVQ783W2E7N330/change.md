@@ -1,5 +1,5 @@
 ---
-title: "Add matrix expansion to workflows"
+title: "Use guest slugs for workflow jobs"
 state: open
 author: keenan
 base: main
@@ -9,22 +9,21 @@ closes:
   - 01MA0VC10404NZWEK7Y5ZNK2TC
 created: 2026-12-17T02:24:19Z
 ---
-Implements #489 by adding static matrix expansion to workflow jobs.
+Implements #489 by replacing the separate `platform` and `architecture` workflow fields with one `guest: <os>-<arch>` slug, and drops the earlier matrix approach from this change request.
 
 ## What changed
 
-- A job may declare `matrix` as an ordered list of named cases with typed overrides for `platform`, `architecture`, `image`, `image-file`, `runs-on`, `network`, `timeout`, `env`, and `description`.
-- Matrix cases expand during `ci.Parse` into ordinary `ci.Job` values with keys like `paca@linux-amd64`. `BaseID`/`Variant` preserve the family and case, and `BaseJobID()`/`JobGroup()` expose it to the queue and CLI.
-- Runs pin `JobBase` in the queue database (schema version 4 with migration) so the family survives reruns and old rows fall back to `Job`.
-- Existing queue, scheduler, guest leasing, image pinning, attestations, combined-result reuse, cancellation, and required-check gate now operate on one run per variant. The gate requires every variant.
-- Local runs understand `--job <family>` and `--job <family>@<case>`. Broad selections skip variants this host cannot boot with a note; explicitly selecting an unavailable variant still refuses. Sandbox names sanitise `@`.
-- Guardrails: max 16 cases/job, expanded jobs count toward the 50-job workflow limit, duplicate/bad case names rejected, unknown case fields rejected, matrix `pages` limited to one case, and `release: true` rejected on multi-case matrices.
-- Documentation updates the workflow reference, limits table, local-run behavior, context note, and unsupported-features list.
+- Workflows accept `guest: linux-amd64`, `guest: linux-arm64`, or `guest: macos-arm64`. The slug parses into the existing internal platform/architecture pair, so scheduling, runner leases, image matching, and run records are unchanged.
+- `ParseGuestSlug` validates slugs and rejects unknown pairs, slash spellings, and unsupported Windows guests. `Guest.Slug()` provides the workflow spelling while the lease wire keeps `linux/amd64`.
+- The legacy `platform:`/`architecture:` pair remains accepted for compatibility while existing workflow files migrate; mixing it with `guest:` on one job is rejected.
+- Local `vole workflow run` replaces `--platform`/`--architecture` with `--guest <os>-<arch>`; `docs/cli.md` is regenerated.
+- Jobs stay independent; documentation replaces the platform/architecture reference with `guest` and explains sharing steps across guests with YAML anchors/merge keys. No matrix expansion, no base-job run field, and no schema migration.
+- `.vole/workflows` keep the legacy pair in this CR because pre-receive on the running instance still uses the previous validator; moving them to `guest:` should follow deployment of this change.
 
 ## Verification
 
-- `gofmt -l .` (clean), `CGO_ENABLED=0 go vet ./...`, `CGO_ENABLED=0 go build ./...`, `vole workflow check`
-- `CGO_ENABLED=1 go test -race -count=1 ./ci ./ci/runs ./forge/landing`
-- Targeted race tests for `./server` matrix queue/gate and `./cmd/vole` local matrix selection
-- `CGO_ENABLED=0 go test ./... -count=1` passed all packages before the server package; the full `./server` suite hit timeout failures under load on this machine, and those failing tests pass when run individually.
-- Did not run `vole workflow run verify` (requires Paca guest assets/network).
+- `gofmt -l .` (clean), `CGO_ENABLED=0 go vet ./...`, `CGO_ENABLED=0 go build ./...`, `go run ./cmd/vole workflow check`
+- `CGO_ENABLED=0 go test ./ci ./cmd/vole ./forge/landing -count=1`
+- Targeted `./server` tests for workflow validation/queueing/guest matching
+- `CGO_ENABLED=1 go test -race` on the changed parser, CLI, and server paths
+- `python3 scripts/check-links.py`
