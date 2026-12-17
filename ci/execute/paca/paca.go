@@ -42,7 +42,8 @@ type Executor struct {
 }
 
 // New returns an executor using binary (empty means PACA_BIN or "paca") and the
-// Paca home from PACA_HOME (empty means ~/.paca).
+// Paca home from PACA_HOME (empty means the platform default Paca uses:
+// ~/.paca, or %ProgramData%\Paca on Windows).
 func New(binary string) (*Executor, error) {
 	if binary == "" {
 		binary = os.Getenv("PACA_BIN")
@@ -54,15 +55,29 @@ func New(binary string) (*Executor, error) {
 	if err != nil {
 		return nil, fmt.Errorf("paca executor: %w", err)
 	}
-	home := os.Getenv("PACA_HOME")
-	if home == "" {
-		userHome, err := os.UserHomeDir()
-		if err != nil {
-			return nil, fmt.Errorf("paca executor: cannot find the home directory: %w", err)
-		}
-		home = filepath.Join(userHome, ".paca")
+	home, err := defaultPacaHome(runtime.GOOS, os.Getenv, os.UserHomeDir)
+	if err != nil {
+		return nil, err
 	}
 	return &Executor{binary: path, home: home, locks: map[string]*sync.Mutex{}}, nil
+}
+
+// defaultPacaHome matches Paca's own home resolution so the executor and the
+// paca CLI agree on where images and the guest assets live.
+func defaultPacaHome(goos string, getenv func(string) string, userHomeDir func() (string, error)) (string, error) {
+	if home := getenv("PACA_HOME"); home != "" {
+		return home, nil
+	}
+	if goos == "windows" {
+		if programData := getenv("ProgramData"); programData != "" {
+			return filepath.Join(programData, "Paca"), nil
+		}
+	}
+	userHome, err := userHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("paca executor: cannot find the home directory: %w", err)
+	}
+	return filepath.Join(userHome, ".paca"), nil
 }
 
 // lockImage waits for another slot preparing the same image and returns the
@@ -98,25 +113,33 @@ func (e *Executor) Capabilities() execute.Capabilities {
 // hostGuests is what this Paca installation can boot, derived from the host and
 // from the assets the runtime needs. Paca's macOS host runs an arm64 macOS disk
 // image and an arm64 Linux rootfs image; a Linux host runs Linux guests of its
-// own architecture. Windows is not a guest Paca can start yet, so it advertises
-// nothing. A host whose architecture the schema does not name advertises nothing
-// rather than a pair no workflow can ask for.
+// own architecture; a Windows host runs linux/amd64 rootfs guests through HCS.
+// A host whose architecture the schema does not name advertises nothing rather
+// than a pair no workflow can ask for.
 //
 // A Linux pair is only advertised when the guest assets are actually installed: a
 // runner that claims a guest it cannot boot takes the job and fails it, which is
 // worse than waiting for a machine that can.
 func (e *Executor) hostGuests() []string {
-	arch := runtime.GOARCH
+	return hostGuestsFor(runtime.GOOS, runtime.GOARCH, e.checkLinuxAssets())
+}
+
+func hostGuestsFor(goos, arch string, linuxAssetsErr error) []string {
 	if arch != ci.ArchAMD64 && arch != ci.ArchARM64 {
 		return nil
 	}
 	var guests []string
-	if runtime.GOOS == "darwin" && arch == ci.ArchARM64 {
+	if goos == "darwin" && arch == ci.ArchARM64 {
 		guests = append(guests, ci.PlatformMacOS+"/"+arch)
 	}
-	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
-		if e.checkLinuxAssets() == nil {
+	if linuxAssetsErr == nil {
+		switch goos {
+		case "linux", "darwin":
 			guests = append(guests, ci.PlatformLinux+"/"+arch)
+		case "windows":
+			if arch == ci.ArchAMD64 {
+				guests = append(guests, ci.PlatformLinux+"/"+ci.ArchAMD64)
+			}
 		}
 	}
 	return guests
@@ -158,36 +181,35 @@ func (e *Executor) Probe(ctx context.Context) error {
 }
 
 // checkLinuxAssets refuses a Linux job on a host that cannot boot a Linux guest.
-// Paca keeps the kernel, initramfs, scratch disk, and Cloud Hypervisor outside
-// the package for now, and a job that starts without them fails halfway through.
+// Paca keeps the kernel and initramfs outside the package for now, and a job
+// that starts without them fails halfway through. amd64 and arm64 use Paca's
+// built-in direct VMMs, and HCS uses its direct kernel boot, so Cloud Hypervisor
+// is not required here. Windows installs the initramfs as
+// paca-initramfs.cpio.gz.
 func (e *Executor) checkLinuxAssets() error {
+	return checkLinuxAssets(runtime.GOOS, e.home)
+}
+
+func checkLinuxAssets(goos, home string) error {
 	kernel := os.Getenv("PACA_LINUX_KERNEL")
 	if kernel == "" {
-		kernel = filepath.Join(e.home, "assets", "linux", "vmlinuz")
+		kernel = filepath.Join(home, "assets", "linux", "vmlinuz")
 	}
 	if _, err := os.Stat(kernel); err != nil {
-		return fmt.Errorf("paca executor: Linux guest kernel %s is missing; install Paca's Linux guest assets (scripts/install-linux-assets.sh in a Paca checkout)", kernel)
+		return fmt.Errorf("paca executor: Linux guest kernel %s is missing; install Paca's Linux guest assets (paca assets install-linux on Windows, scripts/install-linux-assets.sh in a Paca checkout on Linux and macOS)", kernel)
 	}
 	initramfs := os.Getenv("PACA_LINUX_INITRAMFS")
 	if initramfs == "" {
-		initramfs = filepath.Join(e.home, "assets", "linux", "initramfs.cpio.gz")
+		name := "initramfs.cpio.gz"
+		if goos == "windows" {
+			name = "paca-initramfs.cpio.gz"
+		}
+		initramfs = filepath.Join(home, "assets", "linux", name)
 	}
 	if _, err := os.Stat(initramfs); err != nil {
-		return fmt.Errorf("paca executor: Linux guest initramfs %s is missing; install Paca's Linux guest assets (scripts/install-linux-assets.sh in a Paca checkout)", initramfs)
+		return fmt.Errorf("paca executor: Linux guest initramfs %s is missing; install Paca's Linux guest assets (paca assets install-linux on Windows, scripts/install-linux-assets.sh in a Paca checkout on Linux and macOS)", initramfs)
 	}
-	if path := os.Getenv("PACA_CLOUD_HYPERVISOR"); path != "" {
-		if _, err := os.Stat(path); err != nil {
-			return fmt.Errorf("paca executor: cloud hypervisor %s is missing", path)
-		}
-		return nil
-	}
-	if _, err := os.Stat(filepath.Join(e.home, "bin", "cloud-hypervisor")); err == nil {
-		return nil
-	}
-	if _, err := exec.LookPath("cloud-hypervisor"); err == nil {
-		return nil
-	}
-	return errors.New("paca executor: cloud-hypervisor is missing; install Paca's Linux guest assets or put cloud-hypervisor on PATH")
+	return nil
 }
 
 // Prepare resolves a local prepared Paca image, pulls a paca:// reference, or
