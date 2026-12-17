@@ -1,6 +1,6 @@
 ---
 title: "Use guest slugs instead of platform/architecture"
-state: open
+state: closed
 author: keenan
 created: 2026-12-17T01:55:19Z
 assignees:

@@ -1,6 +1,6 @@
 ---
 title: "Use guest slugs for workflow jobs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1d1689f8c7d88322f89f456bbb1c5bf3e6b31e41
@@ -8,6 +8,10 @@ head_ref: guest-slugs
 closes:
   - 01MA0VC10404NZWEK7Y5ZNK2TC
 created: 2026-12-17T02:24:19Z
+merged_base: e3d0b72ad9cf1deacb39c7c4aca7990a1022a1b6
+merged_head: 1d1689f8c7d88322f89f456bbb1c5bf3e6b31e41
+merged_by: keenan
+merged_at: 2026-12-17T02:52:26Z
 ---
 Implements #489 by replacing the separate `platform` and `architecture` workflow fields with one `guest: <os>-<arch>` slug, and drops the earlier matrix approach from this change request.
 
