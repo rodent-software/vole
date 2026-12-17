@@ -21,6 +21,7 @@ import (
 	"rodent.software/vole/ci"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/coverage"
 )
 
 // validateJob reports every reason a leased job must not be run. It is called
@@ -151,6 +152,20 @@ func validateJob(job *runnerJob) error {
 	for i, pattern := range job.ReleaseArtifacts {
 		if err := ci.ValidateArtifactPath(pattern); err != nil {
 			add("release_artifacts[%d]: %v", i, err)
+		}
+	}
+	switch {
+	case job.CoveragePath == "" && job.CoverageFormat == "":
+	case job.CoveragePath == "":
+		add("coverage: format %q was declared without a report path", job.CoverageFormat)
+	case job.CoverageFormat == "":
+		add("coverage: report %q has no format", job.CoveragePath)
+	default:
+		if err := coverage.ValidatePath(job.CoveragePath); err != nil {
+			add("coverage.path: %v", err)
+		}
+		if !coverage.ValidFormat(job.CoverageFormat) {
+			add("coverage.format: %q is not a coverage format", job.CoverageFormat)
 		}
 	}
 	if job.Pages != nil {

@@ -12,6 +12,7 @@
 </div>
 {{template "run_logs" .}}
 {{template "run_artifacts" .}}
+{{template "run_coverage" .}}
 {{template "footer" .}}
 {{end}}
 
@@ -101,6 +102,7 @@
 {{template "run_live_body" .}}
 {{if .ReplaceLogs}}{{template "run_logs_oob" .}}{{else if .SwapLogs}}{{template "run_logs_patch" .}}{{end}}
 {{template "run_artifacts_oob" .}}
+{{template "run_coverage_oob" .}}
 {{end}}
 
 {{define "run_logs"}}
@@ -220,5 +222,44 @@
 instance's content-addressed store, and are swept only when nothing names them.</p>
 {{else}}
 <div class="empty-state"><p>No artifacts published by this run.</p></div>
+{{end}}
+{{end}}
+
+{{define "run_coverage"}}
+<section id="run-coverage">{{template "run_coverage_body" .}}</section>
+{{end}}
+
+{{define "run_coverage_oob"}}
+<section id="run-coverage" hx-swap-oob="outerHTML">{{template "run_coverage_body" .}}</section>
+{{end}}
+
+{{define "run_coverage_body"}}
+{{if .Coverage}}
+<h2 class="with-more"><span>{{icon "file-code"}}Coverage</span> <a class="more" href="/{{.Name}}/runs/{{.Run.ID}}/coverage">{{icon "file"}}Download report</a></h2>
+<div class="card">
+  {{if .Coverage.ParseError}}
+  <p class="muted">The raw report ({{.Coverage.Path}}, {{.Coverage.Format}}) could not be parsed: {{.Coverage.ParseError}}</p>
+  {{else}}
+  <p class="run-summary-label">{{icon "file-code"}}Line coverage</p>
+  <p><strong>{{.Coverage.PercentText}}</strong> <span class="muted">{{.Coverage.LinesCovered}} of {{.Coverage.LinesTotal}} lines · {{.Coverage.Format}}</span></p>
+  {{if .Coverage.Files}}
+  <div class="panel">
+    <table>
+      <thead><tr><th>File</th><th>Covered</th><th>Percent</th></tr></thead>
+      <tbody>
+      {{range .Coverage.Files}}
+      <tr>
+        <td><code>{{.Path}}</code></td>
+        <td class="muted">{{.LinesCovered}} / {{.LinesTotal}}</td>
+        <td class="muted">{{.PercentText}}</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{end}}
+  {{end}}
+  <p class="muted">Parsed from <code>{{.Coverage.Path}}</code> ({{.Coverage.Format}}). The raw report stays attached to this run.</p>
+</div>
 {{end}}
 {{end}}

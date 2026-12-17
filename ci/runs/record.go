@@ -12,6 +12,7 @@ import (
 	"rodent.software/vole/ci"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/internal/coverage"
 	"rodent.software/vole/metadata"
 )
 
@@ -134,6 +135,10 @@ type Record struct {
 	Steps []StepResult
 	// Artifacts are the files the attempt published.
 	Artifacts []Artifact
+	// Coverage is the raw coverage report the attempt published, or nil when the
+	// job declared none. The server parses the pointed object into the run's
+	// coverage summary; the pointer stays in the record as the evidence.
+	Coverage *CoverageRef
 	// Failure says where the attempt stopped when no step decided the result.
 	// FailureSetup means it ended before the job's first step, so the record carries
 	// no evidence about the commit. Empty when a step decided the outcome.
@@ -148,6 +153,15 @@ type Record struct {
 type SecretRef struct {
 	Name    string `json:"name"`
 	Version int    `json:"version"`
+}
+
+// CoverageRef names the raw coverage report an attempt published. Path and Format
+// mirror the job's pinned declaration; OID and Size name the object in the store.
+type CoverageRef struct {
+	Path   string `json:"path"`
+	Format string `json:"format"`
+	OID    string `json:"oid"`
+	Size   int64  `json:"size"`
 }
 
 // Validate refuses a record that could not be stored as it stands. The runner will
@@ -240,6 +254,20 @@ func (r Record) Validate() error {
 		seenSecret[ref.Name] = true
 		if ref.Version < 1 {
 			return fmt.Errorf("runs: secret %s has no version", ref.Name)
+		}
+	}
+	if c := r.Coverage; c != nil {
+		if err := coverage.ValidatePath(c.Path); err != nil {
+			return fmt.Errorf("runs: coverage path: %w", err)
+		}
+		if !coverage.ValidFormat(c.Format) {
+			return fmt.Errorf("runs: %q is not a coverage format", c.Format)
+		}
+		if !lfs.ValidOID(c.OID) {
+			return fmt.Errorf("runs: coverage report %q is not a sha256 object id", c.OID)
+		}
+		if c.Size <= 0 || c.Size > coverage.MaxReportBytes {
+			return fmt.Errorf("runs: coverage report size %d is outside 1..%d", c.Size, coverage.MaxReportBytes)
 		}
 	}
 	seen := map[string]bool{}

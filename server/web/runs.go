@@ -523,6 +523,7 @@ type runView struct {
 	Duration      time.Duration
 	Wait          time.Duration
 	Artifacts     []runs.Artifact
+	Coverage      *runs.CoverageSummary
 	Logs          []runs.LogRef
 	HasLog        bool
 	Live          bool
@@ -562,6 +563,11 @@ func (w *Web) runViewFor(r *http.Request, m *repo.Meta, run *runs.Run) runView {
 		w.Logger("run page %s: artifacts: %v", run.ID, err)
 	}
 	view.Artifacts = arts
+	cov, err := w.Runs.Coverage(run.ID)
+	if err != nil {
+		w.Logger("run page %s: coverage: %v", run.ID, err)
+	}
+	view.Coverage = cov
 	// One log per attempt: a job that killed two runners has three, and the one
 	// somebody wants is usually the attempt that died.
 	logs, err := w.Runs.AttemptLogs(run.ID)
@@ -782,6 +788,48 @@ func (w *Web) RunArtifact(rw http.ResponseWriter, r *http.Request) {
 	rw.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", releaseSafe(path.Base(name))))
 	rw.Header().Set("Cache-Control", w.downloadCacheControl(m))
 	http.ServeContent(rw, r, releaseSafe(path.Base(name)), time.Time{}, f)
+}
+
+// RunCoverage serves the raw coverage report a run published. Like artifacts the
+// bytes live in the object store, so the download is the stored file; the run page
+// shows the parsed summary beside it.
+func (w *Web) RunCoverage(rw http.ResponseWriter, r *http.Request) {
+	m, ok := w.open(rw, r)
+	if !ok {
+		return
+	}
+	if w.Runs == nil || w.LFS == nil {
+		w.notFound(rw, r)
+		return
+	}
+	run, err := w.Runs.Get(r.PathValue("id"))
+	if err != nil || run == nil || run.Repo != m.Name {
+		w.notFound(rw, r)
+		return
+	}
+	cov, err := w.Runs.Coverage(run.ID)
+	if err != nil {
+		w.serverError(rw, r, "cannot read this run: "+err.Error())
+		return
+	}
+	if cov == nil || cov.OID == "" {
+		w.notFound(rw, r)
+		return
+	}
+	f, _, err := w.LFS.Open(m.Name, cov.OID)
+	if err != nil {
+		w.Logger("run coverage %s: %v", run.ID, err)
+		w.notFound(rw, r)
+		return
+	}
+	defer f.Close()
+	name := path.Base(cov.Path)
+	rw.Header().Set("ETag", `"`+cov.OID+`"`)
+	rw.Header().Set("Content-Type", artifactType(cov.Path))
+	rw.Header().Set("X-Content-Type-Options", "nosniff")
+	rw.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", releaseSafe(name)))
+	rw.Header().Set("Cache-Control", w.downloadCacheControl(m))
+	http.ServeContent(rw, r, releaseSafe(name), time.Time{}, f)
 }
 
 // runsListView is the runs tab and the fragment its poll swaps back in. The

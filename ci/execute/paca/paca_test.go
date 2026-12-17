@@ -36,12 +36,13 @@ func fakePaca(t *testing.T) (*Executor, string) {
 	if err := os.WriteFile(filepath.Join(home, "vms", "linux-base", "agent.json"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The guest assets and the hypervisor are what makes the Linux pair real. The
-	// capability test reads the same files the start path does.
+	// The guest kernel and initramfs are what makes the Linux pair real. The
+	// capability test reads the same files the start path does; both initramfs
+	// names are present so the fixture works on every host OS.
 	for _, path := range []string{
 		filepath.Join(home, "assets", "linux", "vmlinuz"),
 		filepath.Join(home, "assets", "linux", "initramfs.cpio.gz"),
-		filepath.Join(home, "bin", "cloud-hypervisor"),
+		filepath.Join(home, "assets", "linux", "paca-initramfs.cpio.gz"),
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -269,6 +270,91 @@ func readCalls(t *testing.T, log string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestDefaultPacaHome(t *testing.T) {
+	env := func(values map[string]string) func(string) string {
+		return func(key string) string { return values[key] }
+	}
+	userHome := func() (string, error) { return filepath.Join("users", "ci"), nil }
+	cases := []struct {
+		name string
+		goos string
+		env  map[string]string
+		want string
+	}{
+		{"explicit PACA_HOME wins", "windows", map[string]string{"PACA_HOME": "C:/custom"}, "C:/custom"},
+		{"windows ProgramData default", "windows", map[string]string{"ProgramData": "C:/ProgramData"}, filepath.Join("C:/ProgramData", "Paca")},
+		{"windows falls back to home", "windows", map[string]string{}, filepath.Join("users", "ci", ".paca")},
+		{"linux home default", "linux", map[string]string{"ProgramData": "ignored"}, filepath.Join("users", "ci", ".paca")},
+	}
+	for _, tc := range cases {
+		got, err := defaultPacaHome(tc.goos, env(tc.env), userHome)
+		if err != nil || got != tc.want {
+			t.Errorf("%s = %q, %v; want %q", tc.name, got, err, tc.want)
+		}
+	}
+}
+
+func TestHostGuestsFor(t *testing.T) {
+	cases := []struct {
+		goos, arch string
+		assetsOK   bool
+		want       string
+	}{
+		{"linux", "amd64", true, "linux/amd64"},
+		{"linux", "arm64", true, "linux/arm64"},
+		{"darwin", "arm64", true, "macos/arm64,linux/arm64"},
+		{"darwin", "amd64", true, "linux/amd64"},
+		{"windows", "amd64", true, "linux/amd64"},
+		{"windows", "arm64", true, ""},
+		{"windows", "amd64", false, ""},
+		{"linux", "amd64", false, ""},
+		{"linux", "riscv64", true, ""},
+	}
+	for _, tc := range cases {
+		var assetsErr error
+		if !tc.assetsOK {
+			assetsErr = os.ErrNotExist
+		}
+		got := strings.Join(hostGuestsFor(tc.goos, tc.arch, assetsErr), ",")
+		if got != tc.want {
+			t.Errorf("hostGuestsFor(%s/%s, ok=%v) = %q, want %q", tc.goos, tc.arch, tc.assetsOK, got, tc.want)
+		}
+	}
+}
+
+func TestCheckLinuxAssets(t *testing.T) {
+	t.Setenv("PACA_LINUX_KERNEL", "")
+	t.Setenv("PACA_LINUX_INITRAMFS", "")
+	t.Setenv("PACA_CLOUD_HYPERVISOR", "")
+	write := func(dir string, names ...string) {
+		t.Helper()
+		linuxDir := filepath.Join(dir, "assets", "linux")
+		if err := os.MkdirAll(linuxDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			if err := os.WriteFile(filepath.Join(linuxDir, name), nil, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	linuxHome := t.TempDir()
+	write(linuxHome, "vmlinuz", "initramfs.cpio.gz")
+	if err := checkLinuxAssets("linux", linuxHome); err != nil {
+		t.Fatalf("linux assets without cloud-hypervisor: %v", err)
+	}
+	windowsHome := t.TempDir()
+	write(windowsHome, "vmlinuz", "paca-initramfs.cpio.gz")
+	if err := checkLinuxAssets("windows", windowsHome); err != nil {
+		t.Fatalf("windows HCS assets: %v", err)
+	}
+	windowsMissing := t.TempDir()
+	write(windowsMissing, "vmlinuz", "initramfs.cpio.gz")
+	if err := checkLinuxAssets("windows", windowsMissing); err == nil {
+		t.Fatal("windows accepted the Linux initramfs name")
+	}
 }
 
 func TestMemoryMiB(t *testing.T) {
@@ -640,6 +726,12 @@ func TestCapabilitiesAdvertisesBootableGuests(t *testing.T) {
 		for _, raw := range guests {
 			if !strings.HasPrefix(raw, "linux/") {
 				t.Fatalf("a Linux host advertised %q", raw)
+			}
+		}
+	case "windows":
+		if runtime.GOARCH == "amd64" {
+			if len(guests) != 1 || guests[0] != "linux/amd64" {
+				t.Fatalf("a Windows amd64 host advertised %v", guests)
 			}
 		}
 	case "darwin":

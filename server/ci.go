@@ -230,6 +230,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 			if spec.deployPages {
 				site = pagesPath(job)
 			}
+			covPath, covFormat := coverageDecl(job)
 			// A landing lands the combined result's own commit, so this tree, this
 			// workflow and this job are what already ran for this branch before it
 			// landed. Queueing them again spends the work twice and shows one commit
@@ -284,6 +285,8 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				Bot:                 job.Bot,
 				ReleaseArtifacts:    releasePaths(job),
 				PagesPath:           site,
+				CoveragePath:        covPath,
+				CoverageFormat:      covFormat,
 				Created:             time.Now().UTC(),
 			}
 			run.ID, _ = id.New(time.Now())
@@ -521,6 +524,14 @@ func pagesPath(job ci.Job) string {
 		return ""
 	}
 	return job.Pages.Path
+}
+
+// coverageDecl pins the declared report path and format into the queued run.
+func coverageDecl(job ci.Job) (path, format string) {
+	if job.Coverage == nil {
+		return "", ""
+	}
+	return job.Coverage.Path, job.Coverage.Format
 }
 
 // leaseSweep is how often expired leases are looked for. A runner that died is

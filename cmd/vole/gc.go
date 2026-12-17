@@ -99,6 +99,13 @@ func cmdGC(args []string) error {
 		for repo, oids := range arts {
 			runOIDs[repo] = append(runOIDs[repo], oids...)
 		}
+		covs, err := rs.CoverageOIDs()
+		if err != nil {
+			return fmt.Errorf("list coverage reports: %w", err)
+		}
+		for repo, oids := range covs {
+			runOIDs[repo] = append(runOIDs[repo], oids...)
+		}
 	}
 
 	res, err := forge.GC(forge.GCOptions{

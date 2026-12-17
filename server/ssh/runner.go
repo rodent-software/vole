@@ -11,6 +11,7 @@ import (
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/core/lfs"
+	"rodent.software/vole/internal/coverage"
 )
 
 // The runner protocol.
@@ -26,12 +27,12 @@ import (
 //	{"op":"step","run":"<id>","step":{...}} -> {"ok":true|false}
 //	{"op":"finish","run":"<id>","record":{...}} -> {"ok":true|false}
 //
-// A finish carries the attempt's record: the runner uploads its log and artifacts,
-// then sends the record on this channel. The server checks that it names the
-// account that holds the lease, that it describes the job the queue handed out, and
-// that every log and artifact pointer exists in the object store. It then stores the
-// attempt and the run's result in one transaction. The record is not a git commit;
-// CI history is instance-local.
+// A finish carries the attempt's record: the runner uploads its log, artifacts and
+// coverage report, then sends the record on this channel. The server checks that it
+// names the account that holds the lease, that it describes the job the queue handed
+// out, and that every log, artifact and coverage pointer exists in the object store.
+// It then stores the attempt, any parsed coverage, and the run's result in one
+// transaction. The record is not a git commit; CI history is instance-local.
 //
 // A tagged build that publishes release artifacts still pushes the release pointers
 // to the metadata branch after the record is stored. Releases are product metadata,
@@ -224,6 +225,9 @@ type runnerJob struct {
 	// Artifacts are the declared patterns the runner expands and uploads after the
 	// steps succeed.
 	Artifacts []string `json:"artifacts,omitempty"`
+	// CoveragePath and CoverageFormat name the coverage report the runner uploads.
+	CoveragePath   string `json:"coverage_path,omitempty"`
+	CoverageFormat string `json:"coverage_format,omitempty"`
 	// Tag is set for a tag-triggered run: the release being built. TagAnnotated says
 	// whether that tag carries notes, which is what makes it a release.
 	Tag          string `json:"tag,omitempty"`
@@ -379,6 +383,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 				ID: run.ID, Repo: run.Repo, SHA: run.SHA, Attempt: run.Attempts, Branch: run.Branch,
 				Ref: run.Ref, Workflow: run.Workflow, WorkflowSHA: run.WorkflowSHA,
 				StepsSHA: run.StepsSHA, Job: run.Job, Artifacts: run.Artifacts,
+				CoveragePath: run.CoveragePath, CoverageFormat: run.CoverageFormat,
 				Trigger: run.Trigger, TriggerAction: run.TriggerAction, EventPayload: run.EventPayload,
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
 				ImageSHA:     run.ImageSHA,
@@ -563,6 +568,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 				continue
 			}
+			cov := parseCoverage(cfg, run, *req.Record)
 			if req.Record.LogSize == 0 {
 				// A failed stream leaves a partial file, and an attempt that produced
 				// no output leaves none. Either way the result names no log.
@@ -593,7 +599,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 					continue
 				}
 			}
-			ok, err := cfg.Runs.RecordAttempt(run.ID, owner, *req.Record, time.Now().UTC())
+			ok, err := cfg.Runs.RecordAttemptWithCoverage(run.ID, owner, *req.Record, cov, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "finish", Error: err.Error()})
 				continue
@@ -646,7 +652,43 @@ func checkRecordPointers(objects *lfs.Store, repoName string, rec runs.Record) e
 			return fmt.Errorf("artifact %s: %w", a.Name, err)
 		}
 	}
+	if c := rec.Coverage; c != nil {
+		if err := checkPointer(objects, repoName, lfs.Pointer{OID: c.OID, Size: c.Size}); err != nil {
+			return fmt.Errorf("coverage report %s: %w", c.Path, err)
+		}
+	}
 	return nil
+}
+
+// parseCoverage reads the raw coverage report the finish record points at and
+// builds the canonical model the server stores. A parse failure is recorded on the
+// attempt rather than failing the finish: the test result is still real evidence
+// about the commit.
+func parseCoverage(cfg Config, run *runs.Run, rec runs.Record) *runs.CoverageResult {
+	if rec.Coverage == nil {
+		return nil
+	}
+	if cfg.LFS == nil {
+		return &runs.CoverageResult{Err: "this instance has no object store for the coverage report"}
+	}
+	f, _, err := cfg.LFS.Open(run.Repo, rec.Coverage.OID)
+	if err != nil {
+		return &runs.CoverageResult{Err: "cannot open coverage report: " + err.Error()}
+	}
+	defer f.Close()
+	var opts coverage.Options
+	if cfg.Repos != nil {
+		if m, err := cfg.Repos.Meta(run.Repo); err == nil {
+			if mod, err := m.Git().BlobAt(run.SHA, "go.mod"); err == nil {
+				opts.ModulePath = coverage.ModulePath(mod)
+			}
+		}
+	}
+	rep, err := coverage.Parse(rec.Coverage.Format, f, opts)
+	if err != nil {
+		return &runs.CoverageResult{Err: err.Error()}
+	}
+	return &runs.CoverageResult{Report: rep}
 }
 
 func checkPointer(objects *lfs.Store, repoName string, p lfs.Pointer) error {

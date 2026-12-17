@@ -592,16 +592,18 @@ security boundary. The SSH host key is verified against your known_hosts, and an
 unknown or changed host is refused. Populate the file with
 `ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.
 
-Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,
-or a macOS guest on Apple silicon. A workflow's image: is a paca:// reference
+Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host
+or a Linux HCS guest on a Windows host, or a macOS guest on Apple silicon.
+A workflow's image: is a paca:// reference
 pulled from Paca's own store or a local prepared image name; an image-file
 definition is a Pacafile, built in a guest from another Paca image and cached
 by its digest. Network none withholds the VM
 network device; network bridge uses the VM's NAT. Memory and CPU limits become
 VM settings. Service containers are not available, so a job that declares one
 is refused before it starts. The guest paths are /workspace, /cache and
-/run/vole. Linux hosts need Paca's guest kernel, initramfs, and Cloud
-Hypervisor; a Linux job fails with a sentence when they are missing.
+/run/vole. Linux guests need Paca's guest kernel and initramfs; amd64 and
+arm64 use the built-in direct KVM VMM, while other architectures also need
+Cloud Hypervisor. A Linux job fails with a sentence when they are missing.
 
 Job cache. Each job gets a writable directory at /cache, kept under --dir/cache
 and reused by later jobs of the same repository and image. The runner mounts it
@@ -667,7 +669,7 @@ there is one, so a reviewer can copy a failing id without opening the browser.
 
 `list` — `--format` understands `%(id)`, `%(shortid)`, `%(status)`, `%(workflow)`, `%(job)`, `%(branch)`, `%(sha)`, `%(trigger)`, `%(trigger_title)`, `%(exit)`, `%(attempts)`, `%(log)` and `%(created)`.
 
-`show` — Prints the status, commit, trigger, steps with their exit codes and durations, each attempt's log size, the published artifacts, and whether the result counts as a check.
+`show` — Prints the status, commit, trigger, steps with their exit codes and durations, each attempt's log size, the published artifacts, the coverage summary, and whether the result counts as a check.
 
 `logs` — Writes the bytes the runner wrote, with nothing added, so it can be redirected or piped. It opens the attempt the run is on, or the newest logged attempt once the run has finished.
 
@@ -727,7 +729,7 @@ mounts it and empties it after every job.
 | `--input <k=v>` | dispatch | a declared input; repeatable |
 | `-j, --job <id>` | run | only jobs with this id; repeatable |
 | `--executor <name>` | run | accepted for compatibility; the only backend is paca |
-| `--platform <name>` | run | the guest platform this local run offers: linux, macos or windows |
+| `--platform <name>` | run | the guest platform this local run offers: linux or macos |
 | `--architecture <arch>` | run | the guest architecture this local run offers: amd64 or arm64 |
 | `--network <mode>` | run | none, or bridge (the default for a local run) |
 | `--memory <size>` | run | memory limit per VM (for example 4G) |

@@ -250,6 +250,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{name}/runs/{id}/rerun", w.Rerun)
 	mux.HandleFunc("GET /{name}/runs/{id}/log", w.RunLog)
 	mux.HandleFunc("GET /{name}/runs/{id}/artifacts/{path...}", w.RunArtifact)
+	mux.HandleFunc("GET /{name}/runs/{id}/coverage", w.RunCoverage)
 
 	// Locks and settings. Settings carries both the repository's own settings
 	// and, for an instance admin, the access rules.

@@ -19,8 +19,8 @@ Start on the `main` branch of a Go module with tests. For another toolchain,
 replace the image and test command in the example.
 
 !!! note "Local runs need Paca"
-    A local job runs in a Paca VM: a Linux microVM on a Linux host, or a macOS
-    guest on Apple silicon. A `paca://` image is pulled from Paca's store and a
+    A local job runs in a Paca VM: a Linux microVM on a Linux host, a Linux HCS
+    guest on a Windows host, or a macOS guest on Apple silicon. A `paca://` image is pulled from Paca's store and a
     local prepared image is used as-is; an image-file Pacafile is built in a guest
     from another Paca image. The job tree is copied in and back out. A pushed job
     runs on a runner; see
@@ -361,6 +361,31 @@ artifacts. The runner that builds the job needs the `runner` role; `reader` alon
 cannot lease a job or upload an artifact. See
 [`artifacts`](#artifacts).
 
+## Coverage reports
+
+Declare one coverage report beside `artifacts` to have Vole parse it, summarize
+it on the run page, and mark covered changed lines on a change request:
+
+```yaml
+jobs:
+  test:
+    platform: linux
+    architecture: amd64
+    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
+    steps:
+      - run: go test -coverprofile=coverage.out ./...
+    coverage:
+      path: coverage.out
+      format: go-coverprofile
+```
+
+The raw report is uploaded through the same object transfer as artifacts and
+stays downloadable from the run page. The server parses it into line coverage;
+a report it cannot parse is recorded beside the run without changing the test
+result. Changed-line coverage uses the reports attached to the commit under
+review and unions their covered lines. Thresholds are a step concern in v1: fail
+the step with your tool's own coverage check when a limit must block a merge.
+
 ## Build a release
 
 On an annotated tag workflow, mark artifacts with `release: true`:
@@ -491,6 +516,7 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum artifact declarations per job | 32 |
 | Maximum artifact files per run | 256 |
 | Maximum artifact bytes per run | 4 GiB |
+| Maximum coverage report | 32 MiB, one declared report per job |
 | Maximum attempt log | 32 MiB (then truncated with a note) |
 | Maximum `runs-on` labels per job | 8 |
 | Maximum step command size | 64 KiB |
@@ -880,7 +906,7 @@ letter. At least one job is required.
 | `description` | string | no | none | One-line summary of what the job does. |
 | `image` | string | one of `image` / `image-file` | — | `paca://` image or local prepared Paca image the job runs in. |
 | `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
-| `platform` | `linux`, `macos`, or `windows` | yes | — | Guest operating system the job runs in. |
+| `platform` | `linux` or `macos` | yes | — | Guest operating system the job runs in. |
 | `architecture` | `amd64` or `arm64` | yes | — | Guest CPU architecture the job runs in. |
 | `runs-on` | string or list of strings | no | any runner of the right guest | Machine or pool labels the job requires, such as `gpu`. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
@@ -890,6 +916,7 @@ letter. At least one job is required.
 | `timeout` | duration string | no | none | Wall clock the job's steps share. |
 | `steps` | list | yes | — | Commands the job runs. At least one is required. |
 | `artifacts` | list | no | none | Files the job publishes. |
+| `coverage` | mapping | no | none | Coverage report the job publishes and Vole parses. |
 | `pages` | mapping | no | none | Directory published as the repository's website. |
 
 Exactly one of `image` and `image-file` must be present. Declaring both, or
@@ -1009,12 +1036,13 @@ jobs:
       - run: go build ./...
 ```
 
-`platform` is one of `linux`, `macos`, or `windows`. `architecture` is `amd64` or
-`arm64`. `windows` is accepted by the schema for the HCS backend, but Paca cannot
-boot a Windows guest yet, so no runner advertises it. A runner advertises the
-pairs it can actually boot, and the scheduler only leases the job to one that
-offers this pair. An image whose manifest records a different guest is refused
-before the VM starts.
+`platform` is one of `linux` or `macos`. `architecture` is `amd64` or `arm64`.
+Windows guests are refused at validation: Paca can boot them on Hyper-V/HCS and
+Apple silicon Virtualization.framework, but no Vole executor runs Windows guest
+jobs yet, so accepting the pair would leave it queued forever. A runner
+advertises the pairs it can actually boot, and the scheduler only leases the job
+to one that offers this pair. An image whose manifest records a different guest
+is refused before the VM starts.
 
 The workflow spelling is `macos`; Paca writes the same guest as `darwin` in an
 image manifest. Vole maps the two, so `platform: macos` matches a macOS image.
@@ -1365,6 +1393,38 @@ artifacts. The runner must hold the `runner` role to upload artifacts and attach
 them to a release; maintainers and admins count implicitly. See
 [Releases](releases.md).
 
+#### `coverage`
+
+Declares one coverage report for the job:
+
+```yaml
+coverage:
+  path: coverage.out
+  format: go-coverprofile
+```
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `path` | string | yes | — | Literal report file relative to the checkout. |
+| `format` | string | yes | — | `go-coverprofile`, `lcov`, or `cobertura`. |
+
+`path` is one regular file, not a glob or directory. It must be relative to the
+checkout, at most 256 bytes, and cannot contain `..`. A report larger than 32 MiB
+is refused. The runner revalidates both fields before acting on a lease. On a
+successful job the declared file must exist or the job fails; on a failed job no
+coverage is uploaded.
+
+The runner uploads the raw report; the server parses it. A parse failure is kept
+with the run result rather than failing the job, and the report itself is still
+downloadable. Source paths are normalized to checkout-relative paths; Go
+coverprofiles map through the committed `go.mod` module path.
+
+The run page shows the parsed total and per-file breakdown. The change-request
+Files tab marks added lines covered or uncovered and reports changed-line
+coverage; multiple reports on the same commit are unioned by line, not averaged.
+There is no threshold field in the workflow: a limit that must block landing is an
+ordinary step failure, so the required check remains the job's own result.
+
 #### `pages`
 
 Publishes one directory as the repository's website.
@@ -1502,10 +1562,11 @@ jobs:
       GOMODCACHE: /cache/go-mod
     steps:
       - name: unit tests
-        run: go test ./...
+        run: go test -coverprofile=coverage.out ./...
         timeout: 20m
-    artifacts:
-      - path: coverage/*
+    coverage:
+      path: coverage.out
+      format: go-coverprofile
   release:
     name: Build release
     platform: linux

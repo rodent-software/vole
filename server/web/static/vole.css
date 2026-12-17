@@ -1116,6 +1116,11 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 .diff tr.add td.ln { color: var(--good); }
 .diff tr.del { background: var(--bad-soft); }
 .diff tr.del td.ln { color: var(--bad); }
+.coverage-summary { margin: 10px 12px; font-size: calc(13.2px * var(--font-scale)); }
+.cov-mark { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; vertical-align: middle; }
+.cov-mark.cov-covered { background: var(--good); }
+.cov-mark.cov-uncovered { background: var(--bad); }
+.diff tr.cov-uncovered { box-shadow: inset 3px 0 0 var(--bad); }
 .diff tr.hunk td {
   color: var(--fg-muted);
   background: var(--bg-raised);

@@ -226,6 +226,10 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 	if err != nil {
 		fmt.Fprintf(ch, "vole: cannot read the artifacts: %v\n", err)
 	}
+	cov, err := s.cfg.Runs.Coverage(run.ID)
+	if err != nil {
+		fmt.Fprintf(ch, "vole: cannot read the coverage: %v\n", err)
+	}
 	att, err := s.cfg.Runs.Attestation(run.ID)
 	if err != nil {
 		fmt.Fprintf(ch, "vole: cannot read who reported the run: %v\n", err)
@@ -327,6 +331,14 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 		for _, art := range arts {
 			fmt.Fprintf(ch, "  %s  %s\n", art.Name, format.Bytes(art.Size))
 		}
+	}
+	if cov == nil {
+		fmt.Fprint(ch, "coverage:   (none)\n")
+	} else if cov.ParseError != "" {
+		fmt.Fprintf(ch, "coverage:   %s (%s), could not parse: %s\n", cov.Path, cov.Format, cov.ParseError)
+	} else {
+		fmt.Fprintf(ch, "coverage:   %s (%d/%d lines, %s)\n",
+			cov.PercentText(), cov.LinesCovered, cov.LinesTotal, cov.Format)
 	}
 	return 0
 }

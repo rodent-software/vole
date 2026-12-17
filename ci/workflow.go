@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/core/role"
+	"rodent.software/vole/internal/coverage"
 )
 
 const (
@@ -225,8 +226,8 @@ type Job struct {
 	// Platform and Architecture are the guest the job runs in, from `platform:` and
 	// `architecture:`. They are required: the scheduler only leases the job to a
 	// runner advertising the same pair, and the executor refuses an image whose own
-	// guest is different. Platform is one of linux, macos or windows; Architecture
-	// is amd64 or arm64.
+	// guest is different. Platform is one of linux or macos; Architecture is amd64
+	// or arm64.
 	Platform     string
 	Architecture string
 	// Labels are the runner labels this job requires (`runs-on`). They describe a
@@ -280,9 +281,19 @@ type Job struct {
 	Env map[string]string
 	// Artifacts are the files this job publishes as the run's outputs.
 	Artifacts []Artifact
+	// Coverage, when set, names the coverage report this job publishes. The server
+	// parses it into the run's coverage summary and changed-line view.
+	Coverage *Coverage
 	// Pages, when set, publishes a directory as the repository's site. It is on the
 	// job because a site is a build, and the job is the thing that builds.
 	Pages *Pages
+}
+
+// Coverage declares one coverage report: a literal file in the checkout and the
+// format the server will parse it as.
+type Coverage struct {
+	Path   string
+	Format string
 }
 
 // Pages declares a site deploy: one directory, published as the site branch's tree.
@@ -594,6 +605,11 @@ type rawArtifact struct {
 	Release bool   `yaml:"release"`
 }
 
+type rawCoverage struct {
+	Path   string `yaml:"path"`
+	Format string `yaml:"format"`
+}
+
 type rawPages struct {
 	Path string `yaml:"path"`
 }
@@ -838,6 +854,7 @@ type rawJob struct {
 	Image     string            `yaml:"image"`
 	ImageFile string            `yaml:"image-file"`
 	Artifacts []rawArtifact     `yaml:"artifacts"`
+	Coverage  *rawCoverage      `yaml:"coverage"`
 	Pages     *rawPages         `yaml:"pages"`
 	Secrets   rawSecretNames    `yaml:"secrets"`
 	Env       map[string]string `yaml:"env"`
@@ -1199,7 +1216,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 				case PlatformLinux, PlatformMacOS, PlatformWindows, "darwin", "osx":
 					bad("jobs.%s.runs-on: %q is a platform, not a runner label; write platform: %s and architecture: <amd64|arm64>, and keep runs-on for machine labels such as gpu", id, label, NormalizePlatform(label))
 				default:
-					bad("jobs.%s.runs-on: %q is an architecture, not a runner label; write architecture: <amd64|arm64> and platform: <linux|macos|windows>, and keep runs-on for machine labels such as gpu", id, label)
+					bad("jobs.%s.runs-on: %q is an architecture, not a runner label; write architecture: <amd64|arm64> and platform: <linux|macos>, and keep runs-on for machine labels such as gpu", id, label)
 				}
 				continue
 			}
@@ -1356,6 +1373,24 @@ func Parse(file string, content string) (*Workflow, []string) {
 		// key only to name the migration here.
 		if jr.Services.Kind != 0 {
 			bad("jobs.%s.services: services are not supported because a Paca VM cannot start a container beside a job; run the server in a step (an embedded database, for example) or build it into the job's image", id)
+		}
+		if jr.Coverage != nil {
+			where := fmt.Sprintf("jobs.%s.coverage", id)
+			p := strings.TrimSpace(jr.Coverage.Path)
+			format := strings.TrimSpace(jr.Coverage.Format)
+			pathOK, formatOK := true, true
+			if err := coverage.ValidatePath(p); err != nil {
+				bad("%s.path: %v", where, err)
+				pathOK = false
+			}
+			if !coverage.ValidFormat(format) {
+				bad("%s.format: %q is not a coverage format; use %q, %q, or %q",
+					where, format, coverage.FormatGo, coverage.FormatLCOV, coverage.FormatCobertura)
+				formatOK = false
+			}
+			if pathOK && formatOK {
+				job.Coverage = &Coverage{Path: p, Format: format}
+			}
 		}
 		if jr.Pages != nil {
 			where := fmt.Sprintf("jobs.%s.pages.path", id)

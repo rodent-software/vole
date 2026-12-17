@@ -35,6 +35,7 @@ import (
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/client"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/internal/coverage"
 	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
 )
@@ -146,6 +147,10 @@ type runnerJob struct {
 	Missing []runnerSecretIssue     `json:"missing_secrets,omitempty"`
 	// Artifacts are path patterns, expanded in the checkout after the steps pass.
 	Artifacts []string `json:"artifacts,omitempty"`
+	// Coverage is the pinned report path and format, or empty when the job
+	// declares none.
+	CoveragePath   string `json:"coverage_path,omitempty"`
+	CoverageFormat string `json:"coverage_format,omitempty"`
 	// Tag is set for a tag-triggered run; TagAnnotated says whether it carries
 	// notes, which is what makes it a release. ReleaseArtifacts are the patterns
 	// that also publish to that release.
@@ -1288,6 +1293,11 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fail("%s", err)
 		return
 	}
+	cov, err := publishCoverage(remote, co.Work, job, log)
+	if err != nil {
+		fail("%s", err)
+		return
+	}
 	if len(releaseArts) > 0 {
 		// The pointers ride the record's push, but a declaration that cannot name a
 		// release is a mistake worth failing on before the push rather than after it.
@@ -1301,7 +1311,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		return
 	}
 	report(attemptOutcome{
-		Steps: steps, Artifacts: arts, ReleaseArtifacts: releaseArts,
+		Steps: steps, Artifacts: arts, ReleaseArtifacts: releaseArts, Coverage: cov,
 	})
 }
 
@@ -1377,6 +1387,7 @@ type attemptOutcome struct {
 	Steps            []runs.StepResult
 	Artifacts        []runnerArtifact
 	ReleaseArtifacts []runnerArtifact
+	Coverage         *runs.CoverageRef
 	// Failure is empty when a step decided the result, or runs.FailureSetup when no
 	// step ever started. Message is the one-line reason that goes with it, already
 	// masked.
@@ -1431,7 +1442,7 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		RunID: job.ID, Attempt: job.Attempt, Repo: job.Repo, Ref: job.Ref, SHA: job.SHA,
 		Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA, Job: job.Job,
 		StepsSHA: job.StepsSHA, Exit: out.Exit, Finished: time.Now().UTC(),
-		Signer: s.name, Steps: out.Steps, Artifacts: artifacts,
+		Signer: s.name, Steps: out.Steps, Artifacts: artifacts, Coverage: out.Coverage,
 		Setup:   out.Setup,
 		Failure: out.Failure, FailureMessage: out.Message,
 		// The machine this attempt ran on. The runner binary's own build target,
@@ -1603,6 +1614,46 @@ func publishArtifacts(remote, work string, job *runnerJob, log io.Writer) (all, 
 		}
 	}
 	return all, release, nil
+}
+
+// publishCoverage uploads the declared coverage report through the same object
+// transfer artifacts use. The server parses the stored bytes; the runner only
+// checks that the exact declared file exists and is a regular file within the
+// report size bound.
+func publishCoverage(remote, work string, job *runnerJob, log io.Writer) (*runs.CoverageRef, error) {
+	if job.CoveragePath == "" {
+		return nil, nil
+	}
+	if job.CoverageFormat == "" {
+		return nil, fmt.Errorf("coverage report %q has no format", job.CoveragePath)
+	}
+	full := filepath.Join(work, filepath.FromSlash(job.CoveragePath))
+	info, err := os.Lstat(full)
+	if err != nil {
+		return nil, fmt.Errorf("coverage report %q was not produced: %w", job.CoveragePath, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("coverage report %q is not a regular file", job.CoveragePath)
+	}
+	if info.Size() <= 0 || info.Size() > coverage.MaxReportBytes {
+		return nil, fmt.Errorf("coverage report %q is %d bytes; the limit is %d",
+			job.CoveragePath, info.Size(), coverage.MaxReportBytes)
+	}
+	url, err := client.RepoURL(remote, job.Repo)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := client.DialTransfer(url, "upload")
+	if err != nil {
+		return nil, fmt.Errorf("connect to publish coverage: %w", err)
+	}
+	defer tx.Close()
+	ptr, err := tx.Upload(full)
+	if err != nil {
+		return nil, fmt.Errorf("upload coverage report %s: %w", job.CoveragePath, err)
+	}
+	fmt.Fprintf(log, "\ncoverage %s (%s) sha256:%s\n", job.CoveragePath, format.Bytes(ptr.Size), ptr.OID)
+	return &runs.CoverageRef{Path: job.CoveragePath, Format: job.CoverageFormat, OID: ptr.OID, Size: ptr.Size}, nil
 }
 
 // publishSite deploys the job's declared directory as the repository's site, using

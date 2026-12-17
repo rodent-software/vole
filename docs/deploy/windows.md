@@ -198,9 +198,9 @@ file modes. Keep `ssh_listen = "tcp"` and the built-in listener on 2222.
 
 ## CI runners on Windows
 
-The Windows package installs the forge server, CLI, and the `vole runner`
-command; it does not install Paca or configure a runner. A Windows host with
-Hyper-V and Paca's Linux HCS assets can run `linux/amd64` jobs through HCS
+The package installs the forge server and CLI, and its `vole.exe` includes
+`vole runner`; it does not install Paca or configure a runner. A Windows host
+with Hyper-V and Paca's Linux HCS assets can run `linux/amd64` jobs through HCS
 direct kernel boot.
 
 You need a Windows host with Hyper-V, Paca installed with `paca.exe` on the
@@ -209,8 +209,25 @@ installed as that account (`paca assets install-linux`, which writes `vmlinuz`
 and `paca-initramfs.cpio.gz` under `%ProgramData%\Paca\assets\linux`). The
 runner also needs `git.exe` and `ssh.exe` on `PATH`, an SSH key for an account
 with the `runner` role on each repository, and a `known_hosts` file for the
-instance. See [Set up a runner](../runner.md#start-a-runner) and
+instance. See
+[Set up a runner](../runner.md#start-a-runner) and
 [Register and authorize the runner](../runner.md#register-and-authorize-the-runner).
+
+Start it inline to verify the connection:
+
+```powershell
+& "C:\Program Files\Vole\vole.exe" runner `
+  --remote ssh://git@forge.example.com:2222 `
+  --dir C:\ProgramData\Vole\runner `
+  --repos demo `
+  --network bridge `
+  --memory 4G --cpus 2 `
+  --known-hosts C:\ProgramData\Vole\runner_known_hosts `
+  --guest linux/amd64
+```
+
+A Windows runner advertises `linux/amd64` only, for jobs with `platform: linux`
+and `architecture: amd64`.
 
 ### Install the runner as a service
 
@@ -251,15 +268,34 @@ Control it with the role flag:
 & "C:\Program Files\Vole\vole.exe" service stop   --role runner
 ```
 
-`--role serve` (the default) continues to manage the forge server service. A
-Windows runner advertises `linux/amd64` only, for jobs with `platform: linux`
-and `architecture: amd64`.
+`--role serve` (the default) continues to manage the forge server service.
+
+### Run the runner from a Scheduled Task
+
+If a service is not suitable, register a Scheduled Task that starts the runner
+at boot under an account that can manage Hyper-V VMs and read the runner's SSH
+key, for example in an elevated PowerShell:
+
+```powershell
+$cred = Get-Credential -UserName 'FORGE\ci-runner' -Message 'Vole runner account'
+$args = 'runner --remote ssh://git@forge.example.com:2222 --dir C:\ProgramData\Vole\runner --repos demo --network bridge --memory 4G --cpus 2 --known-hosts C:\ProgramData\Vole\runner_known_hosts --guest linux/amd64'
+$action = New-ScheduledTaskAction -Execute 'C:\Program Files\Vole\vole.exe' -Argument $args
+$trigger = New-ScheduledTaskTrigger -AtStartup
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName 'Vole Runner' -Action $action -Trigger $trigger -Settings $settings -User $cred.UserName -Password $cred.GetNetworkCredential().Password
+```
+
+Paths in the task must be absolute because the service account does not start in
+your checkout. Make sure `paca.exe`, `git.exe`, and `ssh.exe` are on the machine
+`PATH` or set `PACA_BIN` and `PACA_HOME` for the account. The task restarts the
+runner after a failure; `vole runner --once` is also available when an external
+scheduler should own the retry loop.
 
 ## Windows troubleshooting
 
-- **The service did not start.** `vole service status` prints its state and
-  command line, and the Application event log has the error under source
-  `Vole`. Running the printed command in an elevated console shows the same
+- **The service did not start.** `vole service status` (or
+  `vole service status --role runner`) prints its state and command line, and
+  the Application event log has the error under source `Vole` or `VoleRunner`. Running the printed command in an elevated console shows the same
   failure on stderr.
 - **The install failed.** `install.ps1` prints the Windows Installer log's path.
   For a direct MSI install, add `/l*v install.log` and read that file; the
@@ -276,5 +312,5 @@ and `architecture: amd64`.
 ## Next
 
 - [Deploy on macOS](macos.md) — Homebrew and launchd.
-- [Runners](../runner.md) — a runner needs a Linux host.
+- [Runners](../runner.md) — install a runner on Linux, macOS, or Windows.
 - [MSI behavior](#msi-behavior) — the package layout and upgrade path.

@@ -21,7 +21,7 @@ var workflowGroup = &group{
 		{long: "input", arg: "<k=v>", desc: "a declared input; repeatable"},
 		{long: "job", short: "j", arg: "<id>", desc: "only jobs with this id; repeatable"},
 		{long: "executor", arg: "<name>", desc: "accepted for compatibility; the only backend is paca"},
-		{long: "platform", arg: "<name>", desc: "the guest platform this local run offers: linux, macos or windows"},
+		{long: "platform", arg: "<name>", desc: "the guest platform this local run offers: linux or macos"},
 		{long: "architecture", arg: "<arch>", desc: "the guest architecture this local run offers: amd64 or arm64"},
 		{long: "network", arg: "<mode>", desc: "none, or bridge (the default for a local run)"},
 		{long: "memory", arg: "<size>", desc: "memory limit per VM (for example 4G)"},

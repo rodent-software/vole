@@ -14,6 +14,9 @@ You need:
   initramfs, scratch disk, Cloud Hypervisor), and virtiofsd;
 - **Apple silicon host:** Paca, and a prepared macOS image for macOS jobs
   (`tahoe-base` or one built from it);
+- **Windows host:** Hyper-V, Paca with its Linux HCS assets, and `paca.exe` on the
+  runner account's `PATH` or `PACA_BIN`; see
+  [CI runners on Windows](deploy/windows.md#ci-runners-on-windows);
 - network access to the instance's SSH listener;
 - the instance's `paca` repository, or another Paca store named by
   `PACA_REMOTE`;
@@ -29,10 +32,15 @@ scripts/build-linux-guest.sh
 scripts/install-linux-assets.sh
 ```
 
-The installer puts the kernel, initramfs, and scratch disk under
-`$PACA_HOME/assets/linux`, and Cloud Hypervisor under `$PACA_HOME/bin`.
-`virtiofsd` is expected from the host package; set `PACA_VIRTIOFSD` when it is
-not on `PATH`.
+The installer puts the kernel and initramfs under `$PACA_HOME/assets/linux`.
+amd64 and arm64 use Paca's built-in direct KVM VMM; other architectures also
+need Cloud Hypervisor under `$PACA_HOME/bin`. `virtiofsd` is expected from the
+host package; set `PACA_VIRTIOFSD` when it is not on `PATH`.
+
+On Windows, install the Linux HCS assets with `paca assets install-linux`; they
+land under `%ProgramData%\Paca\assets\linux` as `vmlinuz` and
+`paca-initramfs.cpio.gz`. A Windows runner offers `linux/amd64` jobs, which run
+through HCS direct kernel boot.
 
 ## Who can run jobs and report results {: #who-can-run-jobs-and-report-results }
 
@@ -172,7 +180,7 @@ networking gives a Linux guest its NAT device and a macOS guest its NAT device.
 | Variable | Meaning |
 |---|---|
 | `PACA_BIN` | Paca binary. Default: `paca` on `PATH`. |
-| `PACA_HOME` | Paca state directory. Default: `~/.paca`. |
+| `PACA_HOME` | Paca state directory. Default: `~/.paca`, or `%ProgramData%\Paca` on Windows. |
 | `PACA_VIRTIOFSD` | virtiofsd binary for Linux guests. |
 | `PACA_LINUX_KERNEL` | Override the kernel path for Linux guests. |
 | `PACA_LINUX_INITRAMFS` | Override the base initramfs path for Linux guests. |
@@ -392,7 +400,7 @@ age that no VM uses are removed. A prune pass that races a job resolving or
 starting an image gives way to the job.
 
 Paca pulls with the runner's SSH identity and its own remote configuration
-(`PACA_REMOTE`, `PACA_PREFIX`, or `~/.paca/remotes.json`). Vole passes no
+(`PACA_REMOTE`, `PACA_PREFIX`, or `<PACA_HOME>/remotes.json`). Vole passes no
 credential of its own, and neither Docker nor Podman is needed on the host.
 
 Image definitions execute code on the runner. Pin base images by digest and
@@ -406,6 +414,7 @@ and its digests are in [Images § Base images](images.md#base-images); see also 
 |---|---|
 | Logs | 32 MiB per attempt; the runner keeps the beginning and appends a truncation notice |
 | Artifacts | At most 32 workflow patterns, 256 files, and 4 GiB per run, checked before upload |
+| Coverage | One declared raw report per job, at most 32 MiB; uploaded like an artifact and parsed by the server |
 | Job cache | `--cache-size` evicts whole least-recently-written namespaces; active namespaces are deferred |
 | VMs | `--memory` and `--cpus` apply per VM, so parallel jobs multiply them |
 | Checkout disk | `--disk-reserve` checks free space once per second and stops a job below the reserve |
@@ -415,10 +424,16 @@ Set an explicit memory limit; Paca's image default is 2 GiB. The disk reserve is
 a detected threshold, not a hard filesystem quota. Put `--dir` on a dedicated
 filesystem when a hard boundary is required.
 
-The runner revalidates repository, commit, ref, path, artifact, environment, and
-step fields before acting on a lease. Absolute paths, traversal, malformed commit
-ids, and values unsafe for a guest command are rejected even if a server-side
-check was bypassed.
+The runner revalidates repository, commit, ref, path, artifact, coverage, environment,
+and step fields before acting on a lease. Absolute paths, traversal, malformed
+commit ids, and values unsafe for a guest command are rejected even if a
+server-side check was bypassed.
+
+A job that declares `coverage:` writes that exact file in its checkout. After the
+steps pass, the runner uploads it through the same object transfer as artifacts
+and reports the pointer in its finish record. The server parses the stored bytes
+into the run's coverage summary; the raw report is a GC root alongside artifacts
+and counts against the repository's object quota.
 
 ## Caching
 

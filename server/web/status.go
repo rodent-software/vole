@@ -175,7 +175,8 @@ func (w *Web) instanceStats() (storage.Stats, error, statusLFSView) {
 }
 
 // lfsUsage classifies the object pool by what the run queue says produced each
-// object. The pool itself is the only source of sizes: a stale run row must not
+// object. Coverage reports count with CI artifacts: both are run outputs rather
+// than repository LFS data. The pool itself is the only source of sizes: a stale run row must not
 // make the storage numbers disagree with the files on disk.
 func (w *Web) lfsUsage() statusLFSView {
 	var v statusLFSView
@@ -191,6 +192,14 @@ func (w *Web) lfsUsage() statusLFSView {
 			problems = append(problems, "run artifacts: "+err.Error())
 		} else {
 			artifacts = objectSet(artifactOIDs)
+		}
+		coverageOIDs, err := w.Runs.CoverageOIDs()
+		if err != nil {
+			problems = append(problems, "coverage reports: "+err.Error())
+		} else {
+			for oid := range objectSet(coverageOIDs) {
+				artifacts[oid] = true
+			}
 		}
 	}
 	err := w.LFS.Walk(func(oid string, size int64) error {
