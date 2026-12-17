@@ -72,9 +72,35 @@ func GitSSHCommand() string {
 	} else if v := strings.TrimSpace(os.Getenv("VOLE_SSH_COMMAND")); v != "" {
 		base = strings.Fields(v)
 	}
-	parts := append([]string{base[0]}, HostKeyArgs()...)
+	// Git runs GIT_SSH_COMMAND through a shell. A Windows known_hosts path or
+	// any path with a space would otherwise be split or have its backslashes
+	// consumed as escapes before ssh sees it.
+	parts := append([]string{base[0]}, quoteShellArgs(HostKeyArgs())...)
 	parts = append(parts, base[1:]...)
 	return strings.Join(parts, " ")
+}
+
+// quoteShellArgs quotes arguments that a POSIX shell would split, expand, or
+// treat as escapes. Plain tokens are left unchanged so the command stays
+// readable.
+func quoteShellArgs(args []string) []string {
+	out := make([]string, len(args))
+	for i, arg := range args {
+		out[i] = quoteShellArg(arg)
+	}
+	return out
+}
+
+func quoteShellArg(arg string) string {
+	if arg == "" {
+		return "''"
+	}
+	if strings.IndexFunc(arg, func(r rune) bool {
+		return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-", r)
+	}) < 0 {
+		return arg
+	}
+	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
 }
 
 // SSHCommand builds an ssh invocation for host, honouring GIT_SSH_COMMAND (which
