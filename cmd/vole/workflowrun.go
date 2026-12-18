@@ -371,34 +371,53 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		}}
 	}
 	secretsFile := ""
+	secretsSource := ""
+	secretsDir := ""
 	if len(values) > 0 {
-		runDir, err := os.MkdirTemp("", "vole-workflow-run-*")
-		if err != nil {
-			return err
-		}
-		defer os.RemoveAll(runDir)
 		env, err := execute.SecretsEnv(values)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(runDir, "secrets.env"), env, 0o600); err != nil {
+		// The host file is private and outside /run/vole. Paca resolves it at
+		// create time and stages its own read-only copy, so the source is removed
+		// as soon as Start returns (and on every earlier failure path).
+		secretsDir, err = os.MkdirTemp("", "vole-workflow-secrets-*")
+		if err != nil {
 			return err
 		}
-		shares = append(shares, execute.Share{Host: runDir, Path: "/run/vole"})
+		defer func() {
+			if secretsDir != "" {
+				_ = os.RemoveAll(secretsDir)
+			}
+		}()
+		if err := os.Chmod(secretsDir, 0o700); err != nil {
+			return err
+		}
+		secretsSource = filepath.Join(secretsDir, "secrets.env")
+		if err := os.WriteFile(secretsSource, env, 0o600); err != nil {
+			return err
+		}
 		secretsFile = "/run/vole/secrets.env"
 	}
 	sandbox, err := backend.Start(context.Background(), execute.Spec{
-		Name:        name,
-		Image:       image,
-		Work:        execute.Share{Host: root, Path: "/workspace"},
-		Shares:      shares,
-		Env:         target.job.Env,
-		SecretsFile: secretsFile,
-		Network:     network,
-		Memory:      memory,
-		CPUs:        cpus,
-		Labels:      map[string]string{"vole.workflowrun": "1"},
+		Name:          name,
+		Image:         image,
+		Work:          execute.Share{Host: root, Path: "/workspace"},
+		Shares:        shares,
+		Env:           target.job.Env,
+		SecretsFile:   secretsFile,
+		SecretsSource: secretsSource,
+		Network:       network,
+		Memory:        memory,
+		CPUs:          cpus,
+		Labels:        map[string]string{"vole.workflowrun": "1"},
 	})
+	if secretsDir != "" {
+		// Paca has staged its own copy once Start returns; the host source is no
+		// longer needed whether the create succeeded or failed.
+		_ = os.RemoveAll(secretsDir)
+		secretsDir = ""
+	}
 	// The image is in the environment now, so a prune pass may run again; and the
 	// sandbox is stopped on every path, including the ones that return an error.
 	release()

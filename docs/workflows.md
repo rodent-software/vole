@@ -324,8 +324,10 @@ jobs:
 ```
 
 A missing value leaves the variable unset and adds a note to the log. The shell
-check above makes it required instead. Vole masks delivered values in logs, but
-not transformed values or files published as artifacts and sites.
+check above makes it required instead. Vole mounts delivered values read-only at
+`/run/vole/secrets.env` inside the job VM; every process in that VM can read them,
+and Vole masks delivered values in logs but not transformed values or files
+published as artifacts and sites.
 
 !!! warning "Secrets go to anyone who can run the job"
     Every account that may run this repository's jobs can read the secrets those
@@ -1214,10 +1216,20 @@ A value is at most 128 KiB, the kernel's limit for one `NAME=value` string in a
 process environment, and it is not part of the workflow, of any container argument,
 or of any run record. A record names the version of each value the job ran with.
 
-The values reach the step through a file the runner writes into the run directory
-mounted at `/run/vole`, and the runner sources it before each step. There is no
-expressions layer: a value is a variable, and a step that builds a name at runtime
-reads the file itself.
+The runner renders the values delivered for an attempt into a mode-`0600` file in
+a private mode-`0700` host directory outside `/run/vole`, and passes that source
+to Paca, which mounts it read-only at `/run/vole/secrets.env`. Paca stages its own
+read-only copy and excludes it from image commits and cache snapshots; Vole
+deletes its host copy as soon as the VM is created (and on every failure or
+cancellation path). Every step sources `/run/vole/secrets.env` before its own
+script, so a value is in the step's shell and never its argv. Local
+`vole workflow run` uses the same mount path, id, and cleanup.
+
+Every process in the job VM can read the mounted file, and Vole's masking is best
+effort as described below. A job with delivered secret values does not use a
+pre-booted macOS warm pool slot, so it cold boots with live shares. There is no
+expressions layer: a value is a variable, and a step that builds a name at
+runtime reads the file itself.
 
 The runner replaces each delivered value with `***` as the log is written, so a step
 that prints one by accident does not put it in the log the instance stores. This is
@@ -1720,7 +1732,9 @@ step, its base must provide that shell too.
 
 The image build uses Paca's NAT device when the runner can provide one, because a
 package manager fetches packages. The job's `network:` does not constrain the
-build. The builder has no host mounts and no build secrets from Vole.
+build. The builder has no host mounts and no build secrets from Vole. Workflow
+job secrets are mounted only into the job VM at runtime; they are not build
+inputs, and `secrets:` inside `.vole/images` remains refused.
 
 An image definition is code: its build runs in a guest on the runner, so approving
 a contributor tip that changes a definition also approves that build.

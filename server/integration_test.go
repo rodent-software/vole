@@ -93,10 +93,15 @@ create)
 	image="$1"
 	shift
 	name=""
+	secret_spec=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--name)
 			name="$2"
+			shift 2
+			;;
+		--secret)
+			secret_spec="$2"
 			shift 2
 			;;
 		--share)
@@ -119,6 +124,27 @@ create)
 	printf '%s=%s\n' /workspace "$state/runs/$name/workspace" >> "$state/map.$name"
 	printf '%s=%s\n' /cache "$state/runs/$name/cache" >> "$state/map.$name"
 	printf '%s=%s\n' /run/vole "$state/runs/$name/run" >> "$state/map.$name"
+	if [ -n "$secret_spec" ]; then
+		rest="${secret_spec#*=}"
+		target="${rest##*,target=}"
+		source="${rest%,target=*}"
+		source="${source#file:}"
+		case "$target" in
+		/run/vole/*)
+			mkdir -p "$state/runs/$name/run"
+			cp "$source" "$state/runs/$name/run/${target#/run/vole/}"
+			chmod 0400 "$state/runs/$name/run/${target#/run/vole/}" 2>/dev/null || true
+			;;
+		*)
+			mkdir -p "$state/runs/$name/rootfs$(dirname "$target")"
+			cp "$source" "$state/runs/$name/rootfs$target"
+			chmod 0400 "$state/runs/$name/rootfs$target" 2>/dev/null || true
+			;;
+		esac
+		printf '%s\n' "$secret_spec" >> "$state/calls.$name"
+		printf '%s\n' "$source" >> "$state/secret-sources.$name"
+	fi
+	if [ -n "${FAKE_PACA_CREATE_EXIT:-}" ]; then exit "$FAKE_PACA_CREATE_EXIT"; fi
 	printf '%s\n' "$image" > "$state/image.$name"
 	;;
 exec)

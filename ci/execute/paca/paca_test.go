@@ -100,6 +100,10 @@ case "$1" in
       printf 'tahoe\tghcr.io/example/tahoe:latest@sha256:abc\t1\tnow\n'
     fi;;
   ps) echo '[{"id":"vole-old"},{"id":"other"}]';;
+  create)
+    if [ -n "$PACA_TEST_CREATE_STDERR" ]; then printf '%s\n' "$PACA_TEST_CREATE_STDERR" >&2; fi
+    if [ -n "$PACA_TEST_CREATE_EXIT" ] && [ "$PACA_TEST_CREATE_EXIT" != "0" ]; then exit "$PACA_TEST_CREATE_EXIT"; fi
+    ;;
 esac
 exit 0
 `
@@ -613,11 +617,10 @@ func TestStartExecAndCleanup(t *testing.T) {
 			{Host: "/tmp/cache", Path: "/cache"},
 			{Host: "/tmp/run", Path: "/run/vole"},
 		},
-		Env:         map[string]string{"FOO": "bar"},
-		SecretsFile: "/run/vole/secrets.env",
-		Network:     "none",
-		Memory:      "2G",
-		CPUs:        "2",
+		Env:     map[string]string{"FOO": "bar"},
+		Network: "none",
+		Memory:  "2G",
+		CPUs:    "2",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -626,11 +629,14 @@ func TestStartExecAndCleanup(t *testing.T) {
 	args := strings.Join(cmd.Args, " ")
 	for _, want := range []string{
 		"exec vole-job-1", "--cwd /workspace", "--user admin",
-		"--env FOO=bar", ". /run/vole/secrets.env", "-- /bin/sh -c . /run/vole/secrets.env",
+		"--env FOO=bar", "-- /bin/sh -c echo hi",
 	} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("exec args %q missing %q", args, want)
 		}
+	}
+	if strings.Contains(args, "secrets.env") {
+		t.Fatalf("a job without secrets sourced a secrets file: %q", args)
 	}
 	if err := sandbox.CopyOut(ctx); err != nil {
 		t.Fatal(err)
@@ -660,7 +666,124 @@ func TestStartExecAndCleanup(t *testing.T) {
 			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
 		}
 	}
+	if strings.Contains(string(calls), "--secret") {
+		t.Fatalf("a job without secrets passed a secret mount:\n%s", calls)
+	}
 	sandbox.Stop()
+}
+
+func TestStartSecretJobUsesReadOnlyMountAndSkipsPool(t *testing.T) {
+	exec, log := fakePaca(t)
+	source := filepath.Join(t.TempDir(), "secrets.env")
+	const value = "TOPSECRETVALUE"
+	if err := os.WriteFile(source, []byte("export DEPLOY_TOKEN='"+value+"'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	sandbox, err := exec.Start(ctx, execute.Spec{
+		Name:  "vole-secret-job",
+		Image: "tahoe",
+		Work:  execute.Share{Host: "/tmp/work", Path: "/workspace"},
+		Shares: []execute.Share{
+			{Host: "/tmp/cache", Path: "/cache"},
+			{Host: "/tmp/run", Path: "/run/vole"},
+		},
+		SecretsSource: source,
+		SecretsFile:   "/run/vole/secrets.env",
+		Network:       "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := readCalls(t, log)
+	for _, want := range []string{
+		"--secret vole-secrets=file:" + source + ",target=/run/vole/secrets.env",
+		"--share /tmp/cache:cache:/cache",
+		"--share /tmp/run:run:/run/vole",
+	} {
+		if !strings.Contains(calls, want) {
+			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+		}
+	}
+	for _, unwanted := range []string{
+		"--pool",
+		"cp /tmp/cache vole-secret-job:/cache",
+		"cp /tmp/run vole-secret-job:/run/vole",
+		value,
+	} {
+		if strings.Contains(calls, unwanted) {
+			t.Fatalf("calls:\n%s\nunexpected %q", calls, unwanted)
+		}
+	}
+	cmd := sandbox.Exec(ctx, "echo hi")
+	args := strings.Join(cmd.Args, " ")
+	if !strings.Contains(args, "-- /bin/sh -c . /run/vole/secrets.env") {
+		t.Fatalf("exec args %q do not source the mounted secrets", args)
+	}
+	if err := sandbox.CopyOut(ctx); err != nil {
+		t.Fatal(err)
+	}
+	calls = readCalls(t, log)
+	if strings.Contains(calls, "cp vole-secret-job:/cache") || strings.Contains(calls, "cp vole-secret-job:/run/vole") {
+		t.Fatalf("a cold-booted secret job copied shares back:\n%s", calls)
+	}
+	sandbox.Stop()
+}
+
+func TestStartRefusesPartialSecretSpec(t *testing.T) {
+	cases := []execute.Spec{
+		{Name: "vole-a", Image: "tahoe", SecretsFile: "/run/vole/secrets.env"},
+		{Name: "vole-b", Image: "tahoe", SecretsSource: "/tmp/secrets.env"},
+		{Name: "vole-c", Image: "tahoe", SecretsSource: "/tmp/secrets.env", SecretsFile: "run/vole/secrets.env"},
+	}
+	for _, spec := range cases {
+		exec, log := fakePaca(t)
+		if _, err := exec.Start(context.Background(), spec); err == nil {
+			t.Fatalf("%s was accepted", spec.Name)
+		} else if !strings.Contains(err.Error(), "secret") {
+			t.Fatalf("%s error = %v", spec.Name, err)
+		}
+		if _, err := os.Stat(log); err == nil {
+			if calls := readCalls(t, log); strings.Contains(calls, "create ") {
+				t.Fatalf("%s started a VM:\n%s", spec.Name, calls)
+			}
+		}
+	}
+}
+
+func TestStartSecretCreateFailureDoesNotLeakValue(t *testing.T) {
+	exec, log := fakePaca(t)
+	t.Setenv("PACA_TEST_CREATE_EXIT", "1")
+	t.Setenv("PACA_TEST_CREATE_STDERR", "cannot resolve secret source")
+	source := filepath.Join(t.TempDir(), "secrets.env")
+	const value = "TOPSECRETVALUE"
+	if err := os.WriteFile(source, []byte("export K='"+value+"'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := exec.Start(context.Background(), execute.Spec{
+		Name:          "vole-secret-fail",
+		Image:         "tahoe",
+		Work:          execute.Share{Host: "/tmp/work", Path: "/workspace"},
+		SecretsSource: source,
+		SecretsFile:   "/run/vole/secrets.env",
+		Network:       "none",
+	})
+	if err == nil {
+		t.Fatal("a failed create was reported as success")
+	}
+	if !strings.Contains(err.Error(), "cannot resolve secret source") {
+		t.Fatalf("create error = %v", err)
+	}
+	if strings.Contains(err.Error(), value) {
+		t.Fatalf("create error leaked the secret value: %v", err)
+	}
+	calls := readCalls(t, log)
+	if !strings.Contains(calls, "rm --force vole-secret-fail") {
+		t.Fatalf("a failed secret create left the VM behind:\n%s", calls)
+	}
+	if strings.Contains(calls, value) {
+		t.Fatalf("a secret value reached Paca's arguments:\n%s", calls)
+	}
 }
 
 // An image records the guest it boots, and a job that asks for another pair is

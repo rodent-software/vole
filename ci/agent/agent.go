@@ -1102,14 +1102,16 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fail("%s", err)
 		return
 	}
-	// The run directory is mounted at /run/vole for the pinned event payload and for
-	// the job's secrets. Both arrive as files rather than as interpolated commands: a
-	// large issue body cannot make an argument oversized, and a secret never becomes
-	// an argument at all.
+	// The run directory is mounted at /run/vole for the pinned event payload and the
+	// run credential. Both arrive as files rather than as interpolated commands: a
+	// large issue body cannot make an argument oversized, and a credential never
+	// becomes an argument at all. Secrets are separate: Vole renders them to a
+	// private host file outside this share and Paca mounts it read-only at
+	// /run/vole/secrets.env.
 	shares := cacheMounts
 	env := job.Env
 	runDir := ""
-	if job.EventPayload != "" || len(job.Secrets) > 0 || job.Credential != nil {
+	if job.EventPayload != "" || job.Credential != nil {
 		runDir = filepath.Join(filepath.Dir(co.Work), "run-"+job.ID+"-"+fmt.Sprint(job.Attempt))
 		if err := os.MkdirAll(runDir, 0o700); err != nil {
 			fail("cannot prepare the run directory: %s", err)
@@ -1132,13 +1134,33 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		env["VOLE_EVENT_PATH"] = "/run/vole/event.json"
 	}
 	secretsFile := ""
+	secretsSource := ""
+	secretsDir := ""
 	if len(job.Secrets) > 0 {
 		script, err := secretsScript(job.Secrets)
 		if err != nil {
 			fail("%s", err)
 			return
 		}
-		if err := os.WriteFile(filepath.Join(runDir, "secrets.env"), script, 0o600); err != nil {
+		// The host file is private and outside /run/vole. Paca resolves it at
+		// create time and stages its own read-only copy, so Vole removes this one
+		// as soon as Start returns (and on every earlier failure path).
+		secretsDir, err = os.MkdirTemp(filepath.Dir(co.Work), "secrets-"+job.ID+"-"+fmt.Sprint(job.Attempt)+"-")
+		if err != nil {
+			fail("cannot prepare the secrets: %s", err)
+			return
+		}
+		defer func() {
+			if secretsDir != "" {
+				_ = os.RemoveAll(secretsDir)
+			}
+		}()
+		if err := os.Chmod(secretsDir, 0o700); err != nil {
+			fail("cannot prepare the secrets: %s", err)
+			return
+		}
+		secretsSource = filepath.Join(secretsDir, "secrets.env")
+		if err := os.WriteFile(secretsSource, script, 0o600); err != nil {
 			fail("cannot prepare the secrets: %s", err)
 			return
 		}
@@ -1182,17 +1204,24 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	// itself — because what those are is a property of the backend and not of the
 	// workflow.
 	started, err := box.exec.Start(ctx, execute.Spec{
-		Name:        jobName(box, job),
-		Image:       image,
-		Work:        execute.Share{Host: co.Work, Path: "/workspace"},
-		Shares:      shares,
-		Env:         env,
-		SecretsFile: secretsFile,
-		Network:     network,
-		Memory:      box.cfg.Memory,
-		CPUs:        box.cfg.CPUs,
-		Labels:      box.labels(job),
+		Name:          jobName(box, job),
+		Image:         image,
+		Work:          execute.Share{Host: co.Work, Path: "/workspace"},
+		Shares:        shares,
+		Env:           env,
+		SecretsFile:   secretsFile,
+		SecretsSource: secretsSource,
+		Network:       network,
+		Memory:        box.cfg.Memory,
+		CPUs:          box.cfg.CPUs,
+		Labels:        box.labels(job),
 	})
+	if secretsDir != "" {
+		// Paca has staged its own copy once Start returns; the host source is no
+		// longer needed whether the create succeeded or failed.
+		_ = os.RemoveAll(secretsDir)
+		secretsDir = ""
+	}
 	jobBox = started
 	if err != nil {
 		fail("%s", err)

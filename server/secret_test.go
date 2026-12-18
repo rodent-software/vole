@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"bytes"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -239,6 +240,46 @@ func TestAMaintainerSeesTheSettingsTabForSecrets(t *testing.T) {
 	}
 }
 
+// secretRunFile returns the one fake-runtime record matching pattern, or an empty
+// string when the run never passed a secret to Paca.
+func secretRunFile(t *testing.T, kind, pattern string) string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(fakeRuntimeState, kind+"."+pattern))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) == 0 {
+		return ""
+	}
+	if len(matches) > 1 {
+		t.Fatalf("more than one %s record matched %q: %v", kind, pattern, matches)
+	}
+	data, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(data))
+}
+
+// assertSecretSourcesRemoved checks that every host temp file the fake Paca was
+// handed as a --secret source was deleted once Vole's start path finished.
+func assertSecretSourcesRemoved(t *testing.T, pattern string) {
+	t.Helper()
+	data := secretRunFile(t, "secret-sources", pattern)
+	if data == "" {
+		t.Fatalf("no secret source was recorded for %q", pattern)
+	}
+	for _, source := range strings.Split(data, "\n") {
+		source = strings.TrimSpace(source)
+		if source == "" {
+			continue
+		}
+		if _, err := os.Stat(source); !os.IsNotExist(err) {
+			t.Fatalf("Vole left its host secret source %s behind (stat: %v)", source, err)
+		}
+	}
+}
+
 func TestAJobReadsTheSecretsItDeclares(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
@@ -309,6 +350,17 @@ jobs:
 	if len(rec.Secrets) != 1 || rec.Secrets[0].Name != "DEPLOY_TOKEN" || rec.Secrets[0].Version != 1 {
 		t.Fatalf("the record names %+v", rec.Secrets)
 	}
+	// The fake Paca saw the read-only secret mount contract, not a writable file
+	// inside /run/vole, and Vole removed its host source after create.
+	pattern := "*" + strings.ToLower(done.ID) + "*"
+	calls := secretRunFile(t, "calls", pattern)
+	if !strings.Contains(calls, "vole-secrets=file:") || !strings.Contains(calls, ",target=/run/vole/secrets.env") {
+		t.Fatalf("the runner did not pass the secret mount to Paca: %q", calls)
+	}
+	if strings.Contains(calls, value) {
+		t.Fatalf("a secret value reached Paca's arguments: %q", calls)
+	}
+	assertSecretSourcesRemoved(t, pattern)
 }
 
 func TestAJobWithoutItsSecretStillRuns(t *testing.T) {
@@ -349,5 +401,121 @@ jobs:
 	}
 	if len(rec.Secrets) != 0 {
 		t.Fatalf("the record names secrets it did not run with: %+v", rec.Secrets)
+	}
+	pattern := "*" + strings.ToLower(done.ID) + "*"
+	if calls := secretRunFile(t, "calls", pattern); calls != "" {
+		t.Fatalf("a job with no delivered secrets passed --secret to Paca: %q", calls)
+	}
+	if sources := secretRunFile(t, "secret-sources", pattern); sources != "" {
+		t.Fatalf("a job with no delivered secrets staged a host source: %q", sources)
+	}
+}
+
+// TestLocalWorkflowRunUsesPacaSecretMount is the local-run half of the same
+// contract: `vole workflow run` renders the file, passes --secret to Paca and
+// deletes its host source as soon as create returns.
+func TestLocalWorkflowRunUsesPacaSecretMount(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const value = "local-s3cret"
+	if _, err := f.srv.Secrets.Set(m.ID, "DEPLOY_TOKEN", value, "test"); err != nil {
+		t.Fatal(err)
+	}
+	work := f.secretWorkTree(t)
+	jobID := fmt.Sprintf("secretlocal%d", time.Now().UnixNano()%1_000_000_000)
+	writeLocalWorkflow(t, work, fmt.Sprintf(`version: 1
+jobs:
+  %s:
+    image: paca://forge.example.com/paca/images/alpine:3.22
+    guest: linux-amd64
+    secrets: [DEPLOY_TOKEN, NOT_SET]
+    steps:
+      - run: |
+          printf 'value=%%s\n' "$DEPLOY_TOKEN" > local.txt
+          printf 'printed=%%s\n' "$DEPLOY_TOKEN"
+`, jobID))
+
+	cmd := exec.Command(binPath, "workflow", "run", "--dir", work, "--guest", "linux-amd64")
+	cmd.Dir = work
+	cmd.Env = append(f.ciEnv(), "USER=keenan", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("local workflow run: %v\n%s", err, out)
+	}
+	text := string(out)
+	if !strings.Contains(text, "printed=***") || strings.Contains(text, value) {
+		t.Fatalf("local run did not mask the secret:\n%s", text)
+	}
+	if !strings.Contains(text, "NOT_SET cannot be read") || !strings.Contains(text, "runs without it") {
+		t.Fatalf("local run did not report the missing secret:\n%s", text)
+	}
+	got, err := os.ReadFile(filepath.Join(work, "local.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "value="+value+"\n" {
+		t.Fatalf("the step did not read the mounted secret: %q", got)
+	}
+	pattern := "vole-workflow-run-*-" + jobID
+	calls := secretRunFile(t, "calls", pattern)
+	if !strings.Contains(calls, "vole-secrets=file:") || !strings.Contains(calls, ",target=/run/vole/secrets.env") {
+		t.Fatalf("the local run did not pass the secret mount to Paca: %q", calls)
+	}
+	if strings.Contains(calls, value) {
+		t.Fatalf("a secret value reached Paca's arguments: %q", calls)
+	}
+	assertSecretSourcesRemoved(t, pattern)
+}
+
+func TestLocalWorkflowRunRemovesSecretSourceWhenCreateFails(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const value = "failed-local-s3cret"
+	if _, err := f.srv.Secrets.Set(m.ID, "DEPLOY_TOKEN", value, "test"); err != nil {
+		t.Fatal(err)
+	}
+	work := f.secretWorkTree(t)
+	jobID := fmt.Sprintf("secretfail%d", time.Now().UnixNano()%1_000_000_000)
+	writeLocalWorkflow(t, work, fmt.Sprintf(`version: 1
+jobs:
+  %s:
+    image: paca://forge.example.com/paca/images/alpine:3.22
+    guest: linux-amd64
+    secrets: [DEPLOY_TOKEN]
+    steps:
+      - run: echo should-not-run
+`, jobID))
+	cmd := exec.Command(binPath, "workflow", "run", "--dir", work, "--guest", "linux-amd64")
+	cmd.Dir = work
+	cmd.Env = append(f.ciEnv(), "FAKE_PACA_CREATE_EXIT=1", "USER=keenan",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("a failed Paca create was reported as success:\n%s", out)
+	}
+	if strings.Contains(string(out), value) {
+		t.Fatalf("the failure output leaked the secret:\n%s", out)
+	}
+	assertSecretSourcesRemoved(t, "vole-workflow-run-*-"+jobID)
+}
+
+func writeLocalWorkflow(t *testing.T, root, body string) {
+	t.Helper()
+	path := filepath.Join(root, ".vole", "workflows", "ci.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

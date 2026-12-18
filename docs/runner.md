@@ -216,7 +216,9 @@ Guest paths:
 - `/workspace` is the checkout, copied in before the first step and copied back
   before artifacts are read;
 - `/cache` is the reusable job cache;
-- `/run/vole` contains the event and the mode-`0600` secrets file.
+- `/run/vole` contains the event and the run credential; when a job declares
+  secrets, `/run/vole/secrets.env` is a read-only mount of the file each step
+  sources.
 
 `network: none` starts the VM without a network device. `network: bridge` gives
 it Paca's NAT device. `--memory` and `--cpus` become the VM's settings; a job
@@ -257,9 +259,10 @@ paca pool status
 
 A pre-booted guest cannot gain a new virtiofs device at checkout, so the executor
 copies `/cache` and `/run/vole` in and back out with `paca cp` while the pool is
-enabled, just as it does for `/workspace`. `PACA_POOL=0` switches back to live
-shares. `paca pool drain` removes idle slots on shutdown; a leased slot is
-removed with its job.
+enabled, just as it does for `/workspace`. A job with delivered secret values
+cannot use a pre-booted slot: it cold boots with live shares and the read-only
+secret mount. `PACA_POOL=0` switches back to live shares. `paca pool drain`
+removes idle slots on shutdown; a leased slot is removed with its job.
 
 Each step runs as the guest's `admin` user through `paca exec`. Use `--jobs 2` to
 match the tested two-concurrent-VM budget; the runner removes stale `vole-*` runs
@@ -353,10 +356,16 @@ tree changes do not leak into another job. The VM has:
 - the job's declared network only.
 
 Non-push events mount `event.json` under `/run/vole` and set `VOLE_EVENT`,
-`VOLE_EVENT_ACTION`, and `VOLE_EVENT_PATH`. Jobs with secrets receive a
-mode-`0600` `secrets.env` beside it. The runner sources that file before each
-step, keeping values out of command arguments. It removes the directory with the
-job.
+`VOLE_EVENT_ACTION`, and `VOLE_EVENT_PATH`. When a job declares secrets, Vole
+renders them for that attempt into a mode-`0600` file in a private mode-`0700`
+host directory outside `/run/vole`, has Paca mount it read-only at
+`/run/vole/secrets.env`, and removes its host copy as soon as the VM is created
+(and on every failure or cancellation path). Paca stages its own read-only copy,
+excludes it from image commits and cache snapshots, and removes it when the VM
+stops. The runner sources `/run/vole/secrets.env` before each step, keeping
+values out of command arguments. Every process in the job VM can read the mounted
+file, and log masking is best effort: a value copied into an artifact, site, or
+release file is published.
 
 The run page shows the runner's work before the first step — the clone, the image
 build or pull, and the environment — as its **Set up runner** step.

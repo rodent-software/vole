@@ -232,7 +232,13 @@ type Spec struct {
 	// secret then reaches the step's shell and never its argv, which matters because
 	// a runtime's or a hypervisor's argument list is visible to every process on the
 	// host. The caller writes the file; the caller owns what is in it.
-	SecretsFile string
+	//
+	// SecretsSource is the host path of that file. A backend mounts it into the
+	// environment read-only at SecretsFile, and emits no mount when it is empty.
+	// SecretsFile and SecretsSource are set together for a job with delivered
+	// secrets and both empty for a job without them.
+	SecretsFile   string
+	SecretsSource string
 	// Network is the network mode this job gets, already resolved against the
 	// executor's own default: ci.NetworkNone or ci.NetworkBridge.
 	Network string

@@ -106,17 +106,19 @@ version)
 	;;
 create)
 	image="$1"; shift
-	name=; network=none
+	name=; network=none; secret_spec=
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--name) name="$2"; shift 2 ;;
 		--network) network="$2"; shift 2 ;;
+		--secret) secret_spec="$2"; shift 2 ;;
 		--share)
 			share="$2"; shift 2
 			host="${share%%:*}"; rest="${share#*:}"
 			tag="${rest%%:*}"; guest="${rest#*:}"
 			printf '%s\n' "$host" > "$state/share.$name.$tag"
 			printf '%s\n' "$guest" > "$state/guest.$name.$tag"
+			printf '%s=%s\n' "$guest" "$host" >> "$state/map.$name"
 			mkdir -p "$host"
 			record "share $host:$tag:$guest"
 			;;
@@ -127,6 +129,18 @@ create)
 	done
 	test -n "$name"
 	mkdir -p "$state/runs/$name/rootfs"
+	if [ -n "$secret_spec" ]; then
+		rest="${secret_spec#*=}"
+		target="${rest##*,target=}"
+		source="${rest%,target=*}"
+		source="${source#file:}"
+		mkdir -p "$state/runs/$name/secrets"
+		cp "$source" "$state/runs/$name/secrets/secrets.env"
+		chmod 0400 "$state/runs/$name/secrets/secrets.env" 2>/dev/null || true
+		printf '%s=%s\n' "$target" "$state/runs/$name/secrets/secrets.env" >> "$state/map.$name"
+		record "secret $secret_spec"
+		printf '%s\n' "$source" >> "$state/secret-sources"
+	fi
 	printf '%s\n' "$image" > "$state/image.$name"
 	printf '%s\n' "$network" > "$state/network.$name"
 	record "create $image $name"
@@ -149,6 +163,12 @@ exec)
 	fi
 	host="$(host_for "$name" "$cwd")"
 	mkdir -p "$host"
+	if [ -f "$state/map.$name" ]; then
+		while IFS='=' read -r guest host_path; do
+			[ -n "$guest" ] || continue
+			script=$(printf '%s' "$script" | sed "s|$guest|$host_path|g")
+		done < "$state/map.$name"
+	fi
 	export_host="$(cat "$state/share.$name.export" 2>/dev/null || true)"
 	if [ -n "$export_host" ]; then
 		script=$(printf '%s' "$script" | sed "s|/paca-export|$export_host|g")

@@ -28,7 +28,12 @@ import (
 	"rodent.software/vole/ci/execute"
 )
 
-const defaultBootTimeout = "180"
+const (
+	defaultBootTimeout = "180"
+	// secretsMountID names the one secret mount Vole passes to Paca. The source is
+	// a host file Vole renders; the target is the guest path every step sources.
+	secretsMountID = "vole-secrets"
+)
 
 // Executor drives one Paca installation.
 type Executor struct {
@@ -592,14 +597,19 @@ func (e *Executor) findImage(ctx context.Context, ref string) (string, bool) {
 	return "", false
 }
 
-// Start creates one prepared macOS VM, copies the job tree in, and makes the
-// cache and run directories available at the paths Vole's steps expect. The
-// checkout is copy-in, not a live virtiofs mount: the benchmark measured the
-// share ~80x slower on a small-file tree. With the warm pool enabled the cache
-// and run shares are copied in and back out too, because a pre-booted guest
-// cannot have a new virtiofs device attached at checkout. CopyOut returns them
-// and the job tree before artifacts are read.
+// Start creates one prepared VM, makes the job tree and shares available at the
+// paths Vole's steps expect, and mounts declared secrets read-only when the job
+// has delivered values. The checkout on macOS is copy-in, not a live virtiofs
+// mount: the benchmark measured the share ~80x slower on a small-file tree. With
+// the warm pool enabled the cache and run shares are copied in and back out too,
+// because a pre-booted guest cannot have a new virtiofs device attached at
+// checkout. A job with secrets cannot use a pre-booted pool slot, so it cold
+// boots with live shares and the read-only secret mount. CopyOut returns them and
+// the job tree before artifacts are read.
 func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbox, error) {
+	if (spec.SecretsSource == "") != (spec.SecretsFile == "") {
+		return nil, fmt.Errorf("paca executor: secrets source and guest target must be set together")
+	}
 	if spec.SecretsFile != "" && !strings.HasPrefix(spec.SecretsFile, "/") {
 		return nil, fmt.Errorf("paca executor: secrets file %q is not a path in the guest", spec.SecretsFile)
 	}
@@ -617,10 +627,17 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 			return nil, err
 		}
 	}
-	usePool := os.Getenv("PACA_POOL") != "0" && facts.OS != "linux"
+	hasSecrets := spec.SecretsSource != ""
+	// A pre-booted slot cannot gain the read-only secret mount. Keep the warm pool
+	// and its copy-in path for jobs without secrets; a secret-bearing job cold boots
+	// with live shares.
+	usePool := !hasSecrets && os.Getenv("PACA_POOL") != "0" && facts.OS != "linux"
 	copyShares := usePool
 	args := []string{"create", spec.Image, "--name", spec.Name,
 		"--boot-timeout", defaultBootTimeout, "--network", networkArg(facts.OS, network)}
+	if hasSecrets {
+		args = append(args, "--secret", secretsMountID+"=file:"+spec.SecretsSource+",target="+spec.SecretsFile)
+	}
 	// A warm pool removes macOS boot from the interactive path. A missing or
 	// incompatible slot falls back to a cold boot inside paca create; the target
 	// is the host's two-guest cap so a runner with --jobs 2 can keep both ready.
