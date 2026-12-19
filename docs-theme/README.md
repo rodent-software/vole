@@ -1,9 +1,9 @@
 # Documentation theme
 
 `mkdocs.yml` sets `custom_dir: docs-theme`, so this directory is the whole
-MkDocs theme. It is local on purpose: the docs use the forge's default Everforest
-dark/medium palette and typography, and a downloaded theme would add a second
-visual language (and another dependency) to keep in step.
+MkDocs theme. It is local on purpose: the docs own their dark palette and typography, and a
+downloaded theme would add a second visual language (and another dependency)
+to keep in step.
 
 | File | What it is |
 |---|---|
@@ -62,11 +62,10 @@ Reach for a table first when the content is an inventory, a client/credential
 matrix, or a list of paths. Mermaid is for a process with arrows; a table wraps
 and stays readable on a phone.
 
-The `:root` block in `assets/docs.css` is the Everforest dark/medium token set
-from `server/web/static/everforest.css` with the layout tokens from
-`server/web/static/vole.css`. A change to the forge palette belongs in both
-places; the docs are intentionally dark-only, so there is no light block to keep
-in sync.
+The `:root` block in `assets/docs.css` is the docs' own dark token set, with
+the layout tokens from `server/web/static/vole.css`. The forge's standard theme
+lives in `server/web/static/vole.css`; align these when the docs palette should
+follow it. The docs are intentionally dark-only.
 
 `assets/pygments.css` is generated. After changing the token mapping, regenerate
 it with the docs requirements installed:

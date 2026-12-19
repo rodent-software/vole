@@ -1,10 +1,9 @@
 /* Vole documentation theme.
 
-   The tokens are the forge's Everforest dark/medium palette from
-   server/web/static/everforest.css and the layout tokens from
-   server/web/static/vole.css. The site is deliberately dark only: it uses
-   Vole's dark/medium variant directly, rather than carrying a light half that
-   only the docs use.
+   The tokens are the docs' own dark palette and the layout tokens from
+   server/web/static/vole.css. The site is deliberately dark only. The forge's
+   standard theme lives in server/web/static/vole.css; align these when the docs
+   palette should follow it.
 
    Sections, in file order: tokens and fonts, base type, top bar, page layout,
    sidebar, content, tables and code, page footer, search palette, responsive. */

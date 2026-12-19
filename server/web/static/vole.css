@@ -1,13 +1,13 @@
-/* Vole's web surface. Token-driven: a light theme is another block of variables,
-   and a real identity is a change to the top block only. Everforest is the
-   permanent theme in static/everforest.css; this sheet supplies the layout and
-   the fallback tokens the theme sheet overrides.
+/* Vole's web surface. The standard Vole theme lives in the token block below;
+   every colour, type, shape, spacing, control, and motion value is a custom
+   property so an instance can override it from profile/custom.css without
+   copying component rules.
 
    Sections, in file order. Rules cascade in this order too, so a later section
    can override an earlier one and a section cannot be moved without checking
    what it was quietly overriding:
 
-     tokens                     custom properties, dark and light (:root)
+     tokens                     custom properties for the standard theme
      chrome                     document shell, global bar, account menu,
                                 command palette
      repository header          name, visibility, tab row
@@ -64,8 +64,8 @@
   --accent-fg: #ffffff;
   --accent-soft: rgba(124, 134, 255, 0.14);
   /* A run that is still going gets its own token rather than --accent: a theme
-     whose accent is green (Everforest) would otherwise paint "running" and
-     "success" the same colour, and the two must not be confused at a glance. */
+     whose accent is green would otherwise paint "running" and "success" the
+     same colour, and the two must not be confused at a glance. */
   --running: var(--accent);
   --good: #4cb782;
   --good-soft: rgba(76, 183, 130, 0.12);
@@ -81,6 +81,19 @@
      gets its own hue so a merged row cannot be read as still being reviewed. */
   --merged: #b083f0;
   --merged-soft: rgba(176, 131, 240, 0.14);
+
+  /* syntax highlighting */
+  --syn-comment: #6f7682;
+  --syn-punctuation: #a6accd;
+  --syn-operator: #7fd3e8;
+  --syn-number: #f2a06b;
+  --syn-string: #a8d98a;
+  --syn-keyword: #c792ea;
+  --syn-function: #83aaff;
+  --syn-type: #f0c674;
+  --syn-variable: #e7e8ea;
+  --syn-added: var(--good);
+  --syn-deleted: var(--bad);
 
   /* shape: --radius and --radius-lg stay the public aliases, so an instance
      that overrides either token still changes every component that uses it. */
@@ -156,7 +169,7 @@
 }
 
 /* Text-size presets. The account page stores the choice in this browser and
-   static/theme.js applies the attribute before the first paint. */
+   static/appearance.js applies the attribute before the first paint. */
 :root[data-font-scale="small"] { --font-scale: 0.9; }
 :root[data-font-scale="medium"] { --font-scale: 1; }
 :root[data-font-scale="large"] { --font-scale: 1.1; }
@@ -279,20 +292,11 @@ img { max-width: 100%; }
 }
 .brand:hover { text-decoration: none; }
 
-/* The mark is a mask in the theme's ink. A light theme draws it in the page
-   colour with a dark outline instead, because the same muted ink on a pale bar
-   reads as a smudge. A custom light theme can opt in by setting these tokens. */
+/* The mark is a mask in the theme's ink. An instance that uses a light
+   background can set these two tokens in profile/custom.css. */
 :root {
   --mark-fill: currentColor;
   --mark-outline: transparent;
-}
-:root[data-theme^="everforest-light"],
-:root[data-theme="catppuccin-latte"],
-:root[data-theme="solarized-light"],
-:root[data-theme="rose-pine-dawn"],
-:root[data-theme="ayu-light"] {
-  --mark-fill: var(--bg);
-  --mark-outline: var(--fg);
 }
 .brand .mark {
   display: block;
@@ -1865,35 +1869,35 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 :is(.blob, .diff) .token.comment,
 :is(.blob, .diff) .token.prolog,
 :is(.blob, .diff) .token.doctype,
-:is(.blob, .diff) .token.cdata { color: #6f7682; font-style: italic; }
-:is(.blob, .diff) .token.punctuation { color: #a6accd; }
-:is(.blob, .diff) .token.namespace { color: #a6accd; }
+:is(.blob, .diff) .token.cdata { color: var(--syn-comment); font-style: italic; }
+:is(.blob, .diff) .token.punctuation { color: var(--syn-punctuation); }
+:is(.blob, .diff) .token.namespace { color: var(--syn-punctuation); }
 :is(.blob, .diff) .token.operator,
 :is(.blob, .diff) .token.entity,
-:is(.blob, .diff) .token.url { color: #7fd3e8; }
+:is(.blob, .diff) .token.url { color: var(--syn-operator); }
 :is(.blob, .diff) .token.boolean,
 :is(.blob, .diff) .token.number,
 :is(.blob, .diff) .token.constant,
-:is(.blob, .diff) .token.symbol { color: #f2a06b; }
+:is(.blob, .diff) .token.symbol { color: var(--syn-number); }
 :is(.blob, .diff) .token.string,
 :is(.blob, .diff) .token.char,
 :is(.blob, .diff) .token.attr-value,
-:is(.blob, .diff) .token.regex { color: #a8d98a; }
+:is(.blob, .diff) .token.regex { color: var(--syn-string); }
 :is(.blob, .diff) .token.atrule,
 :is(.blob, .diff) .token.keyword,
 :is(.blob, .diff) .token.tag,
-:is(.blob, .diff) .token.selector { color: #c792ea; }
+:is(.blob, .diff) .token.selector { color: var(--syn-keyword); }
 :is(.blob, .diff) .token.function,
 :is(.blob, .diff) .token.function-name,
-:is(.blob, .diff) .token.method { color: #83aaff; }
+:is(.blob, .diff) .token.method { color: var(--syn-function); }
 :is(.blob, .diff) .token.class-name,
 :is(.blob, .diff) .token.builtin,
 :is(.blob, .diff) .token.attr-name,
 :is(.blob, .diff) .token.property,
-:is(.blob, .diff) .token.title { color: #f0c674; }
-:is(.blob, .diff) .token.variable { color: #e7e8ea; }
-:is(.blob, .diff) .token.deleted { color: var(--bad); }
-:is(.blob, .diff) .token.inserted { color: var(--good); }
+:is(.blob, .diff) .token.title { color: var(--syn-type); }
+:is(.blob, .diff) .token.variable { color: var(--syn-variable); }
+:is(.blob, .diff) .token.deleted { color: var(--syn-deleted); }
+:is(.blob, .diff) .token.inserted { color: var(--syn-added); }
 :is(.blob, .diff) .token.important,
 :is(.blob, .diff) .token.bold { font-weight: 600; }
 :is(.blob, .diff) .token.italic { font-style: italic; }
@@ -3024,7 +3028,7 @@ form.htmx-request .label-tokens { opacity: 0.6; }
 }
 .activity-icon .icon { width: 13px; height: 13px; }
 .activity-icon.issue { color: var(--good); }
-.activity-icon.change { color: #c792ea; }
+.activity-icon.change { color: var(--syn-keyword); }
 .activity-icon.release { color: var(--warn); }
 .activity-body { min-width: 0; flex: 1; }
 .activity-title {
@@ -3083,36 +3087,6 @@ textarea:focus-visible {
   .panel > table { min-width: 34rem; }
 }
 
-/* ---------- light theme ---------- */
-
-/* A light theme is the same layout with a second set of tokens. It follows the
-   operating system until a real theme switch exists. */
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #f7f7f8;
-    --bg-panel: #ffffff;
-    --bg-raised: #f1f2f4;
-    --bg-hover: #eceef2;
-    --bg-active: #e4e7ec;
-    --border: #dfe2e7;
-    --border-strong: #c7ccd5;
-    --fg: #1b1e23;
-    --fg-muted: #5d646e;
-    --fg-faint: #858c96;
-    --accent: #4f5bd5;
-    --accent-fg: #ffffff;
-    --accent-soft: rgba(79, 91, 213, 0.12);
-    --good: #247f55;
-    --good-soft: rgba(36, 127, 85, 0.12);
-    --bad: #bd3b3b;
-    --bad-soft: rgba(189, 59, 59, 0.10);
-    --warn: #946200;
-    --warn-soft: rgba(148, 98, 0, 0.12);
-    --merged: #7b3fb5;
-    --merged-soft: rgba(123, 63, 181, 0.12);
-  }
-}
 /* ---------- pager ---------- */
 
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: var(--space-3) 0; }

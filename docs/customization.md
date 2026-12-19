@@ -59,7 +59,7 @@ git push origin main
 Vole reloads the snapshot within a few seconds and keeps the previous snapshot
 if loading fails. See [Customization paths](#customization-paths) for every
 supported file, and [Theming](#theming) and [Design tokens](#design-tokens) for
-theme syntax and security boundaries.
+style overrides and security boundaries.
 
 ## Customization files
 
@@ -74,8 +74,7 @@ repository access.
 |---|---|
 | `profile/README.md` | Sanitized Markdown introduction above the repository list |
 | `profile/private/README.md` | Replaces the introduction for signed-in viewers |
-| `profile/custom.css` | Styles loaded after built-in and selected theme styles |
-| `profile/themes/<id>.css` | One self-describing selectable theme per file |
+| `profile/custom.css` | Styles loaded after `vole.css` |
 | `profile/favicon.svg` | Replaces the favicon links |
 | `assets/` | Files served at `/-/static/custom/assets/` |
 
@@ -103,68 +102,20 @@ and private introductions resolve the same way, so one image serves both readers
 
 ### Theming
 
-`profile/custom.css` loads after `vole.css`, `everforest.css`, `palettes.css`,
-and the selected theme pack. Override design tokens instead of copying component
-rules so layout, contrast, and responsive behavior remain intact.
+Vole has one fixed standard theme. `profile/custom.css` loads after `vole.css`,
+so it can override any design token for the instance. Override design tokens
+instead of copying component rules so layout, contrast, and responsive behavior
+remain intact.
 
-The Appearance picker includes built-in Everforest variants, Catppuccin Mocha
-and Latte, Nord, Solarized Light, Rosé Pine Moon and Dawn, Kanagawa Wave,
-Dracula, Tokyo Night, and Ayu Light, followed by instance theme packs.
-
-### Theme packs
-
-Each file under `profile/themes/` defines one theme. Its file name supplies both
-the id and a human-readable label: `acme-ocean.css` becomes **Acme Ocean**.
-
-```css
-/* profile/themes/acme-ocean.css */
-:root[data-theme="acme-ocean"] {
-  color-scheme: dark;
-  --bg: #0b1720;
-  --bg-panel: #102433;
-  --bg-raised: #163041;
-  --fg: #d7e8f0;
-  --fg-muted: #8fb0c0;
-  --fg-faint: #6f8f9f;
-  --accent: #38bdf8;
-  --accent-fg: #04121a;
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-```
-
-A light theme must set `color-scheme: light` and light surface and text tokens:
-
-```css
-/* profile/themes/acme-paper.css */
-:root[data-theme="acme-paper"] {
-  color-scheme: light;
-  --bg: #fffdf7;
-  --bg-panel: #f8f3e8;
-  --bg-raised: #f1eadc;
-  --fg: #2b2a26;
-  --fg-muted: #6b675d;
-  --fg-faint: #8d887c;
-  --accent: #9a5b13;
-  --accent-fg: #fffdf7;
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-```
-
-Theme ids use lowercase letters, digits, and dashes and are at most 41
-characters. They cannot collide with `system`, `nord`, `dracula`, `tokyo-night`,
-or names beginning with `everforest-`, `catppuccin-`, `solarized-`, `rose-pine-`,
-`kanagawa-`, or `ayu-`. An invalid file fails snapshot loading and leaves the
-previous theme active.
-
-Every theme file is linked on every page, so keep theme packs small. A reader's
-selection lives in browser `localStorage`, not in the account database. Deleting
-a selected theme returns that browser to System.
+The Account page's Appearance section stores only the reader's text size in the
+browser. There is no theme picker, light/dark switch, or `profile/themes/`
+directory in the customization repository.
 
 ### Design tokens
 
-Scope overrides to `:root[data-theme]`, not plain `:root`. Built-in selectors
-such as `:root[data-theme^="everforest-"]` are more specific than `:root` and
-would otherwise win.
+The standard theme sets its tokens on `:root` and the document shell carries
+`data-theme="vole"`. Scope overrides to `:root[data-theme]` so they keep matching
+the standard theme.
 
 ```css
 :root[data-theme] {
@@ -174,14 +125,6 @@ would otherwise win.
   --radius-lg: 6px;
   --page-max: 1200px;
 }
-```
-
-Use these selectors when a value differs between Everforest dark and light
-variants:
-
-```css
-:root[data-theme^="everforest-dark"]  { --bg: #101418; }
-:root[data-theme^="everforest-light"] { --bg: #fffdf7; }
 ```
 
 The shape, spacing, control, type, and motion tokens are scales. Change a scale

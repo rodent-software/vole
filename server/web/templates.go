@@ -21,9 +21,9 @@ package web
 //
 // Static assets are served from /-/static/ and never inlined into a template. The
 // passkey script is a static asset too; it runs under the same CSP as the rest.
-// theme.js is loaded before the stylesheet on purpose: it applies the saved
-// Everforest variant, or the system light/dark medium default, to <html> before
-// the first paint. The account page owns the picker.
+// appearance.js is loaded before the stylesheet on purpose: it applies the
+// saved text-size preset to <html> before the first paint. The account page
+// owns the picker.
 //
 // Scripts vendored beside the assets that load them: htmx.min.js is loaded by the
 // Shell on every page; prism.min.js, prism-manifest.js and the grammars under

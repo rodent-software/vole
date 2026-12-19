@@ -176,12 +176,10 @@ func TestStaticAssetsAreServedFromTheBinary(t *testing.T) {
 	}
 }
 
-// Everforest and the other built-in palettes are scoped to the attribute
-// theme.js sets. The shell starts on Everforest dark/medium, the account page
-// owns the picker, and every variant is scoped to the attribute theme.js sets.
-// If the shell stops naming a sheet the picker does nothing. The instance
-// repository may add its own themes; instance_repo_test.go covers that path.
-func TestEverforestThemesAndAccountPicker(t *testing.T) {
+// Vole has one standard theme with a fixed token block, and the account page
+// owns only the text-size preference. The appearance script must run before the
+// stylesheet so a stored text size does not flash.
+func TestStandardThemeAndTextSizePicker(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
@@ -190,21 +188,24 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 		t.Fatalf("landing page = %d", code)
 	}
 	for _, want := range []string{
-		`src="/-/static/theme.js"`,
-		`href="/-/static/everforest.css"`,
-		`href="/-/static/palettes.css"`,
-		`data-theme="everforest-dark-medium"`,
+		`src="/-/static/appearance.js"`,
+		`href="/-/static/vole.css"`,
+		`data-theme="vole"`,
 		`data-font-scale="medium"`,
 	} {
 		if !strings.Contains(shell, want) {
 			t.Errorf("the shell does not carry %s", want)
 		}
 	}
-	if strings.Contains(shell, "data-theme-select") {
-		t.Error("the theme picker belongs on the account page, not in the global bar")
+	for _, unwanted := range []string{
+		"data-theme-select", "data-themes", "everforest.css", "palettes.css",
+	} {
+		if strings.Contains(shell, unwanted) {
+			t.Errorf("the shell still carries removed theme support %s", unwanted)
+		}
 	}
-	if script, sheet := strings.Index(shell, "/-/static/theme.js"), strings.Index(shell, "/-/static/vole.css"); script < 0 || sheet < 0 || script > sheet {
-		t.Error("theme.js must run before the stylesheet so a stored choice does not flash")
+	if script, sheet := strings.Index(shell, "/-/static/appearance.js"), strings.Index(shell, "/-/static/vole.css"); script < 0 || sheet < 0 || script > sheet {
+		t.Error("appearance.js must run before the stylesheet so a stored text size does not flash")
 	}
 
 	_, cookie := f.browserSession(t, f.ownerID)
@@ -212,8 +213,8 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("/-/account = %d", resp.StatusCode)
 	}
-	if !strings.Contains(account, "data-theme-select") || !strings.Contains(account, `value="system"`) {
-		t.Fatal("the account page does not carry the theme picker")
+	if strings.Contains(account, "data-theme-select") {
+		t.Fatal("the account page still carries the removed theme picker")
 	}
 	if !strings.Contains(account, "data-font-scale-select") {
 		t.Fatal("the account page does not carry the text-size picker")
@@ -223,93 +224,49 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 			t.Errorf("the text-size picker does not offer %s", size)
 		}
 	}
-	for _, variant := range []string{
-		"everforest-dark-hard",
-		"everforest-dark-medium",
-		"everforest-dark-soft",
-		"everforest-light-hard",
-		"everforest-light-medium",
-		"everforest-light-soft",
-		"catppuccin-mocha",
-		"catppuccin-latte",
-		"nord",
-		"solarized-light",
-		"rose-pine-moon",
-		"rose-pine-dawn",
-		"kanagawa-wave",
-		"dracula",
-		"tokyo-night",
-		"ayu-light",
-	} {
-		if !strings.Contains(account, `value="`+variant+`"`) {
-			t.Errorf("the theme picker does not offer %s", variant)
-		}
-	}
 
-	code, css := f.get("/-/static/everforest.css")
-	if code != 200 {
-		t.Fatalf("/-/static/everforest.css = %d", code)
-	}
-	for _, variant := range []string{
-		"everforest-dark-hard",
-		"everforest-dark-medium",
-		"everforest-dark-soft",
-		"everforest-light-hard",
-		"everforest-light-medium",
-		"everforest-light-soft",
-	} {
-		if !strings.Contains(css, `data-theme="`+variant+`"`) {
-			t.Errorf("the Everforest sheet does not define %s", variant)
+	for _, path := range []string{"/-/static/everforest.css", "/-/static/palettes.css", "/-/static/theme.js"} {
+		if code, _ := f.get(path); code != 404 {
+			t.Errorf("%s = %d, want 404 after the theme system removal", path, code)
 		}
-	}
-	if !strings.Contains(css, `--ef-green: #a7c080`) {
-		t.Fatal("the Everforest sheet does not carry the dark palette")
-	}
-	if strings.Contains(css, "\nbody {") {
-		t.Fatal("the Everforest sheet has an unscoped body rule and would restyle the fallback")
-	}
-
-	code, palettes := f.get("/-/static/palettes.css")
-	if code != 200 {
-		t.Fatalf("/-/static/palettes.css = %d", code)
-	}
-	for _, variant := range []string{
-		"catppuccin-mocha",
-		"catppuccin-latte",
-		"nord",
-		"solarized-light",
-		"rose-pine-moon",
-		"rose-pine-dawn",
-		"kanagawa-wave",
-		"dracula",
-		"tokyo-night",
-		"ayu-light",
-	} {
-		if !strings.Contains(palettes, `data-theme="`+variant+`"`) {
-			t.Errorf("the palette sheet does not define %s", variant)
-		}
-	}
-	if strings.Contains(palettes, "\nbody {") {
-		t.Fatal("the palette sheet has an unscoped body rule and would restyle the fallback")
 	}
 
 	code, base := f.get("/-/static/vole.css")
 	if code != 200 {
 		t.Fatalf("/-/static/vole.css = %d", code)
 	}
-	for _, want := range []string{`--font-scale: 0.9`, `--font-scale: 1.1`, `--text-md: 13.2px`, `font-size: calc(var(--text-md) * var(--font-scale))`} {
+	for _, want := range []string{
+		`color-scheme: dark`,
+		`--font-scale: 0.9`,
+		`--font-scale: 1.1`,
+		`--text-md: 13.2px`,
+		`font-size: calc(var(--text-md) * var(--font-scale))`,
+		`--syn-comment:`,
+		`--bg: #0e0f11`,
+		`--accent: #7c86ff`,
+	} {
 		if !strings.Contains(base, want) {
-			t.Errorf("the base sheet does not carry the text-size scaling %s", want)
+			t.Errorf("the standard stylesheet does not carry %s", want)
+		}
+	}
+	for _, unwanted := range []string{`prefers-color-scheme`, `everforest`, `data-theme^=`} {
+		if strings.Contains(base, unwanted) {
+			t.Errorf("the standard stylesheet still carries removed theme support %s", unwanted)
 		}
 	}
 
-	code, script := f.get("/-/static/theme.js")
+	code, script := f.get("/-/static/appearance.js")
 	if code != 200 {
-		t.Fatalf("/-/static/theme.js = %d", code)
+		t.Fatalf("/-/static/appearance.js = %d", code)
 	}
-	for _, want := range []string{"localStorage", "dataset.theme", "dataset.themes", "prefers-color-scheme", "everforest-light-medium", "dataset.fontScale", "vole-font-scale"} {
+	for _, want := range []string{"localStorage", "dataset.fontScale", "vole-font-scale", "data-font-scale-select"} {
 		if !strings.Contains(script, want) {
-			t.Errorf("the theme script does not carry %s", want)
+			t.Errorf("the appearance script does not carry %s", want)
+		}
+	}
+	for _, unwanted := range []string{"dataset.theme", "prefers-color-scheme", "vole-theme"} {
+		if strings.Contains(script, unwanted) {
+			t.Errorf("the appearance script still carries removed theme support %s", unwanted)
 		}
 	}
 }
@@ -472,10 +429,8 @@ func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 	if !strings.Contains(css, `url("/-/static/vole-head.png")`) ||
 		!strings.Contains(css, `url("/-/static/vole-head-solid.png")`) ||
 		!strings.Contains(css, "--mark-fill: currentColor") ||
-		!strings.Contains(css, "--mark-outline: transparent") ||
-		!strings.Contains(css, "--mark-fill: var(--bg)") ||
-		!strings.Contains(css, "--mark-outline: var(--fg)") {
-		t.Error("the head mark does not carry the emblem and light-outline treatment")
+		!strings.Contains(css, "--mark-outline: transparent") {
+		t.Error("the head mark does not carry the emblem")
 	}
 
 	code, svg := f.get("/-/static/favicon.svg")
@@ -485,8 +440,8 @@ func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 	if !strings.Contains(svg, "prefers-color-scheme") || !strings.Contains(svg, "#000") || !strings.Contains(svg, "#fff") {
 		t.Error("the SVG favicon does not switch between black and white with the browser preference")
 	}
-	if _, script := f.get("/-/static/theme.js"); strings.Contains(script, "favicon") {
-		t.Error("the app theme must not choose the favicon; the browser window preference does")
+	if _, script := f.get("/-/static/appearance.js"); strings.Contains(script, "favicon") {
+		t.Error("the appearance script must not choose the favicon; the browser window preference does")
 	}
 	if strings.Contains(shell, "logo.svg") {
 		t.Error("the shell still points at the removed logo.svg")

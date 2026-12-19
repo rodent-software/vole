@@ -9,28 +9,6 @@
 
 <h2>Appearance</h2>
 <div class="card form-card">
-  <label>Theme
-    <select data-theme-select aria-label="Theme">
-      <option value="system" selected>System</option>
-      <option value="everforest-dark-hard">Everforest Dark · Hard</option>
-      <option value="everforest-dark-medium">Everforest Dark · Medium</option>
-      <option value="everforest-dark-soft">Everforest Dark · Soft</option>
-      <option value="everforest-light-hard">Everforest Light · Hard</option>
-      <option value="everforest-light-medium">Everforest Light · Medium</option>
-      <option value="everforest-light-soft">Everforest Light · Soft</option>
-      <option value="catppuccin-mocha">Catppuccin Mocha</option>
-      <option value="catppuccin-latte">Catppuccin Latte</option>
-      <option value="nord">Nord</option>
-      <option value="solarized-light">Solarized Light</option>
-      <option value="rose-pine-moon">Rosé Pine Moon</option>
-      <option value="rose-pine-dawn">Rosé Pine Dawn</option>
-      <option value="kanagawa-wave">Kanagawa Wave</option>
-      <option value="dracula">Dracula</option>
-      <option value="tokyo-night">Tokyo Night</option>
-      <option value="ayu-light">Ayu Light</option>
-      {{range .InstanceThemes}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
-    </select>
-  </label>
   <label>Text size
     <select data-font-scale-select aria-label="Text size">
       <option value="small">Small · 90%</option>
@@ -38,7 +16,7 @@
       <option value="large">Large · 110%</option>
     </select>
   </label>
-  <p class="muted">Both are stored in this browser, not on your account. System follows your operating system and uses the medium contrast. Text size scales labels, prose, and code.</p>
+  <p class="muted">Stored in this browser, not on your account. Text size scales labels, prose, and code.</p>
 </div>
 
 <h2>SSH keys</h2>
