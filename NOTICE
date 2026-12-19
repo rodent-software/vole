@@ -24,33 +24,6 @@ It includes the following third-party components:
   Mermaid diagrams (docs-theme/assets/mermaid.min.js)
   MIT License. See docs-theme/assets/mermaid.LICENSE.
 
-  Everforest color palette (server/web/static/everforest.css)
-  MIT License. See server/web/static/everforest.LICENSE.
-
-  Catppuccin color palette (server/web/static/palettes.css)
-  MIT License. See server/web/static/catppuccin.LICENSE.
-
-  Nord color palette (server/web/static/palettes.css)
-  MIT License. See server/web/static/nord.LICENSE.
-
-  Solarized color palette (server/web/static/palettes.css)
-  MIT License. See server/web/static/solarized.LICENSE.
-
-  Rosé Pine color palette (server/web/static/palettes.css)
-  MIT License. See server/web/static/rose-pine.LICENSE.
-
-  Kanagawa color palette (server/web/static/palettes.css)
-  MIT License. See server/web/static/kanagawa.LICENSE.
-
-  Dracula color palette (server/web/static/palettes.css)
-  MIT License. See server/web/static/dracula.LICENSE.
-
-  Tokyo Night color palette (server/web/static/palettes.css)
-  MIT License. See server/web/static/tokyo-night.LICENSE.
-
-  Ayu color palette (server/web/static/palettes.css)
-  MIT License. See server/web/static/ayu.LICENSE.
-
   Lexend font (server/web/static/fonts/lexend-*.woff2)
   SIL Open Font License 1.1. See server/web/static/fonts/OFL-Lexend.txt.
 

@@ -48,14 +48,6 @@ func (w *Web) serveInstanceAsset(rw http.ResponseWriter, r *http.Request) bool {
 		body = snap.CSS
 	case rel == "profile/favicon.svg":
 		body = snap.Favicon
-	case strings.HasPrefix(rel, "themes/") && strings.HasSuffix(rel, ".css"):
-		id := strings.TrimSuffix(strings.TrimPrefix(rel, "themes/"), ".css")
-		for _, t := range snap.Themes {
-			if t.ID == id {
-				body = t.CSS
-				break
-			}
-		}
 	case strings.HasPrefix(rel, "assets/"):
 		if a, ok := snap.Assets[strings.TrimPrefix(rel, "assets/")]; ok {
 			body = a.Body

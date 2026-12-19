@@ -157,7 +157,7 @@
 {{if not .InstanceRepo.Enabled}}
 <p class="muted">Customization from a repository is disabled because <code>instance_repo</code> is empty.</p>
 {{else if .InstanceRepo.Ready}}
-{{if .InstanceRepo.Err}}<div class="flash warn">The last reload failed; the previous theme is still in use: {{.InstanceRepo.Err}}</div>{{end}}
+{{if .InstanceRepo.Err}}<div class="flash warn">The last reload failed; the previous customization snapshot is still in use: {{.InstanceRepo.Err}}</div>{{end}}
 <p class="muted">Loaded from <code>{{.InstanceRepo.Name}}</code> at <code>{{short .InstanceRepo.Commit}}</code>.
 Clone it with <code>{{.InstanceRepo.CloneURL}}</code>.</p>
 {{else}}
@@ -178,8 +178,7 @@ Clone it with <code>{{.InstanceRepo.CloneURL}}</code>.</p>
   <tbody>
   <tr><td><code>profile/README.md</code></td><td>Landing page introduction (markdown, sanitized)</td></tr>
   <tr><td><code>profile/private/README.md</code></td><td>The same, only for signed-in viewers</td></tr>
-  <tr><td><code>profile/custom.css</code></td><td>Instance-wide stylesheet, loaded after the built-in ones and any theme</td></tr>
-  <tr><td><code>profile/themes/&lt;id&gt;.css</code></td><td>One stylesheet per theme; the file name is its label in Account → Appearance</td></tr>
+  <tr><td><code>profile/custom.css</code></td><td>Instance-wide stylesheet, loaded after <code>vole.css</code></td></tr>
   <tr><td><code>profile/favicon.svg</code></td><td>Favicon override</td></tr>
   <tr><td><code>assets/</code></td><td>Files served at <code>/-/static/custom/assets/</code></td></tr>
   </tbody>

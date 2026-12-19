@@ -94,8 +94,7 @@ notes can live here too.
 
     profile/README.md           the landing page introduction (markdown)
     profile/private/README.md   replaces it for signed-in viewers
-    profile/custom.css          instance-wide styles, loaded after the theme
-    profile/themes/<id>.css     one stylesheet per theme in Account -> Appearance
+    profile/custom.css          instance-wide styles, loaded after vole.css
     profile/favicon.svg         replaces the built-in favicon
     assets/                     served at /-/static/custom/assets/
 
@@ -107,71 +106,18 @@ it private.
 The files above are served to visitors (the private README only to signed-in
 viewers), even when the repository itself is private.
 
-## Themes
+## Styles
 
-The Account page's Appearance picker lists the built-in Everforest variants and
-every CSS file in profile/themes/. A theme is self-describing: its file name is
-the id and the label, and its rules are scoped to that id. Add one by creating
-the stylesheet:
-
-    profile/themes/acme-ocean.css
-    :root[data-theme="acme-ocean"] {
-      color-scheme: dark;
-      --bg: #0b1720;
-      --bg-panel: #102433;
-      --bg-raised: #163041;
-      --fg: #d7e8f0;
-      --fg-muted: #8fb0c0;
-      --fg-faint: #6f8f9f;
-      --accent: #38bdf8;
-      --accent-fg: #04121a;
-      --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
-    }
-
-    profile/themes/acme-paper.css
-    :root[data-theme="acme-paper"] {
-      color-scheme: light;
-      --bg: #fffdf7;
-      --bg-panel: #f8f3e8;
-      --bg-raised: #f1eadc;
-      --fg: #2b2a26;
-      --fg-muted: #6b675d;
-      --fg-faint: #8d887c;
-      --accent: #9a5b13;
-      --accent-fg: #fffdf7;
-      --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
-    }
-
-The file name becomes the id and the label: acme-ocean.css is the "Acme Ocean"
-theme. It must use lowercase letters, digits, and dashes, and cannot collide with
-a built-in value: system, nord, dracula, tokyo-night, or a name starting with
-everforest-, catppuccin-, solarized-, rose-pine-, kanagawa-, or ayu-. Each stylesheet is
-loaded after the built-in sheets and before profile/custom.css, and its rules
-apply only while that theme is selected. Set color-scheme and the tokens the
-theme changes: a light theme needs color-scheme: light and light surface and
-text tokens.
-
-profile/custom.css applies to every theme, so keep instance-wide overrides
-there and put a selectable palette in profile/themes/<id>.css. Keep each theme
-file small: every theme is linked on every page.
-
-The picker stores the choice in the browser, not on the account. A theme whose
-file is deleted falls back to System the next time the page loads.
+Vole has one standard theme. profile/custom.css loads after vole.css, so it
+can override any design token for this instance. The CSS file in this repository
+lists the token groups and has a starter block ready to edit.
 `),
 		"profile/README.md": []byte(intro + "\n"),
-		"profile/custom.css": []byte(`/* Custom styles. This file is loaded last: after vole.css, everforest.css, and
- * any profile/themes/<id>.css, so it can override every theme.
- *
- * For a palette that appears in Account -> Appearance, add
- * profile/themes/<id>.css; its file name is the id and label. This file is for
- * overrides that apply no matter which theme is selected.
+		"profile/custom.css": []byte(`/* Custom styles. This file is loaded last, after vole.css, so it can override
+ * any token in the standard Vole theme.
  *
  * Prefer tokens over rules: a token keeps the layout, contrast, and responsive
- * behaviour that the built-in sheets already got right.
- *
- * Use :root[data-theme], not plain :root. Everforest sets its tokens on
- * :root[data-theme^="everforest-"], which is more specific than :root, so a
- * plain :root override can lose even though this file loads later.
+ * behaviour that the standard stylesheet already got right.
  */
 
 :root[data-theme] {
@@ -186,27 +132,31 @@ file is deleted falls back to System the next time the page loads.
    */
 }
 
-/* A value that has to differ between dark and light modes belongs in one of
- * these blocks. They match every Everforest variant.
- *
- * :root[data-theme^="everforest-dark"]  { --bg: #101418; }
- * :root[data-theme^="everforest-light"] { --bg: #fffdf7; }
- */
-
 /* Tokens, grouped by what they change:
  *
- *   surfaces  --bg --bg-panel --bg-raised --bg-hover --bg-active
- *             --border --border-strong
- *   text      --fg --fg-muted --fg-faint
- *   identity  --accent --accent-fg --accent-soft
- *   status    --good --good-soft --bad --bad-soft --warn --warn-soft
- *             --running --merged --merged-soft --status-fg
- *   shape     --radius --radius-lg --page-max --page-gutter --search-w
- *   type      --font --mono --fs --lh
- *             (--font-scale is the reader's text-size preset: leave it alone)
- *   syntax    --syn-comment --syn-punctuation --syn-operator --syn-number
- *             --syn-string --syn-keyword --syn-function --syn-type
- *             --syn-variable --syn-added --syn-deleted
+ *   surfaces   --bg --bg-panel --bg-raised --bg-hover --bg-active
+ *              --border --border-strong
+ *   text       --fg --fg-muted --fg-faint
+ *   identity   --accent --accent-fg --accent-soft
+ *   status     --good --good-soft --bad --bad-soft --warn --warn-soft
+ *              --running --merged --merged-soft --status-fg
+ *   layout     --page-max --page-gutter --search-w
+ *   shape      --shape-xs --shape-sm --shape-md --shape-lg --shape-full
+ *              --radius --radius-lg
+ *   spacing    --space-1 --space-2 --space-3 --space-4 --space-5 --space-6 --space-8
+ *   controls   --control-height-sm --control-height --control-height-lg
+ *              --control-padding-x --control-padding-x-sm
+ *   interaction --focus-ring-color --focus-ring-width --focus-ring-offset
+ *              --disabled-opacity --selection-bg
+ *   type       --font --mono --fs --lh --text-3xs --text-2xs --text-xs
+ *              --text-sm --text-md --text-ui --text-base --text-lg --text-xl
+ *              --text-2xl --text-3xl --text-4xl --text-5xl
+ *              (--font-scale is the reader's text-size preset: leave it alone)
+ *   motion     --motion-fast --motion-normal --ease-standard
+ *              --shadow-sm --shadow-md --shadow-lg --scrim
+ *   syntax     --syn-comment --syn-punctuation --syn-operator --syn-number
+ *              --syn-string --syn-keyword --syn-function --syn-type
+ *              --syn-variable --syn-added --syn-deleted
  */
 
 /* If a token cannot express the change, these page-level classes cover most

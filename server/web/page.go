@@ -67,23 +67,10 @@ type Page struct {
 	// built-in assets so a theme wins without removing the defaults.
 	InstanceCSS     string
 	InstanceFavicon string
-	// InstanceThemes are the selectable theme stylesheets from the instance
-	// repository. The chrome links all of them; each is scoped to its own
-	// data-theme value, so only the selected one applies.
-	InstanceThemes []instanceThemeView
 	// memo is what this request has already read. It is unexported because no
 	// template may depend on it: the header only needs it to stop repeating work
 	// the handler did.
 	memo *requestMemo
-}
-
-// instanceThemeView is one theme in the Appearance picker and its stylesheet
-// URL. The URL carries the commit so a push cannot leave a browser on a stale
-// theme file.
-type instanceThemeView struct {
-	ID   string
-	Name string
-	URL  string
 }
 
 // pageSection maps a request path to the global destination it belongs to. The
