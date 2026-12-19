@@ -21,6 +21,7 @@ var (
 	cssTokenReference  = regexp.MustCompile(`var\(\s*(--[a-z0-9-]+)`)
 	cssLiteralFontSize = regexp.MustCompile(`font-size:\s*(?:calc\()?\d`)
 	cssTokenValue      = regexp.MustCompile(`(?m)^\s*(--[a-z0-9-]+)\s*:\s*([^;]+);`)
+	cssTintValue       = regexp.MustCompile(`^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)$`)
 )
 
 func TestStylesheetDesignTokens(t *testing.T) {
@@ -111,6 +112,60 @@ func resolveThemeColor(tokens map[string]string, name string) (themeColor, error
 	}
 }
 
+func resolveThemeTint(tokens map[string]string, name string) (themeColor, float64, error) {
+	seen := map[string]bool{}
+	for {
+		if seen[name] {
+			return themeColor{}, 0, fmt.Errorf("tint cycle at %s", name)
+		}
+		seen[name] = true
+		value, ok := tokens[name]
+		if !ok {
+			return themeColor{}, 0, fmt.Errorf("undefined tint token %s", name)
+		}
+		if strings.HasPrefix(value, "var(") && strings.HasSuffix(value, ")") {
+			name = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(value, "var("), ")"))
+			continue
+		}
+		match := cssTintValue.FindStringSubmatch(value)
+		if match == nil {
+			return themeColor{}, 0, fmt.Errorf("token %s is not an rgba tint: %q", name, value)
+		}
+		parseChannel := func(index int) (float64, error) {
+			n, err := strconv.Atoi(match[index])
+			if err != nil || n < 0 || n > 255 {
+				return 0, fmt.Errorf("token %s: bad channel %q", name, match[index])
+			}
+			return float64(n) / 255, nil
+		}
+		r, err := parseChannel(1)
+		if err != nil {
+			return themeColor{}, 0, err
+		}
+		g, err := parseChannel(2)
+		if err != nil {
+			return themeColor{}, 0, err
+		}
+		b, err := parseChannel(3)
+		if err != nil {
+			return themeColor{}, 0, err
+		}
+		alpha, err := strconv.ParseFloat(match[4], 64)
+		if err != nil || alpha < 0 || alpha > 1 {
+			return themeColor{}, 0, fmt.Errorf("token %s: bad alpha %q", name, match[4])
+		}
+		return themeColor{r: r, g: g, b: b}, alpha, nil
+	}
+}
+
+func compositeThemeColor(fg themeColor, alpha float64, bg themeColor) themeColor {
+	return themeColor{
+		r: fg.r*alpha + bg.r*(1-alpha),
+		g: fg.g*alpha + bg.g*(1-alpha),
+		b: fg.b*alpha + bg.b*(1-alpha),
+	}
+}
+
 func channelLuminance(c float64) float64 {
 	if c <= 0.04045 {
 		return c / 12.92
@@ -132,7 +187,8 @@ func contrastRatio(a, b themeColor) float64 {
 
 // TestStandardThemeContrast keeps the standard palette legible at normal text
 // size. Every text and syntax token clears 4.5:1 on the surfaces it can sit on,
-// and filled accent/status controls clear 4.5:1 for their labels.
+// including the composited soft tints used by status badges, flashes, and diff
+// rows, and filled accent/status controls clear 4.5:1 for their labels.
 func TestStandardThemeContrast(t *testing.T) {
 	t.Parallel()
 	css, err := fs.ReadFile(staticFS, "static/vole.css")
@@ -141,10 +197,10 @@ func TestStandardThemeContrast(t *testing.T) {
 	}
 	tokens := parseThemeTokens(string(css))
 
-	surfaces := []string{"--bg", "--bg-panel", "--bg-raised", "--bg-hover"}
+	surfaces := []string{"--bg", "--bg-panel", "--bg-raised", "--bg-hover", "--bg-active"}
 	textTokens := []string{
 		"--fg", "--fg-muted", "--fg-faint",
-		"--accent", "--good", "--bad", "--warn", "--merged",
+		"--accent", "--running", "--good", "--bad", "--warn", "--merged",
 		"--syn-comment", "--syn-punctuation", "--syn-operator", "--syn-number",
 		"--syn-string", "--syn-keyword", "--syn-function", "--syn-type",
 		"--syn-variable", "--syn-added", "--syn-deleted",
@@ -161,6 +217,37 @@ func TestStandardThemeContrast(t *testing.T) {
 			}
 			if ratio := contrastRatio(fg, bg); ratio < 4.5 {
 				t.Errorf("%s on %s contrast is %.2f:1, want at least 4.5:1", fgName, bgName, ratio)
+			}
+		}
+	}
+
+	for _, tint := range []struct {
+		soft, role string
+	}{
+		{"--accent-soft", "--accent"},
+		{"--good-soft", "--good"},
+		{"--bad-soft", "--bad"},
+		{"--warn-soft", "--warn"},
+		{"--merged-soft", "--merged"},
+	} {
+		tintColor, alpha, err := resolveThemeTint(tokens, tint.soft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, surfaceName := range surfaces {
+			surface, err := resolveThemeColor(tokens, surfaceName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			composite := compositeThemeColor(tintColor, alpha, surface)
+			for _, fgName := range textTokens {
+				fg, err := resolveThemeColor(tokens, fgName)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ratio := contrastRatio(fg, composite); ratio < 4.5 {
+					t.Errorf("%s on %s over %s contrast is %.2f:1, want at least 4.5:1", fgName, tint.soft, surfaceName, ratio)
+				}
 			}
 		}
 	}
@@ -217,6 +304,19 @@ func TestDocumentationThemePaletteMatchesStandardTheme(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got != want {
+			t.Errorf("docs-theme %s does not match vole.css", name)
+		}
+	}
+	for _, name := range []string{"--accent-soft"} {
+		want, wantAlpha, err := resolveThemeTint(standard, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, gotAlpha, err := resolveThemeTint(docs, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want || gotAlpha != wantAlpha {
 			t.Errorf("docs-theme %s does not match vole.css", name)
 		}
 	}

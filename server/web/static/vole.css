@@ -46,52 +46,52 @@
   accent-color: var(--accent);
 
   /* surfaces */
-  --bg: #0e0f11;
-  --bg-panel: #141517;
-  --bg-raised: #191a1e;
-  --bg-hover: #1f2024;
-  --bg-active: #24262b;
-  --border: #26282d;
-  --border-strong: #35383f;
+  --bg: #11100f;
+  --bg-panel: #171513;
+  --bg-raised: #1e1b19;
+  --bg-hover: #25211e;
+  --bg-active: #2c2723;
+  --border: #2e2a26;
+  --border-strong: #3d3833;
 
   /* text */
-  --fg: #e7e8ea;
-  --fg-muted: #a0a5b0;
-  --fg-faint: #8d929c;
+  --fg: #ece7e0;
+  --fg-muted: #beb5a9;
+  --fg-faint: #ae9f8f;
 
   /* accent and status */
-  --accent: #7c86ff;
-  --accent-fg: #0e0f11;
-  --accent-soft: rgba(124, 134, 255, 0.14);
+  --accent: #e98b63;
+  --accent-fg: #17110d;
+  --accent-soft: rgba(233, 139, 99, 0.10);
   /* A run that is still going gets its own token rather than --accent: a theme
      whose accent is green would otherwise paint "running" and "success" the
      same colour, and the two must not be confused at a glance. */
   --running: var(--accent);
-  --good: #4cb782;
-  --good-soft: rgba(76, 183, 130, 0.12);
-  --bad: #eb5757;
-  --bad-soft: rgba(235, 87, 87, 0.12);
-  --warn: #f2c94c;
-  --warn-soft: rgba(242, 201, 76, 0.14);
+  --good: #7ad2a4;
+  --good-soft: rgba(122, 210, 164, 0.10);
+  --bad: #ff8f99;
+  --bad-soft: rgba(255, 143, 153, 0.10);
+  --warn: #e9c75f;
+  --warn-soft: rgba(233, 199, 95, 0.10);
   /* Status buttons are filled, so their label uses the page ground colour. It is
      dark in the dark themes and light in the light ones, which keeps it legible
      against every theme's good/bad/warn hue. */
   --status-fg: var(--bg);
   /* A merged request has landed, which is neither open nor merely closed. It
      gets its own hue so a merged row cannot be read as still being reviewed. */
-  --merged: #b083f0;
-  --merged-soft: rgba(176, 131, 240, 0.14);
+  --merged: #c9a4f3;
+  --merged-soft: rgba(201, 164, 243, 0.10);
 
   /* syntax highlighting */
-  --syn-comment: #8a909c;
-  --syn-punctuation: #a6accd;
-  --syn-operator: #7fd3e8;
-  --syn-number: #f2a06b;
-  --syn-string: #a8d98a;
-  --syn-keyword: #c792ea;
-  --syn-function: #83aaff;
-  --syn-type: #f0c674;
-  --syn-variable: #e7e8ea;
+  --syn-comment: #aea293;
+  --syn-punctuation: #c0b6a9;
+  --syn-operator: #86d5e2;
+  --syn-number: #f2b783;
+  --syn-string: #b0d995;
+  --syn-keyword: #e5a8ee;
+  --syn-function: #eba777;
+  --syn-type: #efd383;
+  --syn-variable: #ece7e0;
   --syn-added: var(--good);
   --syn-deleted: var(--bad);
 

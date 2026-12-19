@@ -242,8 +242,8 @@ func TestStandardThemeAndTextSizePicker(t *testing.T) {
 		`--text-md: 13.2px`,
 		`font-size: calc(var(--text-md) * var(--font-scale))`,
 		`--syn-comment:`,
-		`--bg: #0e0f11`,
-		`--accent: #7c86ff`,
+		`--bg: #11100f`,
+		`--accent: #e98b63`,
 	} {
 		if !strings.Contains(base, want) {
 			t.Errorf("the standard stylesheet does not carry %s", want)

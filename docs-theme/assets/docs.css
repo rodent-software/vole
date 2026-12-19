@@ -13,28 +13,28 @@
   color-scheme: dark;
 
   /* surfaces */
-  --bg: #0e0f11;
-  --bg-panel: #141517;
-  --bg-raised: #191a1e;
-  --bg-hover: #1f2024;
-  --bg-active: #24262b;
-  --border: #26282d;
-  --border-strong: #35383f;
+  --bg: #11100f;
+  --bg-panel: #171513;
+  --bg-raised: #1e1b19;
+  --bg-hover: #25211e;
+  --bg-active: #2c2723;
+  --border: #2e2a26;
+  --border-strong: #3d3833;
 
   /* text */
-  --fg: #e7e8ea;
-  --fg-muted: #a0a5b0;
-  --fg-faint: #8d929c;
+  --fg: #ece7e0;
+  --fg-muted: #beb5a9;
+  --fg-faint: #ae9f8f;
 
   /* accent and status */
-  --accent: #7c86ff;
-  --accent-fg: #0e0f11;
-  --accent-soft: rgba(124, 134, 255, 0.14);
+  --accent: #e98b63;
+  --accent-fg: #17110d;
+  --accent-soft: rgba(233, 139, 99, 0.10);
   --running: var(--accent);
-  --good: #4cb782;
-  --bad: #eb5757;
-  --warn: #f2c94c;
-  --merged: #b083f0;
+  --good: #7ad2a4;
+  --bad: #ff8f99;
+  --warn: #e9c75f;
+  --merged: #c9a4f3;
 
   /* shape, type, and measure */
   --radius: 6px;
