@@ -24,7 +24,6 @@
   --ef-grey0: #7a8478;
   --ef-grey1: #859289;
   --ef-grey2: #9da9a0;
-  accent-color: var(--accent);
 }
 
 :root[data-theme^="everforest-light"] {

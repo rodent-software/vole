@@ -184,14 +184,26 @@ variants:
 :root[data-theme^="everforest-light"] { --bg: #fffdf7; }
 ```
 
+The shape, spacing, control, type, and motion tokens are scales. Change a scale
+token when the change should reach every component, and use a component token
+when it should not. `--radius` and `--radius-lg` remain aliases for the two
+common shape steps, so an existing override of either still applies. Every type
+token is multiplied by `--font-scale` where it is used; leave `--font-scale` to
+the reader's text-size preference.
+
 | Group | Tokens |
 |---|---|
 | Surfaces | `--bg`, `--bg-panel`, `--bg-raised`, `--bg-hover`, `--bg-active`, `--border`, `--border-strong` |
 | Text | `--fg`, `--fg-muted`, `--fg-faint` |
 | Identity | `--accent`, `--accent-fg`, `--accent-soft` |
 | Status | `--good`, `--good-soft`, `--bad`, `--bad-soft`, `--warn`, `--warn-soft`, `--running`, `--merged`, `--merged-soft`, `--status-fg` |
-| Shape | `--radius`, `--radius-lg`, `--page-max`, `--page-gutter`, `--search-w` |
-| Type | `--font`, `--mono`, `--fs`, `--lh`; leave `--font-scale` to the reader's text-size preference |
+| Layout | `--page-max`, `--page-gutter`, `--search-w` |
+| Shape | `--shape-xs`, `--shape-sm`, `--shape-md`, `--shape-lg`, `--shape-full`, `--radius`, `--radius-lg` |
+| Spacing | `--space-1`, `--space-2`, `--space-3`, `--space-4`, `--space-5`, `--space-6`, `--space-8` |
+| Controls | `--control-height-sm`, `--control-height`, `--control-height-lg`, `--control-padding-x`, `--control-padding-x-sm` |
+| Interaction | `--focus-ring-color`, `--focus-ring-width`, `--focus-ring-offset`, `--disabled-opacity`, `--selection-bg` |
+| Type | `--font`, `--mono`, `--fs`, `--lh`, `--text-3xs`, `--text-2xs`, `--text-xs`, `--text-sm`, `--text-md`, `--text-ui`, `--text-base`, `--text-lg`, `--text-xl`, `--text-2xl`, `--text-3xl`, `--text-4xl`, `--text-5xl`; leave `--font-scale` to the reader's text-size preference |
+| Motion and elevation | `--motion-fast`, `--motion-normal`, `--ease-standard`, `--shadow-sm`, `--shadow-md`, `--shadow-lg`, `--scrim` |
 | Syntax | `--syn-comment`, `--syn-punctuation`, `--syn-operator`, `--syn-number`, `--syn-string`, `--syn-keyword`, `--syn-function`, `--syn-type`, `--syn-variable`, `--syn-added`, `--syn-deleted` |
 
 When tokens are insufficient, page-level classes include `.panel`, `.readme`,
