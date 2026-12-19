@@ -3,7 +3,7 @@ title: "Add web design token scales"
 state: open
 author: keenan
 base: main
-head: a4be2bc3cacc9a08e12789178e368e9c791347d3
+head: 99d5a27cc4bdd0d647077d24026476fce44fdb5f
 head_ref: improve-web-design-tokens
 closes:
   - 01MA7T21YXQDWHAZMT1WKSZYNT
