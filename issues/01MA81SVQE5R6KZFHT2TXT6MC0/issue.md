@@ -1,6 +1,6 @@
 ---
 title: "Add the forged workbench material pass"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T21:02:25Z
 ---

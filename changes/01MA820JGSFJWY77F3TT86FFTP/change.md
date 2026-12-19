@@ -1,6 +1,6 @@
 ---
 title: "Add the forged workbench material pass"
-state: open
+state: merged
 author: keenan
 base: main
 head: 5fe12877378e54de97ec818f51c1c9e7db079630
@@ -8,6 +8,10 @@ head_ref: forged-workbench
 closes:
   - 01MA81SVQE5R6KZFHT2TXT6MC0
 created: 2026-12-19T21:06:04Z
+merged_base: bb81dd904143d27cde9b773fee38859ccccf76b5
+merged_head: 5fe12877378e54de97ec818f51c1c9e7db079630
+merged_by: keenan
+merged_at: 2026-12-19T21:11:02Z
 ---
 Give the Forge palette tactile depth without literal textures: machined bevels on panels and stamped labels, recessed inputs and code wells, pressed primary and secondary controls, indicator-lamp status dots, hard offset shadows on popovers and dialogs, and a solid top rail with a plaqued brand mark. Reduce the shape scale so controls and tags read as machined plates rather than pills.
 
