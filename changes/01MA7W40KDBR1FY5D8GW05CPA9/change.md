@@ -2,7 +2,7 @@
 title: "Replace the theme system with one standard Vole theme"
 state: open
 author: keenan
-base: improve-web-design-tokens
+base: main
 head: 56a5cdc3f8e14ca047caf5390643bd4b3d410983
 head_ref: standard-vole-theme
 closes:
