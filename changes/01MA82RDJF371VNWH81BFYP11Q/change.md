@@ -1,6 +1,6 @@
 ---
 title: "Unify badges and finish the material token ladder"
-state: open
+state: merged
 author: keenan
 base: main
 head: 903b488d61b3a8b2f467af418eaf53241fa2d4a0
@@ -9,6 +9,10 @@ closes:
   - 01MA82PBPASQ41AZ5S4QN96NCJ
   - 01MA83HPTPDJDZ6VBD1A3S5H53
 created: 2026-12-19T21:19:06Z
+merged_base: 5fe12877378e54de97ec818f51c1c9e7db079630
+merged_head: 903b488d61b3a8b2f467af418eaf53241fa2d4a0
+merged_by: keenan
+merged_at: 2026-12-19T21:53:46Z
 ---
 The forged workbench pass left a fading lamp glow on state badges and run status labels, related badges with separate scales, and a handful of one-off material values.
 

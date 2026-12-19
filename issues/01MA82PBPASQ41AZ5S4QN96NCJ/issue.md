@@ -1,6 +1,6 @@
 ---
 title: "Refine state badges and status dots"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T21:17:58Z
 ---

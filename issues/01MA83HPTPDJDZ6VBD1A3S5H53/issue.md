@@ -1,6 +1,6 @@
 ---
 title: "Unify badge vocabulary and finish the material token ladder"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T21:32:54Z
 ---
