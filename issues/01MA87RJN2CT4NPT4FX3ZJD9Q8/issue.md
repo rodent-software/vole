@@ -1,6 +1,6 @@
 ---
 title: "Add a shared markdown editor and integrate attachments"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T22:46:34Z
 labels:

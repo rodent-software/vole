@@ -1,6 +1,6 @@
 ---
 title: "Add a shared markdown editor with integrated attachments"
-state: open
+state: merged
 author: keenan
 base: main
 head: bd669b96cbb621f46e13ed82eb48f6c7aacfc3a5
@@ -8,6 +8,10 @@ head_ref: markdown-editor
 closes:
   - 01MA87RJN2CT4NPT4FX3ZJD9Q8
 created: 2026-12-19T22:53:21Z
+merged_base: 13268a03258419dd35e76312ddae1d61933e4f80
+merged_head: bd669b96cbb621f46e13ed82eb48f6c7aacfc3a5
+merged_by: keenan
+merged_at: 2026-12-19T23:12:35Z
 ---
 Every markdown field now uses one shared editor instead of a bare textarea, and records that support attachments keep their picker inside the editor frame rather than a separate raw file input.
 
