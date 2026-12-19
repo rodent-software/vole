@@ -68,7 +68,7 @@
         primaryBorderColor: '#26282d',
         secondaryColor: '#191a1e',
         tertiaryColor: '#191a1e',
-        lineColor: '#8b909a',
+        lineColor: '#a0a5b0',
         textColor: '#e7e8ea',
         mainBkg: '#141517',
         nodeBorder: '#26282d',

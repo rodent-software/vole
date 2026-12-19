@@ -56,12 +56,12 @@
 
   /* text */
   --fg: #e7e8ea;
-  --fg-muted: #8b909a;
-  --fg-faint: #696e78;
+  --fg-muted: #a0a5b0;
+  --fg-faint: #8d929c;
 
   /* accent and status */
   --accent: #7c86ff;
-  --accent-fg: #ffffff;
+  --accent-fg: #0e0f11;
   --accent-soft: rgba(124, 134, 255, 0.14);
   /* A run that is still going gets its own token rather than --accent: a theme
      whose accent is green would otherwise paint "running" and "success" the
@@ -83,7 +83,7 @@
   --merged-soft: rgba(176, 131, 240, 0.14);
 
   /* syntax highlighting */
-  --syn-comment: #6f7682;
+  --syn-comment: #8a909c;
   --syn-punctuation: #a6accd;
   --syn-operator: #7fd3e8;
   --syn-number: #f2a06b;

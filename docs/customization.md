@@ -149,6 +149,10 @@ the reader's text-size preference.
 | Motion and elevation | `--motion-fast`, `--motion-normal`, `--ease-standard`, `--shadow-sm`, `--shadow-md`, `--shadow-lg`, `--scrim` |
 | Syntax | `--syn-comment`, `--syn-punctuation`, `--syn-operator`, `--syn-number`, `--syn-string`, `--syn-keyword`, `--syn-function`, `--syn-type`, `--syn-variable`, `--syn-added`, `--syn-deleted` |
 
+The standard palette keeps text, syntax highlighting, and filled control labels
+at or above 4.5:1 contrast on the theme surfaces. Check contrast again after
+overriding a colour token.
+
 When tokens are insufficient, page-level classes include `.panel`, `.readme`,
 `.md`, `.repo-card`, `.repo-grid`, `.home-grid`, `.home-rail`, `.repohead`,
 `.tabs`, `.chip`, `.label`, `.status`, `.config-table`, `.diff`, and `.blob`.

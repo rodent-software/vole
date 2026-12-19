@@ -23,12 +23,12 @@
 
   /* text */
   --fg: #e7e8ea;
-  --fg-muted: #8b909a;
-  --fg-faint: #696e78;
+  --fg-muted: #a0a5b0;
+  --fg-faint: #8d929c;
 
   /* accent and status */
   --accent: #7c86ff;
-  --accent-fg: #ffffff;
+  --accent-fg: #0e0f11;
   --accent-soft: rgba(124, 134, 255, 0.14);
   --running: var(--accent);
   --good: #4cb782;

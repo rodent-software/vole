@@ -6,26 +6,26 @@
 
 .codehilite .hll { background-color: #191a1e }
 .codehilite { background: #141517; color: #E7E8EA }
-.codehilite .c { color: #6F7682; font-style: italic } /* Comment */
+.codehilite .c { color: #8A909C; font-style: italic } /* Comment */
 .codehilite .err { color: #EB5757 } /* Error */
 .codehilite .k { color: #C792EA } /* Keyword */
 .codehilite .l { color: #F2A06B } /* Literal */
 .codehilite .n { color: #E7E8EA } /* Name */
 .codehilite .o { color: #7FD3E8 } /* Operator */
 .codehilite .p { color: #A6ACCD } /* Punctuation */
-.codehilite .ch { color: #6F7682; font-style: italic } /* Comment.Hashbang */
-.codehilite .cm { color: #6F7682; font-style: italic } /* Comment.Multiline */
+.codehilite .ch { color: #8A909C; font-style: italic } /* Comment.Hashbang */
+.codehilite .cm { color: #8A909C; font-style: italic } /* Comment.Multiline */
 .codehilite .cp { color: #7FD3E8; font-style: italic } /* Comment.Preproc */
-.codehilite .cpf { color: #6F7682; font-style: italic } /* Comment.PreprocFile */
-.codehilite .c1 { color: #6F7682; font-style: italic } /* Comment.Single */
-.codehilite .cs { color: #8B909A; font-style: italic } /* Comment.Special */
+.codehilite .cpf { color: #8A909C; font-style: italic } /* Comment.PreprocFile */
+.codehilite .c1 { color: #8A909C; font-style: italic } /* Comment.Single */
+.codehilite .cs { color: #A0A5B0; font-style: italic } /* Comment.Special */
 .codehilite .gd { color: #EB5757 } /* Generic.Deleted */
 .codehilite .ge { font-style: italic } /* Generic.Emph */
 .codehilite .gr { color: #EB5757 } /* Generic.Error */
 .codehilite .gh { color: #F0C674; font-weight: bold } /* Generic.Heading */
 .codehilite .gi { color: #4CB782 } /* Generic.Inserted */
 .codehilite .go { color: #A6ACCD } /* Generic.Output */
-.codehilite .gp { color: #6F7682 } /* Generic.Prompt */
+.codehilite .gp { color: #8A909C } /* Generic.Prompt */
 .codehilite .gs { font-weight: bold } /* Generic.Strong */
 .codehilite .gu { color: #F0C674; font-weight: bold } /* Generic.Subheading */
 .codehilite .gt { color: #EB5757 } /* Generic.Traceback */
@@ -64,7 +64,7 @@
 .codehilite .sb { color: #A8D98A } /* Literal.String.Backtick */
 .codehilite .sc { color: #A8D98A } /* Literal.String.Char */
 .codehilite .dl { color: #A6ACCD } /* Literal.String.Delimiter */
-.codehilite .sd { color: #6F7682; font-style: italic } /* Literal.String.Doc */
+.codehilite .sd { color: #8A909C; font-style: italic } /* Literal.String.Doc */
 .codehilite .s2 { color: #A8D98A } /* Literal.String.Double */
 .codehilite .se { color: #7FD3E8 } /* Literal.String.Escape */
 .codehilite .sh { color: #A8D98A } /* Literal.String.Heredoc */
