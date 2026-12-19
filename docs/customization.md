@@ -162,13 +162,20 @@ lifecycle word, and `.chip` is an interactive filter. List status labels
 meaning; run status labels keep a crisp dot; the dot is not repeated on state
 plates.
 
+Markdown fields use one `.md-editor` frame: a ruled Write/Preview bar with
+formatting controls over a recessed writing well, and the attachment picker
+inside the same frame where the record supports attachments. Preview renders
+through the same server-side Markdown sanitiser as the published page. With
+scripts off the textarea and file input remain ordinary form controls.
+
 The Forge standard palette keeps text, syntax highlighting, filled control
 labels, and text on the soft status and accent tints at or above 4.5:1 contrast.
 Check contrast again after overriding a colour token.
 
 When tokens are insufficient, page-level classes include `.panel`, `.readme`,
-`.md`, `.repo-card`, `.repo-grid`, `.home-grid`, `.home-rail`, `.repohead`,
-`.tabs`, `.chip`, `.label`, `.status`, `.config-table`, `.diff`, and `.blob`.
+`.md`, `.md-editor`, `.repo-card`, `.repo-grid`, `.home-grid`, `.home-rail`,
+`.repohead`, `.tabs`, `.chip`, `.label`, `.status`, `.config-table`, `.diff`,
+and `.blob`.
 These classes are not a stable public API; prefer tokens because upgrades can
 change markup.
 

@@ -339,7 +339,7 @@
 {{define "request_inline_comment"}}
 <tr class="inline-comment">
   <td colspan="4">
-    <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/comments" class="inline-comment-form">
+    <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/comments" class="inline-comment-form" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="path" value="{{.Target.Path}}">
       <input type="hidden" name="line" value="{{.Target.Line}}">
@@ -349,7 +349,7 @@
           <span>Comment on <code>{{.Target.Path}}:{{.Target.Line}}</code> <span class="muted">({{.Target.Side}} side)</span></span>
           <button class="link" type="button" data-inline-comment-cancel>Cancel</button>
         </div>
-        <textarea name="body" required autofocus placeholder="Leave an inline comment. Markdown is welcome." aria-label="Inline comment"></textarea>
+        {{template "markdown_editor" (mdEditor .Name "inline-comment-body" "body" "" "Leave an inline comment. Markdown is welcome." "" "Inline comment" "" true true true true)}}
       </div>
       <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
     </form>
@@ -475,8 +475,8 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="field" value="body">
     {{if .Details.Description.Error}}<p class="error">{{.Details.Description.Error}}</p>{{end}}
-    <textarea name="body" data-autosize aria-label="Description">{{if .Details.Description.Active}}{{.Details.Description.Value}}{{else}}{{.Request.Description}}{{end}}</textarea>
-    <label>Add attachments <input type="file" name="attachments" multiple></label>
+    {{$body := .Request.Description}}{{if .Details.Description.Active}}{{$body = .Details.Description.Value}}{{end}}
+    {{template "markdown_editor" (mdEditor .Name "request-inline-body" "body" $body "Why should this land?" "" "Description" (printf "/%s/changes/%s/attachments" .Name .Request.ID) true false false false)}}
     <div class="form-actions">
       <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
       <button type="submit">{{icon "check"}}Save</button>

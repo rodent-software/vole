@@ -199,8 +199,8 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="field" value="body">
     {{if .Details.Description.Error}}<p class="error">{{.Details.Description.Error}}</p>{{end}}
-    <textarea name="body" data-autosize aria-label="Description">{{if .Details.Description.Active}}{{.Details.Description.Value}}{{else}}{{.Issue.Description}}{{end}}</textarea>
-    <label>Add attachments <input type="file" name="attachments" multiple></label>
+    {{$body := .Issue.Description}}{{if .Details.Description.Active}}{{$body = .Details.Description.Value}}{{end}}
+    {{template "markdown_editor" (mdEditor .Name "issue-inline-body" "body" $body "What happened? What did you expect?" "" "Description" (printf "/%s/issues/%s/attachments" .Name .Issue.ID) true false false false)}}
     <div class="form-actions">
       <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
       <button type="submit">{{icon "check"}}Save</button>

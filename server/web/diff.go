@@ -136,10 +136,11 @@ type diffLine struct {
 
 // diffComment is one review comment shown beneath the line it is anchored to.
 type diffComment struct {
-	ID      string
-	Author  string
-	Created time.Time
-	Body    template.HTML
+	ID          string
+	Author      string
+	Created     time.Time
+	Body        template.HTML
+	Attachments []attachmentView
 }
 
 var (

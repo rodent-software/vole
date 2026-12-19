@@ -8,8 +8,9 @@ package web
 // are read together. Four files hold what more than one surface uses:
 //
 //   - chrome.html:     the document shell, global bar, repository header, error page
-//   - components.html: the label/assignee token input, the commit list, the
-//                      file tree, the run timing line, and the pager
+//   - components.html: the label/assignee token input, the markdown editor,
+//                      the commit list, the file tree, the run timing line, and
+//                      the pager
 //   - diff.html:       the diff table, including its inline review comments
 //   - role-picker.html: the per-account role control the settings surfaces use
 //

@@ -50,6 +50,10 @@ type commentView struct {
 	Body template.HTML
 	// Source is the raw body, for the edit form and for "copy text".
 	Source string
+	// RepoName and PreviewBase let the edit form render its own markdown editor
+	// with a preview that resolves this comment's attachment links.
+	RepoName    string
+	PreviewBase string
 	// Attachments are this comment's files, with download URLs.
 	Attachments []attachmentView
 	// Current reports whether the file still holds the content this comment was
@@ -95,6 +99,8 @@ func (w *Web) commentViews(m *repo.Meta, kind, topicID string, comments []metada
 			Comment:     c,
 			Body:        w.renderMarkdownWithAttachments(m.Name, c.Body, base),
 			Source:      c.Body,
+			RepoName:    m.Name,
+			PreviewBase: base,
 			Attachments: attachmentViews(c.Attachments, base),
 		})
 	}

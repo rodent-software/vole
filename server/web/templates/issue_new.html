@@ -15,12 +15,7 @@
     <label>Title
       <input type="text" name="title" required maxlength="200" autofocus>
     </label>
-    <label>Description
-      <textarea name="body" placeholder="What happened? What did you expect?"></textarea>
-    </label>
-    <label>Attachments
-      <input type="file" name="attachments" multiple>
-    </label>
+    {{template "markdown_editor" (mdEditor .Name "issue-new-body" "body" "" "What happened? What did you expect?" "Description" "Description" "" true false false false)}}
     <label>Labels
       {{template "token_input" (tokenPicker nil .Labels "label" "Add labels…")}}
     </label>

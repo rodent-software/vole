@@ -68,6 +68,11 @@ func (w *Web) templateFuncs() template.FuncMap {
 		"tokenPicker": tokenPicker,
 		"rolePicker":  newRolePicker,
 
+		// Long-form writing. The editor's template data is built here so the
+		// templates only pass the field's own facts.
+		"mdEditor":      markdownEditor,
+		"mdEditorLimit": markdownEditorLimit,
+
 		// The file tree is recursive, so its context is built by a function:
 		// a template cannot construct the struct it passes back into itself.
 		"treeContext":       treeContext,

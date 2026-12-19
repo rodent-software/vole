@@ -37,9 +37,7 @@
       </select>
       {{end}}
     </label>
-    <label>Release notes
-      <textarea name="notes" required rows="12" placeholder="What changed in this release?">{{.Notes}}</textarea>
-    </label>
+    {{template "markdown_editor" (mdEditor .Name "release-notes" "notes" .Notes "What changed in this release?" "Release notes" "Release notes" "" false true false false)}}
   </div>
   <div class="form-actions">
     <a class="button secondary" href="/{{.Name}}/releases">Cancel</a>

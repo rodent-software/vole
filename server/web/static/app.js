@@ -86,6 +86,444 @@ const fitTextarea = (area) => {
   document.body.addEventListener('htmx:afterSwap', (event) => init(event.target));
 })();
 
+// Markdown editors. The server renders the textarea and a no-script file input;
+// this adds the Write/Preview switch, the formatting toolbar, and the attachment
+// chips. Preview is fetched from the same markdown renderer the page uses, so the
+// sanitised result is exactly what will be stored and shown. The textarea stays
+// the form field in both modes.
+(() => {
+  const formatFileSize = (n) => {
+    if (!(n > 0)) return '0 B';
+    const unit = 1024;
+    if (n < unit) return `${Math.round(n)} B`;
+    let value = n;
+    let exp = 0;
+    while (value >= unit && exp < 5) {
+      value /= unit;
+      exp += 1;
+    }
+    return `${value.toFixed(1)} ${'KMGTPE'[exp - 1]}iB`;
+  };
+
+  const dispatchInput = (area) => {
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  const wrapSelection = (area, before, after, placeholder) => {
+    const start = area.selectionStart;
+    const end = area.selectionEnd;
+    const value = area.value;
+    const selected = value.slice(start, end);
+    const text = selected || placeholder;
+    area.value = value.slice(0, start) + before + text + after + value.slice(end);
+    const selStart = start + before.length;
+    area.focus();
+    area.setSelectionRange(selStart, selStart + text.length);
+    dispatchInput(area);
+  };
+
+  const prefixLines = (area, prefixFor) => {
+    const start = area.selectionStart;
+    const end = area.selectionEnd;
+    const value = area.value;
+    const lineStart = value.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+    let lineEnd = value.indexOf('\n', end);
+    if (lineEnd === -1) lineEnd = value.length;
+    const lines = value.slice(lineStart, lineEnd).split('\n');
+    const replaced = lines.map((line, index) => prefixFor(line, index)).join('\n');
+    area.value = value.slice(0, lineStart) + replaced + value.slice(lineEnd);
+    const newStart = lineStart;
+    const newEnd = lineStart + replaced.length;
+    area.focus();
+    if (start === end) area.setSelectionRange(newEnd, newEnd);
+    else area.setSelectionRange(newStart, newEnd);
+    dispatchInput(area);
+  };
+
+  const insertLink = (area) => {
+    const start = area.selectionStart;
+    const end = area.selectionEnd;
+    const selected = area.value.slice(start, end);
+    if (selected && /^https?:\/\/\S+$/.test(selected)) {
+      const text = `[](${selected})`;
+      area.value = area.value.slice(0, start) + text + area.value.slice(end);
+      area.focus();
+      area.setSelectionRange(start + 1, start + 1);
+      dispatchInput(area);
+      return;
+    }
+    const text = selected || 'link text';
+    const inserted = `[${text}](url)`;
+    area.value = area.value.slice(0, start) + inserted + area.value.slice(end);
+    area.focus();
+    if (selected) {
+      const urlStart = start + text.length + 3;
+      area.setSelectionRange(urlStart, urlStart + 3);
+    } else {
+      area.setSelectionRange(start + 1, start + 1 + text.length);
+    }
+    dispatchInput(area);
+  };
+
+  const insertCode = (area) => {
+    const start = area.selectionStart;
+    const end = area.selectionEnd;
+    const value = area.value;
+    const selected = value.slice(start, end);
+    if (!selected.includes('\n')) {
+      wrapSelection(area, '`', '`', 'code');
+      return;
+    }
+    const lead = start > 0 && value[start - 1] !== '\n' ? '\n' : '';
+    const trail = end < value.length && value[end] !== '\n' ? '\n' : '';
+    const before = `${lead}\`\`\`\n`;
+    const after = `\n\`\`\`${trail}`;
+    area.value = value.slice(0, start) + before + selected + after + value.slice(end);
+    const selStart = start + before.length;
+    area.focus();
+    area.setSelectionRange(selStart, selStart + selected.length);
+    dispatchInput(area);
+  };
+
+  const applyFormat = (area, kind) => {
+    switch (kind) {
+      case 'bold':
+        wrapSelection(area, '**', '**', 'bold text');
+        break;
+      case 'italic':
+        wrapSelection(area, '*', '*', 'italic text');
+        break;
+      case 'heading':
+        prefixLines(area, (line) => (/^#{1,6}\s/.test(line) ? line.replace(/^#{1,6}\s+/, '') : `## ${line}`));
+        break;
+      case 'link':
+        insertLink(area);
+        break;
+      case 'quote':
+        prefixLines(area, (line) => (line.startsWith('> ') ? line.slice(2) : `> ${line}`));
+        break;
+      case 'code':
+        insertCode(area);
+        break;
+      case 'list':
+        prefixLines(area, (line) => (line.startsWith('- ') ? line.slice(2) : `- ${line}`));
+        break;
+      case 'ordered': {
+        const start = area.selectionStart;
+        const end = area.selectionEnd;
+        const value = area.value;
+        const lineStart = value.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+        let lineEnd = value.indexOf('\n', end);
+        if (lineEnd === -1) lineEnd = value.length;
+        const lines = value.slice(lineStart, lineEnd).split('\n');
+        const numbered = lines.every((line) => /^\d+\.\s/.test(line));
+        prefixLines(area, (line, index) => {
+          const body = line.replace(/^\d+\.\s/, '').replace(/^- /, '');
+          return numbered ? body : `${index + 1}. ${body}`;
+        });
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  const setup = (root) => {
+    if (!root || root.dataset.mdReady) return;
+    root.dataset.mdReady = '1';
+    root.classList.add('is-ready');
+    const area = root.querySelector('[data-md-input]');
+    const preview = root.querySelector('[data-md-preview]');
+    if (!area || !preview) return;
+    const tabs = Array.from(root.querySelectorAll('[data-md-tab]'));
+    const fileInput = root.querySelector('[data-md-file]');
+    const attach = root.querySelector('[data-md-attach]');
+    const filesList = root.querySelector('[data-md-files]');
+    const hint = root.querySelector('[data-md-hint]');
+    let selectedFiles = [];
+    let mode = 'write';
+    let loaded = false;
+    let stale = true;
+    let lastSource = '';
+    let requestSeq = 0;
+    let objectURLs = [];
+
+    const releaseObjectURLs = () => {
+      objectURLs.forEach((url) => URL.revokeObjectURL(url));
+      objectURLs = [];
+    };
+
+    const refreshPreviewIfOpen = () => {
+      if (mode !== 'preview') return;
+      stale = true;
+      renderPreview();
+    };
+
+    const renderFiles = () => {
+      if (!filesList || !fileInput) return;
+      filesList.textContent = '';
+      selectedFiles.forEach((file, index) => {
+        const item = document.createElement('li');
+        item.className = 'md-editor-file';
+        const name = document.createElement('span');
+        name.className = 'md-editor-file-name';
+        name.textContent = file.name;
+        name.title = file.name;
+        const size = document.createElement('span');
+        size.className = 'md-editor-file-size';
+        size.textContent = formatFileSize(file.size);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'md-file-remove';
+        remove.dataset.mdRemove = String(index);
+        remove.setAttribute('aria-label', `Remove ${file.name}`);
+        remove.title = `Remove ${file.name}`;
+        remove.textContent = '×';
+        item.append(name, size, remove);
+        filesList.append(item);
+      });
+      filesList.hidden = selectedFiles.length === 0;
+      if (hint) hint.hidden = selectedFiles.length > 0;
+      if (attach) attach.hidden = false;
+    };
+
+    const syncFiles = () => {
+      if (!fileInput) return;
+      try {
+        if (typeof DataTransfer === 'function') {
+          const transfer = new DataTransfer();
+          selectedFiles.forEach((file) => transfer.items.add(file));
+          fileInput.files = transfer.files;
+        }
+      } catch (_) {}
+      renderFiles();
+    };
+
+    const addFiles = (incoming) => {
+      if (!fileInput || !incoming.length) return;
+      for (const file of incoming) {
+        if (!file) continue;
+        const index = selectedFiles.findIndex((existing) => existing.name === file.name);
+        if (index >= 0) selectedFiles[index] = file;
+        else selectedFiles.push(file);
+      }
+      syncFiles();
+      dispatchInput(area);
+      refreshPreviewIfOpen();
+    };
+
+    const renderPreview = () => {
+      if (mode !== 'preview') return;
+      const source = area.value;
+      if (!source.trim()) {
+        loaded = true;
+        stale = false;
+        lastSource = source;
+        releaseObjectURLs();
+        preview.innerHTML = '<p class="muted">Nothing to preview yet.</p>';
+        return;
+      }
+      if (loaded && !stale && source === lastSource) return;
+      const seq = ++requestSeq;
+      stale = true;
+      preview.setAttribute('aria-busy', 'true');
+      if (!loaded) preview.innerHTML = '<p class="muted">Rendering preview…</p>';
+      const params = new URLSearchParams();
+      const csrf = document.querySelector('meta[name="csrf"]');
+      params.set('csrf', csrf ? csrf.content : '');
+      params.set('body', source);
+      if (root.dataset.mdPreviewBase) params.set('base', root.dataset.mdPreviewBase);
+      const url = root.dataset.mdPreviewUrl;
+      fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: params.toString(),
+      }).then((res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        return res.text();
+      }).then((html) => {
+        if (seq !== requestSeq) return;
+        loaded = true;
+        stale = false;
+        lastSource = source;
+        releaseObjectURLs();
+        preview.innerHTML = html.trim() ? html : '<p class="muted">Nothing to preview yet.</p>';
+        if (selectedFiles.length) {
+          const blobs = new Map();
+          selectedFiles.forEach((file) => {
+            const url = URL.createObjectURL(file);
+            objectURLs.push(url);
+            blobs.set(file.name, url);
+          });
+          preview.querySelectorAll('img[src], a[href]').forEach((node) => {
+            const attr = node.tagName === 'IMG' ? 'src' : 'href';
+            const raw = node.getAttribute(attr) || '';
+            let rest = '';
+            if (raw.startsWith('attachments/')) {
+              rest = raw.slice('attachments/'.length);
+            } else {
+              const marker = '/attachments/';
+              const index = raw.lastIndexOf(marker);
+              if (index >= 0) rest = raw.slice(index + marker.length);
+            }
+            if (!rest) return;
+            rest = rest.split(/[?#]/)[0];
+            try { rest = decodeURIComponent(rest); } catch (_) {}
+            if (blobs.has(rest)) node.setAttribute(attr, blobs.get(rest));
+          });
+        }
+      }).catch(() => {
+        if (seq !== requestSeq) return;
+        releaseObjectURLs();
+        preview.innerHTML = '<p class="error">Could not render the preview.</p>';
+      }).finally(() => {
+        if (seq === requestSeq) preview.removeAttribute('aria-busy');
+      });
+    };
+
+    const setMode = (next) => {
+      if (next !== 'write' && next !== 'preview') return;
+      mode = next;
+      root.dataset.mdMode = mode;
+      tabs.forEach((tab) => {
+        const active = tab.dataset.mdTab === mode;
+        tab.classList.toggle('active', active);
+        tab.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      if (mode === 'preview') {
+        preview.hidden = false;
+        renderPreview();
+      } else {
+        preview.hidden = true;
+        fitTextarea(area);
+        area.focus();
+      }
+    };
+
+    root.addEventListener('click', (event) => {
+      const tab = event.target.closest('[data-md-tab]');
+      if (tab) {
+        event.preventDefault();
+        setMode(tab.dataset.mdTab);
+        return;
+      }
+      const tool = event.target.closest('[data-md-format]');
+      if (tool) {
+        event.preventDefault();
+        applyFormat(area, tool.dataset.mdFormat);
+        return;
+      }
+      if (event.target.closest('[data-md-attach]')) {
+        event.preventDefault();
+        if (fileInput) fileInput.click();
+        return;
+      }
+      const remove = event.target.closest('[data-md-remove]');
+      if (remove) {
+        event.preventDefault();
+        const index = Number(remove.dataset.mdRemove);
+        if (Number.isInteger(index) && index >= 0 && index < selectedFiles.length) {
+          selectedFiles.splice(index, 1);
+          syncFiles();
+          dispatchInput(area);
+          refreshPreviewIfOpen();
+        }
+      }
+    });
+
+    area.addEventListener('input', () => {
+      stale = true;
+    });
+    area.addEventListener('keydown', (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'b') {
+        event.preventDefault();
+        applyFormat(area, 'bold');
+      } else if (key === 'i') {
+        event.preventDefault();
+        applyFormat(area, 'italic');
+      } else if (key === 'k') {
+        event.preventDefault();
+        applyFormat(area, 'link');
+      }
+    });
+
+    const form = root.closest('form');
+    if (form) {
+      const backToWrite = () => {
+        if (mode === 'preview') setMode('write');
+      };
+      form.addEventListener('submit', backToWrite, true);
+      form.addEventListener('click', (event) => {
+        const submit = event.target.closest('button[type="submit"], button:not([type])');
+        if (submit && submit.form === form) backToWrite();
+      }, true);
+    }
+
+    if (fileInput) {
+      if (attach) attach.hidden = false;
+      // With script running the labelled Attach button is the visible control.
+      // The input still submits; without script it stays the native fallback.
+      fileInput.hidden = true;
+      fileInput.addEventListener('change', () => {
+        const chosen = Array.from(fileInput.files || []);
+        if (chosen.length) addFiles(chosen);
+      });
+      const hasFiles = (event) => {
+        const transfer = event.dataTransfer;
+        if (!transfer) return false;
+        const types = Array.from(transfer.types || []);
+        return types.includes('Files') || (transfer.files && transfer.files.length > 0);
+      };
+      root.addEventListener('dragover', (event) => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+        root.classList.add('is-dragging');
+      });
+      root.addEventListener('dragleave', (event) => {
+        if (!root.contains(event.relatedTarget)) root.classList.remove('is-dragging');
+      });
+      root.addEventListener('drop', (event) => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        root.classList.remove('is-dragging');
+        const dropped = Array.from(event.dataTransfer.files || []);
+        if (dropped.length) addFiles(dropped);
+      });
+      area.addEventListener('paste', (event) => {
+        const data = event.clipboardData;
+        if (!data) return;
+        let pasted = Array.from(data.files || []);
+        if (!pasted.length && data.items) {
+          pasted = Array.from(data.items)
+            .filter((item) => item.kind === 'file')
+            .map((item) => item.getAsFile())
+            .filter(Boolean);
+        }
+        if (!pasted.length) return;
+        event.preventDefault();
+        addFiles(pasted);
+      });
+    }
+    renderFiles();
+    fitTextarea(area);
+  };
+
+  const init = (scope = document) => {
+    if (scope instanceof Element && scope.matches('[data-md-editor]')) setup(scope);
+    if (scope && typeof scope.querySelectorAll === 'function') {
+      scope.querySelectorAll('[data-md-editor]').forEach(setup);
+    }
+  };
+  init();
+  // Inline review comments are swapped in after a diff row, so the new editor
+  // is a sibling of the event target rather than a descendant; rescan the body.
+  document.body.addEventListener('htmx:afterSwap', () => init(document));
+})();
+
 (() => {
   document.addEventListener('click', (event) => {
     const button = event.target.closest('[data-copy], [data-copy-query]');

@@ -1151,6 +1151,9 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 		!strings.Contains(form, `class="inline-comment"`) ||
 		!strings.Contains(form, `name="path" value="readme.md"`) ||
 		!strings.Contains(form, `name="line" value="2"`) ||
+		!strings.Contains(form, `enctype="multipart/form-data"`) ||
+		!strings.Contains(form, `data-md-editor`) ||
+		!strings.Contains(form, `name="attachments"`) ||
 		!strings.Contains(form, "data-inline-comment-cancel") {
 		t.Fatalf("inline composer = %d:\n%s", resp.StatusCode, form)
 	}

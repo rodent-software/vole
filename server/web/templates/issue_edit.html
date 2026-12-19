@@ -16,12 +16,7 @@
     <label>Title
       <input type="text" name="title" required maxlength="200" value="{{.Title}}" autofocus>
     </label>
-    <label>Description
-      <textarea name="body" data-autosize placeholder="What happened? What did you expect?">{{.Description}}</textarea>
-    </label>
-    <label>Attachments
-      <input type="file" name="attachments" multiple>
-    </label>
+    {{template "markdown_editor" (mdEditor .Name "issue-edit-body" "body" .Description "What happened? What did you expect?" "Description" "Description" (printf "/%s/issues/%s/attachments" .Name .ID) true false false false)}}
   </div>
   <div class="form-actions">
     <a class="button secondary" href="/{{.Name}}/issues/{{.ID}}">{{icon "x"}}Cancel</a>

@@ -75,6 +75,7 @@
           <span class="muted">{{since .Created.Unix}}</span>
         </div>
         <div class="comment-body md">{{.Body}}</div>
+        {{template "attachment_list" .Attachments}}
       </div>
       {{end}}
     </td></tr>

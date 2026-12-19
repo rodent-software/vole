@@ -26,9 +26,7 @@
       </select>
     </label>
     {{if .MissingTarget}}<p class="muted">Currently points at <code>{{.Channel.Tag}}</code>, which is no longer a valid annotated release. Choose a release to move it.</p>{{end}}
-    <label>Description
-      <textarea name="description" rows="3" maxlength="8192" placeholder="Optional note shown on the releases page.">{{.Channel.Description}}</textarea>
-    </label>
+    {{template "markdown_editor" (mdEditorLimit .Name "channel-description" "description" .Channel.Description "Optional note shown on the releases page." "Description" "Description" "" false false false false 8192)}}
   </div>
   <div class="form-actions">
     <a class="button secondary" href="/{{.Name}}/releases#channels">Cancel</a>

@@ -1,7 +1,7 @@
 {{/* Small components shared by more than one surface: the label/assignee token
-     input, the commit list, the comment card, the file tree, the run timing line,
-     and the pager. All of them are rendered from a page's own data rather than by
-     a call to a handler. */}}
+     input, the markdown editor, the commit list, the comment card, the file tree,
+     the run timing line, and the pager. All of them are rendered from a page's own
+     data rather than by a call to a handler. */}}
 {{define "token_input"}}
 <div class="label-input" data-label-input data-label-item="{{.Item}}">
   <div class="label-tokens" data-label-tokens>
@@ -10,6 +10,46 @@
   <div class="label-suggest" data-label-suggest hidden>
     {{range .All}}<button type="button" class="label-option" data-label-option="{{.}}">{{.}}</button>{{end}}
   </div>
+</div>
+{{end}}
+
+{{/* The shared long-form markdown control. The server renders the markup and
+     the no-script fallback; app.js adds Write/Preview, formatting, drag/drop,
+     file chips, and preview fetches. The attachment input keeps its original
+     name so the write handlers and multipart contract do not change. */}}
+{{define "markdown_editor"}}
+{{if .Label}}<label class="md-editor-label" for="{{.ID}}">{{.Label}}</label>{{end}}
+<div class="md-editor{{if .Compact}} compact{{end}}" data-md-editor data-md-preview-url="{{.PreviewURL}}"{{if .PreviewBase}} data-md-preview-base="{{.PreviewBase}}"{{end}} data-md-mode="write">
+  <div class="md-editor-bar">
+    <div class="md-editor-tabs" role="group" aria-label="Editing mode">
+      <button type="button" class="md-editor-tab active" aria-pressed="true" aria-controls="{{.ID}}" data-md-tab="write">Write</button>
+      <button type="button" class="md-editor-tab" aria-pressed="false" aria-controls="{{.ID}}-preview" data-md-tab="preview">Preview</button>
+    </div>
+    <div class="md-editor-tools" role="toolbar" aria-label="Formatting">
+      <button type="button" class="md-editor-tool" data-md-format="bold" title="Bold (Ctrl+B)" aria-label="Bold">{{icon "bold"}}</button>
+      <button type="button" class="md-editor-tool" data-md-format="italic" title="Italic (Ctrl+I)" aria-label="Italic">{{icon "italic"}}</button>
+      <button type="button" class="md-editor-tool" data-md-format="heading" title="Heading" aria-label="Heading">{{icon "heading-2"}}</button>
+      <button type="button" class="md-editor-tool" data-md-format="link" title="Link (Ctrl+K)" aria-label="Link">{{icon "link"}}</button>
+      <button type="button" class="md-editor-tool" data-md-format="quote" title="Quote" aria-label="Quote">{{icon "quote"}}</button>
+      <button type="button" class="md-editor-tool" data-md-format="code" title="Code" aria-label="Code">{{icon "code"}}</button>
+      <button type="button" class="md-editor-tool" data-md-format="list" title="Bulleted list" aria-label="Bulleted list">{{icon "list"}}</button>
+      <button type="button" class="md-editor-tool" data-md-format="ordered" title="Numbered list" aria-label="Numbered list">{{icon "list-ordered"}}</button>
+    </div>
+    {{if .Attachments}}
+    <button type="button" class="md-editor-attach" data-md-attach hidden title="Attach files" aria-label="Attach files">{{icon "paperclip"}}<span>Attach</span></button>
+    {{end}}
+  </div>
+  <div class="md-editor-surface">
+    <textarea id="{{.ID}}" name="{{.Name}}" placeholder="{{.Placeholder}}" aria-label="{{.AriaLabel}}"{{if .Required}} required{{end}}{{if .Autofocus}} autofocus{{end}}{{if .MaxLength}} maxlength="{{.MaxLength}}"{{end}} data-autosize data-md-input>{{.Value}}</textarea>
+    <div class="md-editor-preview md" id="{{.ID}}-preview" aria-label="Preview" tabindex="0" data-md-preview hidden></div>
+  </div>
+  {{if .Attachments}}
+  <div class="md-editor-attachments" data-md-attachments>
+    <input class="md-file-input" type="file" name="attachments" multiple aria-label="Attach files" data-md-file>
+    <span class="md-editor-hint" data-md-hint>Drop files or images here, or use Attach.</span>
+    <ul class="md-editor-files" data-md-files aria-label="Attached files" hidden></ul>
+  </div>
+  {{end}}
 </div>
 {{end}}
 
@@ -120,8 +160,7 @@
   {{if .CanEdit}}
   <form class="comment-edit-form" data-comment-edit-form hidden method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="{{.Target}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <textarea name="body" required data-autosize>{{.Source}}</textarea>
-    <label>Add attachments <input type="file" name="attachments" multiple></label>
+    {{template "markdown_editor" (mdEditor .RepoName (printf "comment-edit-%s" .ID) "body" .Source "Leave a comment. Markdown is welcome." "" "Comment" .PreviewBase true true false false)}}
     <div class="form-actions">
       <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
       <button type="submit">Save</button>
@@ -162,8 +201,7 @@
       <span>Replying to <strong data-reply-name></strong></span>
       <button class="link" type="button" data-reply-clear>Cancel reply</button>
     </div>
-    <textarea name="body" required placeholder="Leave a comment. Markdown is welcome." aria-label="Comment"{{if .Target}} autofocus{{end}}></textarea>
-    <label>Attachments <input type="file" name="attachments" multiple></label>
+    {{template "markdown_editor" (mdEditor .Name "comment-body" "body" "" "Leave a comment. Markdown is welcome." "" "Comment" "" true true (not (not .Target)) false)}}
     <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
   </form>
   {{end}}

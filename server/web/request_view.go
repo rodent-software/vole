@@ -789,6 +789,7 @@ func attachRequestComments(files []diffFile, comments []commentView) {
 					if path == rc.Anchor.Path && no == rc.Anchor.Line {
 						lines[l].Comments = append(lines[l].Comments, diffComment{
 							ID: rc.ID, Author: rc.Author, Created: rc.Created, Body: rc.Body,
+							Attachments: rc.Attachments,
 						})
 					}
 				}

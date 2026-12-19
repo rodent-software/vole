@@ -157,6 +157,10 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/commit/{sha}", w.CommitView)
 	mux.HandleFunc("GET /{name}/commit/{sha}/{path...}", w.CommitView)
 
+	// Markdown preview is a read-only render for the browser editors. It uses the
+	// repository path so the page's own repo is checked for visibility.
+	mux.HandleFunc("POST /{name}/markdown/preview", w.PreviewMarkdown)
+
 	// Issues: the list and detail pages, then the writes that replace a section
 	// of the detail page rather than navigating.
 	mux.HandleFunc("GET /{name}/issues", w.Issues)

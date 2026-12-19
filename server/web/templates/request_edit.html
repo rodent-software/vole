@@ -16,12 +16,7 @@
     <label>Title
       <input type="text" name="title" required maxlength="200" value="{{.Title}}" autofocus>
     </label>
-    <label>Description
-      <textarea name="body" data-autosize placeholder="Why should this land?">{{.Description}}</textarea>
-    </label>
-    <label>Attachments
-      <input type="file" name="attachments" multiple>
-    </label>
+    {{template "markdown_editor" (mdEditor .Name "request-edit-body" "body" .Description "Why should this land?" "Description" "Description" (printf "/%s/changes/%s/attachments" .Name .ID) true false false false)}}
   </div>
   <div class="form-actions">
     <a class="button secondary" href="/{{.Name}}/changes/{{.ID}}">{{icon "x"}}Cancel</a>
