@@ -26,7 +26,7 @@
 {{if .Rows}}
 <p class="muted user-scope">Counts only include repositories you can read.</p>
 <div class="panel">
-  <table class="user-list">
+  <table class="user-list mobile-cards">
     <thead>
       <tr>
         {{range .Columns}}
@@ -40,13 +40,13 @@
     {{range .Rows}}
     <tr>
       <td><a class="people-name" href="/-/u/{{.Name}}">{{.Name}}</a>{{if .Bot}} <span class="state">bot</span>{{end}}{{if not .Active}} <span class="state retired">retired</span>{{end}}</td>
-      <td class="count">{{.Summary.Repos}}</td>
-      <td class="count">{{.Summary.Issues}}</td>
-      <td class="count">{{.Summary.Changes}}</td>
-      <td class="count">{{.Summary.Reviews}}</td>
-      <td class="muted nowrap">{{.Joined.Format "Jan 2006"}}</td>
-      {{if $.ShowRole}}<td>{{if ne .Role "none"}}<span class="label">{{.Role}}</span>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
-      {{if $.InstanceAdmin}}<td><a href="/-/users/{{.Name}}">Manage</a></td>{{end}}
+      <td class="count" data-label="Repositories">{{.Summary.Repos}}</td>
+      <td class="count" data-label="Issues">{{.Summary.Issues}}</td>
+      <td class="count" data-label="Changes">{{.Summary.Changes}}</td>
+      <td class="count" data-label="Reviews">{{.Summary.Reviews}}</td>
+      <td class="muted nowrap" data-label="Joined">{{.Joined.Format "Jan 2006"}}</td>
+      {{if $.ShowRole}}<td data-label="Role">{{if ne .Role "none"}}<span class="label">{{.Role}}</span>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
+      {{if $.InstanceAdmin}}<td data-label="Manage"><a href="/-/users/{{.Name}}">Manage</a></td>{{end}}
     </tr>
     {{end}}
     </tbody>

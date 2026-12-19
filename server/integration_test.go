@@ -1690,7 +1690,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 		t.Fatalf("the page did not report the conflict:\n%s", body)
 	}
 	// The requirement is on the page, not left to memory.
-	if !strings.Contains(body, "0 of 1 required approval(s)") {
+	if !strings.Contains(body, "0 of 1 required approval") {
 		t.Fatalf("the page does not state how many approvals are needed:\n%s", body)
 	}
 
@@ -1847,7 +1847,7 @@ func TestRequestDiscussionIsPushedAndOwned(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("request page: %d", code)
 	}
-	if !strings.Contains(body, "No discussion yet.") {
+	if !strings.Contains(body, "No comments yet.") {
 		t.Fatalf("the empty discussion state does not say it is empty:\n%s", body)
 	}
 	if strings.Contains(body, "vole change comment") {

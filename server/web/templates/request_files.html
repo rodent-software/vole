@@ -25,7 +25,7 @@
 {{define "review_main"}}
 <section id="review-main" class="review-main" data-path="{{.Path}}">
   {{if .Coverage}}
-  <p class="muted coverage-summary">Changed lines: {{if .Coverage.Known}}{{.Coverage.Covered}}/{{.Coverage.Known}} covered ({{.Coverage.PercentText}}){{else}}none in a coverage report{{end}}{{if .Coverage.NotReported}} · {{.Coverage.NotReported}} not in a report{{end}} · {{.Coverage.Reports}} report(s)</p>
+  <p class="muted coverage-summary">Changed lines: {{if .Coverage.Known}}{{.Coverage.Covered}}/{{.Coverage.Known}} covered ({{.Coverage.PercentText}}){{else}}none in a coverage report{{end}}{{if .Coverage.NotReported}} · {{.Coverage.NotReported}} not in a report{{end}} · {{.Coverage.Reports}} {{plural .Coverage.Reports "report" "reports"}}</p>
   {{end}}
   {{if .Files}}
   {{template "diff" .}}

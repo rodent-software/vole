@@ -5,7 +5,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Blame · {{.Path}}</h1>
-    <p class="page-sub">Line attribution on <code>{{.Ref}}</code> · {{.Lines}} line(s){{if .Truncated}} · showing the first 1 MiB{{end}}</p>
+    <p class="page-sub">Line attribution on <code>{{.Ref}}</code> · {{.Lines}} {{plural .Lines "line" "lines"}}{{if .Truncated}} · showing the first 1 MiB{{end}}</p>
   </div>
   <div class="page-head-actions">
     <a class="button secondary" href="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}">{{icon "file"}}View file</a>

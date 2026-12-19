@@ -14,20 +14,22 @@
   </div>
   {{if .Channels}}
   <div class="panel">
-  <table>
+  <table class="channels-table mobile-cards">
     <tr><th>Channel</th><th>Release</th><th>Updated</th><th>Description</th>{{if .ManageChannels}}<th></th>{{end}}</tr>
     {{range .Channels}}
     <tr>
-      <td><a href="/{{$.Name}}/channels/{{.Name}}"><code>{{.Name}}</code></a></td>
-      <td>{{if .Dangling}}<span class="label">dangling</span> <span class="muted">{{.Release}}</span>{{else}}<a href="/{{$.Name}}/releases/{{esc .Target}}">{{.Target}}</a>{{end}}</td>
-      <td class="muted">{{if .UpdatedBy}}{{.UpdatedBy}} · {{end}}{{since .UpdatedAt.Unix}}</td>
-      <td class="md">{{.Body}}</td>
+      <td class="channel-name"><a href="/{{$.Name}}/channels/{{.Name}}"><code>{{.Name}}</code></a></td>
+      <td class="channel-release">{{if .Dangling}}<span class="label">dangling</span> <span class="muted">{{.Release}}</span>{{else}}<a href="/{{$.Name}}/releases/{{esc .Target}}">{{.Target}}</a>{{end}}</td>
+      <td class="muted channel-updated" data-label="Updated">{{if .UpdatedBy}}{{.UpdatedBy}} · {{end}}{{since .UpdatedAt.Unix}}</td>
+      <td class="md channel-description" data-label="Description">{{.Body}}</td>
       {{if $.ManageChannels}}<td class="muted">
-        <a href="/{{$.Name}}/releases/channels/edit?channel={{urlquery .Name}}">edit</a>
-        <form method="post" action="/{{$.Name}}/channels/{{.Name}}/clear" class="inline" data-confirm="Clear the {{.Name}} channel? The release and its files stay.">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <button class="link" type="submit">clear</button>
-        </form>
+        <div class="channel-actions">
+          <a href="/{{$.Name}}/releases/channels/edit?channel={{urlquery .Name}}">edit</a>
+          <form method="post" action="/{{$.Name}}/channels/{{.Name}}/clear" class="inline" data-confirm="Clear the {{.Name}} channel? The release and its files stay.">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <button class="link" type="submit">clear</button>
+          </form>
+        </div>
       </td>{{end}}
     </tr>
     {{end}}
@@ -53,17 +55,17 @@
   </div>
   {{if .Tags}}
   <div class="panel">
-    <table>
+    <table class="releases-table mobile-cards">
       <tr><th>Tag</th><th>Notes</th>{{if .Channels}}<th>Channels</th>{{end}}<th>Tagger</th><th>Age</th><th>Source</th>{{if .AnyEditable}}<th></th>{{end}}</tr>
       {{range .Tags}}
       <tr>
-        <td><a href="/{{$.Name}}/releases/{{esc .Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
-        <td class="muted">{{.Subject}}</td>
-        {{if $.Channels}}<td><div class="label-row">{{range $c := index $.ChannelsByTag .Name}}<a class="label" href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</div></td>{{end}}
-        <td class="muted">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
-        <td class="muted">{{since .When}}</td>
-        <td><a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>
-        {{if $.AnyEditable}}<td>{{if index $.Editable .Name}}<a href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit</a>{{end}}</td>{{end}}
+        <td class="release-tag"><a href="/{{$.Name}}/releases/{{esc .Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
+        <td class="muted release-notes">{{.Subject}}</td>
+        {{if $.Channels}}<td class="release-channels"><div class="label-row">{{range $c := index $.ChannelsByTag .Name}}<a class="label" href="/{{$.Name}}/channels/{{$c}}">{{$c}}</a>{{end}}</div></td>{{end}}
+        <td class="muted release-tagger" data-label="Tagger">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
+        <td class="muted release-age">{{since .When}}</td>
+        <td class="release-source" data-label="Source"><a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>
+        {{if $.AnyEditable}}<td class="release-actions">{{if index $.Editable .Name}}<a href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit</a>{{end}}</td>{{end}}
       </tr>
       {{end}}
     </table>
@@ -78,7 +80,7 @@ git push --follow-tags</pre>
   </div>
   {{end}}
   {{if .Lightweight}}
-  <p class="muted">{{.Lightweight}} lightweight tag(s) are listed but carry no notes: <code>git tag -a</code>
+  <p class="muted">{{.Lightweight}} lightweight {{plural .Lightweight "tag" "tags"}} {{if eq .Lightweight 1}}is{{else}}are{{end}} listed but {{if eq .Lightweight 1}}carries{{else}}carry{{end}} no notes: <code>git tag -a</code>
   records a tagger and a message, which is what makes a tag a release.</p>
   {{end}}
 </section>
@@ -114,16 +116,16 @@ git push --follow-tags</pre>
 </div>
 {{end}}
 
-<h2>Files</h2>
+<h2>{{icon "file"}}Files</h2>
 {{if .Artifacts}}
 <div class="release-files">
-  <table>
+  <table class="release-files-table mobile-cards">
     <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
     {{range .Artifacts}}
     <tr>
       <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">{{.Name}}</a></td>
-      <td class="muted">{{bytes .Size}}</td>
-      <td class="muted"><code>{{short .OID}}</code></td>
+      <td class="muted" data-label="Size">{{bytes .Size}}</td>
+      <td class="muted" data-label="SHA-256"><code>{{short .OID}}</code></td>
       <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">download</a>{{if $.CanAttach}} · <form method="post" action="/{{$.Name}}/releases/{{esc $.Tag.Name}}/files/delete" class="inline" data-confirm="Remove {{.Name}} from {{$.Tag.Name}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Name}}"><button class="link" type="submit">remove</button></form>{{end}}</td>
     </tr>
     {{end}}
@@ -140,7 +142,7 @@ Point the channel at another release to edit this one.</p>
 {{end}}
 
 <div class="card">
-  <h2>Source</h2>
+  <h2>{{icon "box"}}Source</h2>
   <p><a href="/{{.Name}}/releases/{{esc .Tag.Name}}/archive.tar">Download .tar</a>
      · <a href="/{{.Name}}/releases/{{esc .Tag.Name}}/archive.tar.gz">Download .tar.gz</a></p>
   {{if .UsesLFS}}<p class="muted">Files tracked with Git LFS are included as their

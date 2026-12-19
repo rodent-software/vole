@@ -1,6 +1,34 @@
 // Page behaviour the server does not render: clipboard copy, select-to-submit,
 // and a confirmation on destructive forms. The pages need this file.
 
+// A tab strip scrolls horizontally on a narrow screen. Center the active tab the
+// first time the page paints, and after a swap or resize, so the reader can see
+// the section they are on without scrolling the strip first. Reading scrollLeft
+// through rectangles survives positioned ancestors and swapped DOM fragments.
+(() => {
+  const reveal = (scope = document) => {
+    if (!scope || typeof scope.querySelectorAll !== 'function') return;
+    const strips = scope.matches && scope.matches('.tabs')
+      ? [scope]
+      : scope.querySelectorAll('.tabs');
+    strips.forEach((strip) => {
+      const active = strip.querySelector('a.active');
+      if (!active || !strip.clientWidth || strip.scrollWidth <= strip.clientWidth) return;
+      const stripLeft = strip.getBoundingClientRect().left;
+      const activeRect = active.getBoundingClientRect();
+      const delta = (activeRect.left - stripLeft) - (strip.clientWidth - activeRect.width) / 2;
+      strip.scrollLeft = Math.max(0, Math.min(strip.scrollLeft + delta, strip.scrollWidth - strip.clientWidth));
+    });
+  };
+  const ready = () => reveal(document);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
+  else ready();
+  window.addEventListener('load', ready);
+  window.addEventListener('resize', ready);
+  document.body.addEventListener('htmx:afterSwap', (event) => reveal(event.target));
+  document.body.addEventListener('htmx:afterSettle', (event) => reveal(event.target));
+})();
+
 // A return to a page refreshes once even when the browser reports the window as
 // unfocused for the first frame. The normal unfocused pause resumes after the
 // refresh has started; the window is only a few seconds wide.

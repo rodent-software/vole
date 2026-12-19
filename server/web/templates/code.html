@@ -5,7 +5,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Code</h1>
-    <p class="page-sub">{{.Count}} commit(s) on <code>{{.Ref}}</code></p>
+    <p class="page-sub">{{.Count}} {{plural .Count "commit" "commits"}} on <code>{{.Ref}}</code></p>
   </div>
   <div class="page-head-actions">
     <a class="button secondary" href="/{{.Name}}/compare">{{icon "git-branch"}}Compare</a>
@@ -113,7 +113,7 @@
     {{else if and (eq .Mode "overview") .Readme}}
     <a href="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .ReadmeName}}">source</a>
     {{else if .Entries}}
-    <span class="muted">{{len .Entries}} item(s)</span>
+    <span class="muted">{{len .Entries}} {{plural (len .Entries) "item" "items"}}</span>
     {{end}}
   </span>
 </div>

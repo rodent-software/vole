@@ -83,7 +83,7 @@ func TestRepositoryPagesShareTheTabHeader(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("%s = %d", path, code)
 		}
-		for _, want := range []string{`class="repotab`, ">Activity<", ">Source<", ">Issues <span class=\"chip-count\" id=\"repo-issue-count\">0</span><", ">Changes <span class=\"chip-count\" id=\"repo-request-count\">0</span><", ">Releases<", ">Runs<", ">Locks<"} {
+		for _, want := range []string{`class="repotab`, ">Activity<", ">Code<", ">Issues <span class=\"chip-count\" id=\"repo-issue-count\">0</span><", ">Changes <span class=\"chip-count\" id=\"repo-request-count\">0</span><", ">Releases<", ">Runs<", ">Locks<"} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s is missing the %s tab:\n%s", path, want, body)
 			}

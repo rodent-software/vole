@@ -826,7 +826,7 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 		"csrf": {writerSess.CSRF}, "base": {request.Base}, "head": {request.Head},
 	})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `hx-swap-oob="outerHTML"`) ||
-		!strings.Contains(body, `id="request-approvals"`) || !strings.Contains(body, "1 of 1 required approval(s).") ||
+		!strings.Contains(body, `id="request-approvals"`) || !strings.Contains(body, "1 of 1 required approval.") ||
 		!strings.Contains(body, `id="request-actions"`) || !strings.Contains(body, `id="request-review-status"`) {
 		t.Fatalf("approval response is not the expected live update (%d):\n%s", resp.StatusCode, body)
 	}
@@ -847,7 +847,7 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 	for _, want := range []string{
 		`hx-swap-oob="outerHTML"`, `id="request-review-status"`, `id="request-changes"`,
 		`id="request-approvals"`, `id="request-checks"`, `id="request-combined"`,
-		`id="request-merge-note"`, "Merges into main cleanly", "1 of 1 required approval(s).",
+		`id="request-merge-note"`, "Merges into main cleanly", "1 of 1 required approval.",
 		`class="help"`,
 	} {
 		if !strings.Contains(body, want) {

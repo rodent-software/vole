@@ -890,8 +890,8 @@ h6:hover .headerlink,
 @media (max-width: 640px) {
   .topbar { padding-inline: 16px; }
   .brand { flex: 1 1 auto; }
-  .topsearch-label, .topsearch-key { display: none; }
-  .topsearch-box { width: 40px; padding: 0; justify-content: center; }
+  .topsearch-key { display: none; }
+  .topsearch-box { width: auto; padding: 0 10px; justify-content: flex-start; }
   .topbar-link { padding-inline: 10px; }
   .layout { padding-inline: 16px; }
   .site-footer { padding-inline: 16px; }

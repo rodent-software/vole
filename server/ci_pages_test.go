@@ -101,7 +101,7 @@ func TestWorkflowDeploysTheSite(t *testing.T) {
 	}
 	// The run log says what was published, so the job can be read after the fact.
 	_, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log")
-	if !strings.Contains(log, "published 1 file(s) to pages") {
+	if !strings.Contains(log, "published 1 file to pages") {
 		t.Fatalf("run log does not mention the deploy:\n%s", log)
 	}
 }

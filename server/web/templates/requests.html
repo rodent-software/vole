@@ -38,7 +38,7 @@
 
 {{if .Rows}}
 <div class="panel">
-<table class="change-list">
+<table class="change-list mobile-cards">
   <thead>
     <tr><th>Status</th><th>Change</th><th>Base</th><th>Head</th><th>Updated</th></tr>
   </thead>
@@ -54,8 +54,8 @@
         {{if .CommentCount}}<span>{{.CommentCount}} comment{{if ne .CommentCount 1}}s{{end}}</span>{{end}}
       </div>
     </td>
-    <td><code>{{.Base}}</code></td>
-    <td>{{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code>{{else}}<span class="muted">pinned to</span> <span class="sha" title="this change does not follow a branch; it names one commit">{{short .Head}}</span>{{end}}</td>
+    <td data-label="Base"><code>{{.Base}}</code></td>
+    <td data-label="Head">{{if .HeadRef}}<code title="the branch this request follows">{{.HeadRef}}</code>{{else}}<span class="muted">pinned to</span> <span class="sha" title="this change does not follow a branch; it names one commit">{{short .Head}}</span>{{end}}</td>
     <td class="muted nowrap">{{since .Updated.Unix}}</td>
   </tr>
   {{end}}
@@ -93,7 +93,7 @@
     <section id="request-changes"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
       <h2 class="with-more"><span>{{icon "file"}}Changes</span>{{if .FileCount}} <a class="more" href="/{{.Name}}/changes/{{.Request.ID}}/files">View changes</a>{{end}}</h2>
       {{if .FileCount}}
-      <p class="muted">{{.FileCount}} file(s) changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}</p>
+      <p class="muted">{{.FileCount}} {{plural .FileCount "file" "files"}} changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}</p>
       {{else if .AlreadyMerged}}
       <p class="muted">Already merged into {{.Request.Base}}.</p>
       {{else}}
@@ -207,7 +207,7 @@
 {{define "request_approvals"}}
     <section id="request-approvals"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
       <h2>{{icon "check"}}Approvals{{template "help" "Approving names the current base and head; a new base or head starts over. An approval stops counting if its author is retired or no longer maintains the repository."}}</h2>
-      <p class="muted">{{if .Required}}{{.Current}} of {{.Required}} required approval(s).{{else}}No approvals required.{{end}}</p>
+      <p class="muted">{{if .Required}}{{.Current}} of {{.Required}} required {{plural .Required "approval" "approvals"}}.{{else}}No approvals required.{{end}}</p>
       {{if .Approvals}}
       <ul class="approval-list">
         {{range .Approvals}}

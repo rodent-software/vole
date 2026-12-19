@@ -181,12 +181,12 @@ func TestMergedRequestStillShowsWhatLanded(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("merged request page = %d", code)
 	}
-	for _, want := range []string{"1 file(s) changed", "View changes", "merged into <code>main</code> at"} {
+	for _, want := range []string{"1 file changed", "View changes", "merged into <code>main</code> at"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("merged request page does not show %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "1 file(s) changed · merged into") {
+	if strings.Contains(body, "1 file changed · merged into") {
 		t.Fatalf("the changes panel repeats the merged target the header already gives:\n%s", body)
 	}
 	code, body = f.get("/" + f.repo + "/changes/" + reqID + "/files")

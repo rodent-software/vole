@@ -155,9 +155,9 @@ func (g Gate) Approve(branch, newTip, oldTip string) (*metadata.Merge, string, e
 	}
 	if m == nil {
 		return nil, fmt.Sprintf(
-			"%s is protected: %s needs %d approval(s) on an open change request whose head is exactly %s. "+
+			"%s is protected: %s needs %d %s on an open change request whose head is exactly %s. "+
 				"Add changes/<ulid>/change.md with base=%q and head=%s, then have an approver commit approvals/<their-name>.md naming that same head.",
-			g.Ref(branch), g.Actor, required, format.SHA(newTip), branch, format.SHA(newTip)), nil
+			g.Ref(branch), g.Actor, required, pluralNoun(required, "approval", "approvals"), format.SHA(newTip), branch, format.SHA(newTip)), nil
 	}
 	return m, "", nil
 }
@@ -336,4 +336,11 @@ func RunnerSummary(a *access.ACL) string {
 		return "none besides maintainers and admins"
 	}
 	return strings.Join(named, ", ") + ", plus maintainers and admins"
+}
+
+func pluralNoun(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

@@ -131,6 +131,7 @@
   {{$default := and .LogURL (eq .LogURL $.DefaultLogURL)}}
   <details class="run-log{{if .LogURL}} run-step-log{{end}}" id="{{.RowID}}"{{if and .LogURL (not $live)}} hx-get="{{.LogURL}}" hx-trigger="{{if $default}}load once{{else}}toggle once{{end}}" hx-target="find pre" hx-swap="textContent"{{end}}{{if $default}} open{{end}}>
     <summary>
+      <span class="run-log-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
       {{if .Setup}}{{icon "server"}}{{else}}<span class="run-step-num">{{.Number}}</span>{{end}}
       <span class="run-step-name">{{.Name}}</span>
       <span class="run-step-state" id="{{.RowID}}-state">{{template "run_step_state" .}}</span>
@@ -177,6 +178,7 @@
 {{if .FullLogURL}}
 <details class="run-log" open hx-get="{{.FullLogURL}}" hx-trigger="load once" hx-target="find pre" hx-swap="textContent">
   <summary>
+    <span class="run-log-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
     {{icon "terminal"}}<span class="run-log-title">Job output</span>
     <span class="run-log-meta">attempt {{.LogAttempt}}</span>
   </summary>
@@ -206,13 +208,13 @@
 <h2>{{icon "hard-drive"}}Artifacts</h2>
 {{if .Artifacts}}
 <div class="panel">
-  <table>
+  <table class="mobile-cards release-files-table">
     <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
     {{range .Artifacts}}
     <tr>
       <td><a href="/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">{{.Name}}</a></td>
-      <td class="muted">{{bytes .Size}}</td>
-      <td class="muted"><code>{{short .OID}}</code></td>
+      <td class="muted" data-label="Size">{{bytes .Size}}</td>
+      <td class="muted" data-label="SHA-256"><code>{{short .OID}}</code></td>
       <td><a href="/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">download</a></td>
     </tr>
     {{end}}

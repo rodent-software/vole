@@ -8,12 +8,12 @@
   <div class="thread-main">
     <div class="with-more">
       <h2>{{icon "play"}}Workflow results</h2>
-      <span class="muted">{{len .Runs}} result(s) for <a class="sha" href="/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></span>
+      <span class="muted">{{len .Runs}} {{plural (len .Runs) "result" "results"}} for <a class="sha" href="/{{.Name}}/commit/{{.Request.Head}}">{{short .Request.Head}}</a></span>
     </div>
 
     {{if .Runs}}
     <div class="panel">
-      <table>
+      <table class="request-runs-table mobile-cards">
         <thead>
           <tr><th>Status</th><th>Job</th><th>Attempts</th><th>Duration</th><th>Age</th></tr>
         </thead>
@@ -22,9 +22,9 @@
         <tr>
           <td class="fit"><span class="status {{.Status}}">{{.Status}}</span></td>
           <td><a href="/{{$.Name}}/runs/{{.ID}}">{{.JobTitle}}</a>{{if ne .JobTitle .WorkflowTitle}} <span class="muted">{{.WorkflowTitle}}</span>{{end}}</td>
-          <td class="muted">{{.Attempts}}</td>
-          <td class="nowrap">{{if not .Started.IsZero}}{{duration .Duration}}{{else}}<span class="muted">—</span>{{end}}</td>
-          <td class="muted nowrap">{{since .Created.Unix}}</td>
+          <td class="muted" data-label="Attempts">{{.Attempts}}</td>
+          <td class="nowrap" data-label="Duration">{{if not .Started.IsZero}}{{duration .Duration}}{{else}}<span class="muted">—</span>{{end}}</td>
+          <td class="muted nowrap" data-label="Age">{{since .Created.Unix}}</td>
         </tr>
         {{end}}
         </tbody>

@@ -5,7 +5,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>{{.Path}}</h1>
-    <p class="page-sub">History on <code>{{.Ref}}</code> · {{len .Commits}} commit(s)</p>
+    <p class="page-sub">History on <code>{{.Ref}}</code> · {{len .Commits}} {{plural (len .Commits) "commit" "commits"}}</p>
   </div>
   <div class="page-head-actions">
     <a class="button secondary" href="/{{.Name}}/blob/{{esc .Ref}}/{{pathurl .Path}}">{{icon "file"}}View file</a>

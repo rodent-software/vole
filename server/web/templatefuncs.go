@@ -36,7 +36,13 @@ func (w *Web) templateFuncs() template.FuncMap {
 		"runstatus": runStatusLabel,
 		"credid":    identity.CredentialIDString,
 		"inc":       func(i int) int { return i + 1 },
-		"join":      strings.Join,
+		"plural": func(n int, one, many string) string {
+			if n == 1 {
+				return one
+			}
+			return many
+		},
+		"join": strings.Join,
 
 		// Escaping. They are not interchangeable: `esc` escapes a whole value
 		// (a ref or a query value, where a "/" becomes a segment separator),

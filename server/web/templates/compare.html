@@ -32,11 +32,11 @@
 <p class="muted">
   <span class="sha">{{short .BaseCommit}}</span> …
   <span class="sha">{{short .HeadCommit}}</span>
-  · {{len .Commits}} commit(s)
+  · {{len .Commits}} {{plural (len .Commits) "commit" "commits"}}
 </p>
 
 {{if .Commits}}
-<h2>Commits</h2>
+<h2>{{icon "git-commit-horizontal"}}Commits</h2>
 <div class="panel">
 <table class="commits">
   <tbody>
@@ -53,7 +53,7 @@
 </div>
 {{end}}
 
-<h2>Files</h2>
+<h2>{{icon "file"}}Files</h2>
 {{template "diff" .}}
 {{if not .Files}}<div class="empty-state"><p>No differences.</p></div>{{end}}
 {{end}}{{end}}

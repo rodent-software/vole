@@ -57,7 +57,7 @@
 
 {{if .Issues}}
 <div class="panel">
-<table class="issue-list">
+<table class="issue-list mobile-cards">
   <thead>
     <tr><th>Status</th><th>Issue</th><th>Labels</th><th>Assignees</th><th>Updated</th></tr>
   </thead>
@@ -73,8 +73,8 @@
         {{if .Comments}}<span>{{.Comments}} comment{{if ne .Comments 1}}s{{end}}</span>{{end}}
       </div>
     </td>
-    <td><div class="label-row">{{range .Labels}}<span class="label">{{.}}</span>{{else}}<span class="muted">—</span>{{end}}</div></td>
-    <td class="nowrap">{{range $i, $a := .Assignees}}{{if $i}}, {{end}}{{template "userlink" (user $a)}}{{else}}<span class="muted">—</span>{{end}}</td>
+    <td data-label="Labels"><div class="label-row">{{range .Labels}}<span class="label">{{.}}</span>{{else}}<span class="muted">—</span>{{end}}</div></td>
+    <td class="nowrap" data-label="Assignees">{{range $i, $a := .Assignees}}{{if $i}}, {{end}}{{template "userlink" (user $a)}}{{else}}<span class="muted">—</span>{{end}}</td>
     <td class="muted nowrap">{{since .Updated.Unix}}</td>
   </tr>
   {{end}}

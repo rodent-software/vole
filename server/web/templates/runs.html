@@ -37,7 +37,7 @@
 
 {{if .Runs}}
 <div class="panel">
-<table>
+<table class="runs-table mobile-cards">
   <thead>
     <tr><th>Status</th><th>Job</th><th>Triggered by</th><th>Commit</th><th>Attempt</th><th>Time</th><th></th></tr>
   </thead>
@@ -46,10 +46,10 @@
   <tr>
     <td class="fit"><span class="status {{.Status}}">{{runstatus .Status}}</span></td>
     <td><a href="/{{$.Name}}/runs/{{.ID}}">{{.JobTitle}}</a>{{if ne .JobTitle .WorkflowTitle}} <span class="muted">{{.WorkflowTitle}}</span>{{end}}</td>
-    <td class="muted">{{.TriggerTitle}}</td>
-    <td class="sha">{{short .SHA}}</td>
-    <td class="muted">{{.Attempts}}</td>
-    <td class="nowrap">{{template "run_times" .}}</td>
+    <td class="muted" data-label="Triggered by">{{.TriggerTitle}}</td>
+    <td class="sha" data-label="Commit">{{short .SHA}}</td>
+    <td class="muted" data-label="Attempt">{{.Attempts}}</td>
+    <td class="nowrap" data-label="Time">{{template "run_times" .}}</td>
     <td>{{if .HasLog}}<a href="/{{$.Name}}/runs/{{.ID}}/log">log</a>{{end}}</td>
   </tr>
   {{end}}

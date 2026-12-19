@@ -541,6 +541,10 @@ img { max-width: 100%; }
 }
 /* The field is the dialog's heading, not a control with a box of its own. */
 .palette-search input[type="search"]:focus-visible { outline: 0; }
+.palette-search input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
 .palette-close {
   display: inline-flex;
   align-items: center;
@@ -628,9 +632,9 @@ img { max-width: 100%; }
     border-right: 0;
   }
   .topsearch { order: 2; flex: 0 0 auto; height: 44px; margin-left: auto; }
-  .topsearch-box { width: 40px; padding: 0; justify-content: center; }
+  .topsearch-box { width: auto; padding: 0 10px; justify-content: flex-start; }
   /* A keyboard shortcut is not part of a phone's vocabulary. */
-  .topsearch-label, .topsearch-key { display: none; }
+  .topsearch-key { display: none; }
   .topright { order: 3; height: 44px; }
   .account-menu > summary { padding: 0 10px; }
   .account-name { max-width: 5.5rem; }
@@ -2183,6 +2187,16 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .run-log > summary::-webkit-details-marker { display: none; }
 .run-log > summary:hover { color: var(--fg); background: var(--bg-hover); }
 .run-log > summary .icon { width: 12px; height: 12px; color: var(--fg-faint); }
+.run-log-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+.run-log[open] > summary .run-log-chevron { transform: rotate(90deg); }
+.run-log > summary:hover .run-log-chevron .icon,
+.run-log[open] > summary .run-log-chevron .icon { color: var(--fg-muted); }
 .run-log[open] > summary {
   color: var(--fg);
   border-bottom: 1px solid var(--border);
@@ -2383,8 +2397,13 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: calc(var(--text-sm) * var(--font-scale));
   color: var(--fg-muted);
+  font-family: var(--mono);
+  font-size: calc(var(--text-xs) * var(--font-scale));
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 .row-status .icon { width: 13px; height: 13px; flex: 0 0 auto; }
@@ -2914,7 +2933,6 @@ table.acl select { min-width: 9rem; }
   margin-top: var(--space-2);
 }
 .auth > .card { margin: 0; }
-.auth > .form-actions { margin-top: 8px; }
 .form-card input[type="text"],
 .form-card input[type="password"],
 .form-card input[type="search"],
@@ -3182,6 +3200,115 @@ textarea:focus-visible {
 @media (max-width: 720px) {
   .panel { overflow-x: auto; }
   .panel > table { min-width: 34rem; }
+
+  /* A wide table on a phone becomes one card per row: the primary identity
+     stays at the top, labels prefix the remaining fields, and the row's action
+     stays visible. Tables that are really code or diffs keep their own scroll. */
+  .panel > table.mobile-cards { min-width: 0; }
+  .mobile-cards { display: block; width: 100%; }
+  .mobile-cards thead { display: none; }
+  .mobile-cards tbody { display: block; }
+  .mobile-cards tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 3px 12px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mobile-cards tr:last-child { border-bottom: 0; }
+  .mobile-cards td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .mobile-cards td[data-label] {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .mobile-cards td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--fg-faint);
+    font-family: var(--mono);
+    font-size: calc(var(--text-2xs) * var(--font-scale));
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .issue-list tr { grid-template-columns: minmax(0, 1fr) auto; }
+  .issue-list td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .issue-list td:nth-child(5) { grid-column: 2; grid-row: 1; justify-self: end; }
+  .issue-list td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .issue-list td:nth-child(3) { grid-column: 1 / -1; grid-row: 3; }
+  .issue-list td:nth-child(4) { grid-column: 1 / -1; grid-row: 4; }
+
+  .change-list tr { grid-template-columns: minmax(0, 1fr) auto; }
+  .change-list td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .change-list td:nth-child(5) { grid-column: 2; grid-row: 1; justify-self: end; }
+  .change-list td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .change-list td:nth-child(3) { grid-column: 1; grid-row: 3; }
+  .change-list td:nth-child(4) { grid-column: 2; grid-row: 3; justify-self: end; }
+
+  .user-list tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 14px;
+  }
+  .user-list td:first-child { grid-column: 1; grid-row: 1; }
+  .user-list td:nth-child(6) { grid-column: 2; grid-row: 1; justify-self: end; }
+  .user-list td:nth-child(2),
+  .user-list td:nth-child(3),
+  .user-list td:nth-child(4),
+  .user-list td:nth-child(5) { justify-content: space-between; }
+  .user-list td:nth-child(7),
+  .user-list td:nth-child(8) { grid-column: 1 / -1; }
+
+  .runs-table td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .runs-table td:nth-child(7) { grid-column: 2; grid-row: 1; justify-self: end; }
+  .runs-table td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; font-weight: 550; }
+  .runs-table td:nth-child(6) { grid-column: 1 / -1; grid-row: 3; }
+  .runs-table td:nth-child(3) { grid-column: 1 / -1; grid-row: 4; }
+  .runs-table td:nth-child(4) { grid-column: 1; grid-row: 5; }
+  .runs-table td:nth-child(5) { grid-column: 2; grid-row: 5; justify-self: end; }
+
+  .request-runs-table td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .request-runs-table td:nth-child(5) { grid-column: 2; grid-row: 1; justify-self: end; }
+  .request-runs-table td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; font-weight: 550; }
+  .request-runs-table td:nth-child(3) { grid-column: 1; grid-row: 3; }
+  .request-runs-table td:nth-child(4) { grid-column: 2; grid-row: 3; justify-self: end; }
+
+  .channels-table .channel-name { grid-column: 1; grid-row: 1; }
+  .channels-table .channel-release { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+  .channels-table .channel-updated { grid-column: 1 / -1; grid-row: 2; }
+  .channels-table .channel-description { grid-column: 1 / -1; grid-row: 3; }
+  .channels-table td:nth-child(5) { grid-column: 1 / -1; grid-row: 4; }
+  .channels-table .channel-actions { display: flex; align-items: center; gap: 10px; }
+
+  .releases-table tr { grid-template-columns: minmax(0, 1fr) auto; }
+  .releases-table .release-tag { grid-column: 1; grid-row: 1; }
+  .releases-table .release-age { grid-column: 2; grid-row: 1; justify-self: end; }
+  .releases-table .release-notes { grid-column: 1 / -1; grid-row: 2; }
+  .releases-table .release-channels { grid-column: 1 / -1; grid-row: 3; }
+  .releases-table .release-tagger { grid-column: 1 / -1; grid-row: 4; }
+  .releases-table .release-source { grid-column: 1 / -1; grid-row: 5; }
+  .releases-table .release-actions { grid-column: 1 / -1; grid-row: 6; }
+
+  .release-files-table td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .release-files-table td:nth-child(4) { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+  .release-files-table td:nth-child(2) { grid-column: 1; grid-row: 2; justify-content: flex-start; }
+  .release-files-table td:nth-child(3) { grid-column: 2; grid-row: 2; justify-content: flex-end; text-align: right; }
+
+  .clone-pop { width: min(32rem, calc(100vw - 2 * var(--page-gutter))); }
+  .clone-field { align-items: flex-start; }
+  .clone-field code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: visible;
+  }
 }
 
 /* ---------- pager ---------- */

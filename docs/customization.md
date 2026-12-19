@@ -157,8 +157,10 @@ same plate and shape steps, so changing `--bevel-highlight`, `--bevel-shadow`,
 or `--control-face` reaches them together.
 
 Badges use one stamped vocabulary: `.label` carries metadata, `.state` carries a
-lifecycle word, and `.chip` is an interactive filter. Run status labels keep a
-crisp dot; the dot is not repeated on state plates.
+lifecycle word, and `.chip` is an interactive filter. List status labels
+(`.row-status`) share the mono uppercase status type, with an icon for the
+meaning; run status labels keep a crisp dot; the dot is not repeated on state
+plates.
 
 The Forge standard palette keeps text, syntax highlighting, filled control
 labels, and text on the soft status and accent tints at or above 4.5:1 contrast.

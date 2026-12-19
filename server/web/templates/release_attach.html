@@ -5,7 +5,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Manage files for {{.Tag}}</h1>
-    <p class="page-sub">{{if .Artifacts}}{{len .Artifacts}} file(s) attached · {{end}}Attach new files, or remove one already attached.</p>
+    <p class="page-sub">{{if .Artifacts}}{{len .Artifacts}} {{plural (len .Artifacts) "file" "files"}} attached · {{end}}Attach new files, or remove one already attached.</p>
   </div>
   <div class="page-head-actions">
     <a class="button secondary" href="/{{.Name}}/releases/{{esc .Tag}}">Back to release</a>
@@ -43,15 +43,15 @@
 {{end}}
 
 {{if .Artifacts}}
-<h2>Attached files</h2>
+<h2>{{icon "file"}}Attached files</h2>
 <div class="release-files">
-  <table>
+  <table class="release-files-table mobile-cards">
     <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
     {{range .Artifacts}}
     <tr>
       <td><a href="/{{$.Name}}/releases/{{esc $.Tag}}/artifacts/{{.Name}}">{{.Name}}</a></td>
-      <td class="muted">{{bytes .Size}}</td>
-      <td class="muted"><code>{{short .OID}}</code></td>
+      <td class="muted" data-label="Size">{{bytes .Size}}</td>
+      <td class="muted" data-label="SHA-256"><code>{{short .OID}}</code></td>
       <td><form method="post" action="/{{$.Name}}/releases/{{esc $.Tag}}/files/delete" class="inline" data-confirm="Remove {{.Name}} from {{$.Tag}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Name}}"><button class="link" type="submit">remove</button></form></td>
     </tr>
     {{end}}

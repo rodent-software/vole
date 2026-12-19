@@ -32,9 +32,9 @@
   <p class="muted">Names and file contents are searched at the selected branch. Binary files are skipped.</p>
 </div>
 {{else}}
-<p class="muted">{{.Hits}} content match(es){{if .FileHits}} · {{len .FileHits}} file name match(es){{end}} for “{{.Query}}”{{if .Truncated}} · showing a partial result set{{end}}</p>
+<p class="muted">{{.Hits}} content {{plural .Hits "match" "matches"}}{{if .FileHits}} · {{len .FileHits}} file name {{plural (len .FileHits) "match" "matches"}}{{end}} for “{{.Query}}”{{if .Truncated}} · showing a partial result set{{end}}</p>
 
-<h2>Files</h2>
+<h2>{{icon "file"}}Files</h2>
 {{if .FileHits}}
 <div class="panel">
 <table class="search-files">
@@ -49,7 +49,7 @@
 <div class="empty-state"><p>No file names match.</p></div>
 {{end}}
 
-<h2>Content</h2>
+<h2>{{icon "file-code"}}Content</h2>
 {{if .Groups}}
 {{range .Groups}}{{$g := .}}
 <section class="search-group">

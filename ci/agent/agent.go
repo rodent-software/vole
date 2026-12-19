@@ -1734,7 +1734,11 @@ func publishSite(remote string, co checkout, job *runnerJob, log io.Writer) erro
 		return err
 	}
 	if deployed {
-		fmt.Fprintf(log, "\nsite: published %d file(s) to %s (%s)\n", files, job.Pages.Ref, diff)
+		fileWord := "files"
+		if files == 1 {
+			fileWord = "file"
+		}
+		fmt.Fprintf(log, "\nsite: published %d %s to %s (%s)\n", files, fileWord, job.Pages.Ref, diff)
 	} else {
 		fmt.Fprintf(log, "\nsite: %s already matches %s\n", job.Pages.Ref, job.Pages.Path)
 	}
