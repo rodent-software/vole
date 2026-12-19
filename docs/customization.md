@@ -147,7 +147,7 @@ the reader's text-size preference.
 | Interaction | `--focus-ring-color`, `--focus-ring-width`, `--focus-ring-offset`, `--disabled-opacity`, `--selection-bg` |
 | Type | `--font`, `--mono`, `--fs`, `--lh`, `--text-3xs`, `--text-2xs`, `--text-xs`, `--text-sm`, `--text-md`, `--text-ui`, `--text-base`, `--text-lg`, `--text-xl`, `--text-2xl`, `--text-3xl`, `--text-4xl`, `--text-5xl`; leave `--font-scale` to the reader's text-size preference |
 | Motion and elevation | `--motion-fast`, `--motion-normal`, `--ease-standard`, `--shadow-sm`, `--shadow-md`, `--shadow-lg`, `--scrim` |
-| Material | `--bevel-highlight`, `--bevel-shadow`, `--bevel-plate`, `--field-inset`, `--ember-glow`, `--lamp-glow` |
+| Material | `--bevel-highlight`, `--bevel-shadow`, `--bevel-plate`, `--field-inset`, `--ember-glow` |
 | Syntax | `--syn-comment`, `--syn-punctuation`, `--syn-operator`, `--syn-number`, `--syn-string`, `--syn-keyword`, `--syn-function`, `--syn-type`, `--syn-variable`, `--syn-added`, `--syn-deleted` |
 
 The Forge standard palette keeps text, syntax highlighting, filled control
