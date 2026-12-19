@@ -1,6 +1,6 @@
 ---
 title: "Clean up visual inconsistencies found in the live review"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T22:24:55Z
 ---
