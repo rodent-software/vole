@@ -1,6 +1,6 @@
 ---
 title: "Mount job secrets read-only through Paca"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7b2e243753bbfc327342dd296e95e01d149c835e
@@ -8,6 +8,10 @@ head_ref: ci-paca-secret-mounts
 closes:
   - 01MA5FNYH0YWP7KGC6C5GY64YB
 created: 2026-12-18T23:39:09Z
+merged_base: 98ff429f571ac30e25ba7118f91e289b20648d56
+merged_head: 7b2e243753bbfc327342dd296e95e01d149c835e
+merged_by: keenan
+merged_at: 2026-12-19T17:16:05Z
 ---
 Implements the recommendation in #496: Vole now hands job secrets to Paca as
 read-only secret mounts instead of writing `secrets.env` into the `/run/vole`

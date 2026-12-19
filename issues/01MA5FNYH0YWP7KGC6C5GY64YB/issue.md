@@ -1,6 +1,6 @@
 ---
 title: "ci: explore using Paca secret mounts in workflows"
-state: open
+state: closed
 author: keenan
 created: 2026-12-18T21:07:13Z
 labels:
