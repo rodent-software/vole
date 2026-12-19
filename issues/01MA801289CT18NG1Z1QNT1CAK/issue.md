@@ -1,6 +1,6 @@
 ---
 title: "Fix standard theme contrast failures"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T20:31:23Z
 labels:
