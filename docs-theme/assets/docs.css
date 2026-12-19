@@ -1,9 +1,8 @@
 /* Vole documentation theme.
 
-   The tokens are the docs' own dark palette and the layout tokens from
-   server/web/static/vole.css. The site is deliberately dark only. The forge's
-   standard theme lives in server/web/static/vole.css; align these when the docs
-   palette should follow it.
+   The colour tokens match the standard Vole theme in
+   server/web/static/vole.css; the layout tokens are the docs' own. The site is
+   deliberately dark only, so the docs and the forge share one visual language.
 
    Sections, in file order: tokens and fonts, base type, top bar, page layout,
    sidebar, content, tables and code, page footer, search palette, responsive. */
@@ -14,28 +13,28 @@
   color-scheme: dark;
 
   /* surfaces */
-  --bg: #2d353b;
-  --bg-panel: #343f44;
-  --bg-raised: #3d484d;
-  --bg-hover: #475258;
-  --bg-active: #4f585e;
-  --border: #4f585e;
-  --border-strong: #56635f;
+  --bg: #0e0f11;
+  --bg-panel: #141517;
+  --bg-raised: #191a1e;
+  --bg-hover: #1f2024;
+  --bg-active: #24262b;
+  --border: #26282d;
+  --border-strong: #35383f;
 
   /* text */
-  --fg: #d3c6aa;
-  --fg-muted: #9da9a0;
-  --fg-faint: #859289;
+  --fg: #e7e8ea;
+  --fg-muted: #8b909a;
+  --fg-faint: #696e78;
 
   /* accent and status */
-  --accent: #a7c080;
-  --accent-fg: #2d353b;
-  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
-  --running: #7fbbb3;
-  --good: #a7c080;
-  --bad: #e67e80;
-  --warn: #dbbc7f;
-  --merged: #d699b6;
+  --accent: #7c86ff;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(124, 134, 255, 0.14);
+  --running: var(--accent);
+  --good: #4cb782;
+  --bad: #eb5757;
+  --warn: #f2c94c;
+  --merged: #b083f0;
 
   /* shape, type, and measure */
   --radius: 6px;
@@ -60,7 +59,7 @@
   --fs: 15.4px;
   --lh: 1.62;
 
-  /* The head mark is drawn in the text colour, as on the forge's dark theme. */
+  /* The head mark is drawn in the text colour, as in the standard Vole theme. */
   --mark-fill: currentColor;
   --mark-outline: transparent;
 }
