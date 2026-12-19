@@ -1,6 +1,6 @@
 ---
 title: "Port the docs theme to the standard Vole theme"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7c15368c94591f0088449b3bd19230553bc8c790
@@ -8,6 +8,10 @@ head_ref: port-docs-theme
 closes:
   - 01MA7Z3A3JE7K2RY38GFAFZC5V
 created: 2026-12-19T20:16:41Z
+merged_base: d557aa023b895c3933f12fde273f92d392f8d9de
+merged_head: e76265f8ac02073fc3decf1ac5325d677b91f855
+merged_by: keenan
+merged_at: 2026-12-19T20:26:02Z
 ---
 Port the local docs-theme palette to the standard Vole theme tokens. Regenerate docs-theme/assets/pygments.css from the standard --syn-* colours, update the Mermaid theme variables, and keep the documentation theme notes in step with the forge stylesheet.
 

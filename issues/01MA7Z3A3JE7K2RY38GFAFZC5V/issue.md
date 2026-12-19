@@ -1,6 +1,6 @@
 ---
 title: "Port the docs theme to the standard Vole theme"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T20:15:08Z
 labels:
