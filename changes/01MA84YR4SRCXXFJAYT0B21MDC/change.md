@@ -3,7 +3,7 @@ title: "Replace the top-bar emblem with a catalog wordmark strip"
 state: open
 author: keenan
 base: main
-head: f64e37d47992a6f2a46e6d23b132164d73502b03
+head: eae6015b76e173ad47c2a87a268a69d00dcd0b89
 head_ref: catalog-navbar
 closes:
   - 01MA84SNVWTMCRBWSHX7KS2EYP
