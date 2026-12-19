@@ -38,12 +38,16 @@
 
   /* material: machined plates, recessed wells, and hard elevation */
   --shadow-sm: 0 1px 0 rgba(0, 0, 0, 0.45);
+  --shadow-bar: 0 2px 0 rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 8px 0 rgba(0, 0, 0, 0.42), 0 20px 44px rgba(0, 0, 0, 0.35);
   --bevel-highlight: rgba(255, 236, 219, 0.08);
   --bevel-shadow: rgba(0, 0, 0, 0.32);
   --bevel-plate: inset 0 1px 0 var(--bevel-highlight), inset 0 -1px 0 var(--bevel-shadow);
   --field-inset: inset 0 2px 5px rgba(0, 0, 0, 0.35);
+  --control-face: linear-gradient(180deg, var(--bg-raised), var(--bg-panel));
+  --control-face-hover: linear-gradient(180deg, var(--bg-hover), var(--bg-raised));
   --ember-glow: 0 0 0 1px rgba(233, 139, 99, 0.28), 0 0 18px rgba(233, 139, 99, 0.14);
+  --scrim: rgba(0, 0, 0, 0.5);
 
   /* shape, type, and measure */
   --radius: 4px;
@@ -207,9 +211,9 @@ kbd {
   height: var(--topbar-h);
   padding-block: 0;
   padding-inline: max(var(--page-gutter), calc((100% - var(--layout-max)) / 2 + var(--page-gutter)));
-  background: linear-gradient(180deg, var(--bg-raised), var(--bg-panel));
+  background: var(--control-face);
   border-bottom: 1px solid var(--border-strong);
-  box-shadow: var(--bevel-plate), 0 2px 0 rgba(0, 0, 0, 0.35);
+  box-shadow: var(--bevel-plate), var(--shadow-bar);
 }
 
 .brand {
@@ -633,7 +637,7 @@ h6:hover .headerlink,
   padding: 3px 7px;
   border: 1px solid var(--border-strong);
   border-radius: 3px;
-  background: linear-gradient(180deg, var(--bg-raised), var(--bg-panel));
+  background: var(--control-face);
   box-shadow: var(--bevel-plate), var(--shadow-sm);
   color: var(--fg-muted);
   font-family: var(--mono);
@@ -645,7 +649,7 @@ h6:hover .headerlink,
 }
 .codehilite:hover .copy-code,
 .copy-code:focus-visible { opacity: 1; }
-.copy-code:hover { background: linear-gradient(180deg, var(--bg-hover), var(--bg-raised)); color: var(--fg); }
+.copy-code:hover { background: var(--control-face-hover); color: var(--fg); }
 
 /* ---------- pager and footer ---------- */
 
@@ -753,7 +757,7 @@ h6:hover .headerlink,
   box-shadow: var(--bevel-plate), var(--shadow-lg);
   overflow: hidden;
 }
-.palette::backdrop { background: rgba(0, 0, 0, 0.5); }
+.palette::backdrop { background: var(--scrim); }
 .palette-search {
   display: flex;
   align-items: center;
@@ -899,7 +903,7 @@ h6:hover .headerlink,
     position: fixed;
     inset: 0;
     z-index: 25;
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--scrim);
   }
   body.nav-open .nav-scrim { display: block; }
 }

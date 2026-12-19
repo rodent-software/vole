@@ -146,9 +146,20 @@ the reader's text-size preference.
 | Controls | `--control-height-sm`, `--control-height`, `--control-height-lg`, `--control-padding-x`, `--control-padding-x-sm` |
 | Interaction | `--focus-ring-color`, `--focus-ring-width`, `--focus-ring-offset`, `--disabled-opacity`, `--selection-bg` |
 | Type | `--font`, `--mono`, `--fs`, `--lh`, `--text-3xs`, `--text-2xs`, `--text-xs`, `--text-sm`, `--text-md`, `--text-ui`, `--text-base`, `--text-lg`, `--text-xl`, `--text-2xl`, `--text-3xl`, `--text-4xl`, `--text-5xl`; leave `--font-scale` to the reader's text-size preference |
-| Motion and elevation | `--motion-fast`, `--motion-normal`, `--ease-standard`, `--shadow-sm`, `--shadow-md`, `--shadow-lg`, `--scrim` |
-| Material | `--bevel-highlight`, `--bevel-shadow`, `--bevel-plate`, `--field-inset`, `--ember-glow` |
+| Motion and elevation | `--motion-fast`, `--motion-normal`, `--ease-standard`, `--shadow-sm`, `--shadow-bar`, `--shadow-md`, `--shadow-lg`, `--scrim` |
+| Material | `--bevel-highlight`, `--bevel-shadow`, `--bevel-plate`, `--field-inset`, `--ring-inset`, `--control-face`, `--control-face-hover`, `--accent-face`, `--accent-border`, `--ember-glow` |
 | Syntax | `--syn-comment`, `--syn-punctuation`, `--syn-operator`, `--syn-number`, `--syn-string`, `--syn-keyword`, `--syn-function`, `--syn-type`, `--syn-variable`, `--syn-added`, `--syn-deleted` |
+
+The surface ladder is canvas (`--bg`), plate (`--bg-panel`), raised chrome
+(`--bg-raised`), and field/code well (`--bg` with `--field-inset`). Overlays use
+`--bg-raised` with `--shadow-md` or `--shadow-lg`, and the top bar uses
+`--control-face` with `--shadow-bar`. Controls, cards, and badges share the
+same plate and shape steps, so changing `--bevel-highlight`, `--bevel-shadow`,
+or `--control-face` reaches them together.
+
+Badges use one stamped vocabulary: `.label` carries metadata, `.state` carries a
+lifecycle word, and `.chip` is an interactive filter. Run status labels keep a
+crisp dot; the dot is not repeated on state plates.
 
 The Forge standard palette keeps text, syntax highlighting, filled control
 labels, and text on the soft status and accent tints at or above 4.5:1 contrast.
