@@ -209,7 +209,10 @@
 {{if .Artifacts}}
 <div class="panel">
   <table class="mobile-cards release-files-table">
+    <thead>
     <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
+    </thead>
+    <tbody>
     {{range .Artifacts}}
     <tr>
       <td><a href="/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">{{.Name}}</a></td>
@@ -218,6 +221,7 @@
       <td><a href="/{{$.Name}}/runs/{{$.Run.ID}}/artifacts/{{.Name}}">download</a></td>
     </tr>
     {{end}}
+    </tbody>
   </table>
 </div>
 <p class="muted">Built from {{short .Run.SHA}} by this run. The bytes live once in the

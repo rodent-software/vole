@@ -12,12 +12,19 @@
       ? [scope]
       : scope.querySelectorAll('.tabs');
     strips.forEach((strip) => {
+      if (!strip.dataset.tabScrollBound) {
+        strip.dataset.tabScrollBound = '1';
+        strip.addEventListener('scroll', () => {
+          strip.classList.toggle('has-back', strip.scrollLeft > 1);
+        }, { passive: true });
+      }
       const active = strip.querySelector('a.active');
       if (!active || !strip.clientWidth || strip.scrollWidth <= strip.clientWidth) return;
       const stripLeft = strip.getBoundingClientRect().left;
       const activeRect = active.getBoundingClientRect();
       const delta = (activeRect.left - stripLeft) - (strip.clientWidth - activeRect.width) / 2;
       strip.scrollLeft = Math.max(0, Math.min(strip.scrollLeft + delta, strip.scrollWidth - strip.clientWidth));
+      strip.classList.toggle('has-back', strip.scrollLeft > 1);
     });
   };
   const ready = () => reveal(document);

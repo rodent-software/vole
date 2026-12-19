@@ -617,6 +617,7 @@ img { max-width: 100%; }
 
 @media (max-width: 720px) {
   .tabs { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+  .tabs.has-back { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
   :root { --page-gutter: 12px; }
   .topbar {
     height: auto;

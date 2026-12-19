@@ -15,7 +15,10 @@
   {{if .Channels}}
   <div class="panel">
   <table class="channels-table mobile-cards">
+    <thead>
     <tr><th>Channel</th><th>Release</th><th>Updated</th><th>Description</th>{{if .ManageChannels}}<th></th>{{end}}</tr>
+    </thead>
+    <tbody>
     {{range .Channels}}
     <tr>
       <td class="channel-name"><a href="/{{$.Name}}/channels/{{.Name}}"><code>{{.Name}}</code></a></td>
@@ -33,6 +36,7 @@
       </td>{{end}}
     </tr>
     {{end}}
+    </tbody>
   </table>
   </div>
   {{else}}
@@ -56,7 +60,10 @@
   {{if .Tags}}
   <div class="panel">
     <table class="releases-table mobile-cards">
+      <thead>
       <tr><th>Tag</th><th>Notes</th>{{if .Channels}}<th>Channels</th>{{end}}<th>Tagger</th><th>Age</th><th>Source</th>{{if .AnyEditable}}<th></th>{{end}}</tr>
+      </thead>
+      <tbody>
       {{range .Tags}}
       <tr>
         <td class="release-tag"><a href="/{{$.Name}}/releases/{{esc .Name}}">{{.Name}}</a>{{if not .Annotated}} <span class="label">lightweight</span>{{end}}</td>
@@ -68,6 +75,7 @@
         {{if $.AnyEditable}}<td class="release-actions">{{if index $.Editable .Name}}<a href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit</a>{{end}}</td>{{end}}
       </tr>
       {{end}}
+      </tbody>
     </table>
   </div>
   {{template "pager" .Pager}}
@@ -120,7 +128,10 @@ git push --follow-tags</pre>
 {{if .Artifacts}}
 <div class="release-files">
   <table class="release-files-table mobile-cards">
+    <thead>
     <tr><th>File</th><th>Size</th><th>SHA-256</th><th></th></tr>
+    </thead>
+    <tbody>
     {{range .Artifacts}}
     <tr>
       <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">{{.Name}}</a></td>
@@ -129,6 +140,7 @@ git push --follow-tags</pre>
       <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">download</a>{{if $.CanAttach}} · <form method="post" action="/{{$.Name}}/releases/{{esc $.Tag.Name}}/files/delete" class="inline" data-confirm="Remove {{.Name}} from {{$.Tag.Name}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Name}}"><button class="link" type="submit">remove</button></form>{{end}}</td>
     </tr>
     {{end}}
+    </tbody>
   </table>
 </div>
 {{else}}
