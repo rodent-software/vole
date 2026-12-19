@@ -1,6 +1,6 @@
 ---
 title: "Clean up the repository Images tab"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T23:18:25Z
 labels:
