@@ -43,6 +43,7 @@
 
 :root {
   color-scheme: dark;
+  accent-color: var(--accent);
 
   /* surfaces */
   --bg: #0e0f11;
@@ -106,8 +107,13 @@
   --control-height-lg: 36px;
   --control-padding-x: 11px;
   --control-padding-x-sm: 8px;
+
+  /* interaction: one focus ring, disabled treatment, and selection colour */
+  --focus-ring-color: var(--accent);
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
+  --disabled-opacity: 0.5;
+  --selection-bg: var(--accent-soft);
 
   /* One width for every search input: the global bar and a page's filter row
      should not resize the field when the reader moves between them. */
@@ -224,6 +230,8 @@ body {
   -webkit-font-smoothing: auto;
   font-kerning: normal;
 }
+
+::selection { background: var(--selection-bg); color: var(--fg); }
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -619,7 +627,7 @@ img { max-width: 100%; }
   letter-spacing: -0.025em;
 }
 .repo-name .repo-vis .icon { width: 16px; height: 16px; }
-.repo-desc {
+.repohead .repo-desc {
   margin: 6px 0 0;
   color: var(--fg-muted);
   font-size: calc(var(--text-ui) * var(--font-scale));
@@ -756,7 +764,19 @@ button, .button {
   white-space: nowrap;
 }
 button:hover, .button:hover { filter: brightness(1.08); text-decoration: none; }
-button:disabled { opacity: 0.5; cursor: default; }
+button:disabled, select:disabled, input:disabled, textarea:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
+}
+button:disabled:hover { filter: none; }
+input::placeholder, textarea::placeholder { color: var(--fg-faint); opacity: 1; }
+input[readonly], select[readonly], textarea[readonly] {
+  background: var(--bg-panel);
+  border-color: var(--border);
+  color: var(--fg-muted);
+  cursor: default;
+}
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 
 /* A POST form that is still in flight keeps its button in place: it is disabled
    and, after a short delay added by app.js, its icon becomes a spinner. */
@@ -778,7 +798,7 @@ button.spinning > .icon { display: none; }
   color: var(--fg);
   border-color: var(--border-strong);
 }
-.button.secondary:hover { background: var(--bg-hover); }
+.button.secondary:hover, button.secondary:hover { background: var(--bg-hover); filter: none; }
 
 /* Action colours use the same filled shape as the primary control: the
    background carries the meaning, and hover brightens it like every other
@@ -823,7 +843,7 @@ select, input[type="text"], input[type="password"], input[type="search"], textar
 select:focus, input:focus, textarea:focus {
   outline: var(--focus-ring-width) solid var(--accent-soft);
   outline-offset: 1px;
-  border-color: var(--accent);
+  border-color: var(--focus-ring-color);
 }
 input[type="text"], input[type="password"], input[type="search"], textarea {
   width: 100%;
@@ -2827,7 +2847,7 @@ table.acl select { min-width: 9rem; }
   resize: vertical;
 }
 .key-card textarea:focus {
-  outline: var(--focus-ring-width) solid var(--accent);
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: calc(0px - var(--focus-ring-offset));
   border-color: transparent;
 }
@@ -2854,7 +2874,7 @@ button.link, .link { min-height: 0; }
   border-radius: var(--radius);
 }
 .label-tokens:focus-within {
-  border-color: var(--accent);
+  border-color: var(--focus-ring-color);
   outline: var(--focus-ring-width) solid var(--accent-soft);
   outline-offset: 1px;
 }
@@ -2969,7 +2989,7 @@ form.htmx-request .label-tokens { opacity: 0.6; }
 .diff td.comment-cell a:focus-visible {
   opacity: 1;
   color: var(--accent);
-  outline: var(--focus-ring-width) solid var(--accent);
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: 1px;
   border-radius: var(--shape-xs);
 }
@@ -3042,10 +3062,12 @@ form.htmx-request .label-tokens { opacity: 0.6; }
 
 a:focus-visible,
 button:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible,
 select:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: var(--focus-ring-width) solid var(--accent);
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
 }
 
@@ -3208,7 +3230,7 @@ textarea:focus-visible {
 .repo-lang { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; font-size: calc(var(--text-2xs) * var(--font-scale)); color: var(--fg-faint); }
 .lang-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-faint); }
 .repo-updated { margin-left: auto; flex: 0 0 auto; color: var(--fg-faint); font-size: calc(var(--text-xs) * var(--font-scale)); }
-.repo-desc {
+.repo-card .repo-desc {
   color: var(--fg-muted);
   font-size: calc(var(--text-md) * var(--font-scale));
   margin: 0;
