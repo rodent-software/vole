@@ -1,6 +1,6 @@
 ---
 title: "Replace the theme system with one standard Vole theme"
-state: open
+state: merged
 author: keenan
 base: main
 head: 56a5cdc3f8e14ca047caf5390643bd4b3d410983
@@ -8,6 +8,10 @@ head_ref: standard-vole-theme
 closes:
   - 01MA7VYQ28BSY4A12VXN2QCZGS
 created: 2026-12-19T19:23:06Z
+merged_base: 247079febaeb63fb15566d58365b7896c7e9a55a
+merged_head: d557aa023b895c3933f12fde273f92d392f8d9de
+merged_by: keenan
+merged_at: 2026-12-19T20:25:42Z
 ---
 Replaces the multi-theme system with one fixed standard Vole theme using the existing neutral/indigo tokens. Removes Everforest and the third-party palettes, the account theme picker, and selectable profile/themes instance packs. Keeps profile/custom.css as the single instance override path and keeps the browser text-size preference.
 

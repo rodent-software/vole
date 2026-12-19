@@ -1,6 +1,6 @@
 ---
 title: "Replace the theme system with one standard Vole theme"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T19:20:12Z
 labels:
