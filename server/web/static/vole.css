@@ -302,7 +302,6 @@ img { max-width: 100%; }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
   min-width: 0;
   height: 100%;
   padding-right: var(--space-4);
@@ -319,21 +318,6 @@ img { max-width: 100%; }
   font-size: calc(var(--text-base) * var(--font-scale));
   font-weight: 600;
   letter-spacing: -0.01em;
-}
-.brand-note {
-  flex: none;
-  padding: 0 5px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--shape-xs);
-  background: var(--bg-raised);
-  box-shadow: var(--bevel-plate);
-  color: var(--fg-faint);
-  font-family: var(--mono);
-  font-size: calc(var(--text-3xs) * var(--font-scale));
-  font-weight: 600;
-  line-height: 1.65;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .topnav { display: flex; align-items: stretch; gap: 0; height: 100%; }

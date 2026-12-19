@@ -421,9 +421,8 @@ func TestTheFaviconsShipAndTheShellNamesThem(t *testing.T) {
 		!strings.Contains(shell, `media="(prefers-color-scheme: dark)"`) {
 		t.Error("the shell does not name the light/dark fallback and SVG favicons")
 	}
-	if strings.Contains(shell, `<span class="mark"`) ||
-		!strings.Contains(shell, `<span class="brand-note">forge</span>`) {
-		t.Error("the header does not use the wordmark strip")
+	if strings.Contains(shell, `<span class="mark"`) || strings.Contains(shell, `class="brand-note"`) {
+		t.Error("the header does not use the plain wordmark strip")
 	}
 	code, css := f.get("/-/static/vole.css")
 	if code != http.StatusOK {

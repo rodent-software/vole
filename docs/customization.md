@@ -85,8 +85,7 @@ snapshot when loading fails. An empty `profile/README.md` removes the
 introduction body.
 
 `instance_name` controls the landing-page heading, document titles, and the
-wordmark in the top bar. It does not rename the Vole software; the small
-`FORGE` note stays beside it.
+wordmark in the top bar. It does not rename the Vole software.
 
 ### Images in the introduction
 
