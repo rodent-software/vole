@@ -1,6 +1,6 @@
 ---
 title: "Replace the top-bar emblem with a catalog wordmark strip"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T21:54:44Z
 ---
