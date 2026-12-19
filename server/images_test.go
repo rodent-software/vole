@@ -32,6 +32,7 @@ func pacaFiles(t *testing.T, tag, osName, arch string) map[string]string {
 			"org.paca.guest.os":    osName,
 			"org.paca.guest.arch":  arch,
 			"org.paca.disk-format": "raw",
+			"org.paca.boot":        "raw",
 		},
 	}
 	raw, err := json.Marshal(manifest)
@@ -80,15 +81,22 @@ func TestImagesPageListsTheArtifactsBranch(t *testing.T) {
 		t.Fatalf("/images = %d: %s", code, body)
 	}
 	for _, want := range []string{
+		"<h1>Images</h1>",
+		`class="images-table mobile-cards"`,
+		`<thead>`,
+		`class="image-group"`,
 		"images/example",
 		"latest",
-		"linux/arm64",
+		"linux/arm64 · raw",
 		"paca://127.0.0.1/" + f.repo + "/images/example:latest",
 		"paca image pull paca://",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("/images does not show %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, "raw · raw") {
+		t.Fatalf("/images repeats the same format and boot value:\n%s", body)
 	}
 
 	// The artifacts branch is a store, so the source ref picker must not offer it.
@@ -112,6 +120,9 @@ func TestImagesPageSaysWhenThereIsNoStore(t *testing.T) {
 	}
 	if !strings.Contains(body, "No images yet.") {
 		t.Fatalf("the empty state is missing:\n%s", body)
+	}
+	if !strings.Contains(body, `class="image-command"`) {
+		t.Fatalf("the empty state command cannot wrap on a narrow page:\n%s", body)
 	}
 	// The page names the first push rather than a command nobody can run yet.
 	if !strings.Contains(body, fmt.Sprintf("paca://127.0.0.1/%s/", f.repo)) {
