@@ -1,6 +1,6 @@
 ---
 title: "Add web design token scales"
-state: open
+state: merged
 author: keenan
 base: main
 head: 99d5a27cc4bdd0d647077d24026476fce44fdb5f
@@ -8,6 +8,10 @@ head_ref: improve-web-design-tokens
 closes:
   - 01MA7T21YXQDWHAZMT1WKSZYNT
 created: 2026-12-19T18:52:07Z
+merged_base: 7b2e243753bbfc327342dd296e95e01d149c835e
+merged_head: 247079febaeb63fb15566d58365b7896c7e9a55a
+merged_by: keenan
+merged_at: 2026-12-19T20:25:22Z
 ---
 The stylesheet had colour and radius tokens, but type sizes, spacing, control heights, motion, and elevation were still literals spread through vole.css. This adds scales for shape, spacing, controls, type, motion, and elevation, moves the core layout and controls onto them, and documents the new tokens for instance themes and custom.css. --radius and --radius-lg remain aliases for the shape scale, so existing overrides still work.
 

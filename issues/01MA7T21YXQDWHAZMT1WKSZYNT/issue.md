@@ -1,6 +1,6 @@
 ---
 title: "Improve the web design token system"
-state: open
+state: closed
 author: keenan
 created: 2026-12-19T18:47:04Z
 labels:
