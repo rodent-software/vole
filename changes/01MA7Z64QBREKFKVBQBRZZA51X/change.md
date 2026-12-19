@@ -2,7 +2,7 @@
 title: "Port the docs theme to the standard Vole theme"
 state: open
 author: keenan
-base: standard-vole-theme
+base: main
 head: 7c15368c94591f0088449b3bd19230553bc8c790
 head_ref: port-docs-theme
 closes:
