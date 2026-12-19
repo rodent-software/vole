@@ -3,7 +3,7 @@ title: "Clean up the visual inconsistencies from the live review"
 state: open
 author: keenan
 base: main
-head: e9b030d4f5bf393553ac974166a98b52cb8448b2
+head: 13268a03258419dd35e76312ddae1d61933e4f80
 head_ref: ui-consistency-cleanup
 closes:
   - 01MA86GYBKFGCQAMTTYP3CYG8X
