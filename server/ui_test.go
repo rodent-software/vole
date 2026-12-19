@@ -297,7 +297,7 @@ func TestEverforestThemesAndAccountPicker(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("/-/static/vole.css = %d", code)
 	}
-	for _, want := range []string{`--font-scale: 0.9`, `--font-scale: 1.1`, `font-size: calc(13.2px * var(--font-scale))`} {
+	for _, want := range []string{`--font-scale: 0.9`, `--font-scale: 1.1`, `--text-md: 13.2px`, `font-size: calc(var(--text-md) * var(--font-scale))`} {
 		if !strings.Contains(base, want) {
 			t.Errorf("the base sheet does not carry the text-size scaling %s", want)
 		}
