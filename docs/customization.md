@@ -84,9 +84,9 @@ them. Vole reloads the snapshot within a few seconds and keeps the previous
 snapshot when loading fails. An empty `profile/README.md` removes the
 introduction body.
 
-`instance_name` controls the landing-page heading, document titles, and brand
-link's accessible name. It does not rename the Vole software or replace its
-brand mark.
+`instance_name` controls the landing-page heading, document titles, and the
+wordmark in the top bar. It does not rename the Vole software; the small
+`FORGE` note stays beside it.
 
 ### Images in the introduction
 

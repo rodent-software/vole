@@ -17,7 +17,6 @@ another dependency) to keep in step.
 | `assets/mermaid.min.js` | Mermaid 11.12.2, loaded only on pages that opt in |
 | `assets/mermaid.LICENSE` | Mermaid MIT licence |
 | `assets/fonts/` | Lexend and JetBrains Mono WOFF2 subsets, copied from `server/web/static/fonts/` |
-| `assets/vole-head*.png` | Brand mark, copied from `server/web/static/` |
 | `assets/favicon*` | Favicons, copied from `server/web/static/` |
 
 Static page images live under `docs/assets/`, not here: MkDocs copies that tree
@@ -74,6 +73,6 @@ it with the docs requirements installed:
 python3 scripts/gen-pygments-css.py
 ```
 
-The fonts and brand assets are copies rather than links because
+The fonts and favicon assets are copies rather than links because
 `vole pages deploy` skips symbolic links: the published branch must contain the
 files it serves. Their licenses sit beside them in `assets/fonts/`.

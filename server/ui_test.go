@@ -39,7 +39,8 @@ func TestInstanceNameReachesThePageChrome(t *testing.T) {
 		if !strings.Contains(body, " · Acme Forge</title>") {
 			t.Fatalf("%s does not name the instance in its tab title:\n%s", path, body)
 		}
-		if !strings.Contains(body, `aria-label="Acme Forge home"`) {
+		if !strings.Contains(body, `aria-label="Acme Forge home"`) ||
+			!strings.Contains(body, `<span class="brand-name">Acme Forge</span>`) {
 			t.Fatalf("%s does not name the instance in the brand link:\n%s", path, body)
 		}
 		if strings.Contains(body, "· Vole</title>") || strings.Contains(body, `aria-label="Vole home"`) {
@@ -378,14 +379,15 @@ func TestHTMXDoesNotInjectInlineStyles(t *testing.T) {
 	}
 }
 
-// TestTheEmblemShipsAndTheShellNamesIt: the header mask and the favicon are
-// separate assets now, so a page that points at a name nobody ships is still a
-// broken mark or tab icon. This is the test that would have caught the rename.
-func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
+// TestTheFaviconsShipAndTheShellNamesThem: the favicon assets are served
+// separately from the wordmark in the top bar, so a page that points at a name
+// nobody ships is still a broken tab icon. This is the test that would have
+// caught a rename.
+func TestTheFaviconsShipAndTheShellNamesThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	for _, name := range []string{"logo.png", "vole-head.png", "vole-head-solid.png", "favicon-32.png", "favicon-32-dark.png", "favicon-16.png", "favicon-16-dark.png"} {
+	for _, name := range []string{"favicon-32.png", "favicon-32-dark.png", "favicon-16.png", "favicon-16-dark.png"} {
 		resp, err := http.Get(f.http.URL + "/-/static/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -419,18 +421,16 @@ func TestTheEmblemShipsAndTheShellNamesIt(t *testing.T) {
 		!strings.Contains(shell, `media="(prefers-color-scheme: dark)"`) {
 		t.Error("the shell does not name the light/dark fallback and SVG favicons")
 	}
-	if !strings.Contains(shell, `<span class="mark"`) {
-		t.Error("the header does not use the head mark")
+	if strings.Contains(shell, `<span class="mark"`) ||
+		!strings.Contains(shell, `<span class="brand-note">forge</span>`) {
+		t.Error("the header does not use the wordmark strip")
 	}
 	code, css := f.get("/-/static/vole.css")
 	if code != http.StatusOK {
 		t.Fatalf("stylesheet = %d", code)
 	}
-	if !strings.Contains(css, `url("/-/static/vole-head.png")`) ||
-		!strings.Contains(css, `url("/-/static/vole-head-solid.png")`) ||
-		!strings.Contains(css, "--mark-fill: currentColor") ||
-		!strings.Contains(css, "--mark-outline: transparent") {
-		t.Error("the head mark does not carry the emblem")
+	if strings.Contains(css, "vole-head") || strings.Contains(css, "--mark-fill") || strings.Contains(css, "--mark-outline") {
+		t.Error("the stylesheet still carries the removed head mark")
 	}
 
 	code, svg := f.get("/-/static/favicon.svg")

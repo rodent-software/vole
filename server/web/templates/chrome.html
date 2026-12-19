@@ -27,17 +27,17 @@
 </head>
 <body>
 <header class="topbar">
-  <a class="brand" href="/" aria-label="{{.InstanceName}} home"><span class="mark" aria-hidden="true"></span></a>
+  <a class="brand" href="/" aria-label="{{.InstanceName}} home"><span class="brand-name">{{.InstanceName}}</span><span class="brand-note">forge</span></a>
   <nav class="topnav" aria-label="Global">
-    <a class="{{if eq .Section "home"}}active{{end}}" href="/"{{if eq .Section "home"}} aria-current="page"{{end}}>{{icon "house"}}Home</a>
-    <a class="{{if eq .Section "activity"}}active{{end}}" href="/-/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>{{icon "activity"}}Activity</a>
-    <a class="{{if eq .Section "people"}}active{{end}}" href="/-/u"{{if eq .Section "people"}} aria-current="page"{{end}}>{{icon "users"}}Users</a>
-    {{if .InstanceAdmin}}<a class="{{if eq .Section "admin"}}active{{end}}" href="/-/admin"{{if eq .Section "admin"}} aria-current="page"{{end}}>{{icon "sliders-horizontal"}}Admin</a>{{end}}
+    <a class="{{if eq .Section "home"}}active{{end}}" href="/"{{if eq .Section "home"}} aria-current="page"{{end}}>Home</a>
+    <a class="{{if eq .Section "activity"}}active{{end}}" href="/-/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>Activity</a>
+    <a class="{{if eq .Section "people"}}active{{end}}" href="/-/u"{{if eq .Section "people"}} aria-current="page"{{end}}>Users</a>
+    {{if .InstanceAdmin}}<a class="{{if eq .Section "admin"}}active{{end}}" href="/-/admin"{{if eq .Section "admin"}} aria-current="page"{{end}}>Admin</a>{{end}}
   </nav>
   <div class="topsearch" role="search">
-    <button type="button" class="topsearch-box" data-palette-open aria-haspopup="dialog" aria-controls="search-palette" aria-keyshortcuts="Control+K Meta+K">
+    <button type="button" class="topsearch-box" data-palette-open aria-label="Search issues and changes" aria-haspopup="dialog" aria-controls="search-palette" aria-keyshortcuts="Control+K Meta+K">
       {{icon "search"}}
-      <span class="topsearch-label">Search issues and changes</span>
+      <span class="topsearch-label">Search</span>
       <kbd class="topsearch-key" data-palette-key aria-hidden="true">Ctrl K</kbd>
     </button>
   </div>
@@ -45,7 +45,7 @@
     {{if .LoggedIn}}
     <details class="account-menu">
       <summary>
-        {{icon "user"}}<span class="account-name">{{.User}}</span>
+        <span class="account-name">{{.User}}</span>
         {{if .DevLogin}}<span class="label" title="Development sign-in">dev</span>{{end}}
         <span class="account-caret">{{icon "chevron-right"}}</span>
       </summary>
@@ -56,8 +56,8 @@
       </div>
     </details>
     {{else}}
-    {{if .DevLogin}}<a href="/-/dev/login">{{icon "user"}}Dev sign-in</a>{{end}}
-    <a href="/-/login">{{icon "user"}}Sign in</a>
+    {{if .DevLogin}}<a href="/-/dev/login">Dev sign-in</a>{{end}}
+    <a href="/-/login">Sign in</a>
     {{end}}
   </div>
 </header>
