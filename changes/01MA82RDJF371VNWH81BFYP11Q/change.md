@@ -7,6 +7,7 @@ head: 903b488d61b3a8b2f467af418eaf53241fa2d4a0
 head_ref: refine-state-badges
 closes:
   - 01MA82PBPASQ41AZ5S4QN96NCJ
+  - 01MA83HPTPDJDZ6VBD1A3S5H53
 created: 2026-12-19T21:19:06Z
 ---
 The forged workbench pass left a fading lamp glow on state badges and run status labels, related badges with separate scales, and a handful of one-off material values.
