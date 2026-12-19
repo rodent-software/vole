@@ -29,9 +29,9 @@ func TestHomeIsALandingPage(t *testing.T) {
 		t.Fatalf("home = %d", code)
 	}
 	for _, want := range []string{
-		`class="hero"`, "<h1>Acme Forge</h1>",
+		`class="hero"`, "<h1>Repositories</h1>",
 		`readme-card`, `class="md readme-body"`, "What this forge is for.",
-		"Repositories", `class="repo-card"`, `href="/demo"`,
+		`class="repo-card"`, `href="/demo"`,
 		"Latest", `href="/-/activity"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -49,8 +49,8 @@ func TestHomeIsALandingPage(t *testing.T) {
 	if strings.Contains(body, "Recent activity") {
 		t.Fatalf("home still leads with the feed:\n%s", body)
 	}
-	if !strings.Contains(body, `<h2>Repositories</h2>`) {
-		t.Fatalf("home has no repository list heading:\n%s", body)
+	if strings.Contains(body, `<h2>Repositories</h2>`) {
+		t.Fatalf("home repeats the page heading as a section heading:\n%s", body)
 	}
 	// The introduction belongs to the repository column, not the whole page.
 	main := strings.Index(body, `class="home-main"`)
@@ -61,12 +61,15 @@ func TestHomeIsALandingPage(t *testing.T) {
 	}
 }
 
-func TestHomeHeadingFallsBackToVole(t *testing.T) {
+func TestHomeHeadingIsRepositories(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	_, body := f.get("/")
-	if !strings.Contains(body, "<h1>Vole</h1>") {
-		t.Fatalf("home has no fallback heading:\n%s", body)
+	if !strings.Contains(body, "<h1>Repositories</h1>") {
+		t.Fatalf("home is missing the Repositories heading:\n%s", body)
+	}
+	if strings.Contains(body, "<h1>Vole</h1>") {
+		t.Fatalf("home repeats the instance name as its heading:\n%s", body)
 	}
 }
 
@@ -95,14 +98,14 @@ func TestHomeHasTheCleanTopBar(t *testing.T) {
 
 	_, body := f.get("/")
 	for _, want := range []string{
-		`class="topbar"`, `class="topnav"`, `href="/-/activity"`,
+		`class="topbar"`, `class="topnav"`, `href="/-/activity"`, `>Repositories</a>`,
 		`class="topsearch"`, `class="topsearch-box"`, `href="/-/login"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("home is missing the top-bar marker %q:\n%s", want, body)
 		}
 	}
-	for _, unwanted := range []string{`class="rail"`, `src="/-/static/nav.js"`, `>Projects</a>`, `>Repositories</a>`, `href="/-/runners"`, `href="/-/admin"`} {
+	for _, unwanted := range []string{`class="rail"`, `src="/-/static/nav.js"`, `>Projects</a>`, `>Home</a>`, `href="/-/runners"`, `href="/-/admin"`} {
 		if strings.Contains(body, unwanted) {
 			t.Fatalf("home still has %q:\n%s", unwanted, body)
 		}

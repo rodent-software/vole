@@ -2,7 +2,7 @@
 {{template "header" .}}
 <section class="hero">
   <div class="hero-main">
-    <h1>{{.InstanceName}}</h1>
+    <h1>Repositories</h1>
   </div>
   <div class="hero-actions">
     {{if and .InstanceAdmin .Cards}}<a class="button" href="/-/repos/new">{{icon "plus"}}New repository</a>{{end}}
@@ -19,10 +19,12 @@
 <div class="home-grid">
   <section class="home-main">
     {{if not .Query}}{{template "home_readme" .}}{{end}}
+    {{if .Query}}
     <div class="section-head">
-      <h2>{{if .Query}}Results{{else}}Repositories{{end}}</h2>
-      {{if .Query}}<a class="more" href="/">clear search</a>{{end}}
+      <h2>Results</h2>
+      <a class="more" href="/">clear search</a>
     </div>
+    {{end}}
     <div class="repo-grid">
       {{range .Cards}}{{template "repo_card" .}}{{end}}
     </div>

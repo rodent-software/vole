@@ -243,7 +243,7 @@ explains the HTTP transport controls.
 | `ssh_max_git_processes` | `16` | Git processes across all SSH connections |
 | `ssh_handshake_timeout_seconds` | `20` | Maximum time for an SSH handshake |
 | `ssh_socket` | `/run/vole/ssh.sock` on unix, `%ProgramData%\vole\ssh.sock` on Windows | Socket `vole ssh-exec` reaches `vole serve` on when sshd authenticates; keep it outside `data_dir` |
-| `instance_name` | `"Vole"` | Instance heading, document titles, and brand-link accessible name |
+| `instance_name` | `"Vole"` | Document titles, top-bar wordmark, and brand-link accessible name |
 | `instance_repo` | `"vole-instance"` | Repository that supplies instance customization; empty disables it |
 | `public_url` | empty | Canonical browser origin; HTTPS enables passkey sign-in |
 | `acme_email` | empty | Contact address sent to the certificate authority |
