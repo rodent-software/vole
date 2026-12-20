@@ -1,6 +1,6 @@
 ---
 title: "Condense the README look inside section"
-state: open
+state: closed
 author: keenan
 created: 2026-12-20T01:39:33Z
 labels:

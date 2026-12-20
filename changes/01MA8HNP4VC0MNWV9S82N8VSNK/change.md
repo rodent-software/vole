@@ -1,6 +1,6 @@
 ---
 title: "Condense the README look inside section"
-state: open
+state: merged
 author: keenan
 base: main
 head: 575c2b6fa086bf807d9773caf6c49fccdd4831ae
@@ -8,6 +8,10 @@ head_ref: readme-gallery
 closes:
   - 01MA8HNA54GB77FB0T2T4VR3EY
 created: 2026-12-20T01:39:45Z
+merged_base: 97d4e8bdb89489cbc5a9d510a0ade71ebec2cf89
+merged_head: 575c2b6fa086bf807d9773caf6c49fccdd4831ae
+merged_by: keenan
+merged_at: 2026-12-20T02:07:13Z
 ---
 Follow-up to merged change #524.
 
