@@ -1,6 +1,6 @@
 ---
 title: "Replace the wall-of-text releases screenshot with the Releases list"
-state: open
+state: closed
 author: keenan
 created: 2026-12-20T01:55:51Z
 labels:

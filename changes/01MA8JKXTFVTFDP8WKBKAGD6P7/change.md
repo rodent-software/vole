@@ -1,6 +1,6 @@
 ---
 title: "Use the Releases list for the releases docs image"
-state: open
+state: merged
 author: keenan
 base: main
 head: 55078946b2a35c3c4c0c6cf6679dd961ede03354
@@ -8,6 +8,10 @@ head_ref: release-visual
 closes:
   - 01MA8JK5XPXFV334J35HTW5FD6
 created: 2026-12-20T01:56:16Z
+merged_base: 575c2b6fa086bf807d9773caf6c49fccdd4831ae
+merged_head: 51b841353a24957304b981c110a4bc816f377130
+merged_by: keenan
+merged_at: 2026-12-20T02:07:19Z
 ---
 ## What changed
 
