@@ -4,7 +4,7 @@
 # The theme is the local docs-theme/ directory, with the standard Vole dark
 # palette and typography and no third-party theme or CDN in the build.
 site_name: Vole
-site_description: A forge that lives in your Git repo.
+site_description: The forge that lives in your Git repo.
 site_url: https://vole.rodent.software/
 docs_dir: docs
 site_dir: dist/site

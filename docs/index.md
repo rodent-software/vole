@@ -1,5 +1,7 @@
 # Overview
 
+*The forge that lives in your Git repo.*
+
 Vole is a self-hosted forge for teams that want to own their entire development
 history without operating a collection of separate services. It combines Git
 hosting, issues, change requests, CI, releases, large-file storage, static

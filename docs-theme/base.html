@@ -13,7 +13,7 @@
   {% if page and page.canonical_url %}<link rel="canonical" href="{{ page.canonical_url }}">{% endif %}
 
   {% set page_title = config.site_name %}
-  {% if page and page.is_homepage %}{% set page_title = config.site_name ~ " — One binary. The whole forge." %}
+  {% if page and page.is_homepage %}{% set page_title = config.site_name ~ " — The forge that lives in your Git repo." %}
   {% elif page and page.title %}{% set page_title = page.title ~ " · " ~ config.site_name %}{% endif %}
   <title>{{ page_title }}</title>
 
@@ -26,7 +26,7 @@
   <meta property="og:image" content="{{ config.site_url }}assets/social-card.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Vole — One binary. The whole forge.">
+  <meta property="og:image:alt" content="Vole — The forge that lives in your Git repo.">
   {% endif %}
   <meta name="twitter:card" content="summary_large_image">
   {% if description %}<meta name="twitter:description" content="{{ description }}">{% endif %}
