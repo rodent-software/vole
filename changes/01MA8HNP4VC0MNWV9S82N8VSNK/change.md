@@ -3,7 +3,7 @@ title: "Condense the README look inside section into one gallery"
 state: open
 author: keenan
 base: main
-head: 654b94b3f1a2cea50bc5d4e5ed145a407e9cbac3
+head: 575c2b6fa086bf807d9773caf6c49fccdd4831ae
 head_ref: readme-gallery
 closes:
   - 01MA8HNA54GB77FB0T2T4VR3EY
