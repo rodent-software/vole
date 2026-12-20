@@ -1,6 +1,6 @@
 ---
 title: "Add product visuals to README and docs"
-state: open
+state: closed
 author: keenan
 created: 2026-12-20T00:01:33Z
 labels:

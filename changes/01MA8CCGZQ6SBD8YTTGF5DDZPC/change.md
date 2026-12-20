@@ -1,6 +1,6 @@
 ---
 title: "Add product visuals to README and docs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 97d4e8bdb89489cbc5a9d510a0ade71ebec2cf89
@@ -8,6 +8,10 @@ head_ref: readme-docs-visuals
 closes:
   - 01MA8C1W83KABDYXKDFBZGC0E6
 created: 2026-12-20T00:07:22Z
+merged_base: d957ea4bba2393ca41a9f9dfdffb1825e074ab5b
+merged_head: 97d4e8bdb89489cbc5a9d510a0ade71ebec2cf89
+merged_by: keenan
+merged_at: 2026-12-20T01:37:23Z
 ---
 Update the README and documentation with real product visuals and a social sharing card.
 
