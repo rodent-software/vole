@@ -6,6 +6,8 @@ created: 2026-12-20T00:01:33Z
 labels:
   - p2
   - web
+assignees:
+  - keenan
 ---
 The README and documentation explain Vole clearly, but they carry almost no product visuals. Apart from the Audubon banner, a reader has to imagine what the forge looks like.
 
