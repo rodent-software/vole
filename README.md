@@ -64,17 +64,9 @@ from a clone and in scripts. Git and Git LFS clients keep their normal workflows
 
 ## A look inside
 
-![A Vole issue on its own repository with a label, an assignee, and a detailed Markdown description](docs/assets/screenshots/issue.webp)
+![A gallery of Vole pages showing an issue with labels and Markdown discussion, a completed verify workflow run with metrics and logs, and the v0.1.0 release page](docs/assets/screenshots/gallery.webp)
 
-*Issues carry labels, assignment, and Markdown discussion beside the code.*
-
-![A completed verify workflow run showing the commit, runner environment, each job step, and its result](docs/assets/screenshots/run.webp)
-
-*Workflow runs record the exact commit and runner environment, every step's log, required check results, and artifacts.*
-
-![A Vole release page showing release notes, the stable channel, build contents, and attached artifacts](docs/assets/screenshots/release.webp)
-
-*Releases pair Markdown notes and source archives with attached builds and stable channel URLs.*
+*Issues, workflow runs, and releases all live in the same repository, one tab away.*
 
 ## Identity and scope
 
