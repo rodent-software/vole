@@ -4,6 +4,11 @@ Use a release to pair an annotated Git tag with Markdown notes, source archives,
 and downloadable build outputs. The tag and notes travel with clones; attachment
 pointers live on the `vole` branch and their bytes remain in instance storage.
 
+<figure class="doc-figure">
+  <a href="../assets/screenshots/release.webp" target="_blank" rel="noopener"><img src="../assets/screenshots/release.webp" alt="The v0.1.0 release page on Vole's own repository with release notes, the stable channel, and built artifacts."></a>
+  <figcaption>A release in Vole's own repository: Markdown notes, the stable channel, and the files a build produced.</figcaption>
+</figure>
+
 Start from a repository clone. You need maintainer access to create and manage a
 release.
 

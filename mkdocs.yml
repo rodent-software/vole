@@ -5,6 +5,7 @@
 # palette and typography and no third-party theme or CDN in the build.
 site_name: Vole
 site_description: A forge that lives in your Git repo.
+site_url: https://vole.rodent.software/
 docs_dir: docs
 site_dir: dist/site
 use_directory_urls: true

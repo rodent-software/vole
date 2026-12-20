@@ -4,6 +4,11 @@ Use issues to plan work, record bugs, and discuss decisions beside the code.
 Vole stores every issue and comment as Markdown on the repository's `vole`
 branch, so a clone includes both their contents and their history.
 
+<figure class="doc-figure">
+  <a href="../assets/screenshots/issue.webp" target="_blank" rel="noopener"><img src="../assets/screenshots/issue.webp" alt="An issue on Vole's own repository with a label, an assignee, and a Markdown description."></a>
+  <figcaption>An issue on Vole's own repository: a label, an assignee, and a Markdown description in the browser.</figcaption>
+</figure>
+
 Start from a repository clone whose Vole remote is `origin`. You need contributor
 access to create and discuss issues, and maintainer access to triage other
 people's work. Reads work offline; CLI writes use the SSH identity for `origin`,

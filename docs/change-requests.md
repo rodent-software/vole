@@ -14,6 +14,11 @@ the review.
   <figcaption>An approval names an exact base and head. Push a new commit and that head needs fresh approval and checks.</figcaption>
 </figure>
 
+<figure class="doc-figure">
+  <a href="../assets/screenshots/change-review.webp" target="_blank" rel="noopener"><img src="../assets/screenshots/change-review.webp" alt="A merged Vole change request showing its description, review status, checks, changed files, and linked issues."></a>
+  <figcaption>A merged change request in Vole's own repository: description and discussion, required checks, changed files, and linked issues.</figcaption>
+</figure>
+
 Start from a clone whose Vole remote is `origin`. The examples use a `fix-search`
 branch, issue `#1`, and change request `#2`. Issues and requests share one number
 sequence, so your request may have a different number.

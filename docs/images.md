@@ -36,6 +36,11 @@ the instance's LFS quota and backup rules apply to them unchanged.
 platform, size, and the time its manifest last changed. Each tag shows the exact
 `paca://` reference and a copyable `paca image pull` command.
 
+<figure class="doc-figure">
+  <a href="../assets/screenshots/images.webp" target="_blank" rel="noopener"><img src="../assets/screenshots/images.webp" alt="The Images tab on the Paca repository listing alpine, debian, and golang images with their tags, digests, platforms, sizes, update times, and pull references."></a>
+  <figcaption>The Images tab on the Paca repository lists each image's tags, platforms, digests, and copyable pull reference.</figcaption>
+</figure>
+
 A tag is a mutable name; a digest is the image. A digest that does not hash to
 the manifest it names is listed as **unverified** with the reason, and the rest
 of the store still renders. A malformed `index.json` affects only the Images tab,

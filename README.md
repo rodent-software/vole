@@ -9,12 +9,16 @@ Historical Society.*
 Vole is a self-hosted forge for teams that want to own their entire development
 history without operating a collection of separate services. One static binary
 provides Git hosting, issue tracking, change requests and review, CI, releases,
-large-file storage, and static sites.
+large-file storage, static sites, and Paca VM images.
 
 Collaboration history lives in Git alongside the code it discusses, and the same
 executable provides the server, CLI, and CI runner. Your project's decisions
 remain as portable as its source, while the forge stays one application to
 deploy rather than an integration project.
+
+![A Vole change request for the markdown editor showing its description, merged status, review checks, changed files, and required CI result](docs/assets/screenshots/change-review.webp)
+
+*Vole's own change #519, reviewed, checked, and merged on a Vole instance.*
 
 ## Your work stays with your repository
 
@@ -53,11 +57,30 @@ container runtime.
   and artifacts. Run the same workflows locally with `vole workflow run` or
   trigger them from repository events and schedules.
 - **Publish:** distribute release notes, source archives, attached builds, and
-  stable channel URLs; store large files with standard Git LFS and locking; and
-  publish static sites from a branch, local build, or CI.
+  stable channel URLs; store large files with standard Git LFS and locking;
+  publish Paca VM images; and publish static sites from a branch, local build,
+  or CI.
+
+![Diagram of one Vole binary serving Git hosting, issues, changes, CI queue, releases, images, LFS, sites, and search from one SQLite data directory, with a separate Vole runner host executing jobs in Paca VMs over SSH](docs/assets/diagrams/one-binary.webp)
+
+*One binary serves the forge and records its state in one data directory; a separate runner executes repository jobs in Paca VMs and reports trusted checks over SSH.*
 
 Use the browser for repository, review, and administration work, or use the CLI
 from a clone and in scripts. Git and Git LFS clients keep their normal workflows.
+
+## A look inside
+
+![A Vole issue on its own repository with a label, an assignee, and a detailed Markdown description](docs/assets/screenshots/issue.webp)
+
+*Issues carry labels, assignment, and Markdown discussion beside the code.*
+
+![A completed verify workflow run showing the commit, runner environment, each job step, and its result](docs/assets/screenshots/run.webp)
+
+*Workflow runs record the exact commit and runner environment, every step's log, required check results, and artifacts.*
+
+![A Vole release page showing release notes, the stable channel, build contents, and attached artifacts](docs/assets/screenshots/release.webp)
+
+*Releases pair Markdown notes and source archives with attached builds and stable channel URLs.*
 
 ## Identity and scope
 
@@ -71,11 +94,15 @@ server, not for federation, multiple tenants, or horizontal scaling.
 
 ## Start here
 
+Install a signed package on Linux, macOS, or Windows, or run the standalone
+binary. The [Quickstart](https://vole.rodent.software/quickstart/) takes you
+from an empty directory to a local forge with a pushed commit and an issue.
+
 | I want to… | Read |
 |---|---|
 | Build Vole and create a first repository | [Getting started](https://vole.rodent.software/quickstart/) |
 | Install Vole on a server | [Deploy on Linux](https://vole.rodent.software/deploy/linux/) |
-| Use issues, reviews, CI, releases, LFS, or sites | [User documentation](https://vole.rodent.software/) |
+| Use issues, reviews, CI, releases, images, LFS, or sites | [User documentation](https://vole.rodent.software/) |
 | Look up a command or option | [CLI reference](https://vole.rodent.software/cli/) |
 | Set up a development checkout | [Developing Vole](DEVELOPMENT.md) |
 | Propose a change | [Contributing to Vole](CONTRIBUTING.md) |

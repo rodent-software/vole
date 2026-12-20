@@ -13,6 +13,11 @@ default, limit, and validation rule.
   <figcaption>Every matching job is its own run. The event, the pinned workflow, and the runner's result are recorded separately.</figcaption>
 </figure>
 
+<figure class="doc-figure">
+  <a href="../assets/screenshots/run.webp" target="_blank" rel="noopener"><img src="../assets/screenshots/run.webp" alt="A completed verify workflow run showing the commit, runner environment, each job step, and its result."></a>
+  <figcaption>A verify run on Vole's own repository: the exact commit, runner environment, step logs, and result recorded as one run.</figcaption>
+</figure>
+
 ## Add your first workflow
 
 Start on the `main` branch of a Go module with tests. For another toolchain,
