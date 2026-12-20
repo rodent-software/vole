@@ -1,6 +1,6 @@
 ---
 title: "Restructure the README around why Vole matters"
-state: open
+state: closed
 author: keenan
 created: 2026-12-20T02:15:18Z
 labels:

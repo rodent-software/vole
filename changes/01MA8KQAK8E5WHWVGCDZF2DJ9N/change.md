@@ -1,6 +1,6 @@
 ---
 title: "Restructure the README around why Vole matters"
-state: open
+state: merged
 author: keenan
 base: main
 head: caebb7108561e63a3c277600c0dc34fbdfc9bb9a
@@ -8,6 +8,10 @@ head_ref: readme-restructure
 closes:
   - 01MA8KPSM61BMHNPKBAHBRNJKS
 created: 2026-12-20T02:15:36Z
+merged_base: 51b841353a24957304b981c110a4bc816f377130
+merged_head: caebb7108561e63a3c277600c0dc34fbdfc9bb9a
+merged_by: keenan
+merged_at: 2026-12-20T02:18:28Z
 ---
 ## What changed
 
