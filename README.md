@@ -6,17 +6,35 @@
 
 Vole is a self-hosted forge for teams that want to own their entire development
 history without operating a collection of separate services. One static binary
-provides Git hosting, issue tracking, change requests and review, CI, releases,
-large-file storage, static sites, and Paca VM images.
+provides Git hosting, issues, change requests and review, CI, releases,
+large-file storage, static sites, and VM images for Paca, Rodent Software's VM
+runtime. Vole is the primary forge for Rodent Software and is built for one team
+on one server.
 
-Collaboration history lives in Git alongside the code it discusses, and the same
-executable provides the server, CLI, and CI runner. Your project's decisions
-remain as portable as its source, while the forge stays one application to
-deploy rather than an integration project.
+## Why Vole
+
+- **Your project's history stays with your project.** Issues, reviews, and
+  release records are Markdown files on a `vole` branch in the repository, so a
+  clone carries both the code and the decisions behind it.
+- **One binary, no service stack.** `vole serve` provides the web interface, Git
+  access, collaboration, and storage from one static executable. SQLite is
+  compiled in, so there is no external database, cache, queue, or search service
+  to operate.
+- **What you review is what lands.** Protected branches can require exact-commit
+  approvals and trusted CI results. When a merge cannot fast-forward, Vole builds
+  and tests the combined result before landing it, so what lands is the tree
+  that passed.
+
+**Get started:** [Install Vole](https://vole.rodent.software/install/) on Linux,
+macOS, or Windows, then follow the
+[Quickstart](https://vole.rodent.software/quickstart/) from an empty directory to
+a pushed commit and an issue. Ready for a server?
+[Deploy on Linux](https://vole.rodent.software/deploy/linux/) covers signed
+packages, systemd, and HTTPS.
 
 ## Your work stays with your repository
 
-Vole stores source code on ordinary Git branches and collaboration history on a
+Source code stays on ordinary Git branches; collaboration history lives on a
 branch named `vole`:
 
 ```text
@@ -34,63 +52,54 @@ objects remain on the instance.
 [Instance data](https://vole.rodent.software/configuration/#instance-data)
 explains the storage boundary and what to back up.
 
-## One binary, the whole workflow
+## Run a forge, not a stack of services
 
-SQLite is compiled into Vole, so the server does not need an external database,
-cache, queue, or search service. Server state lives under a data directory you
-can inspect and back up. A separate `vole runner` process executes CI jobs in
-Paca VMs on another host; that host needs Paca and its guest assets, not a
-container runtime.
-
-- **Host and collaborate:** run public and private repositories, browse and
-  search code, triage issues, and review diffs with general and line comments.
-- **Control what lands:** require exact-commit approvals and trusted CI results
-  on protected branches. When a merge is needed, Vole tests the combined result
-  before landing it.
-- **Automate:** define versioned YAML workflows for VM jobs, caches, secrets,
-  and artifacts. Run the same workflows locally with `vole workflow run` or
-  trigger them from repository events and schedules.
-- **Publish:** distribute release notes, source archives, attached builds, and
-  stable channel URLs; store large files with standard Git LFS and locking;
-  publish Paca VM images; and publish static sites from a branch, local build,
-  or CI.
+`vole serve` keeps its state in one data directory you can inspect and back up.
+The same executable provides the repository CLI and `vole runner`. A runner
+executes CI jobs in isolated Paca VMs on a separate host, so the forge server
+never executes repository code. That host needs Paca and its guest assets; it
+does not need a container runtime.
 
 ![Diagram of one Vole binary serving Git hosting, issues, changes, CI queue, releases, images, LFS, sites, and search from one SQLite data directory, with a separate Vole runner host executing jobs in Paca VMs over SSH](docs/assets/diagrams/one-binary.webp)
 
-*One binary serves the forge and records its state in one data directory; a separate runner executes repository jobs in Paca VMs and reports trusted checks over SSH.*
+*One binary serves the forge and records its state in one data directory; a
+separate runner executes repository jobs in Paca VMs and reports trusted checks
+over SSH.*
 
-Use the browser for repository, review, and administration work, or use the CLI
-from a clone and in scripts. Git and Git LFS clients keep their normal workflows.
+Use the browser, the CLI from a clone, or ordinary Git and Git LFS clients.
 
 ## A look inside
 
-Full-resolution screenshots and walkthroughs live in the documentation for
-[issues](https://vole.rodent.software/issues/),
-[change requests](https://vole.rodent.software/change-requests/),
-[workflows](https://vole.rodent.software/workflows/),
-[releases](https://vole.rodent.software/releases/), and
-[images](https://vole.rodent.software/images/).
+![A merged change request in the Vole repository showing its Markdown description with lists and attachments, linked issues, required approvals, and a successful verify check](docs/assets/screenshots/change-review.webp)
+
+*Vole's own change #519: review discussion, linked issues, required approvals,
+and verify checks in one place.*
+
+Full-resolution screenshots and walkthroughs live in the documentation:
+[Issues](https://vole.rodent.software/issues/) ·
+[Change requests](https://vole.rodent.software/change-requests/) ·
+[Workflows](https://vole.rodent.software/workflows/) ·
+[Releases](https://vole.rodent.software/releases/) ·
+[Images](https://vole.rodent.software/images/).
 
 ## Identity and scope
 
 SSH keys authenticate Git writes, remote administration, and CI runners.
 Passkeys authenticate browser sessions. Both resolve to the same account, and
 Vole applies the same roles and metadata validation to browser writes and Git
-pushes. Git over HTTP provides anonymous reads for public repositories.
+pushes. Public repositories allow anonymous reads over HTTP; there is no
+password database.
 
-Vole is the primary forge for Rodent Software. It is built for one team on one
-server, not for federation, multiple tenants, or horizontal scaling.
+Vole is deliberately not built for federation, multiple tenants, or horizontal
+scaling.
 
 ## Start here
 
-Install a signed package on Linux, macOS, or Windows, or run the standalone
-binary. The [Quickstart](https://vole.rodent.software/quickstart/) takes you
-from an empty directory to a local forge with a pushed commit and an issue.
-
 | I want to… | Read |
 |---|---|
-| Build Vole and create a first repository | [Getting started](https://vole.rodent.software/quickstart/) |
-| Install Vole on a server | [Deploy on Linux](https://vole.rodent.software/deploy/linux/) |
+| Install Vole on Linux, macOS, or Windows | [Install Vole](https://vole.rodent.software/install/) |
+| Create a first repository locally | [Quickstart](https://vole.rodent.software/quickstart/) |
+| Deploy Vole on a server | [Deploy on Linux](https://vole.rodent.software/deploy/linux/) |
 | Use issues, reviews, CI, releases, images, LFS, or sites | [User documentation](https://vole.rodent.software/) |
 | Look up a command or option | [CLI reference](https://vole.rodent.software/cli/) |
 | Set up a development checkout | [Developing Vole](DEVELOPMENT.md) |
