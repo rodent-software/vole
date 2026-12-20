@@ -1,5 +1,5 @@
 ---
-title: "Condense the README look inside section into one gallery"
+title: "Condense the README look inside section"
 state: open
 author: keenan
 base: main
@@ -13,12 +13,12 @@ Follow-up to merged change #524.
 
 ## What changed
 
-Replace the three stacked screenshots and captions under “A look inside” with one compact 1440×420 gallery image (`docs/assets/screenshots/gallery.webp`) and a single caption. The gallery shows the issue, workflow run, and release pages side by side in the same Forge framing as the README header.
+The combined three-panel screenshot gallery was too small to read at README width, and the issue panel did not fit the frame because its aspect ratio differed from the other panels.
 
-The individual screenshots remain in `docs/assets/screenshots/` and are still used by the documentation pages.
+Replace the “A look inside” image gallery with a short paragraph linking to the documentation pages for issues, change requests, workflows, releases, and images. Those pages carry the full-resolution screenshots. The README header collage and one-binary diagram remain.
 
 ## Verification
 
 - `PYTHONPATH=. mkdocs build --strict` passed.
 - `python3 scripts/check-links.py` and `git diff --check` passed.
-- Previewed the README in a local Vole instance; the gallery loads with its alt text preserved.
+- Confirmed all five documentation links return HTTP 200.
