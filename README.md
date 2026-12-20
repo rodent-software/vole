@@ -64,9 +64,12 @@ from a clone and in scripts. Git and Git LFS clients keep their normal workflows
 
 ## A look inside
 
-![A gallery of Vole pages showing an issue with labels and Markdown discussion, a completed verify workflow run with metrics and logs, and the v0.1.0 release page](docs/assets/screenshots/gallery.webp)
-
-*Issues, workflow runs, and releases all live in the same repository, one tab away.*
+Full-resolution screenshots and walkthroughs live in the documentation for
+[issues](https://vole.rodent.software/issues/),
+[change requests](https://vole.rodent.software/change-requests/),
+[workflows](https://vole.rodent.software/workflows/),
+[releases](https://vole.rodent.software/releases/), and
+[images](https://vole.rodent.software/images/).
 
 ## Identity and scope
 
