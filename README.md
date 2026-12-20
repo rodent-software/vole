@@ -1,12 +1,8 @@
-![Three yellow-cheeked voles in a grassy landscape, from Audubon's Viviparous Quadrupeds of North America](docs/assets/vole-folio-header.webp)
-
-*After J. W. Audubon, "Yellow-cheeked Meadow Mouse", Plate CXV of* The
-Viviparous Quadrupeds of North America *(1847). Public domain, courtesy Missouri
-Historical Society.*
-
 # Vole
 
 *The forge that lives in your Git repo.*
+
+![A Vole product collage showing a change request diff with its changed files in front, an issue in the background, and a completed verify workflow run beside them](docs/assets/header.webp)
 
 Vole is a self-hosted forge for teams that want to own their entire development
 history without operating a collection of separate services. One static binary
@@ -17,10 +13,6 @@ Collaboration history lives in Git alongside the code it discusses, and the same
 executable provides the server, CLI, and CI runner. Your project's decisions
 remain as portable as its source, while the forge stays one application to
 deploy rather than an integration project.
-
-![A Vole change request for the markdown editor showing its description, merged status, review checks, changed files, and required CI result](docs/assets/screenshots/change-review.webp)
-
-*Vole's own change #519, reviewed, checked, and merged on a Vole instance.*
 
 ## Your work stays with your repository
 

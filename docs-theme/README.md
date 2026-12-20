@@ -10,7 +10,7 @@ another dependency) to keep in step.
 | `base.html` | Document shell: top bar, page layout, search palette, footer, Open Graph/Twitter metadata |
 | `nav.html` | Recursive sidebar built from `mkdocs.yml`'s `nav` |
 | `toc.html` | Recursive "On this page" column from `page.toc` |
-| `404.html` | Missing-path page; listed under `theme.static_templates` |
+| `404.html` | Missing-path page with the Audubon vole plate; listed under `theme.static_templates` |
 | `assets/docs.css` | Palette tokens, layout, type, tables, code, search, responsive rules |
 | `assets/docs.js` | Mobile navigation drawer, search palette, code copy buttons, Mermaid init |
 | `assets/pygments.css` | Token colours for fenced code, generated (see below) |
