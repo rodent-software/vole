@@ -3,7 +3,7 @@ title: "Add product visuals to README and docs"
 state: open
 author: keenan
 base: main
-head: 8b17036e816cb4b4997be12988720dd98adc5c00
+head: d4b051eaefa79479b93583ce020b9c2454c85387
 head_ref: readme-docs-visuals
 closes:
   - 01MA8C1W83KABDYXKDFBZGC0E6
