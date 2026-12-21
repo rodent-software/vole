@@ -1,6 +1,6 @@
 ---
 title: "Add social preview metadata to forge pages"
-state: open
+state: merged
 author: keenan
 base: main
 head: f136313e6b6ad972f98d83a08b6fa9fca4d3e709
@@ -8,6 +8,10 @@ head_ref: social-link-preview
 closes:
   - 01MACTZBPMEKVV9SKQP9Y851A8
 created: 2026-12-21T17:40:59Z
+merged_base: 453f4ebad7dfc754d0c1a9ce800766ebc00035db
+merged_head: f136313e6b6ad972f98d83a08b6fa9fca4d3e709
+merged_by: keenan
+merged_at: 2026-12-21T17:43:20Z
 ---
 Adds link-preview metadata to every full HTML page: a meta description, canonical URL, Open Graph tags, and Twitter card tags.
 
