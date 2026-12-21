@@ -1,6 +1,6 @@
 ---
 title: "Remove the retired Paca warm pool from the Vole runner executor"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T01:07:38Z
 labels:

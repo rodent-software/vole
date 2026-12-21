@@ -1,6 +1,6 @@
 ---
 title: "Remove the retired Paca warm pool from the runner executor"
-state: open
+state: merged
 author: keenan
 base: main
 head: 073f9f5588885827037e0fee5de10d2d1a801110
@@ -8,6 +8,10 @@ head_ref: remove-paca-warm-pool
 closes:
   - 01MAB27KK1JSNQWGYWPNXAXHX3
 created: 2026-12-21T01:08:47Z
+merged_base: 66a4f0e15442703124164617ddbf6f189fd039dd
+merged_head: 073f9f5588885827037e0fee5de10d2d1a801110
+merged_by: keenan
+merged_at: 2026-12-21T01:09:50Z
 ---
 Paca removed warm pooling, so `paca create` no longer accepts `--pool` or `--pool-target` and the `paca pool` commands are gone. Vole still sent those flags by default for non-Linux guests and carried the pool-only copy-in/copy-out share path.
 
