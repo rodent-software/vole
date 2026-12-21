@@ -6,30 +6,74 @@
     <p class="page-sub">{{if .Bot}}An automation account: its issues, changes, and reviews.{{else}}Issues, changes, and reviews from {{.Name}}.{{end}}{{if not .Active}} This account is no longer active; its history is kept.{{end}}</p>
     <p class="muted profile-joined">Joined {{.Joined.Format "January 2006"}}{{if and .ShowRole (ne .Role "none")}} · {{.Role}}{{end}}</p>
   </div>
+  {{if eq .User .Name}}
+  <div class="page-head-actions">
+    <a class="button secondary" href="/-/account#bio">{{icon "pencil"}}Edit bio</a>
+  </div>
+  {{end}}
 </div>
 
-{{if .Repos}}
-<div class="stat-grid">
-  <a class="stat" href="/-/u/{{.Name}}?type=issues">
-    <span class="stat-num">{{.Stats.Issues}}</span>
-    <span class="stat-label">Issues opened</span>
-  </a>
-  <a class="stat" href="/-/u/{{.Name}}?type=changes">
-    <span class="stat-num">{{.Stats.Changes}}</span>
-    <span class="stat-label">Changes opened</span>
-  </a>
-  <a class="stat" href="/-/u/{{.Name}}?type=reviews">
-    <span class="stat-num">{{.Stats.Reviews}}</span>
-    <span class="stat-label">Changes reviewed</span>
-  </a>
-  <a class="stat" href="/-/u/{{.Name}}?type=comments">
-    <span class="stat-num">{{.Stats.Comments}}</span>
-    <span class="stat-label">Comments</span>
-  </a>
+<div class="tabrow">
+  <nav class="tabs" aria-label="Profile">
+    {{$tab := .Tab}}
+    {{range .Tabs}}
+    <a class="{{if eq .Key $tab}}active{{end}}" href="/-/u/{{$.Name}}{{if ne .Key "overview"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
+    {{end}}
+  </nav>
 </div>
-<p class="muted profile-scope">Counted across the repositories you can read.</p>
+
+{{if eq .Tab "overview"}}
+<div class="profile-overview">
+  {{if .Bio}}
+  <section class="panel profile-bio">
+    <div class="md">{{.Bio}}</div>
+  </section>
+  {{end}}
+
+  {{if .Repos}}
+  <div class="stat-grid">
+    <a class="stat" href="/-/u/{{.Name}}?type=issues">
+      <span class="stat-num">{{.Stats.Issues}}</span>
+      <span class="stat-label">Issues opened</span>
+    </a>
+    <a class="stat" href="/-/u/{{.Name}}?type=changes">
+      <span class="stat-num">{{.Stats.Changes}}</span>
+      <span class="stat-label">Changes opened</span>
+    </a>
+    <a class="stat" href="/-/u/{{.Name}}?type=reviews">
+      <span class="stat-num">{{.Stats.Reviews}}</span>
+      <span class="stat-label">Changes reviewed</span>
+    </a>
+    <a class="stat" href="/-/u/{{.Name}}?type=comments">
+      <span class="stat-num">{{.Stats.Comments}}</span>
+      <span class="stat-label">Comments</span>
+    </a>
+  </div>
+  <p class="muted profile-scope">Counted across the repositories you can read.</p>
+  {{end}}
+
+  {{if .Events}}
+  <section class="profile-activity">
+    <div class="section-head">
+      <h2>Recent activity</h2>
+      <a class="more" href="/-/u/{{.Name}}?tab=activity">all activity</a>
+    </div>
+    {{template "activity_events" .}}
+  </section>
+  {{else}}
+  <div class="empty-state">
+    <p>Nothing to show yet.</p>
+    {{if .Active}}
+    <p class="muted">When {{.Name}} opens an issue or comments on one, it appears here.</p>
+    {{else}}
+    <p class="muted">Their work was in repositories you cannot read, or they never wrote here.</p>
+    {{end}}
+  </div>
+  {{end}}
+</div>
 {{end}}
 
+{{if eq .Tab "repositories"}}
 {{if .Repos}}
 <section class="profile-repos">
   <div class="section-head"><h2>Repositories</h2></div>
@@ -47,12 +91,19 @@
     {{end}}
   </div>
 </section>
+{{else}}
+<div class="empty-state">
+  <p>No repositories to show.</p>
+  <p class="muted">Repositories where this account has visible work appear here.</p>
+</div>
+{{end}}
 {{end}}
 
+{{if eq .Tab "activity"}}
 <section class="profile-activity">
   <div class="section-head"><h2>Activity</h2></div>
   <div class="chips">
-    <a class="chip{{if eq .Type ""}} active{{end}}" href="/-/u/{{.Name}}">{{icon "activity"}}All</a>
+    <a class="chip{{if eq .Type ""}} active{{end}}" href="/-/u/{{.Name}}?tab=activity">{{icon "activity"}}All</a>
     <a class="chip{{if eq .Type "issues"}} active{{end}}" href="/-/u/{{.Name}}?type=issues">{{icon "circle-dot"}}Issues</a>
     <a class="chip{{if eq .Type "changes"}} active{{end}}" href="/-/u/{{.Name}}?type=changes">{{icon "git-pull-request"}}Changes</a>
     <a class="chip{{if eq .Type "reviews"}} active{{end}}" href="/-/u/{{.Name}}?type=reviews">{{icon "check"}}Reviews</a>
@@ -78,5 +129,6 @@
   </div>
   {{end}}
 </section>
+{{end}}
 {{template "footer" .}}
 {{end}}

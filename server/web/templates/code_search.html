@@ -20,7 +20,7 @@
   </div>
 </form>
 
-{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
 
 {{if not .Commit}}
 <div class="empty-state">

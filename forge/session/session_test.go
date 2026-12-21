@@ -104,6 +104,9 @@ func TestCreateLookupAndRevoke(t *testing.T) {
 	if got.Name != a.Name || got.UserAgent != "test-agent" || got.Token != "" {
 		t.Fatalf("lookup = %+v", got)
 	}
+	if got.ID == "" || got.ID != sess.ID {
+		t.Fatalf("lookup id = %q, want %q", got.ID, sess.ID)
+	}
 	if _, err := f.store.Lookup("not-a-token"); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("unknown token = %v, want ErrNoSession", err)
 	}
@@ -190,6 +193,90 @@ func TestLastSeenIsWrittenCoarsely(t *testing.T) {
 	}
 	if again != seen {
 		t.Fatalf("last_seen was rewritten inside the coarse interval: %d -> %d", seen, again)
+	}
+}
+
+// One session can be signed out by its non-secret row id, and another account's
+// id is a no-op rather than a way to reach across accounts.
+func TestRevokeSessionIsScopedToTheAccount(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	alice := f.account(t, "alice")
+	bob := f.account(t, "bob")
+	first, err := f.store.Create(alice.Name, nil, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.store.Create(alice.Name, nil, "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobSess, err := f.store.Create(bob.Name, nil, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID == "" || first.ID == second.ID || first.ID == first.Token {
+		t.Fatalf("session ids are not opaque row identifiers: %q %q", first.ID, second.ID)
+	}
+	if err := f.store.RevokeSession("alice", bobSess.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Lookup(bobSess.Token); err != nil {
+		t.Fatalf("alice revoked bob's session: %v", err)
+	}
+	if err := f.store.RevokeSession(alice.Name, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Lookup(first.Token); !errors.Is(err, ErrNoSession) {
+		t.Fatal("revoked session still works")
+	}
+	if _, err := f.store.Lookup(second.Token); err != nil {
+		t.Fatalf("the other session was revoked too: %v", err)
+	}
+	// A stale id is harmless.
+	if err := f.store.RevokeSession(alice.Name, first.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Signing out every other session keeps the session making the request and
+// leaves other accounts alone.
+func TestRevokeOtherSessionsKeepsTheCurrentOne(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	alice := f.account(t, "alice")
+	bob := f.account(t, "bob")
+	keep, err := f.store.Create(alice.Name, nil, "keep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	drop, err := f.store.Create(alice.Name, nil, "drop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobSess, err := f.store.Create(bob.Name, nil, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := f.store.RevokeOtherSessions(alice.Name, keep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("RevokeOtherSessions deleted %d, want 1", n)
+	}
+	if _, err := f.store.Lookup(keep.Token); err != nil {
+		t.Fatalf("the current session was revoked: %v", err)
+	}
+	if _, err := f.store.Lookup(drop.Token); !errors.Is(err, ErrNoSession) {
+		t.Fatal("the other session survived")
+	}
+	if _, err := f.store.Lookup(bobSess.Token); err != nil {
+		t.Fatalf("another account's session was revoked: %v", err)
+	}
+	// The current session id is required, so a missing one does not mean "all".
+	if _, err := f.store.RevokeOtherSessions(alice.Name, ""); err == nil {
+		t.Fatal("RevokeOtherSessions accepted an empty current session id")
 	}
 }
 
@@ -284,6 +371,9 @@ func TestListShowsLiveSessionsWithoutTokens(t *testing.T) {
 	}
 	if list[0].Token != "" || list[1].Token != "" {
 		t.Fatal("List exposed a token")
+	}
+	if list[0].ID == "" || list[0].ID == list[1].ID {
+		t.Fatalf("List ids = %q, %q", list[0].ID, list[1].ID)
 	}
 }
 

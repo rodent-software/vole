@@ -1335,6 +1335,39 @@ const fitTextarea = (area) => {
   });
 })();
 
+// Inline row editors (a passkey label): the summary opens a compact form, and
+// Cancel or Escape closes it and restores the value that was rendered, so an
+// abandoned edit cannot leak into a later submit.
+(() => {
+  const close = (details) => {
+    if (!details) return;
+    details.open = false;
+    const input = details.querySelector('input[type="text"]');
+    if (!input) return;
+    input.value = input.defaultValue;
+    if (input.form) input.form.dispatchEvent(new Event('reset', { bubbles: true }));
+  };
+  document.addEventListener('click', (event) => {
+    const cancel = event.target.closest('[data-inline-edit-close]');
+    if (!cancel) return;
+    event.preventDefault();
+    close(cancel.closest('details.inline-edit'));
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const details = event.target.closest && event.target.closest('details.inline-edit[open]');
+    if (!details) return;
+    event.preventDefault();
+    close(details);
+  });
+  document.addEventListener('toggle', (event) => {
+    const details = event.target;
+    if (!details.matches || !details.matches('details.inline-edit') || !details.open) return;
+    const input = details.querySelector('input[type="text"]');
+    if (input) input.focus();
+  }, true);
+})();
+
 // The issue or change title: the pencil beside the heading swaps it for a
 // title-only form. The description has its own comment-style menu and form, so
 // this is deliberately only the heading.

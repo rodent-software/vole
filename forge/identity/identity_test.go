@@ -513,6 +513,9 @@ INSERT INTO lfs_locks(id, repo_id, path, owner, locked_at) VALUES('lock-1', 'rep
 	if a.Kind != KindPerson || a.Bot() {
 		t.Fatalf("upgraded account kind = %q, want %q", a.Kind, KindPerson)
 	}
+	if a.Bio != "" {
+		t.Fatalf("upgraded account bio = %q, want empty", a.Bio)
+	}
 	if name, ok := s.Lookup(a.Keys[0].Fingerprint); !ok || name != "wilbur" {
 		t.Fatalf("upgraded key resolves to %q,%v", name, ok)
 	}
@@ -581,6 +584,59 @@ func TestRosterIsOneDatabaseFile(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(filepath.Dir(s.Path()), absent)); err == nil {
 			t.Fatalf("%s exists; the roster is supposed to be one database file", absent)
 		}
+	}
+}
+
+// A bio is public profile text, not identity: it can be written, trimmed, and
+// cleared, is bounded in characters rather than bytes, and leaves an audit line.
+func TestSetBioStoresTrimsAndClearsBio(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	alice := mustCreateBy(t, s, "alice", "operator")
+	if alice.Bio != "" {
+		t.Fatalf("new account bio = %q, want empty", alice.Bio)
+	}
+
+	got, err := s.SetBio("alice", "  I work on **voles**.\n", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Bio != "I work on **voles**." {
+		t.Fatalf("stored bio = %q", got.Bio)
+	}
+	log, err := os.ReadFile(s.AuditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "identity.set-bio\talice\talice") {
+		t.Fatalf("bio change was not audited with its actor:\n%s", log)
+	}
+
+	// The column survives reopening the roster.
+	reopened, err := Open(s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if a, err := reopened.Find("alice"); err != nil || a.Bio != got.Bio {
+		t.Fatalf("reopened bio = %q, %v", a.Bio, err)
+	}
+
+	// The limit counts characters, so multibyte prose at the limit still fits.
+	unicode := strings.Repeat("é", MaxBio)
+	if got, err := s.SetBio("alice", unicode, "alice"); err != nil || got.Bio != unicode {
+		t.Fatalf("bio at the character limit = %d chars, %v", len([]rune(got.Bio)), err)
+	}
+	if _, err := s.SetBio("alice", unicode+"a", "alice"); err == nil {
+		t.Fatal("a bio over the character limit was accepted")
+	}
+	if a, err := s.Find("alice"); err != nil || a.Bio != unicode {
+		t.Fatalf("a refused bio changed the account: %q, %v", a.Bio, err)
+	}
+
+	// Whitespace-only input clears the bio.
+	if got, err := s.SetBio("alice", "   \n", "alice"); err != nil || got.Bio != "" {
+		t.Fatalf("cleared bio = %q, %v", got.Bio, err)
 	}
 }
 

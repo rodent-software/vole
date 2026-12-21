@@ -24,7 +24,7 @@
 </div>
 
 <h2>Recent admin activity</h2>
-{{if .RecentAudit.Err}}<div class="flash bad">The audit log could not be read: {{.RecentAudit.Err}}</div>{{end}}
+{{if .RecentAudit.Err}}<div class="flash bad" role="alert">The audit log could not be read: {{.RecentAudit.Err}}</div>{{end}}
 {{if .RecentAudit.Entries}}
 <div class="panel">
 <table class="mobile-cards">
@@ -68,7 +68,7 @@
 
 {{if eq .Tab "storage"}}
 <h2>Storage</h2>
-{{if .Storage.Err}}<div class="flash bad">The data directory could not be fully measured: {{.Storage.Err}}</div>{{end}}
+{{if .Storage.Err}}<div class="flash bad" role="alert">The data directory could not be fully measured: {{.Storage.Err}}</div>{{end}}
 <div class="panel">
 <table class="mobile-cards">
   <thead><tr><th>Category</th><th>Size</th><th>Files</th></tr></thead>
@@ -90,7 +90,7 @@
 {{if .LFS.Disabled}}
 <p class="muted">The LFS object store is disabled.</p>
 {{else}}
-{{if .LFS.Err}}<div class="flash bad">{{.LFS.Err}}</div>{{end}}
+{{if .LFS.Err}}<div class="flash bad" role="alert">{{.LFS.Err}}</div>{{end}}
 <div class="panel">
 <table class="mobile-cards">
   <thead><tr><th>Kind</th><th>Objects</th><th>Size</th></tr></thead>
@@ -107,7 +107,7 @@
 
 {{if eq .Tab "runners"}}
 <h2 id="runners">Runners and queue</h2>
-{{if .RunnerErr}}<div class="flash bad">{{.RunnerErr}}</div>{{end}}
+{{if .RunnerErr}}<div class="flash bad" role="alert">{{.RunnerErr}}</div>{{end}}
 {{if .RunnerSessions}}
 <div class="panel">
 <table class="mobile-cards">
@@ -153,11 +153,11 @@
 
 {{if eq .Tab "configuration"}}
 <h2 id="instance-repository">Instance repository</h2>
-{{if .InstanceRepo.Created}}<div class="flash good">Instance repository created. The home page now reads <code>profile/README.md</code> from it.</div>{{end}}
+{{if .InstanceRepo.Created}}<div class="flash good" role="status">Instance repository created. The home page now reads <code>profile/README.md</code> from it.</div>{{end}}
 {{if not .InstanceRepo.Enabled}}
 <p class="muted">Customization from a repository is disabled because <code>instance_repo</code> is empty.</p>
 {{else if .InstanceRepo.Ready}}
-{{if .InstanceRepo.Err}}<div class="flash warn">The last reload failed; the previous customization snapshot is still in use: {{.InstanceRepo.Err}}</div>{{end}}
+{{if .InstanceRepo.Err}}<div class="flash warn" role="status">The last reload failed; the previous customization snapshot is still in use: {{.InstanceRepo.Err}}</div>{{end}}
 <p class="muted">Loaded from <code>{{.InstanceRepo.Name}}</code> at <code>{{short .InstanceRepo.Commit}}</code>.
 Clone it with <code>{{.InstanceRepo.CloneURL}}</code>.</p>
 {{else}}
@@ -190,7 +190,7 @@ Clone it with <code>{{.InstanceRepo.CloneURL}}</code>.</p>
 <p class="muted">Effective values read at startup. This page is read-only; edit the file on the host and restart Vole to apply changes.</p>
 {{if .Config.Path}}
 <p class="muted">Config file: <code>{{.Config.Path}}</code></p>
-{{if not .Config.Loaded}}<div class="flash warn">That file was not found or was empty at startup, so the built-in defaults below are in use.</div>{{end}}
+{{if not .Config.Loaded}}<div class="flash warn" role="status">That file was not found or was empty at startup, so the built-in defaults below are in use.</div>{{end}}
 {{else}}
 <p class="muted">No config file was read; the built-in defaults below are in use.</p>
 {{end}}

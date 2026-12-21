@@ -9,7 +9,7 @@
   </div>
 </div>
 
-{{if .Channel.Error}}<div class="flash bad">{{.Channel.Error}}</div>{{end}}
+{{if .Channel.Error}}<div class="flash bad" role="alert">{{.Channel.Error}}</div>{{end}}
 
 {{if .Tags}}
 <form method="post" action="/{{.Name}}/channels" class="form-block">

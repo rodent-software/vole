@@ -34,7 +34,22 @@
     const text=message(err);
     if(e)e.textContent=text;else alert(text);
   }
-  function setBusy(form,busy){form.querySelectorAll('button').forEach(function(b){b.disabled=busy})}
+  function setBusy(form,busy){
+    form.querySelectorAll('button').forEach(function(b){b.disabled=busy});
+    const btn=form.querySelector('button[type=submit]');if(!btn)return;
+    if(busy){
+      if(btn.dataset.idleLabel===undefined)btn.dataset.idleLabel=btn.innerHTML;
+      btn.setAttribute('aria-busy','true');btn.classList.add('spinning');
+      const labels={login:'Signing in…',invite:'Creating passkey…',register:'Creating passkey…',passkey:'Waiting for passkey…','device-link':'Waiting for passkey…'};
+      const label=labels[form.dataset.auth]||'Working…';
+      btn.innerHTML='';
+      const mark=document.createElement('span');mark.className='spinner';mark.setAttribute('aria-hidden','true');
+      btn.appendChild(mark);btn.appendChild(document.createTextNode(label));
+    }else{
+      btn.removeAttribute('aria-busy');btn.classList.remove('spinning');
+      if(btn.dataset.idleLabel!==undefined){btn.innerHTML=btn.dataset.idleLabel;delete btn.dataset.idleLabel}
+    }
+  }
   function showStep(form,step){
     form.dataset.step=step;
     form.querySelectorAll('[data-auth-step]').forEach(function(el){el.hidden=el.dataset.authStep!==step});

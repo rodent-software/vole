@@ -68,7 +68,11 @@ type Session struct {
 	// CSRF is derived from Token, so it needs no column of its own and changes
 	// whenever the session does. It is safe to put in a form; the cookie stays
 	// HttpOnly.
-	CSRF         string
+	CSRF string
+	// ID is the stored token hash, a non-secret row identifier used to mark the
+	// current session and revoke one chosen session. It cannot be replayed as a
+	// cookie, because Lookup hashes the cookie value before comparing it.
+	ID           string
 	Name         string
 	CredentialID []byte
 	Created      time.Time
@@ -143,9 +147,11 @@ func (s *Store) Create(name string, credentialID []byte, userAgent string) (*Ses
 	userAgent = truncateBytes(userAgent, maxUserAgentBytes)
 	now := s.now()
 	expires := now.Add(s.absolute())
+	tokenHash := hashToken(token)
 	sess := &Session{
 		Token:        token,
 		CSRF:         csrfToken(token),
+		ID:           tokenHash,
 		Name:         name,
 		CredentialID: credentialID,
 		Created:      now,
@@ -164,7 +170,7 @@ func (s *Store) Create(name string, credentialID []byte, userAgent string) (*Ses
 	// behind, and Lookup checks status again on every request anyway.
 	res, err := s.db.Exec(`INSERT INTO sessions(token_hash, user_name, credential_id, created, last_seen, expires, user_agent)
 SELECT ?, name, ?, ?, ?, ?, ? FROM users WHERE name=? AND status='active'`,
-		hashToken(token), nullableCredentialID(credentialID),
+		tokenHash, nullableCredentialID(credentialID),
 		now.Unix(), now.Unix(), expires.Unix(), userAgent, name)
 	if err != nil {
 		return nil, fmt.Errorf("session: create: %w", err)
@@ -189,6 +195,7 @@ func (s *Store) Lookup(token string) (*Session, error) {
 		return nil, ErrNoSession
 	}
 	now := s.now()
+	tokenHash := hashToken(token)
 	var (
 		sess         Session
 		credentialID sql.NullString
@@ -200,7 +207,7 @@ func (s *Store) Lookup(token string) (*Session, error) {
 	err := s.db.QueryRow(`
 SELECT s.user_name, s.credential_id, s.created, s.last_seen, s.expires, s.user_agent, u.status
 FROM sessions s JOIN users u ON u.name = s.user_name
-WHERE s.token_hash = ?`, hashToken(token)).
+WHERE s.token_hash = ?`, tokenHash).
 		Scan(&sess.Name, &credentialID, &created, &lastSeen, &expires, &sess.UserAgent, &status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoSession
@@ -209,6 +216,7 @@ WHERE s.token_hash = ?`, hashToken(token)).
 		return nil, fmt.Errorf("session: lookup: %w", err)
 	}
 	sess.CSRF = csrfToken(token)
+	sess.ID = tokenHash
 	sess.Created = time.Unix(created, 0).UTC()
 	sess.LastSeen = time.Unix(lastSeen, 0).UTC()
 	sess.Expires = time.Unix(expires, 0).UTC()
@@ -220,11 +228,11 @@ WHERE s.token_hash = ?`, hashToken(token)).
 		sess.CredentialID = raw
 	}
 	if status != "active" || !now.Before(sess.Expires) || now.Sub(sess.LastSeen) > s.idle() {
-		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, hashToken(token))
+		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, tokenHash)
 		return nil, ErrNoSession
 	}
 	if now.Sub(sess.LastSeen) >= LastSeenEvery {
-		if _, err := s.db.Exec(`UPDATE sessions SET last_seen=? WHERE token_hash=?`, now.Unix(), hashToken(token)); err == nil {
+		if _, err := s.db.Exec(`UPDATE sessions SET last_seen=? WHERE token_hash=?`, now.Unix(), tokenHash); err == nil {
 			sess.LastSeen = now
 		}
 	}
@@ -253,6 +261,60 @@ func (s *Store) Revoke(token string) error {
 		return fmt.Errorf("session: revoke: %w", err)
 	}
 	return nil
+}
+
+// RevokeSession deletes one session by its non-secret row id, scoped to the
+// account that owns it. A stale or foreign id is an idempotent no-op, so another
+// account's session id reveals nothing and cannot be revoked through this call.
+func (s *Store) RevokeSession(name, sessionID string) error {
+	if name == "" || sessionID == "" {
+		return nil
+	}
+	var owner string
+	err := s.db.QueryRow(`SELECT user_name FROM sessions WHERE token_hash=? AND user_name=?`,
+		sessionID, name).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("session: revoke session: %w", err)
+	}
+	if err := s.audit("session.revoke", name, ""); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM sessions WHERE token_hash=? AND user_name=?`,
+		sessionID, name); err != nil {
+		return fmt.Errorf("session: revoke session: %w", err)
+	}
+	return nil
+}
+
+// RevokeOtherSessions deletes every session for an account except the one the
+// caller is currently using. The kept id is required so a missing current
+// session cannot silently sign the account out everywhere.
+func (s *Store) RevokeOtherSessions(name, keepID string) (int64, error) {
+	if name == "" {
+		return 0, nil
+	}
+	if keepID == "" {
+		return 0, errors.New("session: current session id is required")
+	}
+	var n int64
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE user_name=? AND token_hash<>?`,
+		name, keepID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("session: count other sessions: %w", err)
+	}
+	if n > 0 {
+		if err := s.audit("session.revoke-others", name, fmt.Sprintf("%d session(s)", n)); err != nil {
+			return 0, err
+		}
+	}
+	res, err := s.db.Exec(`DELETE FROM sessions WHERE user_name=? AND token_hash<>?`, name, keepID)
+	if err != nil {
+		return 0, fmt.Errorf("session: revoke other sessions: %w", err)
+	}
+	gone, _ := res.RowsAffected()
+	return gone, nil
 }
 
 // RevokeAccount deletes every session for an account, for the operator command
@@ -319,7 +381,7 @@ func (s *Store) RevokeCredential(credentialID []byte) (int64, error) {
 // Create and Lookup; this is an operator view, not an authorization check.
 func (s *Store) List(name string) ([]Session, error) {
 	rows, err := s.db.Query(`
-SELECT user_name, credential_id, created, last_seen, expires, user_agent
+SELECT token_hash, user_name, credential_id, created, last_seen, expires, user_agent
 FROM sessions WHERE user_name=? ORDER BY created DESC`, name)
 	if err != nil {
 		return nil, fmt.Errorf("session: list: %w", err)
@@ -334,7 +396,7 @@ FROM sessions WHERE user_name=? ORDER BY created DESC`, name)
 			lastSeen     int64
 			expires      int64
 		)
-		if err := rows.Scan(&sess.Name, &credentialID, &created, &lastSeen, &expires, &sess.UserAgent); err != nil {
+		if err := rows.Scan(&sess.ID, &sess.Name, &credentialID, &created, &lastSeen, &expires, &sess.UserAgent); err != nil {
 			return nil, fmt.Errorf("session: list: %w", err)
 		}
 		sess.Created = time.Unix(created, 0).UTC()

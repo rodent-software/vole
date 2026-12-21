@@ -883,6 +883,15 @@ tbody tr:hover { background: var(--bg-hover); }
 
 table.commits td { padding-top: 7px; padding-bottom: 7px; }
 table.commits td:first-child { width: 9ch; }
+/* Row-level actions sit together at the end of a table cell as real controls,
+   not loose text links. */
+.row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+.row-actions form { margin: 0; }
+/* A shortened credential keeps the full value in its title and one copy control
+   beside it, so the table stays readable without losing the exact identifier. */
+.value-copy { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.value-copy code { font-family: var(--mono); font-size: calc(var(--text-md) * var(--font-scale)); color: var(--fg-muted); }
+.value-copy button { flex: 0 0 auto; }
 
 /* ---------- controls ---------- */
 
@@ -2791,12 +2800,19 @@ article.comment.editing > .comment-snippet { display: none; }
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  color: var(--fg-faint);
+  background: var(--bg-panel);
+  color: var(--fg-muted);
 }
-.title-edit-toggle:hover { background: var(--bg-hover); color: var(--accent); text-decoration: none; }
+.title-edit-toggle:hover {
+  background: var(--bg-raised);
+  border-color: var(--border-strong);
+  color: var(--accent);
+  text-decoration: none;
+}
 .title-edit-toggle .icon { width: 14px; height: 14px; }
 .title-edit-form { display: flex; align-items: center; flex: 1 1 18rem; gap: 6px; min-width: 0; }
 .title-edit-form .details-title-input { flex: 1 1 auto; min-width: 8rem; }
@@ -3125,6 +3141,58 @@ button, .button {
   padding-bottom: 0;
 }
 button.link, .link { min-height: 0; }
+
+/* Compact and ghost controls keep table rows quiet without hiding an action:
+   the hit target stays button-sized and the icon carries the verb. */
+.button.compact, button.compact {
+  min-height: 28px;
+  padding: 0 9px;
+  gap: 4px;
+  font-size: calc(var(--text-sm) * var(--font-scale));
+}
+.button.compact .icon, button.compact .icon { width: 13px; height: 13px; }
+.button.ghost, button.ghost {
+  background: transparent;
+  color: var(--fg-muted);
+  border-color: transparent;
+}
+.button.ghost:hover, button.ghost:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+  filter: none;
+}
+.button.ghost.danger, button.ghost.danger { color: var(--bad); }
+.button.ghost.danger:hover, button.ghost.danger:hover { background: var(--bad-soft); color: var(--bad); }
+
+/* A passkey label opens a compact rename form in place. The summary is a real
+   button, the form keeps the saved value until Save, and Cancel/Escape restores
+   it instead of submitting. */
+.inline-edit { margin-top: 5px; }
+.inline-edit > summary {
+  display: inline-flex;
+  list-style: none;
+  cursor: pointer;
+}
+.inline-edit > summary::-webkit-details-marker { display: none; }
+.inline-edit[open] > summary { display: none; }
+.inline-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 13rem;
+  max-width: 20rem;
+  margin-top: 2px;
+}
+.inline-edit-form input[type="text"] { width: 100%; max-width: none; }
+.inline-edit-form .form-actions { justify-content: flex-start; margin-top: 0; }
+
+/* Add-credential forms stay collapsed once there is something to show, and open
+   automatically when the section is empty so the next step is visible. */
+.add-panel { margin: var(--space-3) 0; }
+.add-panel > summary { display: inline-flex; list-style: none; cursor: pointer; }
+.add-panel > summary::-webkit-details-marker { display: none; }
+.add-panel[open] > summary { margin-bottom: var(--space-2); }
+.add-panel > form { margin: 0; }
 
 /* Label token input: the bordered box is the control, the text input inside it
    adds labels, and selected labels are removable chips. */
@@ -4041,7 +4109,9 @@ textarea:focus-visible {
 .stat-num { font-size: calc(var(--text-3xl) * var(--font-scale)); font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--fg-muted); font-size: calc(var(--text-sm) * var(--font-scale)); }
 
+.profile-bio { padding: 14px var(--space-4); margin: 0 0 18px; }
 .profile-repos, .profile-activity { margin-top: 26px; }
+.tabrow + .profile-repos, .tabrow + .profile-activity { margin-top: 0; }
 .profile-repo { gap: 4px; }
 .profile-repo-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; color: var(--fg-muted); font-size: calc(var(--text-sm) * var(--font-scale)); }
 

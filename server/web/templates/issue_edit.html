@@ -12,7 +12,7 @@
 <form method="post" action="/{{.Name}}/issues/{{.ID}}/edit" class="form-block" enctype="multipart/form-data">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
-    {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+    {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
     <label>Title
       <input type="text" name="title" required maxlength="200" value="{{.Title}}" autofocus>
     </label>

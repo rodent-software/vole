@@ -185,7 +185,7 @@
 {{define "comment_thread"}}
 <div id="{{.Section}}">
   <h2>{{icon "message-square"}}{{.Title}} <span class="muted">({{.CommentCount}})</span></h2>
-  {{if .ThreadError}}<p class="error">{{.ThreadError}}</p>{{end}}
+  {{if .ThreadError}}<p class="error" role="alert">{{.ThreadError}}</p>{{end}}
   {{with .Target}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="{{$.BackURL}}#{{$.Composer}}">cancel</a></p>{{end}}
   {{range .Comments}}
   {{template "comment_card" .}}

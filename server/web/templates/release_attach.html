@@ -12,7 +12,7 @@
   </div>
 </div>
 
-{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
 
 {{if .Locked}}
 <div class="empty-state">
@@ -59,7 +59,7 @@
       <td><a href="/{{$.Name}}/releases/{{esc $.Tag}}/artifacts/{{.Name}}">{{.Name}}</a></td>
       <td class="muted" data-label="Size">{{bytes .Size}}</td>
       <td class="muted" data-label="SHA-256"><code>{{short .OID}}</code></td>
-      <td><form method="post" action="/{{$.Name}}/releases/{{esc $.Tag}}/files/delete" class="inline" data-confirm="Remove {{.Name}} from {{$.Tag}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Name}}"><button class="link" type="submit">remove</button></form></td>
+      <td><div class="row-actions"><form method="post" action="/{{$.Name}}/releases/{{esc $.Tag}}/files/delete" class="inline" data-confirm="Remove {{.Name}} from {{$.Tag}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Name}}"><button class="ghost danger compact" type="submit">{{icon "circle-x"}}Remove</button></form></div></td>
     </tr>
     {{end}}
     </tbody>

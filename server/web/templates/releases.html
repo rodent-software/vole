@@ -25,12 +25,12 @@
       <td class="channel-release">{{if .Dangling}}<span class="label">dangling</span> <span class="muted">{{.Release}}</span>{{else}}<a href="/{{$.Name}}/releases/{{esc .Target}}">{{.Target}}</a>{{end}}</td>
       <td class="muted channel-updated" data-label="Updated">{{if .UpdatedBy}}{{.UpdatedBy}} · {{end}}{{since .UpdatedAt.Unix}}</td>
       <td class="md channel-description" data-label="Description">{{.Body}}</td>
-      {{if $.ManageChannels}}<td class="muted">
-        <div class="channel-actions">
-          <a href="/{{$.Name}}/releases/channels/edit?channel={{urlquery .Name}}">edit</a>
+      {{if $.ManageChannels}}<td>
+        <div class="channel-actions row-actions">
+          <a class="button ghost compact" href="/{{$.Name}}/releases/channels/edit?channel={{urlquery .Name}}">{{icon "pencil"}}Edit</a>
           <form method="post" action="/{{$.Name}}/channels/{{.Name}}/clear" class="inline" data-confirm="Clear the {{.Name}} channel? The release and its files stay.">
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <button class="link" type="submit">clear</button>
+            <button class="ghost danger compact" type="submit">{{icon "x"}}Clear</button>
           </form>
         </div>
       </td>{{end}}
@@ -72,7 +72,7 @@
         <td class="muted release-tagger" data-label="Tagger">{{if .Tagger}}{{.Tagger}}{{else}}—{{end}}</td>
         <td class="muted release-age">{{since .When}}</td>
         <td class="release-source" data-label="Source"><a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar">tar</a> · <a href="/{{$.Name}}/releases/{{esc .Name}}/archive.tar.gz">tar.gz</a></td>
-        {{if $.AnyEditable}}<td class="release-actions">{{if index $.Editable .Name}}<a href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">edit</a>{{end}}</td>{{end}}
+        {{if $.AnyEditable}}<td class="release-actions">{{if index $.Editable .Name}}<div class="row-actions"><a class="button ghost compact" href="/{{$.Name}}/releases/edit?tag={{urlquery .Name}}">{{icon "pencil"}}Edit</a></div>{{end}}</td>{{end}}
       </tr>
       {{end}}
       </tbody>
@@ -137,7 +137,10 @@ git push --follow-tags</pre>
       <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">{{.Name}}</a></td>
       <td class="muted" data-label="Size">{{bytes .Size}}</td>
       <td class="muted" data-label="SHA-256"><code>{{short .OID}}</code></td>
-      <td><a href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">download</a>{{if $.CanAttach}} · <form method="post" action="/{{$.Name}}/releases/{{esc $.Tag.Name}}/files/delete" class="inline" data-confirm="Remove {{.Name}} from {{$.Tag.Name}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Name}}"><button class="link" type="submit">remove</button></form>{{end}}</td>
+      <td><div class="row-actions">
+        <a class="button ghost compact" href="/{{$.Name}}/releases/{{esc $.Tag.Name}}/artifacts/{{.Name}}">{{icon "file"}}Download</a>
+        {{if $.CanAttach}}<form method="post" action="/{{$.Name}}/releases/{{esc $.Tag.Name}}/files/delete" class="inline" data-confirm="Remove {{.Name}} from {{$.Tag.Name}}?"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="path" value="{{.Name}}"><button class="ghost danger compact" type="submit">{{icon "circle-x"}}Remove</button></form>{{end}}
+      </div></td>
     </tr>
     {{end}}
     </tbody>

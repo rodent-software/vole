@@ -24,8 +24,8 @@
 {{end}}
 
 {{if eq .Tab "general"}}
-{{if .Saved}}<div class="flash good">Settings saved.</div>{{end}}
-{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+{{if .Saved}}<div class="flash good" role="status">Settings saved.</div>{{end}}
+{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
 {{if .RepoAdmin}}
 <form method="post" action="/{{.Name}}/settings" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -57,9 +57,9 @@
 {{if and $.InstanceAdmin (not $.RepoAdmin)}}
 <p class="muted">Repository details are managed by this repository's admins. You can change access rules and review policy here.</p>
 {{end}}
-{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
-{{if .Saved}}<div class="flash good">Access rules saved.</div>{{end}}
-{{if .Added}}<div class="flash good">Account added.</div>{{end}}
+{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
+{{if .Saved}}<div class="flash good" role="status">Access rules saved.</div>{{end}}
+{{if .Added}}<div class="flash good" role="status">Account added.</div>{{end}}
 
 <form method="post" action="/{{$.Name}}/settings/access" class="form-block">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -133,9 +133,9 @@
 {{if eq .Tab "secrets"}}
 {{if .CanMaintain}}
 <div id="secrets">
-{{if .SecretError}}<div class="flash bad">{{.SecretError}}</div>{{end}}
-{{if .SavedSecret}}<div class="flash good">Saved {{.SavedSecret}}.</div>{{end}}
-{{if .DeletedSecret}}<div class="flash good">Deleted {{.DeletedSecret}}.</div>{{end}}
+{{if .SecretError}}<div class="flash bad" role="alert">{{.SecretError}}</div>{{end}}
+{{if .SavedSecret}}<div class="flash good" role="status">Saved {{.SavedSecret}}.</div>{{end}}
+{{if .DeletedSecret}}<div class="flash good" role="status">Deleted {{.DeletedSecret}}.</div>{{end}}
 <p class="muted">Values this repository keeps out of its code: a deploy key, a registry token, a staging password. A saved value is never shown again, here or on any page; <code>vole secret get</code> prints one when you need it. Every read and change is recorded.</p>
 
 {{if .Secrets}}
@@ -185,7 +185,7 @@
 {{if eq .Tab "danger"}}
 {{if .RepoAdmin}}
 <div id="danger">
-{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
 <form method="post" action="/{{.Name}}/settings/rename" class="form-block danger-form">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">
   <div class="card form-card danger-zone">

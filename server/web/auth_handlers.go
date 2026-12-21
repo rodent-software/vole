@@ -541,18 +541,23 @@ func (w *Web) Logout(rw http.ResponseWriter, r *http.Request) {
 // the page and the form instead of receiving a bare text error.
 type accountPageView struct {
 	Page
-	Account     *identity.Account
-	Credentials []identity.Credential
-	Sessions    []session.Session
-	Enabled     bool
-	Reason      string
-	Error       string
-	KeyInput    string
-	EditID      string
-	EditLabel   string
+	Account        *identity.Account
+	Credentials    []identity.Credential
+	Sessions       []session.Session
+	CurrentSession string
+	Enabled        bool
+	Reason         string
+	Error          string
+	KeyInput       string
+	EditID         string
+	EditLabel      string
+	BioLimit       int
+	Notice         string
+	Tab            string
+	Tabs           []accountTab
 }
 
-func (w *Web) accountPageView(r *http.Request, pr *principal) (accountPageView, error) {
+func (w *Web) accountPageView(r *http.Request, pr *principal, tab string) (accountPageView, error) {
 	creds, err := w.Ident.Credentials(pr.account.Name)
 	if err != nil {
 		return accountPageView{}, err
@@ -561,20 +566,32 @@ func (w *Web) accountPageView(r *http.Request, pr *principal) (accountPageView, 
 	if w.Sessions != nil {
 		sessions, _ = w.Sessions.List(pr.account.Name)
 	}
+	if tab == "" {
+		tab = parseAccountTab(r.URL.Query().Get("tab"))
+	}
+	currentSession := ""
+	if pr.session != nil {
+		currentSession = pr.session.ID
+	}
 	return accountPageView{
-		Page:        w.page(r, "Account"),
-		Account:     pr.account,
-		Credentials: creds,
-		Sessions:    sessions,
-		Enabled:     w.enabled(),
-		Reason:      authReason(w.Auth),
+		Page:           w.page(r, "Account"),
+		Account:        pr.account,
+		Credentials:    creds,
+		Sessions:       sessions,
+		CurrentSession: currentSession,
+		Enabled:        w.enabled(),
+		Reason:         authReason(w.Auth),
+		BioLimit:       identity.MaxBio,
+		Notice:         accountNotice(r.URL.Query().Get("saved")),
+		Tab:            tab,
+		Tabs:           accountTabs,
 	}, nil
 }
 
-// renderAccountError answers a refused account write with the page, the error
-// and the submitted value. status is the refusal's 4xx status.
+// renderAccountError answers a refused credential write with the Security tab,
+// the error and the submitted value. status is the refusal's 4xx status.
 func (w *Web) renderAccountError(rw http.ResponseWriter, r *http.Request, pr *principal, status int, msg, keyInput string) {
-	view, err := w.accountPageView(r, pr)
+	view, err := w.accountPageView(r, pr, "security")
 	if err != nil {
 		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
 		return
@@ -585,7 +602,7 @@ func (w *Web) renderAccountError(rw http.ResponseWriter, r *http.Request, pr *pr
 }
 
 func (w *Web) renderAccountPasskeyError(rw http.ResponseWriter, r *http.Request, pr *principal, status int, msg, credential, label string) {
-	view, err := w.accountPageView(r, pr)
+	view, err := w.accountPageView(r, pr, "security")
 	if err != nil {
 		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
 		return
@@ -602,7 +619,7 @@ func (w *Web) AccountPage(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	view, err := w.accountPageView(r, pr)
+	view, err := w.accountPageView(r, pr, "")
 	if err != nil {
 		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
 		return

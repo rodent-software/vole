@@ -35,6 +35,7 @@ func (w *Web) templateFuncs() template.FuncMap {
 		// the key the gate and the list filters use.
 		"runstatus": runStatusLabel,
 		"credid":    identity.CredentialIDString,
+		"shorten":   shortenMiddle,
 		"inc":       func(i int) int { return i + 1 },
 		"plural": func(n int, one, many string) string {
 			if n == 1 {
@@ -79,4 +80,29 @@ func (w *Web) templateFuncs() template.FuncMap {
 		"commitTreeContext": commitTreeContext,
 		"pathjoin":          joinPath,
 	}
+}
+
+// shortenMiddle is the compact form of a long identifier for a table cell. It
+// keeps enough of both ends to recognise a key, while the full value remains in
+// the title and the copy control.
+func shortenMiddle(s string, head, tail int) string {
+	if head < 0 {
+		head = 0
+	}
+	if tail < 0 {
+		tail = 0
+	}
+	if head == 0 && tail == 0 {
+		return s
+	}
+	if len(s) <= head+tail+1 {
+		return s
+	}
+	if head == 0 {
+		return "…" + s[len(s)-tail:]
+	}
+	if tail == 0 {
+		return s[:head] + "…"
+	}
+	return s[:head] + "…" + s[len(s)-tail:]
 }

@@ -9,7 +9,7 @@
   </div>
 </div>
 
-{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
 
 {{if .Workflow}}
 <form method="post" action="/{{.Name}}/workflows/dispatch" class="form-block">

@@ -26,7 +26,7 @@
   <button type="submit">{{icon "git-pull-request"}}Compare</button>
 </form>
 
-{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
 
 {{if .Compared}}{{if .Error}}{{else}}
 <p class="muted">

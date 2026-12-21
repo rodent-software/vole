@@ -12,7 +12,7 @@ func TestDenseAccountAndAdminTablesAreMobileCards(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, cookie := f.browserSession(t, f.ownerID)
-	for _, path := range []string{"/-/account", "/-/admin?tab=audit"} {
+	for _, path := range []string{"/-/account?tab=security", "/-/admin?tab=audit"} {
 		resp, body := f.browserGet(t, path, cookie)
 		if resp.StatusCode != 200 {
 			t.Fatalf("%s = %d", path, resp.StatusCode)

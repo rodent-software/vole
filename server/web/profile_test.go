@@ -169,6 +169,106 @@ func TestProfileCountsOnlyWhatTheViewerCanRead(t *testing.T) {
 	}
 }
 
+// A profile's tabs separate the account's introduction, its repositories, and
+// its full feed. The bio is rendered as sanitized Markdown with account mentions
+// linked, and old ?type= and ?page= links open the Activity tab instead of
+// silently turning into an overview.
+func TestProfileTabsAndBioSection(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	if _, err := s.ident.SetBio("alice", "Works on **voles** with @bob.", "alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	overview := s.serve(t, nil, "/-/u/alice").Body.String()
+	for _, want := range []string{
+		`aria-label="Profile"`,
+		`href="/-/u/alice?tab=repositories"`,
+		`href="/-/u/alice?tab=activity"`,
+		`class="active" href="/-/u/alice" aria-current="page"`,
+		`<strong>voles</strong>`,
+		`href="/-/u/bob"`,
+		`>@bob</a>`,
+		"Recent activity",
+		`href="/-/u/alice?tab=activity">all activity</a>`,
+	} {
+		if !strings.Contains(overview, want) {
+			t.Fatalf("overview is missing %q:\n%s", want, overview)
+		}
+	}
+	if strings.Contains(overview, `class="profile-repos"`) || strings.Contains(overview, `class="chips"`) {
+		t.Fatalf("the overview shows another tab's body:\n%s", overview)
+	}
+
+	repos := s.serve(t, nil, "/-/u/alice?tab=repositories").Body.String()
+	for _, want := range []string{
+		`class="profile-repos"`,
+		`href="/demo"`,
+		`class="active" href="/-/u/alice?tab=repositories" aria-current="page"`,
+	} {
+		if !strings.Contains(repos, want) {
+			t.Fatalf("repositories tab is missing %q:\n%s", want, repos)
+		}
+	}
+	if strings.Contains(repos, "Recent activity") || strings.Contains(repos, `class="chips"`) {
+		t.Fatalf("the repositories tab shows another tab's body:\n%s", repos)
+	}
+
+	activity := s.serve(t, nil, "/-/u/alice?tab=activity").Body.String()
+	for _, want := range []string{
+		`class="chips"`,
+		"Public work",
+		`class="active" href="/-/u/alice?tab=activity" aria-current="page"`,
+	} {
+		if !strings.Contains(activity, want) {
+			t.Fatalf("activity tab is missing %q:\n%s", want, activity)
+		}
+	}
+
+	filtered := s.serve(t, nil, "/-/u/alice?type=reviews").Body.String()
+	if !strings.Contains(filtered, `class="active" href="/-/u/alice?tab=activity" aria-current="page"`) ||
+		!strings.Contains(filtered, `class="chip active" href="/-/u/alice?type=reviews"`) {
+		t.Fatalf("a filtered link did not open the Activity tab:\n%s", filtered)
+	}
+	legacyPage := s.serve(t, nil, "/-/u/alice?page=2").Body.String()
+	if !strings.Contains(legacyPage, `class="chips"`) {
+		t.Fatalf("an old ?page= link did not open the Activity tab:\n%s", legacyPage)
+	}
+
+	// Bad HTML in a bio is still untrusted text at the render boundary.
+	if _, err := s.ident.SetBio("alice", "Hello <script>alert(1)</script>", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	raw := s.serve(t, nil, "/-/u/alice").Body.String()
+	if strings.Contains(raw, "<script>alert(1)</script>") {
+		t.Fatalf("profile bio emitted a script tag:\n%s", raw)
+	}
+}
+
+func TestParseProfileTab(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		raw, typ string
+		page     int
+		want     string
+	}{
+		{"", "", 1, "overview"},
+		{"overview", "", 1, "overview"},
+		{"repositories", "", 1, "repositories"},
+		{"activity", "", 1, "activity"},
+		// Old feed links and filtered links still open the feed.
+		{"", "reviews", 1, "activity"},
+		{"", "", 2, "activity"},
+		{"bogus", "issues", 1, "activity"},
+		{"bogus", "", 1, "overview"},
+	}
+	for _, c := range cases {
+		if got := parseProfileTab(c.raw, c.typ, c.page); got != c.want {
+			t.Errorf("parseProfileTab(%q, %q, %d) = %q, want %q", c.raw, c.typ, c.page, got, c.want)
+		}
+	}
+}
+
 func TestProfileOfAnUnknownNameIsNotFound(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)

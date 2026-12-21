@@ -71,7 +71,8 @@ resolve to the same account, and adding a key can also be done later from
 **Account**.
 
 From **Account**, a signed-in person can add, rename, or remove passkeys; add or
-remove SSH keys; and review sessions. Removing the last passkey is refused when
+remove SSH keys; review sessions; and sign out one other session or every other
+session while keeping the current one. Removing the last passkey is refused when
 it is the account's only credential. An SSH key preserves Git access and can
 authorize a new passkey enrollment link, but it does not itself sign in to the
 browser.
@@ -285,9 +286,19 @@ includes the secrets key.
 
 ## Profiles and the user directory
 
-`/-/u` lists accounts, and `/-/u/<name>` shows an account's activity. Counts and
-events include only repositories the current reader may access. Retired profiles
-remain available because issues and reviews still refer to their names.
+`/-/u` lists accounts, and `/-/u/<name>` shows an account's profile. The profile
+has Overview, Repositories, and Activity tabs: Overview carries the account's bio,
+visible totals, and a recent activity preview; Repositories lists repositories
+where the account has visible work; Activity holds the filterable feed. Counts
+and events include only repositories the current reader may access. Retired
+profiles remain available because issues and reviews still refer to their names.
+
+A signed-in account manages its own account on `/-/account`, which has Profile,
+Security, and Appearance tabs. Profile holds the public bio; Security holds SSH
+keys, passkeys, and browser sessions; Appearance holds the browser-local text
+size. The bio is Markdown, bounded in length, and rendered through the same
+parser and sanitizer as issue bodies, so mentions link to existing accounts and
+raw HTML is not trusted.
 
 Writing `@name` in an issue, comment, change request, or release note links to
 that profile. Unknown names and mentions inside code samples remain plain text.
@@ -456,10 +467,11 @@ activity are filtered for the current reader. Two readers can therefore see
 different totals for the same account. Private-repository activity contributes
 nothing to a reader who cannot open that repository.
 
-Profiles are derived from `data/index.db`, which combines Git metadata and CI
-records; they are not additional account records in `instance.db`. Keys, passkeys,
-sessions, and instance roles are not public. An instance admin can see the role
-because that account can already manage it.
+Profile counts and activity are derived from `data/index.db`, which combines Git
+metadata and CI records. The bio is the one profile field stored on the account
+row in `data/instance.db`, and it is public. Keys, passkeys, sessions, and
+instance roles are not public. An instance admin can see the role because that
+account can already manage it.
 
 The directory supports name search, active or retired filters, sortable columns,
 and pagination. Filter, order, and page state lives in the URL so a link

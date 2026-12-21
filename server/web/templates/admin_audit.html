@@ -7,7 +7,7 @@
   the data directory can edit it, so keep a copy off the host as well.
 </p>
 
-{{if .Audit.Err}}<div class="flash bad">The audit log could not be read: {{.Audit.Err}}</div>{{end}}
+{{if .Audit.Err}}<div class="flash bad" role="alert">The audit log could not be read: {{.Audit.Err}}</div>{{end}}
 
 {{if .Audit.Entries}}
 <div class="panel">

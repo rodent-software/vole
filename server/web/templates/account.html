@@ -3,23 +3,36 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Account</h1>
-    <p class="page-sub"><strong>{{.Account.Name}}</strong> · your account name is permanent</p>
+    <p class="page-sub"><strong>{{.Account.Name}}</strong> <span class="state {{.Account.Status}}">{{.Account.Status}}</span> · joined {{.Account.Created.Format "January 2006"}} · your account name is permanent · <a href="/-/u/{{.Account.Name}}">view profile</a></p>
   </div>
 </div>
-{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
 
-<h2>Appearance</h2>
-<div class="card form-card">
-  <label>Text size
-    <select data-font-scale-select aria-label="Text size">
-      <option value="small">Small · 90%</option>
-      <option value="medium" selected>Medium · 100%</option>
-      <option value="large">Large · 110%</option>
-    </select>
-  </label>
-  <p class="muted">Stored in this browser, not on your account. Text size scales labels, prose, and code.</p>
+<div class="tabrow">
+  <nav class="tabs" aria-label="Account">
+    {{$tab := .Tab}}
+    {{range .Tabs}}
+    <a class="{{if eq .Key $tab}}active{{end}}" href="/-/account{{if ne .Key "profile"}}?tab={{.Key}}{{end}}"{{if eq .Key $tab}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>
+    {{end}}
+  </nav>
 </div>
 
+{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
+{{if .Notice}}<div class="flash good" role="status">{{.Notice}}</div>{{end}}
+
+{{if eq .Tab "profile"}}
+<h2 id="bio">Bio</h2>
+<p class="muted">Shown on your profile. Markdown is supported; mentions link to accounts that exist.</p>
+<form method="post" action="/-/account/bio" class="form-block">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="bio-text">Profile bio</label>
+  <div class="card form-card">
+    <textarea id="bio-text" name="bio" rows="6" maxlength="{{.BioLimit}}" placeholder="Tell people what you work on, or leave this blank.">{{.Account.Bio}}</textarea>
+  </div>
+  <div class="form-actions"><button type="submit">{{icon "check"}}Save bio</button></div>
+</form>
+{{end}}
+
+{{if eq .Tab "security"}}
 <h2 id="ssh-keys">SSH keys</h2>
 {{if .Account.Keys}}
 <div class="panel">
@@ -28,15 +41,22 @@
     <tbody>
     {{range .Account.Keys}}
     <tr>
-      <td class="sha" data-label="Fingerprint">{{.Fingerprint}}</td>
+      <td data-label="Fingerprint">
+        <div class="value-copy">
+          <code title="{{.Fingerprint}}">{{shorten .Fingerprint 15 4}}</code>
+          <button class="ghost compact" type="button" data-copy="{{.Fingerprint}}" title="Copy fingerprint" aria-label="Copy SSH key fingerprint">{{icon "copy"}}</button>
+        </div>
+      </td>
       <td class="muted" data-label="Type">{{.Type}}</td>
       <td class="muted" data-label="Comment">{{.Comment}}</td>
       <td>
-        <form method="post" action="/-/account/keys/remove">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
-          <button class="link" type="submit">remove</button>
-        </form>
+        <div class="row-actions">
+          <form method="post" action="/-/account/keys/remove"{{if and (eq (len $.Account.Keys) 1) (not $.Credentials)}} data-confirm="This is your last credential. If you remove it, an instance admin will need to issue an enrollment link. Remove this SSH key?"{{else}} data-confirm="Remove this SSH key?"{{end}}>
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
+            <button class="ghost danger compact" type="submit">{{icon "circle-x"}}Remove</button>
+          </form>
+        </div>
       </td>
     </tr>
     {{end}}
@@ -44,16 +64,19 @@
   </table>
 </div>
 {{else}}
-<div class="empty-state"><p>No SSH keys yet.</p></div>
+<div class="empty-state"><p>No SSH keys yet.</p><p class="muted">Add a public key to push and clone over SSH.</p></div>
 {{end}}
-<form method="post" action="/-/account/keys" class="form-block">
-  <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label for="public-key">Add public key</label>
-  <div class="card form-card key-card">
-    <textarea id="public-key" name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required>{{.KeyInput}}</textarea>
-  </div>
-  <div class="form-actions"><button type="submit">{{icon "plus"}}Add SSH key</button></div>
-</form>
+<details class="add-panel"{{if not .Account.Keys}} open{{end}}>
+  <summary class="button secondary">{{icon "plus"}}Add SSH key</summary>
+  <form method="post" action="/-/account/keys" class="form-block">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="public-key">Add public key</label>
+    <div class="card form-card key-card">
+      <textarea id="public-key" name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required>{{.KeyInput}}</textarea>
+    </div>
+    <div class="form-actions"><button type="submit">{{icon "plus"}}Add SSH key</button></div>
+  </form>
+</details>
 
 <h2 id="passkeys">Passkeys</h2>
 {{if .Credentials}}
@@ -63,23 +86,37 @@
     <tbody>
     {{range .Credentials}}
     <tr>
-      <td class="sha" data-label="Credential">{{credid .ID}}</td>
+      <td data-label="Credential">
+        <div class="value-copy">
+          <code title="{{credid .ID}}">{{shorten (credid .ID) 10 6}}</code>
+          <button class="ghost compact" type="button" data-copy="{{credid .ID}}" title="Copy passkey ID" aria-label="Copy passkey credential ID">{{icon "copy"}}</button>
+        </div>
+      </td>
       <td data-label="Label">
-        <form method="post" action="/-/account/passkeys/rename" class="inline">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <input type="hidden" name="credential" value="{{credid .ID}}">
-          <input type="text" name="label" value="{{if eq (credid .ID) $.EditID}}{{$.EditLabel}}{{else}}{{.Label}}{{end}}" maxlength="128" placeholder="passkey" aria-label="Passkey label">
-          <button class="link" type="submit">rename</button>
-        </form>
+        <span>{{if .Label}}{{.Label}}{{else}}<span class="muted">Unnamed passkey</span>{{end}}</span>
+        <details class="inline-edit"{{if eq (credid .ID) $.EditID}} open{{end}}>
+          <summary class="button ghost compact">{{icon "pencil"}}Rename</summary>
+          <form method="post" action="/-/account/passkeys/rename" class="inline-edit-form">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="credential" value="{{credid .ID}}">
+            <input type="text" name="label" value="{{if eq (credid .ID) $.EditID}}{{$.EditLabel}}{{else}}{{.Label}}{{end}}" maxlength="128" placeholder="passkey" aria-label="Passkey label">
+            <div class="form-actions">
+              <button class="secondary compact" type="button" data-inline-edit-close>{{icon "x"}}Cancel</button>
+              <button class="compact" type="submit">{{icon "check"}}Save</button>
+            </div>
+          </form>
+        </details>
       </td>
       <td class="muted" data-label="Created">{{since .Created.Unix}}</td>
       <td class="muted" data-label="Last used">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed.Unix}}{{end}}</td>
       <td>
-        <form method="post" action="/-/account/passkeys/remove" data-confirm="Remove this passkey? Sessions that signed in with it end now.">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <input type="hidden" name="credential" value="{{credid .ID}}">
-          <button class="link" type="submit">remove</button>
-        </form>
+        <div class="row-actions">
+          <form method="post" action="/-/account/passkeys/remove" data-confirm="Remove this passkey? Sessions that signed in with it end now.">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="credential" value="{{credid .ID}}">
+            <button class="ghost danger compact" type="submit">{{icon "circle-x"}}Remove</button>
+          </form>
+        </div>
       </td>
     </tr>
     {{end}}
@@ -88,18 +125,20 @@
 </div>
 <p class="muted">A label is only what you call a passkey; renaming one does not change what it can do. Removing one ends the sessions that signed in with it. Your last passkey cannot be removed while it is your only way into your account: register another passkey or add an SSH key first.</p>
 {{else}}
-<div class="empty-state"><p>No passkeys yet.</p></div>
+<div class="empty-state"><p>No passkeys yet.</p><p class="muted">Register this device to sign in to the browser with a passkey.</p></div>
 {{end}}
 
 {{if .Enabled}}
-<h2>Add a passkey</h2>
-<form data-auth="passkey" class="form-block">
-  <div class="card form-card">
-    <label>Label <input type="text" name="label" placeholder="laptop, phone, security key"></label>
-    <p class="error" data-auth-error></p>
-  </div>
-  <div class="form-actions"><button type="submit">{{icon "plus"}}Register this device</button></div>
-</form>
+<details class="add-panel"{{if not .Credentials}} open{{end}}>
+  <summary class="button secondary">{{icon "plus"}}Register a passkey</summary>
+  <form data-auth="passkey" class="form-block">
+    <div class="card form-card">
+      <label>Label <input type="text" name="label" maxlength="128" placeholder="laptop, phone, security key"></label>
+      <p class="error" data-auth-error role="alert"></p>
+    </div>
+    <div class="form-actions"><button type="submit">{{icon "plus"}}Register this device</button></div>
+  </form>
+</details>
 {{else}}
 <p class="muted">{{.Reason}}</p>
 {{end}}
@@ -130,18 +169,37 @@
 </form>
 {{end}}
 
-<h2>Sessions</h2>
+<div class="with-more">
+  <h2>Sessions</h2>
+  {{if gt (len .Sessions) 1}}
+  <form class="inline" method="post" action="/-/account/sessions/revoke-others" data-confirm="Sign out all other sessions?">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button class="ghost compact" type="submit">{{icon "log-out"}}Sign out other sessions</button>
+  </form>
+  {{end}}
+</div>
 {{if .Sessions}}
 <div class="panel">
   <table class="mobile-cards">
-    <thead><tr><th>Created</th><th>Last seen</th><th>Expires</th><th>Client</th></tr></thead>
+    <thead><tr><th>Created</th><th>Last seen</th><th>Expires</th><th>Client</th><th></th></tr></thead>
     <tbody>
     {{range .Sessions}}
     <tr>
       <td class="muted" data-label="Created">{{since .Created.Unix}}</td>
       <td class="muted" data-label="Last seen">{{since .LastSeen.Unix}}</td>
       <td class="muted" data-label="Expires">{{.Expires.Format "2006-01-02 15:04"}}</td>
-      <td class="muted" data-label="Client">{{.UserAgent}}</td>
+      <td class="muted" data-label="Client">{{.UserAgent}}{{if eq .ID $.CurrentSession}} <span class="label">This session</span>{{end}}</td>
+      <td data-label="Actions">
+        {{if eq .ID $.CurrentSession}}<span class="muted">—</span>{{else}}
+        <div class="row-actions">
+          <form method="post" action="/-/account/sessions/revoke" data-confirm="Sign out this session?">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="session" value="{{.ID}}">
+            <button class="ghost compact" type="submit">{{icon "log-out"}}Sign out</button>
+          </form>
+        </div>
+        {{end}}
+      </td>
     </tr>
     {{end}}
     </tbody>
@@ -149,6 +207,21 @@
 </div>
 {{else}}
 <div class="empty-state"><p>No sessions.</p></div>
+{{end}}
+{{end}}
+
+{{if eq .Tab "appearance"}}
+<h2>Appearance</h2>
+<div class="card form-card">
+  <label>Text size
+    <select data-font-scale-select aria-label="Text size">
+      <option value="small">Small · 90%</option>
+      <option value="medium" selected>Medium · 100%</option>
+      <option value="large">Large · 110%</option>
+    </select>
+  </label>
+  <p class="muted">Stored in this browser, not on your account. Text size scales labels, prose, and code.</p>
+</div>
 {{end}}
 {{template "footer" .}}
 {{end}}

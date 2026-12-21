@@ -375,7 +375,7 @@ func TestDeviceEnrollmentLinkBeginsAfterPasskeyStepUp(t *testing.T) {
 	}
 	sess, cookie := f.browserSession(t, f.ownerID)
 
-	resp, body := f.browserGet(t, "/-/account", cookie)
+	resp, body := f.browserGet(t, "/-/account?tab=security", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Add another device") ||
 		!strings.Contains(body, `data-auth="device-link"`) ||
 		!strings.Contains(body, `data-device-link-result`) ||
@@ -897,8 +897,11 @@ func TestAccountAddsAndRemovesItsOwnSSHKey(t *testing.T) {
 	resp, body := f.browserPost(t, "/-/account/keys", cookie, url.Values{
 		"csrf": {sess.CSRF}, "key": {pub},
 	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("add key: status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/-/account?tab=security&saved=key-added" {
+		t.Fatalf("add key: status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	if _, page := f.browserGet(t, "/-/account?tab=security&saved=key-added", cookie); !strings.Contains(page, "SSH key added.") {
+		t.Fatalf("added key has no confirmation:\n%s", page)
 	}
 	a, err := f.srv.Identity.Find(f.ownerID)
 	if err != nil {
@@ -917,8 +920,11 @@ func TestAccountAddsAndRemovesItsOwnSSHKey(t *testing.T) {
 	resp, body = f.browserPost(t, "/-/account/keys/remove", cookie, url.Values{
 		"csrf": {sess.CSRF}, "fingerprint": {fp},
 	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("remove key: status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/-/account?tab=security&saved=key-removed" {
+		t.Fatalf("remove key: status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	if _, page := f.browserGet(t, "/-/account?tab=security&saved=key-removed", cookie); !strings.Contains(page, "SSH key removed.") {
+		t.Fatalf("removed key has no confirmation:\n%s", page)
 	}
 	a, _ = f.srv.Identity.Find(f.ownerID)
 	for _, key := range a.Keys {
@@ -943,7 +949,7 @@ func TestAccountFormErrorsPreserveInput(t *testing.T) {
 		t.Fatalf("invalid key: status=%d body=%s", resp.StatusCode, body)
 	}
 	for _, want := range []string{
-		`<!doctype html>`, `data-font-scale-select`, `role="alert"`,
+		`<!doctype html>`, `id="ssh-keys"`, `role="alert"`,
 		"not an SSH public key", `name="key"`, badKey,
 	} {
 		if !strings.Contains(body, want) {
@@ -965,7 +971,7 @@ func TestAccountFormErrorsPreserveInput(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("overlong passkey label: status=%d body=%s", resp.StatusCode, body)
 	}
-	for _, want := range []string{`<!doctype html>`, `role="alert"`, "passkey label", tooLong} {
+	for _, want := range []string{`<!doctype html>`, `role="alert"`, "passkey label", tooLong, `class="inline-edit" open`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("invalid passkey response is missing %q:\n%s", want, body)
 		}
@@ -973,6 +979,155 @@ func TestAccountFormErrorsPreserveInput(t *testing.T) {
 	creds, err := f.srv.Identity.Credentials(f.ownerID)
 	if err != nil || len(creds) != 1 || creds[0].Label != "laptop" {
 		t.Fatalf("a refused rename changed the passkey: %+v, %v", creds, err)
+	}
+}
+
+// The bio is the one piece of public profile prose an account owns: the browser
+// writes it with its own session, the profile renders it safely, and a refused
+// write leaves the stored one alone.
+func TestAccountSavesAndShowsProfileBio(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	resp, body := f.browserGet(t, "/-/account", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/-/account/bio"`) {
+		t.Fatalf("account page has no bio form: status=%d\n%s", resp.StatusCode, body)
+	}
+
+	bio := "  I work on **voles** and @keenan.\n\n<script>alert(1)</script>  "
+	resp, body = f.browserPost(t, "/-/account/bio", cookie, url.Values{
+		"csrf": {sess.CSRF}, "bio": {bio},
+	})
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/-/account?saved=bio#bio" {
+		t.Fatalf("save bio: status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	want := strings.TrimSpace(bio)
+	a, err := f.srv.Identity.Find(f.ownerID)
+	if err != nil || a.Bio != want {
+		t.Fatalf("stored bio = %q, want %q (err=%v)", a.Bio, want, err)
+	}
+
+	resp, page := f.browserGet(t, "/-/account?saved=bio", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, `role="status">Bio saved.</div>`) || !strings.Contains(page, "I work on **voles**") {
+		t.Fatalf("saved account page = %d:\n%s", resp.StatusCode, page)
+	}
+	resp, profile := f.browserGet(t, "/-/u/"+f.ownerID, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("profile = %d: %s", resp.StatusCode, profile)
+	}
+	for _, want := range []string{
+		`class="panel profile-bio"`,
+		"<strong>voles</strong>",
+		`href="/-/u/` + f.ownerID + `"`,
+		`>@` + f.ownerID + `</a>`,
+	} {
+		if !strings.Contains(profile, want) {
+			t.Fatalf("profile is missing %q:\n%s", want, profile)
+		}
+	}
+	if strings.Contains(profile, "<script>alert(1)</script>") {
+		t.Fatalf("the profile emitted the bio's script tag:\n%s", profile)
+	}
+
+	// CSRF and the length limit are refused without changing the stored bio.
+	resp, _ = f.browserPost(t, "/-/account/bio", cookie, url.Values{
+		"csrf": {"wrong"}, "bio": {"hijacked"},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("bad CSRF status = %d, want 403", resp.StatusCode)
+	}
+	resp, body = f.browserPost(t, "/-/account/bio", cookie, url.Values{
+		"csrf": {sess.CSRF}, "bio": {strings.Repeat("x", identity.MaxBio+1)},
+	})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "limit") {
+		t.Fatalf("overlong bio = %d: %s", resp.StatusCode, body)
+	}
+	if a, _ := f.srv.Identity.Find(f.ownerID); a.Bio != want {
+		t.Fatalf("a refused bio changed the account to %q", a.Bio)
+	}
+
+	// Clearing the bio removes the section from the profile.
+	resp, body = f.browserPost(t, "/-/account/bio", cookie, url.Values{
+		"csrf": {sess.CSRF}, "bio": {"   "},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("clear bio: status=%d body=%s", resp.StatusCode, body)
+	}
+	_, profile = f.browserGet(t, "/-/u/"+f.ownerID, "")
+	if strings.Contains(profile, `class="panel profile-bio"`) {
+		t.Fatalf("a cleared bio still renders:\n%s", profile)
+	}
+}
+
+// The account page separates public profile text, credentials and sessions, and
+// browser-local appearance into their own tabs.
+func TestAccountPageTabsOrganizeProfileSecurityAndAppearance(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	cred := identity.Credential{ID: []byte("passkey-laptop"), PublicKey: []byte("key-laptop"), Label: "laptop"}
+	if err := f.srv.Identity.AddCredential(f.ownerID, cred, "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, cookie := f.browserSession(t, f.ownerID)
+
+	profile := func(path string) string {
+		t.Helper()
+		resp, body := f.browserGet(t, path, cookie)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s = %d: %s", path, resp.StatusCode, body)
+		}
+		return body
+	}
+
+	overview := profile("/-/account")
+	for _, want := range []string{
+		`aria-label="Account"`,
+		`class="active" href="/-/account" aria-current="page"`,
+		`href="/-/account?tab=security"`,
+		`href="/-/account?tab=appearance"`,
+		`action="/-/account/bio"`,
+	} {
+		if !strings.Contains(overview, want) {
+			t.Fatalf("profile tab is missing %q:\n%s", want, overview)
+		}
+	}
+	for _, other := range []string{"SSH keys", "Passkeys", "data-font-scale-select"} {
+		if strings.Contains(overview, other) {
+			t.Fatalf("profile tab shows another tab's content %q:\n%s", other, overview)
+		}
+	}
+
+	security := profile("/-/account?tab=security")
+	for _, want := range []string{
+		`class="active" href="/-/account?tab=security" aria-current="page"`,
+		"SSH keys", "Passkeys", "Sessions",
+		`class="inline-edit"`, `data-inline-edit-close`, `>Rename</summary>`,
+		`class="add-panel"`, `class="value-copy"`, `data-copy=`, `title="Copy fingerprint"`,
+	} {
+		if !strings.Contains(security, want) {
+			t.Fatalf("security tab is missing %q:\n%s", want, security)
+		}
+	}
+	for _, other := range []string{`action="/-/account/bio"`, "data-font-scale-select"} {
+		if strings.Contains(security, other) {
+			t.Fatalf("security tab shows another tab's content %q:\n%s", other, security)
+		}
+	}
+
+	appearance := profile("/-/account?tab=appearance")
+	if !strings.Contains(appearance, `class="active" href="/-/account?tab=appearance" aria-current="page"`) ||
+		!strings.Contains(appearance, "data-font-scale-select") {
+		t.Fatalf("appearance tab is missing its headers or picker:\n%s", appearance)
+	}
+	for _, other := range []string{`action="/-/account/bio"`, "SSH keys", "Sessions"} {
+		if strings.Contains(appearance, other) {
+			t.Fatalf("appearance tab shows another tab's content %q:\n%s", other, appearance)
+		}
+	}
+	// An unknown tab falls back to profile, not a missing section.
+	if got := profile("/-/account?tab=bogus"); !strings.Contains(got, `action="/-/account/bio"`) {
+		t.Fatalf("unknown account tab did not fall back to profile:\n%s", got)
 	}
 }
 
@@ -1132,6 +1287,89 @@ func TestCrossOriginPostIsRefused(t *testing.T) {
 	}
 }
 
+// The Security tab marks the current session and lets the account sign out one
+// other session or all of them without ending the session reading the page.
+func TestAccountSignsOutOwnSessions(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	current, cookie := f.browserSession(t, f.ownerID)
+	other, _ := f.browserSession(t, f.ownerID)
+	extra, _ := f.browserSession(t, f.ownerID)
+
+	resp, page := f.browserGet(t, "/-/account?tab=security", cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("security tab = %d: %s", resp.StatusCode, page)
+	}
+	for _, want := range []string{
+		"Sign out other sessions",
+		"This session",
+		`action="/-/account/sessions/revoke"`,
+		`name="session" value="` + other.ID + `"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("security tab is missing %q:\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, `name="session" value="`+current.ID+`"`) {
+		t.Fatalf("the current session was offered a revoke button:\n%s", page)
+	}
+
+	// One chosen session goes; the current one stays signed in.
+	resp, body := f.browserPost(t, "/-/account/sessions/revoke", cookie, url.Values{
+		"csrf": {current.CSRF}, "session": {other.ID},
+	})
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/-/account?tab=security&saved=session-revoked" {
+		t.Fatalf("revoke session: status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	if _, err := f.srv.Sessions.Lookup(other.Token); err == nil {
+		t.Fatal("the revoked session still works")
+	}
+	if _, err := f.srv.Sessions.Lookup(current.Token); err != nil {
+		t.Fatalf("revoking another session ended the current one: %v", err)
+	}
+	if _, page := f.browserGet(t, "/-/account?tab=security&saved=session-revoked", cookie); !strings.Contains(page, "Session signed out.") {
+		t.Fatalf("revoked session has no confirmation:\n%s", page)
+	}
+
+	// A crafted form cannot use this endpoint to end the current session.
+	resp, body = f.browserPost(t, "/-/account/sessions/revoke", cookie, url.Values{
+		"csrf": {current.CSRF}, "session": {current.ID},
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("revoking the current session: status=%d body=%s", resp.StatusCode, body)
+	}
+	if _, err := f.srv.Sessions.Lookup(current.Token); err != nil {
+		t.Fatalf("the refused form ended the current session: %v", err)
+	}
+
+	// Sign out every other session; the current one remains.
+	resp, body = f.browserPost(t, "/-/account/sessions/revoke-others", cookie, url.Values{
+		"csrf": {current.CSRF},
+	})
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/-/account?tab=security&saved=sessions-revoked" {
+		t.Fatalf("revoke other sessions: status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	if _, err := f.srv.Sessions.Lookup(extra.Token); err == nil {
+		t.Fatal("another session survived revoke-others")
+	}
+	if _, err := f.srv.Sessions.Lookup(current.Token); err != nil {
+		t.Fatalf("revoke-others ended the current session: %v", err)
+	}
+	if _, page := f.browserGet(t, "/-/account?tab=security&saved=sessions-revoked", cookie); !strings.Contains(page, "Other sessions signed out.") {
+		t.Fatalf("revoke-others has no confirmation:\n%s", page)
+	}
+
+	// Both writes require the session's CSRF token.
+	for _, path := range []string{"/-/account/sessions/revoke", "/-/account/sessions/revoke-others"} {
+		resp, _ = f.browserPost(t, path, cookie, url.Values{
+			"csrf": {"wrong"}, "session": {extra.ID},
+		})
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s without CSRF: status=%d, want 403", path, resp.StatusCode)
+		}
+	}
+}
+
 // A passkey can be relabelled and removed from the account page. The writes are the
 // person's own, scoped by the session account, and a removal takes its sessions with
 // it.
@@ -1150,8 +1388,11 @@ func TestAccountRenamesAndRemovesItsOwnPasskeys(t *testing.T) {
 	resp, body := f.browserPost(t, "/-/account/passkeys/rename", cookie, url.Values{
 		"csrf": {sess.CSRF}, "credential": {identity.CredentialIDString(laptop.ID)}, "label": {"desk key"},
 	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("rename: status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/-/account?tab=security&saved=passkey-renamed" {
+		t.Fatalf("rename: status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	if _, page := f.browserGet(t, "/-/account?tab=security&saved=passkey-renamed", cookie); !strings.Contains(page, "Passkey renamed.") {
+		t.Fatalf("renamed passkey has no confirmation:\n%s", page)
 	}
 	creds, err := f.srv.Identity.Credentials(f.ownerID)
 	if err != nil {
@@ -1172,8 +1413,11 @@ func TestAccountRenamesAndRemovesItsOwnPasskeys(t *testing.T) {
 	resp, body = f.browserPost(t, "/-/account/passkeys/remove", cookie, url.Values{
 		"csrf": {sess.CSRF}, "credential": {identity.CredentialIDString(laptop.ID)},
 	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("remove: status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/-/account?tab=security&saved=passkey-removed" {
+		t.Fatalf("remove: status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	if _, page := f.browserGet(t, "/-/account?tab=security&saved=passkey-removed", cookie); !strings.Contains(page, "Passkey removed.") {
+		t.Fatalf("removed passkey has no confirmation:\n%s", page)
 	}
 	if creds, _ = f.srv.Identity.Credentials(f.ownerID); len(creds) != 1 {
 		t.Fatalf("after the removal the account has %d passkey(s), want 1", len(creds))

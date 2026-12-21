@@ -44,6 +44,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 	"rodent.software/vole/forge/access"
@@ -90,6 +91,20 @@ func ValidKind(kind string) error {
 	return fmt.Errorf("%q is not an account kind; use %q or %q", kind, KindPerson, KindBot)
 }
 
+// MaxBio is the longest profile bio an account may store, counted in characters
+// rather than bytes so non-ASCII prose is not penalised.
+const MaxBio = 2000
+
+// ValidateBio trims a bio and checks its length. The trimmed value is returned
+// so a bio that is only whitespace is stored as an empty profile.
+func ValidateBio(bio string) (string, error) {
+	bio = strings.TrimSpace(bio)
+	if n := utf8.RuneCountInString(bio); n > MaxBio {
+		return "", fmt.Errorf("identity: bio is %d characters, limit %d", n, MaxBio)
+	}
+	return bio, nil
+}
+
 type Account struct {
 	Name string // fixed at creation; contributor branches are named after it
 	// Kind is KindPerson or KindBot, fixed at creation. An account read from a
@@ -97,6 +112,9 @@ type Account struct {
 	Kind   string
 	Status string // active | retired
 	Keys   []Key
+	// Bio is the public profile text the account wrote for itself, rendered as
+	// Markdown on its profile. It is not identity and not a credential.
+	Bio string
 	// Role is the account's instance-wide role. It applies to public
 	// repositories; Admin applies to every repository, private ones included.
 	// Admin is kept as a derived convenience for callers that only ask whether
@@ -148,7 +166,8 @@ CREATE TABLE IF NOT EXISTS users (
   kind          TEXT NOT NULL DEFAULT 'person' CHECK (kind IN ('person','bot')),
   status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
   created       INTEGER NOT NULL,
-  instance_role TEXT NOT NULL DEFAULT 'none'
+  instance_role TEXT NOT NULL DEFAULT 'none',
+  bio           TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS user_keys (
   fingerprint TEXT PRIMARY KEY,
@@ -231,6 +250,9 @@ func Init(path string) error {
 	}
 	if err := migrateAccountKind(db); err != nil {
 		return fmt.Errorf("identity: migrate account kind: %w", err)
+	}
+	if err := migrateBio(db); err != nil {
+		return fmt.Errorf("identity: migrate bio: %w", err)
 	}
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("identity: create roster: %w", err)
@@ -413,6 +435,24 @@ func migrateAccountKind(db *sql.DB) error {
 		return nil
 	}
 	_, err = db.Exec(`ALTER TABLE users ADD COLUMN kind TEXT NOT NULL DEFAULT 'person'`)
+	return err
+}
+
+// migrateBio adds the bio column to a roster that predates profile bios. Existing
+// accounts start with an empty bio, not a fabricated introduction.
+func migrateBio(db *sql.DB) error {
+	hasUsers, err := tableExists(db, "users")
+	if err != nil || !hasUsers {
+		return err
+	}
+	hasBio, err := columnExists(db, "users", "bio")
+	if err != nil {
+		return err
+	}
+	if hasBio {
+		return nil
+	}
+	_, err = db.Exec(`ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''`)
 	return err
 }
 
@@ -639,6 +679,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("identity: %w", err)
 	}
+	if err := migrateBio(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("identity: %w", err)
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("identity: %w", err)
@@ -711,7 +755,7 @@ func (s *Store) load() (*Snapshot, error) {
 		ByKey:  map[string]string{},
 		ByName: map[string]*Account{},
 	}
-	rows, err := s.db.Query(`SELECT name, kind, status, created, instance_role FROM users ORDER BY name`)
+	rows, err := s.db.Query(`SELECT name, kind, status, created, instance_role, bio FROM users ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("identity: read roster: %w", err)
 	}
@@ -720,7 +764,7 @@ func (s *Store) load() (*Snapshot, error) {
 		var a Account
 		var status, role string
 		var created int64
-		if err := rows.Scan(&a.Name, &a.Kind, &status, &created, &role); err != nil {
+		if err := rows.Scan(&a.Name, &a.Kind, &status, &created, &role, &a.Bio); err != nil {
 			return nil, fmt.Errorf("identity: read roster: %w", err)
 		}
 		if a.Kind == "" {
@@ -873,6 +917,31 @@ func (s *Store) SetAdmin(name string, admin bool, actor string) (*Account, error
 		return nil, fmt.Errorf("identity: %s is not an instance admin", a.Name)
 	}
 	return s.setInstanceRole(name, access.None, actor, "identity.revoke-admin", "role=none")
+}
+
+// SetBio changes an account's public profile bio. The text is trimmed and bounded
+// by ValidateBio; an empty bio clears the profile section. The change is audited
+// like every other roster edit. It is not an access change.
+func (s *Store) SetBio(name, bio, actor string) (*Account, error) {
+	bio, err := ValidateBio(bio)
+	if err != nil {
+		return nil, err
+	}
+	err = s.mutate("identity.set-bio", actor, name,
+		fmt.Sprintf("%d characters", utf8.RuneCountInString(bio)), func(tx *sql.Tx) error {
+			a, err := findTx(tx, name)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE users SET bio=? WHERE name=?`, bio, a.Name); err != nil {
+				return fmt.Errorf("identity: set bio: %w", err)
+			}
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	return s.Find(name)
 }
 
 // Lookup resolves a key fingerprint to an active account name.
@@ -1235,8 +1304,8 @@ func findTx(tx *sql.Tx, name string) (*Account, error) {
 	var a Account
 	var created int64
 	var role string
-	err := tx.QueryRow(`SELECT name, kind, status, created, instance_role FROM users WHERE name=?`, name).
-		Scan(&a.Name, &a.Kind, &a.Status, &created, &role)
+	err := tx.QueryRow(`SELECT name, kind, status, created, instance_role, bio FROM users WHERE name=?`, name).
+		Scan(&a.Name, &a.Kind, &a.Status, &created, &role, &a.Bio)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("identity: no account %q", name)
 	}

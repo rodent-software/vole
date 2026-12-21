@@ -138,7 +138,7 @@
 
 {{define "request_alert"}}
 <div id="request-alert"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
-  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
   {{if .Notice}}<p class="muted">{{.Notice}}</p>{{end}}
 </div>
 {{end}}
@@ -309,14 +309,14 @@
     <div id="request-issue-results" class="request-issue-results" aria-live="polite"></div>
   </div>
   {{end}}
-  {{if .IssuesError}}<p class="error">{{.IssuesError}}</p>{{end}}
+  {{if .IssuesError}}<p class="error" role="alert">{{.IssuesError}}</p>{{end}}
 </section>
 {{end}}
 
 {{define "request_issue_search"}}
 <div class="request-issue-popover">
 {{if .Error}}
-<p class="error">{{.Error}}</p>
+<p class="error" role="alert">{{.Error}}</p>
 {{else if .Results}}
 <div class="request-issue-matches">
   {{range .Results}}
@@ -376,7 +376,7 @@
       {{end}}
       {{end}}
     </div>
-    {{if .Details.Title.Error}}<p class="error">{{.Details.Title.Error}}</p>{{end}}
+    {{if .Details.Title.Error}}<p class="error" role="alert">{{.Details.Title.Error}}</p>{{end}}
     <p class="page-sub">
       <span class="state {{.Request.State}}">{{.Request.State}}</span>
       · by {{template "userlink" (user .Request.Author)}} {{since .Request.Created.Unix}}
@@ -474,7 +474,7 @@
   <form class="comment-edit-form details-edit-form" data-comment-edit-form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/edit" hx-post="/{{.Name}}/changes/{{.Request.ID}}/edit" hx-target="#request-description" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data"{{if not .Details.Description.Active}} hidden{{end}}>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="field" value="body">
-    {{if .Details.Description.Error}}<p class="error">{{.Details.Description.Error}}</p>{{end}}
+    {{if .Details.Description.Error}}<p class="error" role="alert">{{.Details.Description.Error}}</p>{{end}}
     {{$body := .Request.Description}}{{if .Details.Description.Active}}{{$body = .Details.Description.Value}}{{end}}
     {{template "markdown_editor" (mdEditor .Name "request-inline-body" "body" $body "Why should this land?" "" "Description" (printf "/%s/changes/%s/attachments" .Name .Request.ID) true false false false)}}
     <div class="form-actions">

@@ -210,9 +210,9 @@ func TestStandardThemeAndTextSizePicker(t *testing.T) {
 	}
 
 	_, cookie := f.browserSession(t, f.ownerID)
-	resp, account := f.browserGet(t, "/-/account", cookie)
+	resp, account := f.browserGet(t, "/-/account?tab=appearance", cookie)
 	if resp.StatusCode != 200 {
-		t.Fatalf("/-/account = %d", resp.StatusCode)
+		t.Fatalf("/-/account?tab=appearance = %d", resp.StatusCode)
 	}
 	if strings.Contains(account, "data-theme-select") {
 		t.Fatal("the account page still carries the removed theme picker")
@@ -278,9 +278,9 @@ func TestAccountTablesUseThePanelSurface(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	_, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserGet(t, "/-/account", cookie)
+	resp, body := f.browserGet(t, "/-/account?tab=security", cookie)
 	if resp.StatusCode != 200 {
-		t.Fatalf("/-/account = %d", resp.StatusCode)
+		t.Fatalf("/-/account?tab=security = %d", resp.StatusCode)
 	}
 	for _, heading := range []string{"SSH keys", "Sessions"} {
 		at := strings.Index(body, ">"+heading+"</h2>")

@@ -16,6 +16,7 @@ package web
 // only 404.
 
 import (
+	"html/template"
 	"net/http"
 	"net/url"
 	"sort"
@@ -26,8 +27,40 @@ import (
 	"rodent.software/vole/forge/index"
 )
 
-// profilePage is how many events one page of a profile shows.
-const profilePage = 25
+const (
+	// profilePage is how many events one page of a profile's Activity tab shows.
+	profilePage = 25
+	// profileRecent is how many events the Overview tab previews before linking
+	// to the full feed.
+	profileRecent = 5
+)
+
+// profileTab is one destination in the profile's tab row.
+type profileTab struct {
+	Key   string
+	Label string
+	Icon  string
+}
+
+var profileTabs = []profileTab{
+	{Key: "overview", Label: "Overview", Icon: "layout-dashboard"},
+	{Key: "repositories", Label: "Repositories", Icon: "folder"},
+	{Key: "activity", Label: "Activity", Icon: "activity"},
+}
+
+// parseProfileTab resolves the tab a request asks for. Old links name a feed
+// filter with ?type= or a page with ?page= and no tab; they still open Activity,
+// so a bookmarked filtered profile does not silently turn into an overview.
+func parseProfileTab(raw, typ string, page int) string {
+	switch raw {
+	case "overview", "repositories", "activity":
+		return raw
+	}
+	if typ != "" || page > 1 {
+		return "activity"
+	}
+	return "overview"
+}
 
 // profileFilter is how a ?type= narrows the feed. The page offers the four
 // things a person does that the forge records: open issues, open changes,
@@ -83,8 +116,13 @@ type profileView struct {
 	Joined   time.Time
 	ShowRole bool
 	Role     string
-	Stats    profileStats
-	Repos    []profileRepoRow
+	// Bio is the rendered, sanitized profile bio. Empty when the account has not
+	// written one.
+	Bio   template.HTML
+	Tab   string
+	Tabs  []profileTab
+	Stats profileStats
+	Repos []profileRepoRow
 	// Type is the raw ?type= a chip keeps, empty for the whole feed.
 	Type   string
 	Events []activityEvent
@@ -110,6 +148,7 @@ func (w *Web) ProfilePage(rw http.ResponseWriter, r *http.Request) {
 	typ := r.URL.Query().Get("type")
 	filter := parseProfileFilter(typ)
 	number, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	tab := parseProfileTab(r.URL.Query().Get("tab"), filter.query, number)
 
 	entries, err := w.visibleRepos(r, "")
 	if err != nil {
@@ -126,19 +165,36 @@ func (w *Web) ProfilePage(rw http.ResponseWriter, r *http.Request) {
 	}
 	stats, repos := profileTotals(counts, names)
 
-	events, pages, err := w.profileEvents(repoIDs, names, acct.Name, filter, number)
+	var events []activityEvent
+	var pages pager
+	switch tab {
+	case "activity":
+		events, pages, err = w.profileEvents(repoIDs, names, acct.Name, filter, number)
+	case "overview":
+		// The overview previews the unfiltered feed; the Activity tab owns the
+		// filters and the full pager.
+		events, _, err = w.profileEvents(repoIDs, names, acct.Name, profileFilter{}, 1)
+		if len(events) > profileRecent {
+			events = events[:profileRecent]
+		}
+	}
 	if err != nil {
 		w.serverError(rw, r, "cannot read profile activity: "+err.Error())
 		return
 	}
 
 	page := w.page(r, acct.Name)
-	if filter.label != "" {
+	if filter.label != "" && tab == "activity" {
 		page.Title = acct.Name + " · " + filter.label
 	}
 	page.NoIndex = true
+	var bio template.HTML
+	if text := strings.TrimSpace(acct.Bio); text != "" {
+		bio = w.renderTreeMarkdown(treeDoc{Mentions: true}, text)
+	}
 	view := profileView{
 		Page: page, Name: acct.Name, Bot: acct.Bot(), Active: acct.Active(), Joined: acct.Created,
+		Bio: bio, Tab: tab, Tabs: profileTabs,
 		Stats: stats, Repos: repos, Type: filter.query, Events: events, Pager: pages,
 	}
 	// The instance role is a targeting list rather than a description of

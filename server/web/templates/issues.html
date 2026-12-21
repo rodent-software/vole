@@ -106,7 +106,7 @@
 {{define "issue_labels"}}
 <section id="issue-labels">
   <h2>{{icon "tag"}}Labels</h2>
-  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
   {{if .CanEditLabels}}
   <form method="post" action="/{{.Name}}/issues/{{.Issue.ID}}/labels" class="label-form" hx-post="/{{.Name}}/issues/{{.Issue.ID}}/labels" hx-target="#issue-labels" hx-swap="outerHTML" hx-trigger="token-change" hx-sync="this:replace">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -125,7 +125,7 @@
 {{define "issue_assignees"}}
 <section id="issue-assignees">
   <h2>{{icon "users"}}Assignees</h2>
-  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
   {{if .CanEditAssignees}}
   <form method="post" action="/{{.Name}}/issues/{{.Issue.ID}}/assignees" class="label-form" hx-post="/{{.Name}}/issues/{{.Issue.ID}}/assignees" hx-target="#issue-assignees" hx-swap="outerHTML" hx-trigger="token-change" hx-sync="this:replace">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -158,7 +158,7 @@
       </form>
       {{end}}
     </div>
-    {{if .Details.Title.Error}}<p class="error">{{.Details.Title.Error}}</p>{{end}}
+    {{if .Details.Title.Error}}<p class="error" role="alert">{{.Details.Title.Error}}</p>{{end}}
     <p class="page-sub">
       <span class="state {{.Issue.State}}">{{.Issue.State}}</span>
       · opened by {{template "userlink" (user .Issue.Author)}} {{since .Issue.Created.Unix}}
@@ -198,7 +198,7 @@
   <form class="comment-edit-form details-edit-form" data-comment-edit-form method="post" action="/{{.Name}}/issues/{{.Issue.ID}}/edit" hx-post="/{{.Name}}/issues/{{.Issue.ID}}/edit" hx-target="#issue-description" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data"{{if not .Details.Description.Active}} hidden{{end}}>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="field" value="body">
-    {{if .Details.Description.Error}}<p class="error">{{.Details.Description.Error}}</p>{{end}}
+    {{if .Details.Description.Error}}<p class="error" role="alert">{{.Details.Description.Error}}</p>{{end}}
     {{$body := .Issue.Description}}{{if .Details.Description.Active}}{{$body = .Details.Description.Value}}{{end}}
     {{template "markdown_editor" (mdEditor .Name "issue-inline-body" "body" $body "What happened? What did you expect?" "" "Description" (printf "/%s/issues/%s/attachments" .Name .Issue.ID) true false false false)}}
     <div class="form-actions">
