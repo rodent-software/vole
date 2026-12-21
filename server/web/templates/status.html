@@ -27,16 +27,16 @@
 {{if .RecentAudit.Err}}<div class="flash bad">The audit log could not be read: {{.RecentAudit.Err}}</div>{{end}}
 {{if .RecentAudit.Entries}}
 <div class="panel">
-<table>
+<table class="mobile-cards">
   <thead><tr><th>When</th><th>Action</th><th>Actor</th><th>Subject</th><th>Detail</th></tr></thead>
   <tbody>
   {{range .RecentAudit.Entries}}
   <tr>
-    <td class="nowrap" title="{{.Time.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{since .Time.Unix}}</td>
-    <td><code>{{.Action}}</code></td>
-    <td>{{template "userlink" (user .Actor)}}</td>
-    <td>{{.Subject}}</td>
-    <td class="muted audit-detail">{{.Detail}}</td>
+    <td class="nowrap" data-label="When" title="{{.Time.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{since .Time.Unix}}</td>
+    <td data-label="Action"><code>{{.Action}}</code></td>
+    <td data-label="Actor">{{template "userlink" (user .Actor)}}</td>
+    <td data-label="Subject">{{.Subject}}</td>
+    <td class="muted audit-detail" data-label="Detail">{{.Detail}}</td>
   </tr>
   {{end}}
   </tbody>
@@ -50,13 +50,13 @@
 {{if .ConfigWarnings}}
 <h2>Configuration attention</h2>
 <div class="panel">
-<table>
+<table class="mobile-cards">
   <thead><tr><th>Setting</th><th>Why it matters</th></tr></thead>
   <tbody>
   {{range .ConfigWarnings}}
   <tr>
-    <td><code>{{.Key}}</code> <span class="muted">= {{.Value}}</span></td>
-    <td class="muted">{{if .Note}}{{.Note}}{{else}}review this setting{{end}}</td>
+    <td data-label="Setting"><code>{{.Key}}</code> <span class="muted">= {{.Value}}</span></td>
+    <td class="muted" data-label="Why it matters">{{if .Note}}{{.Note}}{{else}}review this setting{{end}}</td>
   </tr>
   {{end}}
   </tbody>
@@ -70,13 +70,13 @@
 <h2>Storage</h2>
 {{if .Storage.Err}}<div class="flash bad">The data directory could not be fully measured: {{.Storage.Err}}</div>{{end}}
 <div class="panel">
-<table>
+<table class="mobile-cards">
   <thead><tr><th>Category</th><th>Size</th><th>Files</th></tr></thead>
   <tbody>
   {{range .Storage.Categories}}
-  <tr><td>{{.Name}}</td><td>{{bytes .Bytes}}</td><td class="muted">{{.Files}}</td></tr>
+  <tr><td data-label="Category">{{.Name}}</td><td data-label="Size">{{bytes .Bytes}}</td><td class="muted" data-label="Files">{{.Files}}</td></tr>
   {{end}}
-  <tr class="status-total"><td>Total</td><td>{{bytes .Storage.Used}}</td><td class="muted">{{.Storage.Files}}</td></tr>
+  <tr class="status-total"><td data-label="Category">Total</td><td data-label="Size">{{bytes .Storage.Used}}</td><td class="muted" data-label="Files">{{.Storage.Files}}</td></tr>
   </tbody>
 </table>
 </div>
@@ -92,12 +92,12 @@
 {{else}}
 {{if .LFS.Err}}<div class="flash bad">{{.LFS.Err}}</div>{{end}}
 <div class="panel">
-<table>
+<table class="mobile-cards">
   <thead><tr><th>Kind</th><th>Objects</th><th>Size</th></tr></thead>
   <tbody>
-  <tr><td>CI artifacts</td><td>{{.LFS.Artifacts.Objects}}</td><td>{{bytes .LFS.Artifacts.Bytes}}</td></tr>
-  <tr><td>Repository LFS and other</td><td>{{.LFS.Other.Objects}}</td><td>{{bytes .LFS.Other.Bytes}}</td></tr>
-  <tr class="status-total"><td>Object pool</td><td>{{.LFS.Total.Objects}}</td><td>{{bytes .LFS.Total.Bytes}}</td></tr>
+  <tr><td data-label="Kind">CI artifacts</td><td data-label="Objects">{{.LFS.Artifacts.Objects}}</td><td data-label="Size">{{bytes .LFS.Artifacts.Bytes}}</td></tr>
+  <tr><td data-label="Kind">Repository LFS and other</td><td data-label="Objects">{{.LFS.Other.Objects}}</td><td data-label="Size">{{bytes .LFS.Other.Bytes}}</td></tr>
+  <tr class="status-total"><td data-label="Kind">Object pool</td><td data-label="Objects">{{.LFS.Total.Objects}}</td><td data-label="Size">{{bytes .LFS.Total.Bytes}}</td></tr>
   </tbody>
 </table>
 </div>
@@ -110,15 +110,15 @@
 {{if .RunnerErr}}<div class="flash bad">{{.RunnerErr}}</div>{{end}}
 {{if .RunnerSessions}}
 <div class="panel">
-<table>
+<table class="mobile-cards">
   <thead><tr><th>Runner</th><th>Takes</th><th>State</th><th>Last seen</th></tr></thead>
   <tbody>
   {{range .RunnerSessions}}
   <tr>
-    <td>{{.Account}}</td>
-    <td class="muted">{{if .Guests}}{{.Guests}}{{else}}any guest{{end}}{{if .Labels}} · {{.Labels}}{{end}}</td>
-    <td>{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
-    <td class="muted">{{since .Seen.Unix}}</td>
+    <td data-label="Runner">{{.Account}}</td>
+    <td class="muted" data-label="Takes">{{if .Guests}}{{.Guests}}{{else}}any guest{{end}}{{if .Labels}} · {{.Labels}}{{end}}</td>
+    <td data-label="State">{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
+    <td class="muted" data-label="Last seen">{{since .Seen.Unix}}</td>
   </tr>
   {{end}}
   </tbody>
@@ -133,14 +133,14 @@
 <h3>Queue</h3>
 {{if .RunnerQueue}}
 <div class="panel">
-<table>
+<table class="mobile-cards">
   <thead><tr><th>Repository</th><th>Waiting</th><th>Running</th></tr></thead>
   <tbody>
   {{range .RunnerQueue}}
   <tr>
-    <td><a href="/{{.Name}}">{{.Name}}</a></td>
-    <td class="muted">{{.Queued}}</td>
-    <td class="muted">{{.Running}}{{if .Cap}}{{if ge .Running .Cap}} of {{.Cap}} <span class="muted">(at the cap)</span>{{else}} of {{.Cap}}{{end}}{{end}}</td>
+    <td data-label="Repository"><a href="/{{.Name}}">{{.Name}}</a></td>
+    <td class="muted" data-label="Waiting">{{.Queued}}</td>
+    <td class="muted" data-label="Running">{{.Running}}{{if .Cap}}{{if ge .Running .Cap}} of {{.Cap}} <span class="muted">(at the cap)</span>{{else}} of {{.Cap}}{{end}}{{end}}</td>
   </tr>
   {{end}}
   </tbody>
@@ -173,14 +173,14 @@ Clone it with <code>{{.InstanceRepo.CloneURL}}</code>.</p>
 <p class="muted">Or create a repository named <code>{{.InstanceRepo.Name}}</code> and push the files below.</p>
 {{end}}
 <div class="panel">
-<table class="config-table">
+<table class="config-table mobile-cards">
   <thead><tr><th>Path</th><th>What it does</th></tr></thead>
   <tbody>
-  <tr><td><code>profile/README.md</code></td><td>Landing page introduction (markdown, sanitized)</td></tr>
-  <tr><td><code>profile/private/README.md</code></td><td>The same, only for signed-in viewers</td></tr>
-  <tr><td><code>profile/custom.css</code></td><td>Instance-wide stylesheet, loaded after <code>vole.css</code></td></tr>
-  <tr><td><code>profile/favicon.svg</code></td><td>Favicon override</td></tr>
-  <tr><td><code>assets/</code></td><td>Files served at <code>/-/static/custom/assets/</code></td></tr>
+  <tr><td data-label="Path"><code>profile/README.md</code></td><td data-label="What it does">Landing page introduction (markdown, sanitized)</td></tr>
+  <tr><td data-label="Path"><code>profile/private/README.md</code></td><td data-label="What it does">The same, only for signed-in viewers</td></tr>
+  <tr><td data-label="Path"><code>profile/custom.css</code></td><td data-label="What it does">Instance-wide stylesheet, loaded after <code>vole.css</code></td></tr>
+  <tr><td data-label="Path"><code>profile/favicon.svg</code></td><td data-label="What it does">Favicon override</td></tr>
+  <tr><td data-label="Path"><code>assets/</code></td><td data-label="What it does">Files served at <code>/-/static/custom/assets/</code></td></tr>
   </tbody>
 </table>
 </div>
@@ -195,15 +195,15 @@ Clone it with <code>{{.InstanceRepo.CloneURL}}</code>.</p>
 <p class="muted">No config file was read; the built-in defaults below are in use.</p>
 {{end}}
 <div class="panel">
-<table class="config-table">
+<table class="config-table mobile-cards">
   <thead><tr><th>Setting</th><th>Effective value</th></tr></thead>
   <tbody>
   {{range .Config.Groups}}
-  <tr class="config-group"><td colspan="2">{{.Name}}</td></tr>
+  <tr class="config-group"><td colspan="2" data-label="Group">{{.Name}}</td></tr>
   {{range .Settings}}
   <tr>
-    <td><code>{{.Key}}</code></td>
-    <td>{{.Value}}{{if .Note}} <span class="muted">— {{.Note}}</span>{{end}}{{if .Warn}} <span class="check-state warn">warning</span>{{end}}</td>
+    <td data-label="Setting"><code>{{.Key}}</code></td>
+    <td data-label="Effective value">{{.Value}}{{if .Note}} <span class="muted">— {{.Note}}</span>{{end}}{{if .Warn}} <span class="check-state warn">warning</span>{{end}}</td>
   </tr>
   {{end}}
   {{end}}
