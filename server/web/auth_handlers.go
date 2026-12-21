@@ -536,36 +536,78 @@ func (w *Web) Logout(rw http.ResponseWriter, r *http.Request) {
 	http.Redirect(rw, r, "/", http.StatusSeeOther)
 }
 
-func (w *Web) AccountPage(rw http.ResponseWriter, r *http.Request) {
-	w.noStore(rw)
-	pr, ok := w.requireHTMLUser(rw, r)
-	if !ok {
-		return
-	}
+// accountPageView is the whole Account page. A failed write re-renders this
+// same view with the error and any value worth preserving, so the person keeps
+// the page and the form instead of receiving a bare text error.
+type accountPageView struct {
+	Page
+	Account     *identity.Account
+	Credentials []identity.Credential
+	Sessions    []session.Session
+	Enabled     bool
+	Reason      string
+	Error       string
+	KeyInput    string
+	EditID      string
+	EditLabel   string
+}
+
+func (w *Web) accountPageView(r *http.Request, pr *principal) (accountPageView, error) {
 	creds, err := w.Ident.Credentials(pr.account.Name)
 	if err != nil {
-		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
-		return
+		return accountPageView{}, err
 	}
 	var sessions []session.Session
 	if w.Sessions != nil {
 		sessions, _ = w.Sessions.List(pr.account.Name)
 	}
-	w.render(rw, "account", struct {
-		Page
-		Account     *identity.Account
-		Credentials []identity.Credential
-		Sessions    []session.Session
-		Enabled     bool
-		Reason      string
-	}{
+	return accountPageView{
 		Page:        w.page(r, "Account"),
 		Account:     pr.account,
 		Credentials: creds,
 		Sessions:    sessions,
 		Enabled:     w.enabled(),
 		Reason:      authReason(w.Auth),
-	}, 0)
+	}, nil
+}
+
+// renderAccountError answers a refused account write with the page, the error
+// and the submitted value. status is the refusal's 4xx status.
+func (w *Web) renderAccountError(rw http.ResponseWriter, r *http.Request, pr *principal, status int, msg, keyInput string) {
+	view, err := w.accountPageView(r, pr)
+	if err != nil {
+		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
+		return
+	}
+	view.Error = msg
+	view.KeyInput = keyInput
+	w.render(rw, "account", view, status)
+}
+
+func (w *Web) renderAccountPasskeyError(rw http.ResponseWriter, r *http.Request, pr *principal, status int, msg, credential, label string) {
+	view, err := w.accountPageView(r, pr)
+	if err != nil {
+		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
+		return
+	}
+	view.Error = msg
+	view.EditID = credential
+	view.EditLabel = label
+	w.render(rw, "account", view, status)
+}
+
+func (w *Web) AccountPage(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	view, err := w.accountPageView(r, pr)
+	if err != nil {
+		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
+		return
+	}
+	w.render(rw, "account", view, 0)
 }
 
 // WelcomePage is the short first-run stop after self-registration. A browser

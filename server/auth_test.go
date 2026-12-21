@@ -928,6 +928,54 @@ func TestAccountAddsAndRemovesItsOwnSSHKey(t *testing.T) {
 	}
 }
 
+// A refused account write keeps the page and the submitted value instead of
+// replacing the form with a bare error body.
+func TestAccountFormErrorsPreserveInput(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	badKey := "not an SSH public key"
+	resp, body := f.browserPost(t, "/-/account/keys", cookie, url.Values{
+		"csrf": {sess.CSRF}, "key": {badKey},
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid key: status=%d body=%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{
+		`<!doctype html>`, `data-font-scale-select`, `role="alert"`,
+		"not an SSH public key", `name="key"`, badKey,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("invalid key response is missing %q:\n%s", want, body)
+		}
+	}
+	if a, err := f.srv.Identity.Find(f.ownerID); err != nil || len(a.Keys) != 1 {
+		t.Fatalf("an invalid key changed the account: %+v, %v", a, err)
+	}
+
+	cred := identity.Credential{ID: []byte("passkey-laptop"), PublicKey: []byte("key-laptop"), Label: "laptop"}
+	if err := f.srv.Identity.AddCredential(f.ownerID, cred, "test"); err != nil {
+		t.Fatal(err)
+	}
+	tooLong := strings.Repeat("x", identity.MaxCredentialLabel+1)
+	resp, body = f.browserPost(t, "/-/account/passkeys/rename", cookie, url.Values{
+		"csrf": {sess.CSRF}, "credential": {identity.CredentialIDString(cred.ID)}, "label": {tooLong},
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("overlong passkey label: status=%d body=%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{`<!doctype html>`, `role="alert"`, "passkey label", tooLong} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("invalid passkey response is missing %q:\n%s", want, body)
+		}
+	}
+	creds, err := f.srv.Identity.Credentials(f.ownerID)
+	if err != nil || len(creds) != 1 || creds[0].Label != "laptop" {
+		t.Fatalf("a refused rename changed the passkey: %+v, %v", creds, err)
+	}
+}
+
 // A page left open through another sign-in carries the CSRF token of the old
 // session. The write must not happen, and the refusal must say what to do rather
 // than leaving the person with "bad request" and no way forward.
