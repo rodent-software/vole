@@ -87,6 +87,65 @@ import bot account as the author, with a provenance line such as
 `Imported from <url> by <source-login>` in the body (or a side journal). Do not
 synthesize Vole accounts for every upstream user.
 
+#### Should the importer create Vole accounts? {#accounts}
+
+Not by default, and not with provenance stored in the account bio.
+
+Vole's account model makes auto-creation costly:
+
+- **Names are permanent and globally unique.** An account name is fixed at
+  creation and is never reused; a retired account keeps its name reserved. Auto-
+  creating `alice` from a source forge consumes that name on this instance
+  forever, even if the real Alice never joins, and creates collisions with
+  existing or future accounts. Source logins also often fail Vole's 2–32
+  lowercase-character rule and need normalization or collision handling.
+- **There is no "unclaimed" or "imported" state.** A person account created
+  without a key is still an active account with an enrollment invite; a bot
+  requires a key and can never sign in to the browser. Active accounts appear in
+  the roster/People page, count as active accounts, and can be assignable when
+  they can read the repository. Anyone later given a key or invite for a
+  placeholder inherits every imported item attributed to that name. There is no
+  rename, merge, or alias operation to repair a bad mapping.
+- **The bio is not provenance.** `bio` is owner-editable public Markdown capped
+  at 2,000 characters; the model describes it as text the account wrote for
+  itself, not identity. The owner can overwrite it, and there is no admin or CLI
+  verb to set it today (only the account page). It cannot be the authoritative
+  record of where an account came from.
+- **Phantom author strings are also unsafe.** Writing `author: alice` without an
+  account avoids creating a row, but later checks compare author names to
+  account names: a future real `alice` could inherit edit/delete authority over
+  comments and issues attributed to that string. The push boundary's contributor
+  check catches some mismatches, but a maintainer import bypasses it.
+
+Recommended policy:
+
+1. **Explicitly map real accounts.** Operators supply a source-login → Vole-
+   account file for maintainers and current collaborators. Those people are
+   created or invited through the normal account flow, with their credentials
+   verified by the operator, before the import. Only mapped accounts may be used
+   as authors, assignees, or reviewers; mentions rewrite to them.
+2. **Attribute everything else to a dedicated import bot.** Create one bot
+   account per import or per provider (with a real key, no browser sign-in) or
+   use the operator's maintainer account if a separate identity is not wanted.
+   Put the source login, timestamp, and original URL in a provenance line in the
+   item/comment body (for example, a leading blockquote) and keep the complete
+   source-to-Vole mapping in the operator's journal. Unmapped assignees are
+   dropped or named only in that provenance text, never silently assigned to
+   someone else.
+3. **If per-user historical accounts become a requirement**, add first-class
+   support in Vole rather than overloading the bio: an explicit imported/
+   unclaimed account status that cannot authenticate, be assigned, or satisfy
+   approvals, structured origin metadata (provider, host, external id/login) in
+   the identity store, and an admin-verified claim flow that attaches a real
+   credential and transitions the account to active. Even then, create them only
+   for users the operator chooses, not for every commenter, to avoid flooding
+   the roster and reserving every name they ever used.
+
+Reviewers and approvers need the same restraint: importing a review comment
+attributed to an unmapped source user should use the import bot plus provenance
+(or a mapped account when the operator confirmed it), and imported approvals
+must not be created at all.
+
 #### 2. Numbers, IDs, and cross-references {#numbers}
 
 Vole issues and change requests share one number sequence derived from creation
@@ -431,7 +490,10 @@ recorded fixtures before relying on them.
 
 - **Authorship policy:** explicit identity mapping for real accounts, import bot
   fallback, or both? (Recommendation: both, with a required mapping file for
-  maintainers/assignees; never invent Vole accounts.)
+  maintainers/assignees; never invent Vole accounts, and do not store provenance
+  in the bio.) If per-user historical accounts are wanted later, that is a
+  separate identity feature with an unclaimed status, structured origin fields,
+  and a claim flow.
 - **Provenance storage:** local mapping journal + body provenance line, or add an
   optional origin/external-ID field to Vole's metadata format? (Recommendation:
   journal first so the core format does not change for a migration tool.)
