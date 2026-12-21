@@ -1,6 +1,6 @@
 ---
 title: "Show QR codes for device enrollment links"
-state: open
+state: merged
 author: keenan
 base: main
 head: dbc53975af534a80959e400076690ec85cd35e44
@@ -8,6 +8,10 @@ head_ref: device-enrollment-qr
 closes:
   - 01MABEXTWNFGNCTVN6TKRFMXD0
 created: 2026-12-21T04:52:07Z
+merged_base: 5c356a07118e3254949edb84ac4d62e04a5829ba
+merged_head: dbc53975af534a80959e400076690ec85cd35e44
+merged_by: keenan
+merged_at: 2026-12-21T04:59:14Z
 ---
 The Account page's "Add another device" result only showed the one-time enrollment link as text. Scanning a QR code is the natural way to move that link to a phone without copying a URL across devices.
 

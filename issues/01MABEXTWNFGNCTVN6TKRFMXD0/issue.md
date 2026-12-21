@@ -1,6 +1,6 @@
 ---
 title: "Show QR codes for passkey device enrollment links"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T04:49:30Z
 labels:
