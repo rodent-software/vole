@@ -1,6 +1,6 @@
 ---
 title: "Expand the command palette to repositories, accounts, and releases"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T05:53:27Z
 labels:
