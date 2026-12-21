@@ -8,7 +8,7 @@ labels:
 assignees:
   - keenan
 ---
-Issue, change-request, comment, and profile-bio editors are plain textareas. People have to guess the supported Markdown, mentions, and cross-reference syntax.
+Issue, change-request, and comment editors are plain textareas. People have to guess the supported Markdown, mentions, and cross-reference syntax.
 
 Acceptance criteria:
 - Add a shared preview toggle that renders through the existing sanitized Markdown boundary, without submitting the form.
