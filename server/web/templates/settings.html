@@ -79,20 +79,20 @@
   <p class="muted">Instance roles apply to public repositories. A role here raises the account's access to this repository; Admin applies everywhere. The runner role lets an account run this repository's jobs, report checks that count, and publish its site and artifacts; maintainers and admins count as runners too.</p>
   {{if .Rows}}
   <div class="panel">
-    <table class="acl">
+    <table class="acl mobile-cards">
       <thead><tr><th>Account</th><th>Instance</th><th>Repository role</th><th>Effective</th></tr></thead>
       <tbody>
       {{range .Rows}}{{$row := .}}
       <tr>
-        <td>
+        <td data-label="Account">
           <span>{{.Name}}</span>
           {{if ne .Status "active"}}<span class="label">{{.Status}}</span>{{end}}
         </td>
-        <td><span class="muted">{{.InstanceRole}}</span></td>
-        <td>
+        <td data-label="Instance"><span class="muted">{{.InstanceRole}}</span></td>
+        <td data-label="Repository role">
           {{template "role-picker" (rolePicker (printf "role:%s" .Name) $row.Role (printf "Role for %s" .Name) "" "repo" true)}}
         </td>
-        <td><span class="muted">{{.EffectiveRole}}</span></td>
+        <td data-label="Effective"><span class="muted">{{.EffectiveRole}}</span></td>
       </tr>
       {{end}}
       </tbody>
@@ -140,15 +140,15 @@
 
 {{if .Secrets}}
 <div class="panel">
-  <table class="acl">
+  <table class="acl mobile-cards">
     <thead><tr><th>Name</th><th>Version</th><th>Changed</th><th>Last read</th><th></th></tr></thead>
     <tbody>
     {{range .Secrets}}
     <tr>
-      <td><code>{{.Name}}</code></td>
-      <td class="muted">v{{.Version}}</td>
-      <td class="muted">{{who .UpdatedBy}} · {{since .Updated.Unix}}</td>
-      <td class="muted">{{if .LastRead.IsZero}}never{{else}}{{since .LastRead.Unix}}{{end}}</td>
+      <td data-label="Name"><code>{{.Name}}</code></td>
+      <td class="muted" data-label="Version">v{{.Version}}</td>
+      <td class="muted" data-label="Changed">{{who .UpdatedBy}} · {{since .Updated.Unix}}</td>
+      <td class="muted" data-label="Last read">{{if .LastRead.IsZero}}never{{else}}{{since .LastRead.Unix}}{{end}}</td>
       <td>
         <form class="inline" method="post" action="/{{$.Name}}/settings/secrets/delete">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">

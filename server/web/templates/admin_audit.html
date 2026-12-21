@@ -11,16 +11,16 @@
 
 {{if .Audit.Entries}}
 <div class="panel">
-<table>
+<table class="mobile-cards">
   <thead><tr><th>When</th><th>Action</th><th>Actor</th><th>Subject</th><th>Detail</th></tr></thead>
   <tbody>
   {{range .Audit.Entries}}
   <tr>
-    <td class="nowrap" title="{{.Time.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{since .Time.Unix}}</td>
-    <td><code>{{.Action}}</code></td>
-    <td>{{template "userlink" (user .Actor)}}</td>
-    <td>{{.Subject}}</td>
-    <td class="muted audit-detail">{{.Detail}}</td>
+    <td class="nowrap" data-label="When" title="{{.Time.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{since .Time.Unix}}</td>
+    <td data-label="Action"><code>{{.Action}}</code></td>
+    <td data-label="Actor">{{template "userlink" (user .Actor)}}</td>
+    <td data-label="Subject">{{.Subject}}</td>
+    <td class="muted audit-detail" data-label="Detail">{{.Detail}}</td>
   </tr>
   {{end}}
   </tbody>

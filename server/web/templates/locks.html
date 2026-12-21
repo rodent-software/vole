@@ -19,15 +19,17 @@ A repository admin can release somebody else's lock with
 {{if .Problem}}<p class="muted">{{.Problem}}</p>{{end}}
 {{if .Locks}}
 <div class="panel">
-  <table>
-    <tr><th>Path</th><th>Held by</th><th>Since</th></tr>
+  <table class="mobile-cards">
+    <thead><tr><th>Path</th><th>Held by</th><th>Since</th></tr></thead>
+    <tbody>
     {{range .Locks}}
     <tr>
-      <td><code>{{.Path}}</code></td>
-      <td>{{.Owner}}{{if .Ref}} <span class="muted">on {{.Ref}}</span>{{end}}</td>
-      <td class="muted">{{since .Since.Unix}}</td>
+      <td data-label="Path"><code>{{.Path}}</code></td>
+      <td data-label="Held by">{{.Owner}}{{if .Ref}} <span class="muted">on {{.Ref}}</span>{{end}}</td>
+      <td class="muted" data-label="Since">{{since .Since.Unix}}</td>
     </tr>
     {{end}}
+    </tbody>
   </table>
 </div>
 {{else}}

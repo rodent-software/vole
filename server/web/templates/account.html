@@ -23,14 +23,14 @@
 <h2 id="ssh-keys">SSH keys</h2>
 {{if .Account.Keys}}
 <div class="panel">
-  <table>
+  <table class="mobile-cards">
     <thead><tr><th>Fingerprint</th><th>Type</th><th>Comment</th><th></th></tr></thead>
     <tbody>
     {{range .Account.Keys}}
     <tr>
-      <td class="sha">{{.Fingerprint}}</td>
-      <td class="muted">{{.Type}}</td>
-      <td class="muted">{{.Comment}}</td>
+      <td class="sha" data-label="Fingerprint">{{.Fingerprint}}</td>
+      <td class="muted" data-label="Type">{{.Type}}</td>
+      <td class="muted" data-label="Comment">{{.Comment}}</td>
       <td>
         <form method="post" action="/-/account/keys/remove">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -58,13 +58,13 @@
 <h2 id="passkeys">Passkeys</h2>
 {{if .Credentials}}
 <div class="panel">
-  <table>
+  <table class="mobile-cards">
     <thead><tr><th>Credential</th><th>Label</th><th>Created</th><th>Last used</th><th></th></tr></thead>
     <tbody>
     {{range .Credentials}}
     <tr>
-      <td class="sha">{{credid .ID}}</td>
-      <td>
+      <td class="sha" data-label="Credential">{{credid .ID}}</td>
+      <td data-label="Label">
         <form method="post" action="/-/account/passkeys/rename" class="inline">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="credential" value="{{credid .ID}}">
@@ -72,8 +72,8 @@
           <button class="link" type="submit">rename</button>
         </form>
       </td>
-      <td class="muted">{{since .Created.Unix}}</td>
-      <td class="muted">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed.Unix}}{{end}}</td>
+      <td class="muted" data-label="Created">{{since .Created.Unix}}</td>
+      <td class="muted" data-label="Last used">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed.Unix}}{{end}}</td>
       <td>
         <form method="post" action="/-/account/passkeys/remove" data-confirm="Remove this passkey? Sessions that signed in with it end now.">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -133,15 +133,15 @@
 <h2>Sessions</h2>
 {{if .Sessions}}
 <div class="panel">
-  <table>
+  <table class="mobile-cards">
     <thead><tr><th>Created</th><th>Last seen</th><th>Expires</th><th>Client</th></tr></thead>
     <tbody>
     {{range .Sessions}}
     <tr>
-      <td class="muted">{{since .Created.Unix}}</td>
-      <td class="muted">{{since .LastSeen.Unix}}</td>
-      <td class="muted">{{.Expires.Format "2006-01-02 15:04"}}</td>
-      <td class="muted">{{.UserAgent}}</td>
+      <td class="muted" data-label="Created">{{since .Created.Unix}}</td>
+      <td class="muted" data-label="Last seen">{{since .LastSeen.Unix}}</td>
+      <td class="muted" data-label="Expires">{{.Expires.Format "2006-01-02 15:04"}}</td>
+      <td class="muted" data-label="Client">{{.UserAgent}}</td>
     </tr>
     {{end}}
     </tbody>
