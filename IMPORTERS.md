@@ -1,0 +1,455 @@
+# Forge importers: mapping spike
+
+This is a design spike, not a commitment. It compares the project models of the
+forges people are most likely to migrate from with Vole's model, to decide which
+providers to support first and what an importer can carry across without lying.
+
+The short version:
+
+- **Git history, branches, tags, and LFS map directly.** That is the bulk of a
+  migration and needs almost no forge metadata.
+- **Issues and comments map mostly structurally**, with real losses: numbers,
+  identities, labels, extra fields, attachments, and cross-references need
+  rewriting or an explicit policy.
+- **Reviews and approvals do not map.** Vole approvals are credential-bound
+  statements about an exact base and head. Imported upstream approvals must not
+  become Vole approvals, and any still-open change needs fresh review in Vole.
+- **Squash- and rebase-merged change requests do not fit Vole's merged model**
+  without either a lossy historical record or a product change.
+- **CI workflows, run history, ACLs/teams, secrets, wikis, packages, snippets,
+  milestones, and project boards do not map.** They should be explicitly out of
+  scope rather than half-imported.
+- **First providers: GitHub, then GitLab, then Forgejo/Gitea.** Bitbucket Cloud
+  is a later, thinner case; SourceHut is a different patch-by-email workflow and
+  should wait for demand.
+
+## Provider shortlist and order
+
+| Order | Provider | API model | Why this order |
+|---|---|---|---|
+| 1 | GitHub (Cloud and Enterprise Server) | REST v3 + GraphQL | Largest user base and richest model; defines the hard cases (reviews, review threads, forks, release assets). Enterprise Server is the same API with a different base URL. |
+| 2 | GitLab (SaaS and self-managed) | REST v4 (GraphQL also available) | Second largest and structurally different: nested groups, MR discussions with resolvable threads, approval rules, link-based release assets. Different enough to test the mapping abstraction. |
+| 3 | Forgejo/Gitea (including Codeberg) | REST v1, largely GitHub-shaped | Common self-hosted/FOSS choice. Close to GitHub's routes and objects, so the incremental cost after GitHub should be low; verify Forgejo and Gitea version differences rather than assuming identical fields. |
+| 4 | Bitbucket Cloud | REST 2.0 | Smaller migration demand; issues are optional, releases are not release objects, and PR feedback is participants plus inline comments rather than reviews. Bitbucket Data Center/Server is a separate, older API; treat separately if requested. |
+| — | SourceHut | Git + email patch workflow + separate todo tracker | Patches live on mailing lists and there is no PR object to map; defer until someone needs it. |
+
+## Verdicts
+
+Use these labels throughout:
+
+- **Direct**: same object and meaning; copy as-is.
+- **Transform**: representable, but needs rewriting or normalization.
+- **Lossy**: representable only with dropped fields or flattened meaning.
+- **Unrepresentable**: Vole has no place for it; do not invent one silently.
+
+### What maps directly or nearly so
+
+| Concept | Vole model | Import verdict |
+|---|---|---|
+| Git commits, branches, tags | Bare Git repo | **Direct.** Push the source objects; commit SHAs survive. Filter out host pseudo-refs (`refs/pull/*`, `refs/merge-requests/*`, `refs/notes/*`) and copy only `refs/heads/*` and `refs/tags/*` unless a needed review head lives elsewhere. |
+| LFS objects | Standard Git LFS store | **Direct** if fetched (`git lfs fetch --all`). Vole refuses a push with a pointer whose object is missing, so LFS must be complete before or with the matching commits. |
+| Repository description | One line | **Direct/transform**; trim to Vole's one-line description. Topics, website URL, and language stats are dropped. |
+| Visibility | Private or public | **Transform.** `internal` maps to `private`. Source collaborators/teams are not imported. |
+| Default branch | Branch name | **Transform.** Copy the branch, then set Vole's default branch. There is currently no `vole admin repo` CLI or SSH admin verb to set the default branch; the web settings page or a new command is needed. |
+| Issue title/body/state | `issue.md` title/state/body | **Transform.** Title is capped at 200 bytes in Vole; state is only `open`/`closed` (no close reason). Provider Markdown may need link and mention rewriting. |
+| Issue author/created/labels/assignees/comments | Issue and comment frontmatter | **Transform/lossy.** See identity, label, and numbering mismatches below. |
+| Annotated tag with release notes | Tag object message | **Direct/transform.** GitHub/GitLab/Forgejo release body becomes the annotated tag message; GitLab/Gitea/GitHub may create lightweight tags, so an annotated tag may need to be created or rewritten. |
+| Release asset bytes | `releases/<tag>/<path>` LFS pointers | **Transform.** Download and attach via the release upload path; provider metadata (uploader, content type, download count, asset label) is dropped. Tag names containing `/` cannot hold Vole release artifacts. |
+
+### Mismatches that need a decision
+
+#### 1. Identity and authorship {#identity}
+
+Vole treats an account name as load-bearing: the credential resolves to the
+account, and metadata authors, assignees, comment ownership, approvals, and ACLs
+are all keyed by it. Vole validates an account name as lowercase letters, digits,
+dash, and underscore, 2–32 characters, and does not store an email address or
+display name. Source forges identify people by provider-specific user IDs and
+logins, often with uppercase letters, spaces in display names, and emails that
+never appear in Vole.
+
+Problems:
+
+- Source authors usually do not exist as Vole accounts.
+- Writing the upstream login into `author:` does not create an account. It can
+  collide with a real Vole account, resolve no profile, and cannot own or edit
+  its own comments. The push hook only rejects author/actor mismatches for
+  contributors; a maintainer push can write an arbitrary parseable name, so the
+  metadata validator will not catch this mistake for us.
+- Assignees and approvers are supposed to be accounts; approvals are stronger
+  still and are covered below.
+- Vole has no account alias table, email field, or display name, and account
+  names are never reissued.
+
+Decision needed: an explicit identity mapping (`provider/user -> Vole account`),
+with a stated fallback for unmapped users. The honest fallback is a dedicated
+import bot account as the author, with a provenance line such as
+`Imported from <url> by <source-login>` in the body (or a side journal). Do not
+synthesize Vole accounts for every upstream user.
+
+#### 2. Numbers, IDs, and cross-references {#numbers}
+
+Vole issues and change requests share one number sequence derived from creation
+order on the `vole` branch (not stored in the file), and each entity has a ULID.
+Provider numbers are per-repository (GitLab IIDs) or shared across issues/PRs
+(GitHub, Forgejo/Gitea), and cannot be preserved.
+
+Consequences:
+
+- `#42` in an imported problem description now points at a different entity in
+  Vole, or at nothing yet.
+- Cross-repository references, closing keywords, commit message references, and
+  links between issues and PRs all need a source-to-target rewrite table.
+- The mapping contains ULIDs, which are generated locally at import time. A
+  resumable import needs to persist this mapping outside Vole metadata, because
+  Vole's frontmatter format is strict and has no `external_id` or `origin` field.
+- Vole numbers can be renumbered if metadata history is ever rewritten; durable
+  links use ULIDs. An importer should write ULID links internally and leave the
+  human-number form for prose where possible.
+- Provider-specific references to external projects should stay external URLs,
+  not be mistaken for local references.
+
+Decision needed: where the mapping journal lives (operator-local file or
+SQLite database is the simplest), and the rewrite policy for unresolved or
+cross-repo references. Adding an origin field to Vole frontmatter is possible
+but expands the public format; it is not required for a first migration if
+provenance goes in the body and the journal stays beside the importer.
+
+#### 3. History and event timeline {#history}
+
+Vole stores current state in files plus comments. It has no closed timestamp,
+close reason, edit history, label-change history, assignment history, rename
+history, reactions, subscriptions, draft transitions, or review-request events.
+Its activity feed and index are derived from metadata commits and the audit log,
+so imported entities appear on the branch history at import time even when
+`created` carries the original creation time. A single bulk import push does not
+give each item an original author's commit in Vole's audit history.
+
+Some events can be approximated by synthesizing commits with historical dates,
+but the supported writers do not expose commit dates, and the push boundary
+requires each pushed change to pass validation as one tree. Treat timeline
+fidelity as lossy: keep creation time, comments, and terminal state; drop or
+summarize transitions.
+
+#### 4. Reviews, approvals, and review threads {#reviews}
+
+Vole approvals are files named after an account, naming the base branch and exact
+head commit. Only the named account can write one, the author cannot approve
+their own request, and only an active maintainer/admin's approval counts at the
+gate. There is no `changes requested` state, no dismissal state, no requested
+reviewer, no review body attached to an approval, no multi-approver rules beyond
+a count, no code owners, and no resolved/unresolved thread state.
+
+Provider models differ further:
+
+- GitHub has review objects with states (`APPROVED`, `CHANGES_REQUESTED`,
+  `COMMENTED`, `DISMISSED`, `PENDING`), a body, and a commit; a user's latest
+  review supersedes earlier ones for approval purposes, and threads have
+  resolution/outdated state.
+- GitLab has per-user approvals and approval rules, while feedback lives in
+  discussions/notes that can be resolvable/resolved; there is no single
+  per-reviewer `changes requested` review object.
+- Forgejo/Gitea has reviews with approve/request-changes/comment types and
+  review comments.
+- Bitbucket has PR participants with an `approved` flag and inline comments.
+
+**Decision: never translate upstream approvals into Vole approvals.** An
+imported approval would claim that a Vole account reviewed a commit it never
+reviewed, and could satisfy a Vole landing gate. Import review discussion as
+comments where identities allow it, record the original review state in prose
+if useful, and require fresh Vole approvals for any request that is still open.
+For historical merged/closed requests, approvals are unnecessary.
+
+Inline comments also lose structure:
+
+- Vole anchors one line (`path`, `old`/`new` side, `line`, reviewed `blob`).
+  Providers support multi-line ranges, file-level comments, diff hunks, and
+  sometimes no stable line number. Flatten ranges to a line (or a general comment
+  with a file reference), and drop file-level anchoring only when necessary.
+- Vole's comment `blob` is the reviewed file content at a commit; computing it
+  requires fetching the referenced commit and path. Provider comments may point
+  at commits not in branch history (force-pushed or fork PRs), so fetch PR head
+  and commit refs before importing threads.
+- Thread resolution, outdated flags, reactions, and review-thread grouping have
+  no Vole equivalent. Vole computes staleness from the blob and supports one
+  `reply_to` parent per comment.
+- GitHub review threads can be resolved via GraphQL; comment resolution is not
+  in the basic REST review-comment object. Either fetch GraphQL or accept that
+  resolution state is dropped.
+
+#### 5. Change-request semantics {#changes}
+
+Vole models a change as a proposed head branch (or pinned commit) against a base
+branch, with a branch-following `head_ref`, linked `closes` issues, and a merged
+record naming `merged_base`, `merged_head`, `merged_by`, and `merged_at`. Several
+upstream shapes do not fit:
+
+- **Squash merges and rebase merges.** The landed commit is not a merge of the
+  reviewed head and base. Vole's merged request and diff view assume the recorded
+  head was merged into the base. A squash/rebase PR can only be imported as a
+  lossy historical record (for example, closed plus a note and source URL) or by
+  extending Vole's model. Do not pretend the squash commit is the reviewed head.
+- **Merged/closed records with deleted branches.** Vole can hold a pinned head
+  commit (empty `head_ref`), but an open request must follow a branch. Historical
+  records can use a commit, while open requests need their head branch pushed
+  into Vole. A contributor-owned open request must live under
+  `refs/heads/contrib/<account>/...`, so an imported open PR from a fork or an
+  unmapped author needs a policy (usually import it pinned/closed, not open).
+- **Fork PRs.** The head commits may exist only in a fork; fetch the PR ref before
+  it disappears, push the branch under a Vole-safe name, and map `head.ref` to
+  that name. Provider PR refs are not source branches and must not be copied as
+  ordinary branches by a mirror.
+- **Branches that no longer exist / base branches missing.** Open PRs whose base
+  or head branch is gone cannot be faithfully recreated. Closed PRs with missing
+  branches should be imported as history only if the commits are still fetchable.
+- **Draft state, labels, assignees, milestones, requested reviewers, merge
+  queues, auto-merge, and merge styles.** Vole change requests have none of these
+  fields. Keep draft info in the title/body only if the product wants it; otherwise
+  drop or encode as a comment. Do not silently turn labels into issue labels.
+- **Closing links.** Vole stores `closes:` as issue ULIDs and closes linked
+  issues when a request lands. For already merged upstream PRs, the issues are
+  already closed; link them only if the target issues are imported and the state
+  is consistent. For open PRs, map provider closing references after all issues
+  and the mapping exist. Provider text `Fixes #N` is prose, not Vole metadata, so
+  it must not be relied on for the gate.
+- **Reopened/closed states.** Vole supports open/closed/merged. GitHub's merged
+  PRs cannot be reopened after merging, matching Vole; closed-unmerged maps to
+  `closed`. Statuses such as GitLab `locked`, Bitbucket `superseded`, and draft
+  state need a documented fallback.
+
+#### 6. Vole metadata constraints {#constraints}
+
+These are hard transforms the importer must perform and check up front. A push
+rejected halfway through a large import is avoidable with a dry-run validator.
+
+| Constraint | Limit/rule | Import impact |
+|---|---|---|
+| Issue/request titles | 200 bytes | Longer titles must be shortened, with the full title preserved in the body or reported. |
+| Body size | 2 MiB per issue/change/comment | Providers are usually smaller, but preflight each item. |
+| Metadata file size / tree | 4 MiB per file, 64 MiB total issues + changes, 20,000 files under `issues/` and separately under `changes/` | Large projects can exceed this. Preflight counts and refuse or split with an explicit policy; Vole has no paginated metadata path. |
+| Labels | `[a-z0-9][a-z0-9._-]{0,31}` | Lowercase/slugify, truncate, and resolve collisions. Spaces, uppercase, emoji, and long names are common upstream. Colors and descriptions are not stored. |
+| Account/assignee names | `[a-z0-9][a-z0-9_-]{1,31}` | One-character or punctuated upstream logins cannot be used verbatim; map through the identity table. |
+| Branch names | Vole's branch validation | Source branches with names Vole refuses need a deterministic rename and mapping. |
+| Release tags with artifacts | Must not contain `/` | Tags like `release/v1.0` can exist as tags but cannot hold Vole release artifacts; either skip assets or choose a sanitized artifact tag key (which would diverge from the Git tag). |
+| Commit IDs | 40-character lowercase hex | Vole metadata anchors and request heads assume SHA-1. SHA-256 repositories are unsupported; surface that before importing. |
+| Repo names | lowercase, max 63, single flat namespace, reserved names | `owner/repo` or `group/subgroup/repo` loses its namespace and may collide. Sanitize, flatten, and require a mapping for collisions. GitHub/GitLab/Forgejo allow uppercase, longer names, and reserved names. |
+
+#### 7. Attachments and Markdown {#attachments}
+
+Attachments are not a uniform API:
+
+- GitHub issue/PR images are embedding URLs in Markdown (for example
+  `user-attachments` or `user-images`), not an attachment list on the issue. The
+  importer must parse body/comment Markdown, download authenticated URLs, attach
+  the bytes to the Vole issue/comment, and rewrite links to `attachments/...`.
+- GitLab uploads are Markdown references such as `/uploads/<hash>/<file>` and
+  have a project uploads download API; private projects still need the token.
+- Forgejo/Gitea exposes issue/release asset APIs and references them in Markdown;
+  resolve those IDs/filenames to bytes and rewrite.
+- Bitbucket attachments depend on the issue/PR surface and repository limits.
+
+Markdown also carries forge-specific syntax: GFM task lists, issue/PR mentions,
+`@user` mentions, code fences, embed cards, HTML, and provider-specific alert
+blocks. Vole renders Markdown and turns `@name`/`#N` into local links and workflow
+mentions. Rewrite recognized local references or escape/convert mentions to
+external links so an import does not accidentally notify or trigger workflows.
+Do not rewrite code blocks. External images/links that are not downloaded remain
+external and may break if the source project goes away.
+
+#### 8. Releases {#releases}
+
+Vole's release is an annotated Git tag whose message is the notes, plus LFS
+pointers under `releases/<tag>/<path>` for attached files. There is no separate
+draft, prerelease, release name, release author, or `latest` flag; Vole channels
+are server-side aliases and have no equivalent upstream.
+
+- **GitHub:** release body, draft/prerelease flags, and assets. Import published
+  releases; skip drafts by default (a draft may not even have a tag). Convert a
+  lightweight release tag to an annotated tag carrying the release body, or keep
+  the tag message when it already has notes. Assets are downloadable files;
+  preserve base names but sanitize nested/unsafe characters and handle duplicate
+  names. Pre-release/latest state is lost unless reflected in notes.
+- **GitLab:** releases have a tag, name, description, and asset *links* that
+  point at URLs (often job artifacts or package registry), not necessarily
+  uploaded release files. Vole can attach bytes only after resolving and fetching
+  each link; links that are external or expire cannot be imported. Release name
+  and milestones are dropped; tag rewriting may be needed.
+- **Forgejo/Gitea:** release body, draft/prerelease, and uploaded assets map
+  closely to annotated tag + Vole attachments. Release tag creation may initially
+  be lightweight, so create an annotated tag with the release body when needed.
+- **Bitbucket Cloud:** no release object tied to a tag; there are Git tags and
+  repository Downloads. A generic tag import is possible; do not fabricate
+  releases from repo downloads.
+
+Vole freezes a release while a channel targets it and has no draft API. Importing
+historical tags/assets is fine; channels should be configured after migration.
+Some providers allow release notes to be edited independently of Git tags; Vole
+edits the annotated tag object, so editing imported notes is normal Vole
+behavior.
+
+#### 9. Explicitly out of scope {#out-of-scope}
+
+Do not attempt these in an importer; document them as migration checklist items:
+
+- **CI/CD configs and runs.** `.github/workflows`, `.gitlab-ci.yml`,
+  `.forgejo/workflows`, `.gitea/workflows`, and `bitbucket-pipelines.yml` stay as
+  inert files in the repository. Vole workflows use a different schema, Paca
+  guests/images, runners, and event model. Job history/logs/artifacts are not in
+  Git and are not migrated. Secrets/variables/environments are write-only or
+  sensitive upstream; recreate them deliberately in Vole.
+- **ACLs, organizations, teams, and roles.** Source collaborators/permissions do
+  not map to Vole's instance roles plus per-repo role entries. Recreate access
+  explicitly with `vole admin acl`.
+- **Protected branches/rulesets/required checks.** Vole's `acl protect`,
+  `acl set-approvals`, `acl checks enable`, and `require-issues` are different
+  primitives. Configure them after import; do not import source branch policies.
+- **Wikis, Pages sites, snippets, packages/registries, project boards,
+  milestones, epics, issue types/weights/priorities, custom fields, reactions,
+  subscriptions, webhooks, deploy keys, integrations.** No Vole equivalent.
+- **Git LFS locks.** Server state, not repository history; not imported.
+- **Provider-specific security features** (Dependabot, code scanning, secret
+  scanning, signed-commit enforcement, release attestations). Vole does not verify
+  commit signatures; preserve objects as-is and state that in documentation.
+
+## Provider-specific notes and experiments
+
+These are the fields and API behaviors a first prototype should verify against
+recorded fixtures before relying on them.
+
+### GitHub
+
+- REST v3: `GET /repos/{owner}/{repo}`, `/issues` (returns PRs too; filter
+  entries carrying `pull_request`), `/issues/{number}/comments`, `/pulls`,
+  `/pulls/{number}/reviews`, `/pulls/{number}/comments`, `/releases`, release
+  assets. GraphQL is preferable for batching and for review-thread resolution/
+  outdated state; REST pagination uses `Link` headers. Auth: fine-grained or
+  classic PAT in an environment variable/stdin. Respect rate limits and conditional
+  requests.
+- PR head commits from forks: fetch `refs/pull/{number}/head` (and inspect
+  `heads`/`base` refs) before mapping; do not include those refs in the ordinary
+  branch mirror.
+- Issue/PR numbers share a sequence; links in Markdown and commit messages are
+  ambiguous until the mapping table is built. Closing issue links can be derived
+  from the PR body/timeline; do not infer gate behavior from prose.
+- Release tags created by the API may be lightweight. Assets may have spaces or
+  unicode; sanitize to Vole artifact path rules and retain the original name in
+  the mapping report.
+- Test cases to add to fixtures: issue with 10 assignees; PR from a deleted fork;
+  review thread with multi-line comment and resolved state; squash-merged PR;
+  draft release; lightweight tag with release notes; issue body with
+  `user-attachments` image; label needing slugification.
+
+### GitLab
+
+- API v4 with project path URL-encoded (`group%2Fsubgroup%2Fproject`). Nested
+  groups flatten to Vole's single repo-name namespace and need collision handling.
+  Self-managed instances need configurable base URL and token header.
+- Issues and MRs use per-project IIDs. MR discussions (`discussions`) contain
+  notes, including system notes (`system: true`) to skip and diff notes with
+  `position` (`base_sha`, `start_sha`, `head_sha`, old/new path/line, line
+  ranges). Notes carry resolvable/resolved state, which Vole drops. MR
+  `closes_issues` (or description references) maps closing links; MR approvals
+  and approval rules do not map and must not become Vole approvals.
+- Merge fields include `merge_commit_sha`, `squash_commit_sha`, `merged_by`,
+  `merged_at`, and detailed merge status; merge trains and auto-merge do not
+  map. Draft/WIP flag has no Vole field.
+- Releases: asset links may point to external URLs or package artifacts; download
+  what is reachable and report the rest. Issue uploads need URL resolution and
+  auth for private projects. Epics, iterations, weights, health status,
+  confidential issues, and wiki are unsupported.
+- Test fixtures: subgroup project path; MR with line-range diff note and resolved
+  discussion; system notes interleaved with user notes; MR with squash merge;
+  release with only link assets; issue upload in Markdown; confidential issue;
+  label with space/uppercase.
+
+### Forgejo/Gitea
+
+- API v1 routes resemble GitHub (`/repos/{owner}/{repo}/issues`, `/pulls`,
+  `/releases`, issues/comments, reviews). Verify fields against both Forgejo and
+  the Gitea version the user runs; do not assume every GitHub-shaped field exists
+  on both. Issues and PRs may share an index sequence.
+- Reviews have approve/request-changes/comment states; review comments include
+  path/line metadata but differ from GitHub's full side/blob fields. PRs from
+  forks need head commit fetching. Attachments are exposed by asset APIs and
+  Markdown references.
+- Releases have draft/prerelease flags and uploaded assets; create annotated tags
+  from release bodies when tags are lightweight. Wiki/projects/packages/Actions
+  are unsupported. Codeberg is Forgejo, so supporting Forgejo covers it.
+- Test fixtures: issue and PR sharing an index sequence; PR with review
+  request-changes; release attachment with duplicate/unsafe filename; issue
+  attachment referenced in Markdown; Gitea vs Forgejo field differences.
+
+### Bitbucket Cloud
+
+- API 2.0 uses workspace/repository slugs; auth via app password or access token.
+  Issues may be disabled (`has_issues` false); issue fields include kind/priority/
+  status/assignee/component/version/milestone, many without Vole equivalents.
+  Issue comments and PR comments use separate surfaces.
+- PRs carry state (`OPEN`, `MERGED`, `DECLINED`, `SUPERSEDED`), participants with
+  approval flags, and inline comments with `inline.path`/`to`/`from` and parent
+  IDs, but no structured review threads like GitHub/GitLab. Map inline comments
+  to anchors when blob/line can be recovered; drop resolution/task state.
+- No release object for tags: import Git tags as tags; repository Downloads are
+  not per-release assets. Pipelines configs/runs and workspace ACLs are out of
+  scope.
+- Test fixtures: repo with issues disabled; declined and superseded PRs; inline
+  comment with parent; issue status not in Vole's open/closed model; download
+  file not tied to a tag.
+
+### SourceHut (deferred)
+
+- Git repositories are straightforward if a mirror URL is available. There is no
+  issue/PR tracker pair: todo trackers are separate, and patches are emails on
+  lists.sr.ht. A faithful change-request import would have to synthesize entries
+  from email threads, which is a different project. Support code mirror only if
+  asked; defer metadata.
+
+## Proposed scope and sequence
+
+1. **Code mirror (all providers):** create repository with visibility and
+   description, push branches/tags and LFS, set default branch, preserve commit
+   SHAs. Preflight repo-name conflicts and metadata limits. This is usable alone
+   and covers most migrations.
+2. **Issues and comments (GitHub, then GitLab, then Forgejo/Gitea):** issue
+   fields, comments, attachments, labels/assignees through explicit identity and
+   label transforms, reference/mention rewriting, and a resumable mapping
+   journal. Build a dry-run report (`mapped`, `transformed`, `dropped`, limit
+   errors) before writing anything.
+3. **Releases:** annotated tags/notes and downloadable assets for GitHub,
+   Forgejo/Gitea, and the resolvable subset of GitLab release links. Channels are
+   configured post-import.
+4. **Historical change requests (best effort):** import closed/merged PRs/MRs
+   as metadata records only when the commit relationship is representable; open
+   PRs require fetching head commits/branches and should be opt-in. Do not import
+   approvals. Import conversation and inline comments where anchors resolve;
+   report unresolved threads and squash/rebase merges explicitly. This phase needs
+   a product decision on whether a lossy historical change record is more useful
+   than linking to a saved source archive.
+5. **Bitbucket Cloud** code mirror first, then issues/PRs based on demand.
+
+## Open questions for implementation
+
+- **Authorship policy:** explicit identity mapping for real accounts, import bot
+  fallback, or both? (Recommendation: both, with a required mapping file for
+  maintainers/assignees; never invent Vole accounts.)
+- **Provenance storage:** local mapping journal + body provenance line, or add an
+  optional origin/external-ID field to Vole's metadata format? (Recommendation:
+  journal first so the core format does not change for a migration tool.)
+- **Bulk write path:** build the whole metadata tree and push it in one or a few
+  commits via the `metadata` packages/formats (fast, legal for maintainers), or
+  emit one commit per entity through the CLI (slow, huge history, more faithful
+  audit timing)? (Recommendation: batched tree write with dry-run validation,
+  and clear docs that Vole's audit history records the import operator.)
+- **Historical merged requests:** support squash/rebase PRs as closed/lossy
+  records, or refuse them with an explanation? (Recommendation: refuse to call
+  them Vole-merged; import as closed with a note if the user opts in.)
+- **Default-branch operation:** add an admin CLI/SSH verb (or support it in
+  `vole import`) because `repo create` has no default-branch option today.
+- **Limits behavior:** preflight and refuse a project over Vole's metadata limits
+  by default, with an option to import only code or a filtered subset; never
+  silently truncate.
+
+Prototype validation after the spike: add a small mapping package per provider
+with golden fixture tests (no network), then run a dry-run against one real
+repository from each of GitHub, GitLab, and Forgejo to measure API pagination,
+rate limits, and metadata size before implementing the write path.
