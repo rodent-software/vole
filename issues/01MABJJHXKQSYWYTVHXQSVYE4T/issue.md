@@ -1,6 +1,6 @@
 ---
 title: "Warn before leaving unsaved prose or settings edits"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T05:53:14Z
 labels:
