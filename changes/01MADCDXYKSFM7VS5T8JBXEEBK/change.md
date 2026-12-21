@@ -1,11 +1,15 @@
 ---
 title: "Add forge-wide contributors to the home page"
-state: open
+state: merged
 author: keenan
 base: main
 head: 38e3bce399f8612792d1be8c220f7ac573e913e2
 head_ref: home-contributors
 created: 2026-12-21T22:44:20Z
+merged_base: c0a9b22aeb5bb0c3c54b07cfa0d20eb33d3bca25
+merged_head: 38e3bce399f8612792d1be8c220f7ac573e913e2
+merged_by: keenan
+merged_at: 2026-12-21T22:58:48Z
 ---
 ## Summary
 
