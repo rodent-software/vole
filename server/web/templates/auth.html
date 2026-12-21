@@ -2,70 +2,125 @@
 {{template "header" .}}
 {{if not .Enabled}}
 <div class="auth">
-  <div class="card">
-    <h1>Sign in</h1>
-    <p class="muted">{{.Reason}}</p>
+  <div class="card form-card auth-panel">
+    <div class="auth-head">
+      <span class="auth-icon" aria-hidden="true">{{icon "lock"}}</span>
+      <div>
+        <h1>Sign in</h1>
+        <p class="muted">{{.Reason}}</p>
+      </div>
+    </div>
   </div>
 </div>
 {{else}}
-<form class="auth" data-auth="login" data-next="{{.Next}}">
-  <div class="card form-card">
-    <h1>Sign in</h1>
-    <p class="muted">Use a passkey on this device, a synced passkey, or your phone or security key. Leave the account name blank to choose a passkey from your browser, or enter your name if your passkey was registered for one account.</p>
-    <label>Account name <span class="muted">(optional)</span>
-      <input type="text" name="username" autocomplete="username webauthn" autofocus>
+<div class="auth-layout">
+  <form class="auth-panel card form-card" data-auth="login" data-next="{{.Next}}">
+    <div class="auth-head">
+      <span class="auth-icon" aria-hidden="true">{{icon "lock"}}</span>
+      <div>
+        <h1>Sign in</h1>
+        <p class="muted">Use a passkey to continue to {{.InstanceName}}.</p>
+      </div>
+    </div>
+    <label>Account name <span class="auth-optional">Optional</span>
+      <input type="text" name="username" autocomplete="username webauthn" autofocus aria-describedby="login-username-hint">
+      <span class="field-hint" id="login-username-hint">Leave blank to choose a passkey from your browser.</span>
     </label>
-    <p class="error" data-auth-error role="alert" aria-live="polite"></p>
-    <div class="form-actions"><button type="submit">Sign in with a passkey</button></div>
-    <p class="muted">On a new device without a synced passkey? Create a one-time link from <strong>Account → Security → Add credential → Device link</strong> on a signed-in device, or run <code>vole passkey enroll</code> with your SSH key.</p>
+    <p class="error auth-error" data-auth-error role="alert" aria-live="polite"></p>
+    <div class="form-actions auth-actions"><button type="submit">{{icon "lock"}}Sign in with a passkey</button></div>
     {{if .Registration}}
     <p class="muted auth-alt">New to {{.InstanceName}}? <a href="/-/register">Create an account</a>.</p>
     {{else}}
     <p class="muted auth-alt">No account yet? Ask an instance admin for a one-time enrollment link.</p>
     {{end}}
-  </div>
-</form>
+  </form>
+  <aside class="auth-aside" aria-label="Sign-in help">
+    <section class="card auth-help">
+      <h2>How sign-in works</h2>
+      <ul class="auth-list">
+        <li><strong>Choose a passkey</strong><span>Use a passkey on this device, a synced passkey, or your phone or security key.</span></li>
+        <li><strong>Know the account name?</strong><span>Enter it when your passkey was registered for one account; otherwise leave the field blank.</span></li>
+      </ul>
+    </section>
+    <section class="card auth-help">
+      <h2>Signing in on a new device?</h2>
+      <p class="muted">On a new device without a synced passkey, create a one-time link from <strong>Account → Security → Add credential → Device link</strong> on a signed-in device, or run this with your SSH key:</p>
+      <p class="auth-command"><code>vole passkey enroll</code></p>
+    </section>
+  </aside>
+</div>
 {{end}}
 {{template "footer" .}}
 {{end}}
 
 {{define "register"}}
 {{template "header" .}}
-<form class="auth" data-auth="register" data-role="{{.Role}}">
-  <div class="card form-card">
+<div class="auth-layout">
+  <form class="auth-panel card form-card" data-auth="register" data-role="{{.Role}}">
     <div class="auth-step" data-auth-step="name">
-      <p class="auth-step-label">Step 1 of 2</p>
-      <h1>Create an account</h1>
-      <p class="muted">Pick the name people will see on {{.InstanceName}}. You will create your passkey in the next step.</p>
-      <div class="auth-role">
-        <strong>What this account can do</strong>
-        <p class="muted">{{.Capability}}</p>
+      <div class="auth-progress">
+        <span class="auth-step-label">Step 1 of 2</span>
+        <div class="auth-progress-bar is-half" aria-hidden="true"><span></span></div>
+      </div>
+      <div class="auth-head">
+        <span class="auth-icon" aria-hidden="true">{{icon "user"}}</span>
+        <div>
+          <h1>Create an account</h1>
+          <p class="muted">Pick the name people will see on {{.InstanceName}}. You will create your passkey in the next step.</p>
+        </div>
       </div>
       <label>Account name
-        <input type="text" name="username" pattern="[a-z0-9][a-z0-9_-]{1,31}" maxlength="32" autocomplete="username webauthn" required autofocus>
-        <span class="field-hint">2–32 characters: lowercase letters, digits, <code>-</code> and <code>_</code>. This name is permanent and cannot be changed later.</span>
+        <input type="text" name="username" pattern="[a-z0-9][a-z0-9_-]{1,31}" maxlength="32" autocomplete="username webauthn" required autofocus aria-describedby="register-name-hint">
+        <span class="field-hint" id="register-name-hint">2–32 characters: lowercase letters, digits, <code>-</code> and <code>_</code>. This name is permanent and cannot be changed later.</span>
       </label>
       {{if .ShowBranchNamespace}}
       <p class="auth-name-preview" data-register-preview hidden>Your branches will live under <code>contrib/<span data-register-name></span>/</code>.</p>
       {{end}}
-      <p class="error" data-auth-error role="alert" aria-live="polite"></p>
-      <div class="form-actions"><button type="submit">Continue</button></div>
+      <p class="error auth-error" data-auth-error role="alert" aria-live="polite"></p>
+      <div class="form-actions auth-actions"><button type="submit">Continue{{icon "chevron-right"}}</button></div>
       <p class="muted auth-alt">Already have an account? <a href="/-/login">Sign in</a>.</p>
     </div>
     <div class="auth-step" data-auth-step="passkey" hidden>
-      <p class="auth-step-label">Step 2 of 2</p>
-      <h1>Create a passkey</h1>
-      <p class="muted">You chose <strong data-register-chosen></strong>.</p>
-      <p>Your device will ask you to create a passkey with Touch ID, Windows Hello, a phone, or a security key.</p>
-      <p class="muted">Your fingerprint, face, or PIN stays on your device; {{.InstanceName}} stores only the passkey's public key. This passkey is how you sign in, and you can add another device later.</p>
-      <p class="error" data-auth-error role="alert" aria-live="polite"></p>
+      <div class="auth-progress">
+        <span class="auth-step-label">Step 2 of 2</span>
+        <div class="auth-progress-bar" aria-hidden="true"><span></span></div>
+      </div>
+      <div class="auth-head">
+        <span class="auth-icon" aria-hidden="true">{{icon "lock"}}</span>
+        <div>
+          <h1>Create a passkey</h1>
+          <p class="muted">You chose <strong data-register-chosen></strong>.</p>
+        </div>
+      </div>
+      <div class="auth-callout">
+        <span class="auth-callout-icon" aria-hidden="true">{{icon "info"}}</span>
+        <div>
+          <strong>Your device will ask you to create a passkey</strong>
+          <p class="muted">Use Touch ID, Windows Hello, a phone, or a security key when your browser prompts you.</p>
+        </div>
+      </div>
+      <p class="muted auth-passkey-note">Your fingerprint, face, or PIN stays on your device; {{.InstanceName}} stores only the passkey's public key. This passkey is how you sign in, and you can add another device later.</p>
+      <p class="error auth-error" data-auth-error role="alert" aria-live="polite"></p>
       <div class="form-actions auth-step-actions">
         <button type="button" class="secondary" data-auth-back>Change name</button>
         <button type="submit">Create passkey</button>
       </div>
     </div>
-  </div>
-</form>
+  </form>
+  <aside class="auth-aside" aria-label="Registration help">
+    <section class="card auth-help">
+      <h2>What this account can do</h2>
+      <p class="muted">{{.Capability}}</p>
+    </section>
+    <section class="card auth-help">
+      <h2>About your passkey</h2>
+      <ul class="auth-list">
+        <li><strong>Your biometrics stay local</strong><span>Your fingerprint, face, or PIN stays on your device; {{.InstanceName}} stores only the passkey's public key.</span></li>
+        <li><strong>More devices later</strong><span>Sign in and open <strong>Account → Security</strong> to add another passkey or create a device link.</span></li>
+      </ul>
+    </section>
+  </aside>
+</div>
 {{template "footer" .}}
 {{end}}
 

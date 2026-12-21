@@ -797,12 +797,31 @@ func TestOpenRegistrationPagesAndBegin(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Create an account") || !strings.Contains(body, "Sign in with a passkey") {
 		t.Fatalf("login page: status=%d body=%s", resp.StatusCode, body)
 	}
+	for _, want := range []string{
+		`class="auth-layout"`, `class="auth-panel card form-card"`,
+		`class="auth-aside"`, "How sign-in works", "Signing in on a new device?",
+		`id="login-username-hint"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("login page is missing %q:\n%s", want, body)
+		}
+	}
 	resp, body = f.browserGet(t, "/-/register", "")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Step 1 of 2") ||
 		!strings.Contains(body, "Step 2 of 2") || !strings.Contains(body, "Create passkey") ||
 		!strings.Contains(body, "push your own branches") || !strings.Contains(body, "Already have an account?") ||
 		!strings.Contains(body, `data-role="contributor"`) {
 		t.Fatalf("register page: status=%d body=%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{
+		`class="auth-layout"`, `class="auth-panel card form-card"`,
+		`class="auth-progress"`, `class="auth-progress-bar is-half"`,
+		`class="auth-aside"`, "What this account can do", "About your passkey",
+		`class="auth-callout"`, `id="register-name-hint"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("register page is missing %q:\n%s", want, body)
+		}
 	}
 	resp, out := f.browserJSON(t, "/-/auth/register/begin", "", "", map[string]string{"username": "newbie"})
 	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {

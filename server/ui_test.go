@@ -288,11 +288,9 @@ func TestCommentCardStyleDoesNotMatchPrismTokens(t *testing.T) {
 	}
 }
 
-// Sign-in, registration and enrollment are one card on an otherwise empty
-// page. The card was capped at a readable measure but pinned to the page's left
-// edge, so a wide window left it far off the center line the topbar and every
-// other page share. The rule must keep its measure and center its column; the
-// vertical offset is a judgement call and may be retuned.
+// Sign-in and registration center a split form/help layout on wide windows;
+// enrollment stays one centered card. Both columns must keep a readable measure
+// and an auto margin, or the page hangs off the left edge of the topbar.
 func TestAuthPagesCenterTheirColumn(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) {
@@ -300,13 +298,17 @@ func TestAuthPagesCenterTheirColumn(t *testing.T) {
 		c.OpenRegistration = true
 	})
 
-	for _, path := range []string{"/-/login", "/-/register", "/-/invite"} {
-		resp, body := f.browserGet(t, path, "")
+	for _, tc := range []struct{ path, marker string }{
+		{"/-/login", `class="auth-layout"`},
+		{"/-/register", `class="auth-layout"`},
+		{"/-/invite", `class="auth"`},
+	} {
+		resp, body := f.browserGet(t, tc.path, "")
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s = %d", path, resp.StatusCode)
+			t.Fatalf("%s = %d", tc.path, resp.StatusCode)
 		}
-		if !strings.Contains(body, `class="auth"`) {
-			t.Errorf("%s does not render its card in the auth column", path)
+		if !strings.Contains(body, tc.marker) {
+			t.Errorf("%s does not render in its auth layout (%s)", tc.path, tc.marker)
 		}
 	}
 
@@ -314,19 +316,26 @@ func TestAuthPagesCenterTheirColumn(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("stylesheet = %d", code)
 	}
-	at := strings.Index(css, "\n.auth {")
-	if at < 0 {
-		t.Fatal("the stylesheet has no .auth rule")
-	}
-	rule := css[at+1:]
-	rule = rule[:strings.Index(rule, "}")+1]
-	if !strings.Contains(rule, "max-width: 34rem") {
-		t.Errorf(".auth lost its readable measure: %s", rule)
-	}
-	// Centering may be spelled margin-inline: auto or as a shorthand; what it
-	// must not do is drop the auto margin, which pins the column left again.
-	if !strings.Contains(rule, "auto") {
-		t.Errorf(".auth does not center its column: %s", rule)
+	for _, tc := range []struct {
+		selector, measure string
+	}{
+		{".auth", "max-width: 34rem"},
+		{".auth-layout", "max-width: 58rem"},
+	} {
+		at := strings.Index(css, "\n"+tc.selector+" {")
+		if at < 0 {
+			t.Fatalf("the stylesheet has no %s rule", tc.selector)
+		}
+		rule := css[at+1:]
+		rule = rule[:strings.Index(rule, "}")+1]
+		if !strings.Contains(rule, tc.measure) {
+			t.Errorf("%s lost its readable measure: %s", tc.selector, rule)
+		}
+		// Centering may be spelled margin-inline: auto or as a shorthand; what it
+		// must not do is drop the auto margin, which pins the column left again.
+		if !strings.Contains(rule, "auto") {
+			t.Errorf("%s does not center its column: %s", tc.selector, rule)
+		}
 	}
 }
 
