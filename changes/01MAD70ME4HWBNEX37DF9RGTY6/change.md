@@ -1,5 +1,5 @@
 ---
-title: "Make the README a hands-on introduction to Vole"
+title: "Introduce Vole at a glance in the README"
 state: open
 author: keenan
 base: main
@@ -9,19 +9,18 @@ closes:
   - 01MAD6JY418EHNAP4S4DC8D7J7
 created: 2026-12-21T21:09:41Z
 ---
-[Preview the README](https://rodent.software/vole/blob/dcbb189f3260a55d59ecd1e744770f6042c403fc/README.md?preview=1)
+[Preview the README](https://rodent.software/vole/blob/1c20ba9416959daad022c71ff3a9f4534213cb75/README.md?preview=1)
 
-A first-time visitor can now install Vole, try it locally, or open a real change request before the first image. The new example lets readers search for the issues behind this README with Git alone, even offline after cloning.
+The README now leads with what a team gets from Vole and why its project history travels with the code. Readers can reach installation, the quickstart, and a real change request above the first image.
 
-The product tour follows the Markdown editor from the original issue to the diff and CI results. Links to four use-case guides replace the general navigation table. The page also explains what stays on the server and where CI runs.
+The page keeps the product collage, a review screenshot, and links to four team guides. The Git walkthrough and setup instructions are left to the documentation. A short hosting section explains the separate CI runner and which data stays on the server.
 
 ## Verification
 
-- Ran the example in a fresh public HTTPS clone and confirmed the directory listing and example issue title.
-- Rendered the README with Vole and checked it at 320, 390, and 1280 pixels. Both images loaded, and all 20 distinct public links returned HTTP 200.
-- `git diff --check`, `python3 scripts/check-links.py`, `mkdocs build --strict`, `vole workflow check`, the Go build, vet, and focused Markdown tests passed.
+- Checked the rendered README at 320, 390, and 1280 pixels. Both images and their alternative text appear, and the page fits each width.
+- All 12 distinct public links returned HTTP 200. The internal links, instance data anchor, strict docs build, Markdown rendering tests, `git diff --check`, and `vole workflow check` passed.
+- The local Paca workflow passed all steps through the documentation build from a standalone clone. The final commit also passed the focused rendering tests after a wording change to preserve the review image’s alt text.
 
-## Checks that remain unresolved
+## Existing test failure
 
-- On unmodified `main` at `0b7cec5b`, `CGO_ENABLED=0 go test ./...` failed in `TestDocumentationThemePaletteMatchesStandardTheme`. The race suite on this branch reported the same failure. The test reads `docs-theme/assets/docs.css`, which the base commit removed.
-- The local `vole workflow run verify` lost compiler processes during vet. A retry with `--memory 4G --cpus 3` passed vet, the Go build, and the macOS and Windows cross-builds. The process terminated during Windows packaging before the VM reached the license and vulnerability scans, installer and deployment checks, Markdown links, CLI reference comparison, docs build, and race tests.
+The race suite on this branch failed only in `TestDocumentationThemePaletteMatchesStandardTheme`. It reads `docs-theme/assets/docs.css`, which the base commit removed. The same failure reproduced on unmodified `main` at `0b7cec5b` and in the [previous CI run](https://rodent.software/vole/runs/01MAD6ZDKZ7ZJK7KXT43CFGD2F).
