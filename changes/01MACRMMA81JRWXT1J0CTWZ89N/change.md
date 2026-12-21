@@ -1,6 +1,6 @@
 ---
 title: "Polish the Add credential dialog"
-state: open
+state: merged
 author: keenan
 base: main
 head: df2ed53d7a14b902d5c3adc45c00655beedc9f59
@@ -8,6 +8,10 @@ head_ref: account-credential-modal-ui
 closes:
   - 01MACRM25DJEWPEPM43AVBXGK3
 created: 2026-12-21T16:58:28Z
+merged_base: aa7e005bbb916e1031b2a67f0e34fd673bbe6f18
+merged_head: df2ed53d7a14b902d5c3adc45c00655beedc9f59
+merged_by: keenan
+merged_at: 2026-12-21T17:03:49Z
 ---
 Reworks the Add credential modal after inspecting it in desktop and mobile views.
 

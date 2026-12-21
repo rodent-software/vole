@@ -1,6 +1,6 @@
 ---
 title: "Polish the Add credential dialog"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T16:58:09Z
 labels:
