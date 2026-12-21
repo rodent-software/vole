@@ -29,6 +29,7 @@ func TestMarkdownEditorMarkupAndPreview(t *testing.T) {
 		`data-md-editor`, `data-md-tab="write"`, `data-md-tab="preview"`,
 		`data-md-format="bold"`, `data-md-format="link"`, `data-md-attach`,
 		`name="attachments"`, `data-md-file`, `data-md-preview-url="/` + f.repo + `/markdown/preview"`,
+		`class="md-editor-help"`, `Markdown help`, `@name`, `#123`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("new issue editor is missing %q:\n%s", want, page)

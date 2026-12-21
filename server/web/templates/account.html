@@ -6,6 +6,7 @@
     <p class="page-sub"><strong>{{.Account.Name}}</strong> · your account name is permanent</p>
   </div>
 </div>
+{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
 
 <h2>Appearance</h2>
 <div class="card form-card">
@@ -49,7 +50,7 @@
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="public-key">Add public key</label>
   <div class="card form-card key-card">
-    <textarea id="public-key" name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required></textarea>
+    <textarea id="public-key" name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required>{{.KeyInput}}</textarea>
   </div>
   <div class="form-actions"><button type="submit">{{icon "plus"}}Add SSH key</button></div>
 </form>
@@ -67,7 +68,7 @@
         <form method="post" action="/-/account/passkeys/rename" class="inline">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="credential" value="{{credid .ID}}">
-          <input type="text" name="label" value="{{.Label}}" maxlength="128" placeholder="passkey" aria-label="Passkey label">
+          <input type="text" name="label" value="{{if eq (credid .ID) $.EditID}}{{$.EditLabel}}{{else}}{{.Label}}{{end}}" maxlength="128" placeholder="passkey" aria-label="Passkey label">
           <button class="link" type="submit">rename</button>
         </form>
       </td>

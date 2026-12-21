@@ -795,6 +795,25 @@ img { max-width: 100%; }
   border: 0;
 }
 
+/* The shared confirmation dialog replaces the browser's native prompt. The
+   cancel action is focused first so Enter does not confirm a destructive
+   action by accident. */
+.confirm-dialog {
+  width: min(28rem, calc(100vw - 2 * var(--page-gutter)));
+  margin: 20vh auto auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--shape-lg);
+  background: var(--bg-raised);
+  color: var(--fg);
+  box-shadow: var(--bevel-plate), var(--shadow-lg);
+}
+.confirm-dialog::backdrop { background: var(--scrim); }
+.confirm-dialog form { margin: 0; padding: var(--space-4); }
+.confirm-dialog h2 { margin: 0 0 8px; font-size: calc(var(--text-lg) * var(--font-scale)); }
+.confirm-dialog p { margin: 0 0 16px; color: var(--fg-muted); line-height: 1.55; }
+.confirm-dialog .form-actions { margin-top: 0; }
+
 /* ---------- panels and tables ---------- */
 
 .panel {
@@ -3323,6 +3342,26 @@ button.link, .link { min-height: 0; }
 .md-editor.compact .md-editor-preview { min-height: 5.5rem; }
 .md-editor-preview > :first-child { margin-top: 0; }
 .md-editor-preview > :last-child { margin-bottom: 0; }
+.md-editor-help {
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.md-editor-help > summary {
+  padding: 6px 10px;
+  color: var(--fg-muted);
+  font-size: calc(var(--text-sm) * var(--font-scale));
+  cursor: pointer;
+}
+.md-editor-help[open] > summary { color: var(--fg); }
+.md-editor-help-body {
+  padding: 0 10px 10px;
+  color: var(--fg-muted);
+  font-size: calc(var(--text-sm) * var(--font-scale));
+  line-height: 1.55;
+}
+.md-editor-help-body p { margin: 0 0 6px; }
+.md-editor-help-body p:last-child { margin-bottom: 0; }
+.md-editor-help code { font-size: calc(var(--text-xs) * var(--font-scale)); }
 .md-editor-attachments {
   display: flex;
   flex-wrap: wrap;

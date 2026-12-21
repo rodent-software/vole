@@ -564,10 +564,56 @@ const fitTextarea = (area) => {
     if (select && select.form) select.form.requestSubmit();
   });
 
+  const confirmDialog = document.querySelector('[data-confirm-dialog]');
+  const confirmed = new WeakSet();
+  let pendingConfirm = null;
   document.addEventListener('submit', (event) => {
-    const message = event.target.getAttribute('data-confirm');
-    if (message && !window.confirm(message)) event.preventDefault();
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (confirmed.has(form)) {
+      confirmed.delete(form);
+      return;
+    }
+    const message = form.getAttribute('data-confirm');
+    if (!message) return;
+    if (!confirmDialog || typeof confirmDialog.showModal !== 'function') {
+      if (!window.confirm(message)) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    pendingConfirm = { form, submitter: event.submitter || null, focus: document.activeElement };
+    const text = confirmDialog.querySelector('[data-confirm-message]');
+    if (text) text.textContent = message;
+    const accept = confirmDialog.querySelector('[data-confirm-accept]');
+    if (accept) {
+      let label = (form.dataset.confirmAction || '').trim();
+      if (!label && event.submitter) label = event.submitter.textContent.trim();
+      accept.textContent = label || 'Confirm';
+    }
+    confirmDialog.returnValue = '';
+    confirmDialog.showModal();
+    const cancel = confirmDialog.querySelector('[data-confirm-cancel]');
+    if (cancel) cancel.focus();
   });
+  if (confirmDialog) {
+    confirmDialog.addEventListener('close', () => {
+      const pending = pendingConfirm;
+      pendingConfirm = null;
+      if (!pending) return;
+      if (confirmDialog.returnValue === 'confirm') {
+        confirmed.add(pending.form);
+        if (typeof pending.form.requestSubmit === 'function') {
+          pending.form.requestSubmit(pending.submitter || undefined);
+        } else {
+          pending.form.submit();
+        }
+        return;
+      }
+      if (pending.focus && typeof pending.focus.focus === 'function') {
+        pending.focus.focus();
+      }
+    });
+  }
 })();
 
 // Fragment requests can fail on the network or answer an error status. Show one

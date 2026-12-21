@@ -18,7 +18,7 @@ func (w *Web) AddAccountKey(rw http.ResponseWriter, r *http.Request) {
 	}
 	key := strings.TrimSpace(r.PostFormValue("key"))
 	if key == "" {
-		http.Error(rw, "paste an SSH public key", http.StatusBadRequest)
+		w.renderAccountError(rw, r, pr, http.StatusBadRequest, "paste an SSH public key", "")
 		return
 	}
 	fp, err := w.Ident.AddKey(pr.account.Name, key, pr.account.Name)
@@ -28,7 +28,7 @@ func (w *Web) AddAccountKey(rw http.ResponseWriter, r *http.Request) {
 			// Do not turn a known public key into a lookup of somebody else's name.
 			msg = "that SSH key is already registered"
 		}
-		http.Error(rw, msg, http.StatusBadRequest)
+		w.renderAccountError(rw, r, pr, http.StatusBadRequest, msg, key)
 		return
 	}
 	w.audit("web.key.add", pr.account.Name, "", fp)
@@ -45,18 +45,19 @@ func (w *Web) RenameAccountPasskey(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, err := identity.ParseCredentialID(strings.TrimSpace(r.PostFormValue("credential")))
+	credential := strings.TrimSpace(r.PostFormValue("credential"))
+	id, err := identity.ParseCredentialID(credential)
+	label := strings.TrimSpace(r.PostFormValue("label"))
 	if err != nil {
-		http.Error(rw, "choose a passkey", http.StatusBadRequest)
+		w.renderAccountPasskeyError(rw, r, pr, http.StatusBadRequest, "choose a passkey", credential, label)
 		return
 	}
-	label := strings.TrimSpace(r.PostFormValue("label"))
 	if err := w.Ident.RenameCredential(pr.account.Name, id, label, pr.account.Name); err != nil {
 		if errors.Is(err, identity.ErrCredentialNotFound) {
-			http.Error(rw, err.Error(), http.StatusNotFound)
+			w.renderAccountPasskeyError(rw, r, pr, http.StatusNotFound, err.Error(), credential, label)
 			return
 		}
-		http.Error(rw, err.Error(), http.StatusBadRequest)
+		w.renderAccountPasskeyError(rw, r, pr, http.StatusBadRequest, err.Error(), credential, label)
 		return
 	}
 	w.audit("web.passkey.rename", pr.account.Name, "", identity.CredentialIDString(id)+" "+label)
@@ -76,9 +77,10 @@ func (w *Web) RemoveAccountPasskey(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, err := identity.ParseCredentialID(strings.TrimSpace(r.PostFormValue("credential")))
+	credential := strings.TrimSpace(r.PostFormValue("credential"))
+	id, err := identity.ParseCredentialID(credential)
 	if err != nil {
-		http.Error(rw, "choose a passkey", http.StatusBadRequest)
+		w.renderAccountPasskeyError(rw, r, pr, http.StatusBadRequest, "choose a passkey", credential, "")
 		return
 	}
 	creds, err := w.Ident.Credentials(pr.account.Name)
@@ -88,17 +90,17 @@ func (w *Web) RemoveAccountPasskey(rw http.ResponseWriter, r *http.Request) {
 	}
 	last := len(creds) == 1 && identity.CredentialIDString(creds[0].ID) == identity.CredentialIDString(id)
 	if last && len(pr.account.Keys) == 0 {
-		http.Error(rw,
+		w.renderAccountError(rw, r, pr, http.StatusConflict,
 			"this is the only way into your account: register another passkey or add an SSH key "+
-				"first, or ask an instance admin for an invite", http.StatusConflict)
+				"first, or ask an instance admin for an invite", "")
 		return
 	}
 	if err := w.Ident.RemoveCredential(pr.account.Name, id, pr.account.Name); err != nil {
 		if errors.Is(err, identity.ErrCredentialNotFound) {
-			http.Error(rw, err.Error(), http.StatusNotFound)
+			w.renderAccountError(rw, r, pr, http.StatusNotFound, err.Error(), "")
 			return
 		}
-		http.Error(rw, err.Error(), http.StatusBadRequest)
+		w.renderAccountError(rw, r, pr, http.StatusBadRequest, err.Error(), "")
 		return
 	}
 	w.audit("web.passkey.remove", pr.account.Name, "", identity.CredentialIDString(id))
@@ -112,11 +114,11 @@ func (w *Web) RemoveAccountKey(rw http.ResponseWriter, r *http.Request) {
 	}
 	fp := strings.TrimSpace(r.PostFormValue("fingerprint"))
 	if fp == "" {
-		http.Error(rw, "choose a key", http.StatusBadRequest)
+		w.renderAccountError(rw, r, pr, http.StatusBadRequest, "choose a key", "")
 		return
 	}
 	if err := w.Ident.RemoveKey(pr.account.Name, fp, pr.account.Name); err != nil {
-		http.Error(rw, err.Error(), http.StatusBadRequest)
+		w.renderAccountError(rw, r, pr, http.StatusBadRequest, err.Error(), "")
 		return
 	}
 	w.audit("web.key.remove", pr.account.Name, "", fp)
