@@ -3,7 +3,7 @@ title: "Show HTMX failures and keep swap focus usable"
 state: open
 author: keenan
 base: main
-head: 4a4b2e7f5506558a1f68b03c913748d8c5b02e4a
+head: de7c90dc3533604c17e10cbd7f0a52ee0e098439
 head_ref: 549-htmx-errors-focus
 closes:
   - 01MABJJ5J0RV27W4H74G164E35
