@@ -192,6 +192,7 @@ func TestHomeContributorsAreForgeWideAndRespectVisibility(t *testing.T) {
 	for _, want := range []string{
 		`class="home-contributors"`,
 		`<h2>Contributors</h2>`,
+		`href="/-/u">all users</a>`,
 		`href="/-/u/wilbur"`, `data-tip="2 changes merged"`,
 		`href="/-/u/keenan"`, `data-tip="2 reviews"`,
 	} {

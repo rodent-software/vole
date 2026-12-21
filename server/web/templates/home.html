@@ -45,7 +45,10 @@
     {{end}}
 
     <section class="home-contributors">
-      <div class="section-head"><h2>Contributors</h2></div>
+      <div class="section-head">
+        <h2>Contributors</h2>
+        <a class="more" href="/-/u">all users</a>
+      </div>
       {{if .Contributors}}
       {{template "contributor_list" .Contributors}}
       {{else}}
