@@ -3166,6 +3166,44 @@ button.link, .link { min-height: 0; }
 }
 .label-option:hover, .label-option:focus { background: var(--bg-hover); filter: none; }
 
+/* A standalone file drop target shares the markdown editor's file chips. */
+.upload-drop {
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.upload-drop.is-dragging {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.upload-drop-hint {
+  display: block;
+  margin-top: 4px;
+  color: var(--fg-faint);
+  font-size: calc(var(--text-sm) * var(--font-scale));
+}
+.upload-drop .md-editor-files { margin-top: 8px; }
+.upload-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--fg-muted);
+  font-size: calc(var(--text-ui) * var(--font-scale));
+}
+.upload-progress[hidden] { display: none; }
+.upload-progress progress {
+  width: min(18rem, 50%);
+  height: 8px;
+  accent-color: var(--accent);
+}
+
 /* ---------- markdown editor ---------- */
 
 /* The shared writing control: a ruled toolbar over a recessed writing well,

@@ -570,6 +570,195 @@ const fitTextarea = (area) => {
   });
 })();
 
+// Standalone upload fields use the same drop target and file chips as the
+// markdown editor. The native input stays functional when scripts are off.
+(() => {
+  const formatSize = (n) => {
+    if (!(n > 0)) return '0 B';
+    if (n < 1024) return `${Math.round(n)} B`;
+    let value = n;
+    let exp = 0;
+    while (value >= 1024 && exp < 5) {
+      value /= 1024;
+      exp += 1;
+    }
+    return `${value.toFixed(1)} ${'KMGTPE'[exp - 1]}iB`;
+  };
+  const setup = (root) => {
+    if (!root || root.dataset.uploadReady) return;
+    root.dataset.uploadReady = '1';
+    const input = root.querySelector('[data-upload-input]');
+    const filesList = root.querySelector('[data-upload-files]');
+    const hint = root.querySelector('[data-upload-hint]');
+    if (!input || !filesList) return;
+    let files = Array.from(input.files || []);
+    const render = () => {
+      filesList.textContent = '';
+      files.forEach((file, index) => {
+        const item = document.createElement('li');
+        item.className = 'md-editor-file';
+        const name = document.createElement('span');
+        name.className = 'md-editor-file-name';
+        name.textContent = file.name;
+        name.title = file.name;
+        const size = document.createElement('span');
+        size.className = 'md-editor-file-size';
+        size.textContent = formatSize(file.size);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'md-file-remove';
+        remove.dataset.uploadRemove = String(index);
+        remove.setAttribute('aria-label', `Remove ${file.name}`);
+        remove.title = `Remove ${file.name}`;
+        remove.textContent = '×';
+        item.append(name, size, remove);
+        filesList.append(item);
+      });
+      filesList.hidden = files.length === 0;
+      if (hint) hint.hidden = files.length > 0;
+    };
+    const sync = () => {
+      try {
+        if (typeof DataTransfer === 'function') {
+          const transfer = new DataTransfer();
+          files.forEach((file) => transfer.items.add(file));
+          input.files = transfer.files;
+        }
+      } catch (_) {}
+      render();
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    input.addEventListener('change', () => {
+      files = Array.from(input.files || []);
+      render();
+    });
+    root.addEventListener('click', (event) => {
+      const remove = event.target.closest('[data-upload-remove]');
+      if (!remove) return;
+      event.preventDefault();
+      const index = Number(remove.dataset.uploadRemove);
+      if (!Number.isInteger(index) || index < 0 || index >= files.length) return;
+      files.splice(index, 1);
+      sync();
+    });
+    const hasFiles = (event) => {
+      const transfer = event.dataTransfer;
+      if (!transfer) return false;
+      const types = Array.from(transfer.types || []);
+      return types.includes('Files') || (transfer.files && transfer.files.length > 0);
+    };
+    root.addEventListener('dragover', (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      root.classList.add('is-dragging');
+    });
+    root.addEventListener('dragleave', (event) => {
+      if (!root.contains(event.relatedTarget)) root.classList.remove('is-dragging');
+    });
+    root.addEventListener('drop', (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      root.classList.remove('is-dragging');
+      Array.from(event.dataTransfer.files || []).forEach((file) => {
+        if (!file) return;
+        const existing = files.findIndex((item) => item.name === file.name);
+        if (existing >= 0) files[existing] = file;
+        else files.push(file);
+      });
+      sync();
+    });
+    render();
+  };
+  const init = (scope = document) => {
+    if (scope instanceof Element && scope.matches('[data-upload-drop]')) setup(scope);
+    if (scope && typeof scope.querySelectorAll === 'function') {
+      scope.querySelectorAll('[data-upload-drop]').forEach(setup);
+    }
+  };
+  init();
+  document.body.addEventListener('htmx:afterSwap', () => init(document));
+})();
+
+// Multipart forms with files upload through XMLHttpRequest so the browser can
+// report upload progress. Successful writes navigate to the response page; a
+// failure leaves the form in place with a message and re-enabled controls.
+(() => {
+  const progressFor = (form) => {
+    let box = form.querySelector('[data-upload-progress]');
+    if (box) return box;
+    box = document.createElement('div');
+    box.className = 'upload-progress';
+    box.dataset.uploadProgress = '';
+    box.setAttribute('role', 'status');
+    box.setAttribute('aria-live', 'polite');
+    const bar = document.createElement('progress');
+    bar.max = 100;
+    bar.value = 0;
+    bar.dataset.uploadBar = '';
+    const label = document.createElement('span');
+    label.dataset.uploadLabel = '';
+    label.textContent = 'Uploading…';
+    box.append(bar, label);
+    const actions = form.querySelector('.form-actions');
+    if (actions && actions.parentNode === form) form.insertBefore(box, actions);
+    else form.prepend(box);
+    return box;
+  };
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (event.defaultPrevented) return;
+    if (form.method.toLowerCase() !== 'post' || form.hasAttribute('data-no-upload-progress')) return;
+    if (form.hasAttribute('hx-post') || form.hasAttribute('hx-put') ||
+        form.hasAttribute('hx-patch') || form.hasAttribute('hx-delete')) return;
+    const inputs = Array.from(form.querySelectorAll('input[type="file"]'));
+    const files = inputs.flatMap((input) => Array.from(input.files || []));
+    if (!files.length) return;
+    event.preventDefault();
+    const buttons = Array.from(form.querySelectorAll('button[type="submit"], button:not([type])'))
+      .filter((button) => !button.disabled);
+    buttons.forEach((button) => {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+    });
+    const box = progressFor(form);
+    const bar = box.querySelector('[data-upload-bar]');
+    const label = box.querySelector('[data-upload-label]');
+    box.hidden = false;
+    box.setAttribute('role', 'status');
+    if (label) label.textContent = `Uploading ${files.length} ${files.length === 1 ? 'file' : 'files'}…`;
+    const fail = (message) => {
+      box.setAttribute('role', 'alert');
+      if (label) label.textContent = message;
+      if (bar) bar.hidden = true;
+      buttons.forEach((button) => {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      });
+    };
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', form.action || window.location.href, true);
+    xhr.upload.addEventListener('progress', (event) => {
+      if (!event.lengthComputable || !bar || !label) return;
+      const percent = Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      bar.hidden = false;
+      bar.value = percent;
+      label.textContent = `Uploading ${files.length} ${files.length === 1 ? 'file' : 'files'}… ${percent}%`;
+    });
+    xhr.addEventListener('load', () => {
+      if (xhr.status >= 200 && xhr.status < 400) {
+        window.location.assign(xhr.responseURL || form.action || window.location.href);
+        return;
+      }
+      fail(`Upload failed (HTTP ${xhr.status}). Try again.`);
+    });
+    xhr.addEventListener('error', () => fail('Upload failed: could not reach the server. Try again.'));
+    xhr.addEventListener('abort', () => fail('Upload cancelled.'));
+    xhr.send(new FormData(form));
+  });
+})();
+
 // A form post is a server round trip that can take a while: landing a change
 // request writes the merge, a repository rename moves the store. The submit
 // button doubles as the progress indicator. It is disabled before the request

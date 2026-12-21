@@ -20,12 +20,16 @@
   <p><a class="button secondary" href="/{{.Name}}/releases/{{esc .Tag}}">Back to release</a></p>
 </div>
 {{else}}
-<form method="post" action="/{{.Name}}/releases/{{esc .Tag}}/attach" enctype="multipart/form-data" class="form-block">
+<form method="post" action="/{{.Name}}/releases/{{esc .Tag}}/attach" enctype="multipart/form-data" class="form-block" data-upload-form>
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="card form-card">
-    <label>Files
-      <input type="file" name="files" multiple required>
-    </label>
+    <div class="upload-drop" data-upload-drop>
+      <label>Files
+        <input type="file" name="files" multiple required data-upload-input>
+      </label>
+      <span class="upload-drop-hint" data-upload-hint>Drop files here, or choose files above.</span>
+      <ul class="md-editor-files" data-upload-files aria-label="Selected files" hidden></ul>
+    </div>
     <label>or a directory
       <input type="file" name="files" multiple webkitdirectory>
     </label>
