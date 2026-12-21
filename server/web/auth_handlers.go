@@ -656,7 +656,7 @@ func (w *Web) accountPageView(r *http.Request, pr *principal, tab string) (accou
 		currentSession = pr.session.ID
 	}
 	bioEditor := markdownEditor("", "bio-text", "bio", pr.account.Bio,
-		"Tell people what you work on, or leave this blank.", "Profile bio", "Profile bio", "", false, false, false, false)
+		"Tell people what you work on, or leave this blank.", "", "Profile bio", "", false, false, false, false)
 	bioEditor.PreviewURL = "/-/account/bio/preview"
 	bioEditor.MaxLength = identity.MaxBio
 	return accountPageView{

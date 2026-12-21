@@ -1119,6 +1119,10 @@ func TestAccountPageTabsOrganizeProfileAndSecurity(t *testing.T) {
 		`value="` + f.ownerID + `" disabled readonly`,
 		`>Status`, `>Joined`, `>Instance role`,
 		`<p class="page-sub">Manage your public profile`,
+		`class="profile-layout"`, `class="card profile-details-card"`,
+		`aria-labelledby="account-details-title"`, `>Account details</h2>`,
+		`class="card form-card profile-bio-card"`, `id="bio"`,
+		`>Profile bio</h2>`, `href="/-/u/` + f.ownerID + `"`,
 	} {
 		if !strings.Contains(overview, want) {
 			t.Fatalf("profile tab is missing %q:\n%s", want, overview)
