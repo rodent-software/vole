@@ -62,8 +62,9 @@ type Page struct {
 	Section string
 	// InstanceName is what the instance calls itself: the configured
 	// instance_name, or "Vole" when the file does not name one. The document
-	// title and the brand link read it, so a renamed instance is renamed in the
-	// tab as well as in the heading. It is never empty.
+	// title, home page heading, and brand link's accessible name read it, so a
+	// renamed instance is renamed in the tab as well as on the landing page. It
+	// is never empty.
 	InstanceName string
 	// InstanceCSS and InstanceFavicon are the instance repository's overrides,
 	// empty when the repository has no such file. The chrome links them after the

@@ -16,7 +16,7 @@ instance_name = "Acme Forge"
 instance_repo = "vole-instance"
 ```
 
-`instance_name` changes the document titles and the top-bar wordmark. Set
+`instance_name` changes the document titles and the home page heading. Set
 `instance_repo = ""` to disable repository-provided customization.
 
 ### 2. Clone the customization repository
@@ -84,8 +84,8 @@ them. Vole reloads the snapshot within a few seconds and keeps the previous
 snapshot when loading fails. An empty `profile/README.md` removes the
 introduction body.
 
-`instance_name` controls document titles, the wordmark in the top bar, and
-the brand link's accessible name. It does not rename the Vole software.
+`instance_name` controls document titles, the home page heading, and the brand
+link's accessible name. It does not rename the Vole software.
 
 ### Images in the introduction
 

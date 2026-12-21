@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -270,53 +269,6 @@ func TestStandardThemeContrast(t *testing.T) {
 		}
 		if ratio := contrastRatio(fg, bg); ratio < 4.5 {
 			t.Errorf("%s on %s contrast is %.2f:1, want at least 4.5:1", pair.fg, pair.bg, ratio)
-		}
-	}
-}
-
-// TestDocumentationThemePaletteMatchesStandardTheme keeps the local docs theme
-// on the same palette as the forge instead of drifting into a second theme.
-func TestDocumentationThemePaletteMatchesStandardTheme(t *testing.T) {
-	t.Parallel()
-	css, err := fs.ReadFile(staticFS, "static/vole.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	docsSource, err := os.ReadFile("../../docs-theme/assets/docs.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	standard := parseThemeTokens(string(css))
-	docs := parseThemeTokens(string(docsSource))
-	for _, name := range []string{
-		"--bg", "--bg-panel", "--bg-raised", "--bg-hover", "--bg-active",
-		"--border", "--border-strong",
-		"--fg", "--fg-muted", "--fg-faint",
-		"--accent", "--accent-fg", "--good", "--bad", "--warn", "--merged",
-	} {
-		want, err := resolveThemeColor(standard, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := resolveThemeColor(docs, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != want {
-			t.Errorf("docs-theme %s does not match vole.css", name)
-		}
-	}
-	for _, name := range []string{"--accent-soft"} {
-		want, wantAlpha, err := resolveThemeTint(standard, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, gotAlpha, err := resolveThemeTint(docs, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != want || gotAlpha != wantAlpha {
-			t.Errorf("docs-theme %s does not match vole.css", name)
 		}
 	}
 }

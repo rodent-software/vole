@@ -2,7 +2,7 @@
 {{template "header" .}}
 <section class="hero">
   <div class="hero-main">
-    <h1>Home</h1>
+    <h1>{{.InstanceName}}</h1>
   </div>
   <div class="hero-actions">
     {{if and .InstanceAdmin .Cards}}<a class="button" href="/-/repos/new">{{icon "plus"}}New repository</a>{{end}}

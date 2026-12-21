@@ -26,7 +26,8 @@ func TestUnknownPathIsAVolePage(t *testing.T) {
 }
 
 // The instance name is the product an organisation runs: it belongs in the one
-// place a reader always looks, the tab, and in the brand link's accessible name.
+// place a reader always looks, the tab, the home page heading, and the brand
+// link's accessible name.
 func TestInstanceNameReachesThePageChrome(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.InstanceName = "Acme Forge" })
@@ -36,12 +37,19 @@ func TestInstanceNameReachesThePageChrome(t *testing.T) {
 		if code != 200 && code != 404 {
 			t.Fatalf("%s = %d", path, code)
 		}
-		if !strings.Contains(body, " · Acme Forge</title>") {
+		if path == "/" {
+			if !strings.Contains(body, "<title>Acme Forge</title>") ||
+				!strings.Contains(body, "<h1>Acme Forge</h1>") {
+				t.Fatalf("%s does not title the home page with the instance name:\n%s", path, body)
+			}
+		} else if !strings.Contains(body, " · Acme Forge</title>") {
 			t.Fatalf("%s does not name the instance in its tab title:\n%s", path, body)
 		}
-		if !strings.Contains(body, `aria-label="Acme Forge home"`) ||
-			!strings.Contains(body, `<span class="brand-name">Acme Forge</span>`) {
+		if !strings.Contains(body, `aria-label="Acme Forge home"`) {
 			t.Fatalf("%s does not name the instance in the brand link:\n%s", path, body)
+		}
+		if strings.Contains(body, `class="brand-name"`) {
+			t.Fatalf("%s still shows the instance name in the brand link:\n%s", path, body)
 		}
 		if strings.Contains(body, "· Vole</title>") || strings.Contains(body, `aria-label="Vole home"`) {
 			t.Fatalf("%s still calls the instance Vole:\n%s", path, body)
@@ -56,10 +64,14 @@ func TestChromeDoesNotDangleASeparatorWithoutAName(t *testing.T) {
 	f := newFixture(t)
 	for _, path := range []string{"/", "/no/such/page"} {
 		_, body := f.get(path)
-		if !strings.Contains(body, "· Vole</title>") {
+		if path == "/" {
+			if !strings.Contains(body, "<title>Vole</title>") {
+				t.Fatalf("%s does not title the home page with Vole:\n%s", path, body)
+			}
+		} else if !strings.Contains(body, "· Vole</title>") {
 			t.Fatalf("%s does not fall back to Vole in the tab title:\n%s", path, body)
 		}
-		if strings.Contains(body, "<title>· ") || strings.Contains(body, `aria-label=" home"`) {
+		if strings.Contains(body, "<title>· ") || strings.Contains(body, "<title> · ") || strings.Contains(body, `aria-label=" home"`) {
 			t.Fatalf("%s renders a dangling separator or an empty label:\n%s", path, body)
 		}
 	}
@@ -364,8 +376,8 @@ func TestHTMXDoesNotInjectInlineStyles(t *testing.T) {
 }
 
 // TestTheFaviconsShipAndTheShellNamesThem: the favicon assets are served
-// separately from the wordmark in the top bar, so a page that points at a name
-// nobody ships is still a broken tab icon. This is the test that would have
+// separately from the tilde emblem in the top bar, so a page that points at a
+// name nobody ships is still a broken tab icon. This is the test that would have
 // caught a rename.
 func TestTheFaviconsShipAndTheShellNamesThem(t *testing.T) {
 	t.Parallel()
@@ -406,7 +418,7 @@ func TestTheFaviconsShipAndTheShellNamesThem(t *testing.T) {
 		t.Error("the shell does not name the light/dark fallback and SVG favicons")
 	}
 	if strings.Contains(shell, `<span class="mark"`) || strings.Contains(shell, `class="brand-note"`) {
-		t.Error("the header does not use the plain wordmark strip")
+		t.Error("the header still carries the removed head mark or wordmark note")
 	}
 	code, css := f.get("/-/static/vole.css")
 	if code != http.StatusOK {

@@ -90,7 +90,7 @@ func (w *Web) homeView(r *http.Request, query string) (homeData, error) {
 	if err != nil {
 		return homeData{}, err
 	}
-	page := w.page(r, "Home")
+	page := w.page(r, w.instanceName())
 	page.Query = query
 	data := homeData{
 		Page:             page,
