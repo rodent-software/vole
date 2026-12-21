@@ -3,7 +3,7 @@ title: "Use an anvil favicon and remove the embedded docs theme"
 state: open
 author: keenan
 base: main
-head: 67054ffb5561b6303d0ffca1041683172a1ebd08
+head: 0b7cec5b105dfc526fbd5660e6c2f74caabde61f
 head_ref: anvil-favicon
 closes:
   - 01MACXKVNZ1FF4VBN4CZSKA1HQ
