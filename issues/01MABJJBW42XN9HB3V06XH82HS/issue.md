@@ -1,6 +1,6 @@
 ---
 title: "Make dense tables readable on narrow screens"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T05:53:08Z
 labels:
