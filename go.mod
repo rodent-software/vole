@@ -16,6 +16,7 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.62.0
 	rodent.software/paca v0.1.0-rc1.0.20261211181311-7f929a352a30
+	rsc.io/qr v0.2.0
 )
 
 require (

@@ -14,6 +14,7 @@ import (
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/session"
+	"rodent.software/vole/internal/qrcode"
 )
 
 // LoginPage renders the passkey form. When public_url is not HTTPS the page
@@ -791,9 +792,31 @@ func (w *Web) DeviceLinkFinish(rw http.ResponseWriter, r *http.Request) {
 	if base := w.Cfg.BaseURL(); base != "" {
 		link = base + link
 	}
-	writeJSON(rw, http.StatusOK, map[string]any{
-		"ok": true, "link": link, "expires": inv.Expires.UTC().Format(time.RFC3339),
-	})
+	payload, err := deviceLinkPayload(link, inv.Expires)
+	if err != nil {
+		// The link is still the credential that matters; return it without a QR
+		// rather than making a minted token unusable.
+		w.Logger("auth: cannot render device-link QR code: %v", err)
+		payload = map[string]any{
+			"ok": true, "link": link,
+			"expires": inv.Expires.UTC().Format(time.RFC3339),
+		}
+	}
+	writeJSON(rw, http.StatusOK, payload)
+}
+
+// deviceLinkPayload is the response for a freshly minted device enrollment
+// link. The QR code is encoded here from the same link, so the token never
+// leaves the browser for a third-party renderer.
+func deviceLinkPayload(link string, expires time.Time) (map[string]any, error) {
+	qr, err := qrcode.PNGDataURL(link)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"ok": true, "link": link, "qr": qr,
+		"expires": expires.UTC().Format(time.RFC3339),
+	}, nil
 }
 
 // DevLogin signs a loopback browser in as the account named by dev_login. It is

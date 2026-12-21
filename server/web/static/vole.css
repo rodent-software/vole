@@ -3014,6 +3014,31 @@ table.acl select { min-width: 9rem; }
   margin-top: var(--space-2);
 }
 .auth > .card { margin: 0; }
+.device-link-share {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  margin-top: var(--space-3);
+}
+.device-link-qr-wrap { text-align: center; }
+.device-link-qr[hidden] { display: none; }
+.device-link-qr {
+  display: block;
+  width: 100%;
+  max-width: 180px;
+  height: auto;
+  margin: 0 auto 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+}
+.device-link-copy { min-width: 0; }
+@media (max-width: 720px) {
+  .device-link-share { grid-template-columns: 1fr; }
+  .device-link-qr-wrap { display: none; }
+}
 .form-card input[type="text"],
 .form-card input[type="password"],
 .form-card input[type="search"],

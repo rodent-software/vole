@@ -114,9 +114,14 @@
           const result=form.querySelector('[data-device-link-result]');
           const input=form.querySelector('[data-device-link]');
           const copy=form.querySelector('[data-copy-device-link]');
+          const qr=form.querySelector('[data-device-link-qr]');
           const expires=form.querySelector('[data-device-link-expires]');
           if(input)input.value=done.link||'';
           if(copy)copy.setAttribute('data-copy',done.link||'');
+          if(qr){
+            if(done.qr){qr.src=done.qr;qr.hidden=false;}
+            else{qr.removeAttribute('src');qr.hidden=true;}
+          }
           if(expires)expires.textContent=done.expires?new Date(done.expires).toLocaleString():'';
           if(result)result.hidden=false;
         }

@@ -379,6 +379,8 @@ func TestDeviceEnrollmentLinkBeginsAfterPasskeyStepUp(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Add another device") ||
 		!strings.Contains(body, `data-auth="device-link"`) ||
 		!strings.Contains(body, `data-device-link-result`) ||
+		!strings.Contains(body, `data-device-link-qr`) ||
+		!strings.Contains(body, "Scan with your phone camera") ||
 		!strings.Contains(body, "Create device link") {
 		t.Fatalf("account page has no device enrollment form: status=%d body=%s", resp.StatusCode, body)
 	}

@@ -44,16 +44,18 @@ See [Change requests](change-requests.md).
 ### passkey
 
 ```sh
-vole passkey enroll [--remote <name>]
+vole passkey enroll [--qr] [--remote <name>]
 ```
 
 `enroll` — Prints a one-time link for adding a passkey to the account the SSH key belongs to.
-Open the link on the new device and create a passkey there; existing passkeys stay
-valid. The link works once and expires after 15 minutes. Bot accounts and per-run
-workflow credentials cannot create enrollment links.
+Open the link on the new device and create a passkey there, or pass --qr to scan
+it with a phone camera; existing passkeys stay valid. The link works once and
+expires after 15 minutes. Bot accounts and per-run workflow credentials cannot
+create enrollment links.
 
 | Option | Used by | Meaning |
 |---|---|---|
+| `--qr` | — | print a scannable QR code for the enrollment link |
 | `--remote <name>` | — | the remote naming the instance (default origin) |
 
 See [Accounts and access](accounts-and-access.md#adding-a-passkey-on-another-device).

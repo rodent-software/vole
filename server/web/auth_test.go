@@ -3,6 +3,7 @@ package web
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/config"
@@ -65,5 +66,22 @@ func TestSafeNextOnlyAllowsLocalPaths(t *testing.T) {
 		if got := safeNext(in); got != in {
 			t.Errorf("safeNext(%q)=%q, want itself", in, got)
 		}
+	}
+}
+
+func TestDeviceLinkPayloadIncludesQRCode(t *testing.T) {
+	t.Parallel()
+	link := "https://forge.example.com/-/invite#secret"
+	expires := time.Date(2026, 12, 21, 12, 30, 0, 0, time.UTC)
+	payload, err := deviceLinkPayload(link, expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload["link"] != link || payload["expires"] != expires.Format(time.RFC3339) {
+		t.Fatalf("payload = %v", payload)
+	}
+	qr, ok := payload["qr"].(string)
+	if !ok || !strings.HasPrefix(qr, "data:image/png;base64,") {
+		t.Fatalf("payload qr = %v, want a PNG data URL", payload["qr"])
 	}
 }

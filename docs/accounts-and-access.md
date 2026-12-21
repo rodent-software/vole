@@ -82,20 +82,24 @@ When a passkey is not synced to the machine you are using, authorize a one-time
 enrollment link from an existing credential:
 
 - In a signed-in browser, open **Account → Add another device** and confirm with
-  an existing passkey. The link is shown once and expires after 15 minutes.
+  an existing passkey. The link is shown once with a QR code to scan with a phone
+  camera, and expires after 15 minutes.
 - With an SSH key in a clone, run:
 
   ```sh
   vole passkey enroll
+  vole passkey enroll --qr
   ```
 
   The command prints the same one-time link for the account the SSH key resolves
-  to. It needs no admin role and refuses bot accounts and per-run workflow
-  credentials.
+  to, and `--qr` adds a scannable terminal QR code. It needs no admin role and
+  refuses bot accounts and per-run workflow credentials.
 
-Open the link on the new device, optionally label the passkey, and create it. The
-new credential is added to the same account; existing passkeys stay valid. Any
-earlier unused link for the account stops working when a new one is issued.
+Scan the QR code or open the link on the new device, optionally label the
+passkey, and create it. The new credential is added to the same account;
+existing passkeys stay valid. Any earlier unused link for the account stops
+working when a new one is issued. QR codes are rendered locally from the link;
+the token is never sent to a third-party QR service.
 
 If neither an existing passkey nor an SSH key is reachable, an instance admin can
 still issue an enrollment link:
