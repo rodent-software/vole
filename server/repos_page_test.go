@@ -127,6 +127,11 @@ func TestHomeTruncatesReposAndPinsFromAdmin(t *testing.T) {
 	if strings.Contains(body, `class="chip repo-pinned"`) {
 		t.Fatalf("pinned home card repeats the pinned state as a chip:\n%s", body)
 	}
+	pinControl := strings.Index(body, `repo-pin-toggle`)
+	cardFoot := strings.Index(body, `class="repo-card-foot"`)
+	if pinControl < 0 || cardFoot < 0 || pinControl > cardFoot {
+		t.Fatalf("pin control is not in the card header:\n%s", body)
+	}
 	pinIdx := strings.Index(body, `href="/`+pinned+`"`)
 	firstCard := strings.Index(body, `class="repo-card home-repo-card"`)
 	if pinIdx < firstCard || pinIdx > firstCard+500 {

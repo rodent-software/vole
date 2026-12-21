@@ -4281,12 +4281,13 @@ textarea:focus-visible {
   border-radius: inherit;
 }
 .home-repo-card .repo-card-top > a,
+.home-repo-card .repo-card-top form,
 .home-repo-card .repo-card-foot a,
 .home-repo-card .repo-card-foot form {
   position: relative;
   z-index: 2;
 }
-.repo-pin { margin: 0; }
+.repo-pin { margin: 0; align-self: center; }
 .repo-pin-toggle { flex: 0 0 auto; width: 28px; padding: 0; }
 .repo-pin-toggle.repo-pinned { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .home-repo-card .repo-card-top { align-items: center; gap: var(--space-3); min-height: 28px; }

@@ -83,6 +83,13 @@
       <h3><a href="/{{.Name}}" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{.Name}}</a></h3>
     </div>
     {{if not .Updated.IsZero}}<span class="repo-updated" title="Last activity">Updated {{since .Updated.Unix}}</span>{{end}}
+    {{if .CanPin}}
+    <form class="inline repo-pin" method="post" action="/-/repos/{{.Name}}/{{if .Pinned}}unpin{{else}}pin{{end}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <button type="submit" class="secondary compact repo-pin-toggle{{if .Pinned}} repo-pinned{{end}}" title="{{if .Pinned}}Unpin from the home page{{else}}Pin to the home page{{end}}" aria-label="{{if .Pinned}}Unpin from the home page{{else}}Pin to the home page{{end}}">{{icon "pin"}}</button>
+    </form>
+    {{end}}
   </div>
   {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
   <div class="repo-card-foot">
@@ -95,13 +102,6 @@
     </div>
     <div class="repo-card-meta">
       {{if .Language}}<span class="repo-lang"><span class="lang-dot {{.LangClass}}" aria-hidden="true"></span>{{.Language}}</span>{{end}}
-      {{if .CanPin}}
-      <form class="inline repo-pin" method="post" action="/-/repos/{{.Name}}/{{if .Pinned}}unpin{{else}}pin{{end}}">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <input type="hidden" name="next" value="{{.Next}}">
-        <button type="submit" class="secondary compact repo-pin-toggle{{if .Pinned}} repo-pinned{{end}}" title="{{if .Pinned}}Unpin from the home page{{else}}Pin to the home page{{end}}" aria-label="{{if .Pinned}}Unpin from the home page{{else}}Pin to the home page{{end}}">{{icon "pin"}}</button>
-      </form>
-      {{end}}
     </div>
   </div>
 </article>
