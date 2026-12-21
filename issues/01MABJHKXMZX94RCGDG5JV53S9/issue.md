@@ -1,6 +1,6 @@
 ---
 title: "Re-render account forms with preserved input after errors"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T05:52:43Z
 labels:
