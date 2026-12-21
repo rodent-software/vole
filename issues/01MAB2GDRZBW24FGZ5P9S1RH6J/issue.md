@@ -1,6 +1,6 @@
 ---
 title: "Accept windows-amd64 guests and advertise them on Windows runners"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T01:12:27Z
 labels:
