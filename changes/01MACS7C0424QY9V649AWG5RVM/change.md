@@ -1,6 +1,6 @@
 ---
 title: "Rework the sign-in and sign-up layout"
-state: open
+state: merged
 author: keenan
 base: main
 head: 2505f8fd67a5eb9c59e551095ad7effe5437c4b5
@@ -8,6 +8,10 @@ head_ref: auth-pages-layout
 closes:
   - 01MACS6T664J5P7SH5RS9SGSY3
 created: 2026-12-21T17:08:42Z
+merged_base: df2ed53d7a14b902d5c3adc45c00655beedc9f59
+merged_head: 2505f8fd67a5eb9c59e551095ad7effe5437c4b5
+merged_by: keenan
+merged_at: 2026-12-21T17:16:14Z
 ---
 Reworks the sign-in and open-registration pages around a two-column form/help layout.
 

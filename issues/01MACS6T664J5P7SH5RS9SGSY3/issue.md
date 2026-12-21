@@ -1,6 +1,6 @@
 ---
 title: "Rework the sign-in and sign-up layout"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T17:08:24Z
 labels:
