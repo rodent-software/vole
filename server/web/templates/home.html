@@ -25,7 +25,7 @@
       <a class="more" href="/">clear search</a>
     </div>
     {{end}}
-    <div class="repo-grid">
+    <div class="repo-grid home-repo-grid">
       {{range .Cards}}{{template "repo_card" .}}{{end}}
     </div>
   </section>
@@ -84,20 +84,38 @@
 {{end}}
 
 {{define "repo_card"}}
-<article class="repo-card">
+<article class="repo-card home-repo-card">
   <div class="repo-card-top">
-    <span class="repo-vis" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{if .Private}}{{icon "lock"}}{{else}}{{icon "globe"}}{{end}}</span>
-    <h3><a href="/{{.Name}}" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{.Name}}</a></h3>
-    {{if .Language}}<span class="repo-lang"><span class="lang-dot {{.LangClass}}" aria-hidden="true"></span>{{.Language}}</span>{{end}}
-    {{if not .Updated.IsZero}}<span class="repo-updated" title="Last activity">{{since .Updated.Unix}}</span>{{end}}
+    <div class="repo-card-title">
+      <span class="repo-vis" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{if .Private}}{{icon "lock"}}{{else}}{{icon "globe"}}{{end}}</span>
+      <h3><a href="/{{.Name}}" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{.Name}}</a></h3>
+    </div>
+    <div class="repo-card-summary">
+      {{if .Language}}<span class="repo-lang"><span class="lang-dot {{.LangClass}}" aria-hidden="true"></span>{{.Language}}</span>{{end}}
+      {{if not .Updated.IsZero}}<span class="repo-updated" title="Last activity">Updated {{since .Updated.Unix}}</span>{{end}}
+    </div>
   </div>
   {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
-  {{if or .OpenIssues .OpenChanges .LastTag}}
-  <div class="repo-chips">
-    {{if .OpenIssues}}<a class="chip" href="/{{.Name}}/issues">{{icon "circle-dot"}}{{.OpenIssues}} issue{{if ne .OpenIssues 1}}s{{end}}</a>{{end}}
-    {{if .OpenChanges}}<a class="chip" href="/{{.Name}}/changes">{{icon "git-pull-request"}}{{.OpenChanges}} change{{if ne .OpenChanges 1}}s{{end}}</a>{{end}}
-    {{if .LastTag}}<a class="chip" href="/{{.Name}}/releases/{{.LastTag.Name}}">{{icon "tag"}}{{.LastTag.Name}}</a>{{end}}
+  {{if .Commit}}
+  <a class="repo-commit" href="/{{.Name}}/commit/{{.Commit.SHA}}">
+    <span class="repo-commit-icon">{{icon "git-commit-horizontal"}}</span>
+    <span class="repo-commit-subject">{{.Commit.Subject}}</span>
+    <span class="repo-commit-meta">{{if .Commit.Author}}<span>{{.Commit.Author}}</span>{{end}}<span class="sha">{{short .Commit.SHA}}</span><span>{{since .Commit.When}}</span></span>
+  </a>
+  {{else}}
+  <div class="repo-commit empty">
+    <span class="repo-commit-icon">{{icon "git-commit-horizontal"}}</span>
+    <span class="repo-commit-subject">No commits yet</span>
   </div>
   {{end}}
+  <div class="repo-card-foot">
+    <div class="repo-chips">
+      {{if .Branch}}<a class="chip repo-branch" href="/{{.Name}}/tree/{{esc .Branch}}" title="Default branch">{{icon "git-branch"}}{{.Branch}}</a>{{end}}
+      {{if .OpenIssues}}<a class="chip" href="/{{.Name}}/issues">{{icon "circle-dot"}}{{.OpenIssues}} issue{{if ne .OpenIssues 1}}s{{end}}</a>{{end}}
+      {{if .OpenChanges}}<a class="chip" href="/{{.Name}}/changes">{{icon "git-pull-request"}}{{.OpenChanges}} change{{if ne .OpenChanges 1}}s{{end}}</a>{{end}}
+      {{if .LastTag}}<a class="chip" href="/{{.Name}}/releases/{{.LastTag.Name}}">{{icon "tag"}}{{.LastTag.Name}}</a>{{end}}
+    </div>
+    <a class="repo-open" href="/{{.Name}}">{{icon "folder-open"}}Open repository</a>
+  </div>
 </article>
 {{end}}

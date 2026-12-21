@@ -31,7 +31,8 @@ func TestHomeIsALandingPage(t *testing.T) {
 	for _, want := range []string{
 		`class="hero"`, "<h1>Home</h1>",
 		`readme-card`, `class="md readme-body"`, "What this forge is for.",
-		`class="repo-card"`, `href="/demo"`,
+		`class="repo-card home-repo-card"`, `href="/demo"`, `href="/demo/tree/main"`,
+		"No commits yet", "Open repository",
 		"Latest", `href="/-/activity"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -140,7 +141,7 @@ func TestHomeSearchShowsProjectCards(t *testing.T) {
 	f.publish(f.repo)
 
 	_, body := f.get("/?q=demo")
-	for _, want := range []string{"Results", `class="repo-card"`, `href="/demo"`, "clear search"} {
+	for _, want := range []string{"Results", `class="repo-card home-repo-card"`, `href="/demo"`, "clear search"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("search results are missing %q:\n%s", want, body)
 		}
@@ -270,6 +271,33 @@ func TestHomeCardShowsTopLanguage(t *testing.T) {
 	_, body := f.get("/")
 	if !strings.Contains(body, `class="lang-dot lang-go"`) || !strings.Contains(body, `class="repo-lang"`) {
 		t.Fatalf("home card has no top-language marker:\n%s", body)
+	}
+}
+
+func TestHomeCardShowsLatestCommitAndDefaultBranch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"main.go": "package main\n"})
+	if _, errs, err := runGit(t, work, "commit", "--allow-empty", "-qm", "Show the forge on the home card"); err != nil {
+		t.Fatalf("commit: %v: %s", err, errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	_, body := f.get("/")
+	for _, want := range []string{
+		`class="repo-card home-repo-card"`, `class="repo-commit"`,
+		"Show the forge on the home card", `href="/demo/commit/`,
+		`class="repo-commit-meta"`, `class="chip repo-branch"`, `href="/demo/tree/main"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("home card is missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "No commits yet") {
+		t.Fatalf("home card shows the empty state after a push:\n%s", body)
 	}
 }
 
