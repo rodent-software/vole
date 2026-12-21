@@ -1,11 +1,15 @@
 ---
 title: "Add use case guides for teams, open source, game dev, and software factories"
-state: open
+state: merged
 author: keenan
 base: main
 head: 66a4f0e15442703124164617ddbf6f189fd039dd
 head_ref: docs-use-case-guides
 created: 2026-12-21T00:56:03Z
+merged_base: caebb7108561e63a3c277600c0dc34fbdfc9bb9a
+merged_head: 66a4f0e15442703124164617ddbf6f189fd039dd
+merged_by: keenan
+merged_at: 2026-12-21T00:59:12Z
 ---
 Adds four task-oriented guides under docs/guides: private teams, open source projects, game development, and software factories. They are linked from the docs navigation, overview page, and llms.txt.
 
