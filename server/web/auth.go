@@ -394,7 +394,17 @@ func (w *Web) canDiscuss(r *http.Request, acl *access.ACL) bool {
 }
 
 func (w *Web) page(r *http.Request, title string) Page {
-	p := Page{Title: title, Section: pageSection(r.URL.Path), memo: memoOf(r), InstanceName: w.instanceName()}
+	instanceName := w.instanceName()
+	p := Page{
+		Title:        title,
+		Section:      pageSection(r.URL.Path),
+		memo:         memoOf(r),
+		InstanceName: instanceName,
+		Description:  defaultSocialDescription,
+		CanonicalURL: w.pageURL(r),
+		SocialTitle:  socialTitle(r, title, instanceName),
+		SocialImage:  w.canonicalBase(r) + socialCardPath,
+	}
 	if pr := w.principal(r); pr != nil {
 		p.LoggedIn = true
 		p.User = pr.account.Name
@@ -419,6 +429,13 @@ func (w *Web) page(r *http.Request, title string) Page {
 			if len(snap.Favicon) > 0 {
 				p.InstanceFavicon = "/-/static/custom/profile/favicon.svg?v=" + v
 			}
+			shown := snap.Readme
+			if p.LoggedIn && len(snap.PrivateReadme) > 0 {
+				shown = snap.PrivateReadme
+			}
+			if d := socialDescription(cleanMarkdownParagraph(string(shown))); d != "" {
+				p.Description = d
+			}
 		}
 	}
 	if w.Repos != nil {
@@ -428,6 +445,9 @@ func (w *Web) page(r *http.Request, title string) Page {
 		if name := r.PathValue("name"); name != "" && !strings.HasPrefix(r.URL.Path, "/-/") {
 			p.RepoName = name
 			if m, err := w.repo(p.memo, name); err == nil {
+				if d := socialDescription(m.Description); d != "" {
+					p.Description = d
+				}
 				p.CloneURL = w.cloneURL(r, name)
 				p.SSHURL = w.sshURL(name)
 				if p.LoggedIn || (w.Cfg != nil && strings.TrimSpace(w.Cfg.PagesDomain) != "") {

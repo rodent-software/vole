@@ -70,6 +70,13 @@ type Page struct {
 	// built-in assets so a theme wins without removing the defaults.
 	InstanceCSS     string
 	InstanceFavicon string
+	// Description, CanonicalURL, SocialTitle, and SocialImage feed the meta
+	// description and link-preview tags in the document shell. They are set by
+	// page() so every full page has one source for its preview metadata.
+	Description  string
+	CanonicalURL string
+	SocialTitle  string
+	SocialImage  string
 	// memo is what this request has already read. It is unexported because no
 	// template may depend on it: the header only needs it to stop repeating work
 	// the handler did.

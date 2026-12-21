@@ -12,6 +12,21 @@
 {{if .NoIndex}}<meta name="robots" content="noindex">{{end}}
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
 <title>{{.Title}} · {{.InstanceName}}</title>
+<meta name="description" content="{{.Description}}">
+<link rel="canonical" href="{{.CanonicalURL}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{.InstanceName}}">
+<meta property="og:title" content="{{.SocialTitle}}">
+<meta property="og:description" content="{{.Description}}">
+<meta property="og:url" content="{{.CanonicalURL}}">
+<meta property="og:image" content="{{.SocialImage}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Vole — The forge that lives in your Git repo.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{.SocialTitle}}">
+<meta name="twitter:description" content="{{.Description}}">
+<meta name="twitter:image" content="{{.SocialImage}}">
 <link rel="icon" type="image/png" sizes="32x32" href="/-/static/favicon-32.png" media="(prefers-color-scheme: light)">
 <link rel="icon" type="image/png" sizes="32x32" href="/-/static/favicon-32-dark.png" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/png" sizes="16x16" href="/-/static/favicon-16.png" media="(prefers-color-scheme: light)">
