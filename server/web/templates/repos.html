@@ -1,0 +1,38 @@
+{{define "repos"}}
+{{template "header" .}}
+<div class="page-head">
+  <div class="page-head-main">
+    <h1>Repositories</h1>
+    <p class="page-sub">Every repository you can read. Search by name to find one quickly.</p>
+  </div>
+  {{if .InstanceAdmin}}<div class="page-head-actions"><a class="button" href="/-/repos/new">{{icon "plus"}}New repository</a></div>{{end}}
+</div>
+
+<form class="filters" method="get" action="/-/repos" role="search">
+  <div class="filters-search">
+    <input type="search" name="q" value="{{.Query}}" placeholder="Search repositories" aria-label="Search repositories by name" autocomplete="off">
+    <button type="submit">{{icon "search"}}Search</button>
+    {{if .Filtered}}<a class="button secondary" href="/-/repos">{{icon "x"}}Clear</a>{{end}}
+  </div>
+</form>
+
+{{if .Cards}}
+<div class="repo-grid">
+  {{range .Cards}}{{template "repo_card" .}}{{end}}
+</div>
+{{template "pager" .Pager}}
+{{else if .Filtered}}
+<div class="empty-state">
+  <p>No repositories match “{{.Query}}”.</p>
+  <p class="muted">Search looks at repository names and descriptions. Private repositories you cannot read are not included.</p>
+  <a href="/-/repos">Clear the search</a>
+</div>
+{{else}}
+<div class="empty-state">
+  <p>No repositories yet.</p>
+  <p class="muted">A repository is where code, issues, changes, and runs live.{{if .InstanceAdmin}} Create the first one to get started.{{end}}</p>
+  {{if .InstanceAdmin}}<p class="empty-actions"><a class="button" href="/-/repos/new">{{icon "plus"}}New repository</a></p>{{end}}
+</div>
+{{end}}
+{{template "footer" .}}
+{{end}}

@@ -23,6 +23,7 @@ import (
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/pin"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/forge/secret"
 	"rodent.software/vole/forge/session"
@@ -52,6 +53,9 @@ type Instance struct {
 	// channel move has no Git worktree to touch and an index rebuild must not be
 	// able to discard one.
 	Channels *channel.Store
+	// Pins is the set of repositories an instance admin has pinned to the home
+	// page, keyed by stable repository id so a rename keeps the pin.
+	Pins *pin.Store
 
 	// ImportedACLs is how many legacy refs/vole/acl rule sets were imported by
 	// Open, so a caller that logs startup can say so.
@@ -178,6 +182,18 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		ident.Close()
 		return nil, fmt.Errorf("open channels: %w", err)
 	}
+	pins, err := pin.Open(cfg.InstanceDB())
+	if err != nil {
+		channels.Close()
+		secrets.Close()
+		lk.Close()
+		acls.Close()
+		rn.Close()
+		ix.Close()
+		sessions.Close()
+		ident.Close()
+		return nil, fmt.Errorf("open pins: %w", err)
+	}
 
 	return &Instance{
 		Cfg:          cfg,
@@ -192,6 +208,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		Logs:         logs.New(cfg.LogsDir()),
 		Secrets:      secrets,
 		Channels:     channels,
+		Pins:         pins,
 		ImportedACLs: imported,
 	}, nil
 }
@@ -291,6 +308,7 @@ func (i *Instance) Close() error {
 	}
 	var err error
 	for _, closeFn := range []func() error{
+		i.Pins.Close,
 		i.Channels.Close,
 		i.Secrets.Close,
 		i.Locks.Close,
@@ -414,6 +432,9 @@ func (i *Instance) DeleteRepo(name, actor string) error {
 	_ = i.Runs.ForgetRepo(name)
 	if e != nil {
 		_, _ = i.Locks.ForgetRepo(e.ID)
+		if i.Pins != nil {
+			_, _ = i.Pins.Unpin(e.ID)
+		}
 	}
 	return nil
 }

@@ -119,6 +119,10 @@ type settingsView struct {
 	// Access is the instance-admin half of the page, nil for a repository admin
 	// who is not an instance admin.
 	Access *accessView
+	// Pinned reports whether this repository is pinned to the home page. Only an
+	// instance admin sees or changes it.
+	Pinned bool
+	CanPin bool
 }
 
 type settingsContext struct {
@@ -165,6 +169,17 @@ func (w *Web) settingsView(r *http.Request, ctx *settingsContext) settingsView {
 		sort.Strings(v.Branches)
 	}
 	v.Saved = r.URL.Query().Get("saved") == "1"
+	if v.InstanceAdmin && w.Pins != nil {
+		v.CanPin = true
+		if ids, err := w.Pins.List(); err == nil {
+			for _, id := range ids {
+				if id == ctx.m.ID {
+					v.Pinned = true
+					break
+				}
+			}
+		}
+	}
 	return v
 }
 

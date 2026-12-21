@@ -92,7 +92,7 @@ func pageSection(path string) string {
 		return "repos"
 	}
 	switch {
-	case path == "/-/repos/new":
+	case path == "/-/repos" || path == "/-/repos/new":
 		return "repos"
 	case strings.HasPrefix(path, "/-/activity"):
 		return "activity"

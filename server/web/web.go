@@ -28,6 +28,7 @@ import (
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/pin"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/forge/secret"
 	"rodent.software/vole/forge/session"
@@ -37,6 +38,7 @@ type Web struct {
 	Repos        *repo.Store
 	Index        *index.Store
 	ChannelStore *channel.Store
+	Pins         *pin.Store
 	Ident        *identity.Store
 	Sessions     *session.Store
 	Runs         *runs.Store

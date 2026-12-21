@@ -26,6 +26,10 @@ const (
 	// homeEventLimit is what fits in the rail without turning the landing page
 	// back into a feed. The full feed has its own page at /activity.
 	homeEventLimit = 10
+	// homeRepoLimit is how many repository cards the landing page shows before
+	// linking to the full directory at /-/repos. Pinned repositories are ordered
+	// first, so an admin can keep an important repository on the home page.
+	homeRepoLimit = 10
 	// instanceEventPage is what one page of /activity shows.
 	instanceEventPage = 50
 )
@@ -33,6 +37,7 @@ const (
 // repoCard is one repository in the repository grid. It is a summary of the same
 // activity feed the rail uses, not a second source of truth.
 type repoCard struct {
+	ID          string
 	Name        string
 	Description string
 	Branch      string
@@ -44,6 +49,14 @@ type repoCard struct {
 	Language    string
 	LangClass   string
 	Updated     time.Time
+	Pinned      bool
+	// Home marks the landing page's larger cards. CanPin and Next are set only
+	// for an instance admin, so the card can offer a pin control without the
+	// handler handing the template an authorization decision.
+	Home   bool
+	CanPin bool
+	CSRF   string
+	Next   string
 }
 
 type homeData struct {
@@ -96,10 +109,25 @@ func (w *Web) homeView(r *http.Request, query string) (homeData, error) {
 		// and the rail from git, as every page used to.
 		data.Cards, events = w.repoCardsFromGit(memo, entries, r)
 	}
+	pinNames := w.pinnedNames(entries)
+	for i := range data.Cards {
+		if _, ok := pinNames[data.Cards[i].Name]; ok {
+			data.Cards[i].Pinned = true
+		}
+		data.Cards[i].Home = true
+		if page.InstanceAdmin && w.Pins != nil {
+			data.Cards[i].CanPin = true
+			data.Cards[i].CSRF = page.CSRF
+			data.Cards[i].Next = "/"
+		}
+	}
 	if query != "" {
 		sort.SliceStable(data.Cards, func(i, j int) bool { return data.Cards[i].Name < data.Cards[j].Name })
 	} else {
-		sortCards(data.Cards)
+		sortCardsWithPins(data.Cards, pinNames)
+		if len(data.Cards) > homeRepoLimit {
+			data.Cards = data.Cards[:homeRepoLimit]
+		}
 		if len(events) > homeEventLimit {
 			events = events[:homeEventLimit]
 		}
@@ -221,7 +249,7 @@ func (w *Web) repoCards(memo *requestMemo, entries []index.Entry, r *http.Reques
 	for _, it := range items {
 		e := it.entry
 		card := repoCard{
-			Name: e.Name, Description: e.Description, Branch: e.DefaultBranch,
+			ID: e.ID, Name: e.Name, Description: e.Description, Branch: e.DefaultBranch,
 			Private: true, Site: it.site, OpenIssues: it.issues, OpenChanges: it.changes,
 		}
 		if e.HeadSHA != "" {
@@ -282,7 +310,7 @@ func (w *Web) repoCardsFromGit(memo *requestMemo, entries []index.Entry, r *http
 		}
 		feed := w.repoActivity(memo, m, "", "", "", homeEventLimit)
 		card := repoCard{
-			Name: e.Name, Description: e.Description, Branch: m.DefaultBranch,
+			ID: e.ID, Name: e.Name, Description: e.Description, Branch: m.DefaultBranch,
 			Private: true, LastTag: feed.LastTag,
 			OpenIssues: feed.OpenIssues, OpenChanges: feed.OpenChanges,
 		}
@@ -351,6 +379,59 @@ func sortCards(cards []repoCard) {
 		}
 		return cards[i].Name < cards[j].Name
 	})
+}
+
+// sortCardsWithPins puts the pinned repositories first in pin order, then sorts
+// the rest the way the landing page always has: newest activity first, name as
+// the tie breaker. The comparator is total, so pinned cards cannot shuffle
+// between requests.
+func sortCardsWithPins(cards []repoCard, pins map[string]int) {
+	sort.SliceStable(cards, func(i, j int) bool {
+		aRank, aPinned := pins[cards[i].Name]
+		bRank, bPinned := pins[cards[j].Name]
+		if aPinned != bPinned {
+			return aPinned
+		}
+		if aPinned && aRank != bRank {
+			return aRank < bRank
+		}
+		a, b := cards[i].Updated, cards[j].Updated
+		if !a.Equal(b) {
+			return a.After(b)
+		}
+		return cards[i].Name < cards[j].Name
+	})
+}
+
+// pinnedNames maps the visible repositories' names to their pin order. Pins for
+// repositories the reader cannot see are absent, so a private repository never
+// appears on the landing page and an orphan pin cannot displace a visible card.
+func (w *Web) pinnedNames(entries []index.Entry) map[string]int {
+	if w.Pins == nil {
+		return nil
+	}
+	ids, err := w.Pins.List()
+	if err != nil {
+		if w.Logger != nil {
+			w.Logger("web: pinned repositories: %v", err)
+		}
+		return nil
+	}
+	names := make(map[string]string, len(entries))
+	for _, e := range entries {
+		names[e.ID] = e.Name
+	}
+	out := make(map[string]int, len(ids))
+	rank := 0
+	for _, id := range ids {
+		name, ok := names[id]
+		if !ok {
+			continue
+		}
+		out[name] = rank
+		rank++
+	}
+	return out
 }
 
 // instanceName is what the instance calls itself. The config file names the

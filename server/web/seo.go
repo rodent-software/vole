@@ -148,6 +148,7 @@ func (w *Web) SitemapPages(rw http.ResponseWriter, r *http.Request) {
 	base := w.canonicalBase(r)
 	w.writeSitemap(rw, sitemapURLSet{XMLNS: sitemapNS, URLs: []sitemapURL{
 		{Loc: base + "/"},
+		{Loc: base + "/-/repos"},
 		{Loc: base + "/-/activity"},
 	}})
 }

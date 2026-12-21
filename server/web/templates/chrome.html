@@ -41,8 +41,9 @@
 <header class="topbar">
   <a class="brand{{if eq .Section "home"}} active{{end}}" href="/" aria-label="{{.InstanceName}} home"{{if eq .Section "home"}} aria-current="page"{{end}}>{{icon "tilde"}}</a>
   <nav class="topnav" aria-label="Global">
-    <a class="{{if eq .Section "activity"}}active{{end}}" href="/-/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>Activity</a>
+    <a class="{{if eq .Section "repos"}}active{{end}}" href="/-/repos"{{if eq .Section "repos"}} aria-current="page"{{end}}>Repos</a>
     <a class="{{if eq .Section "people"}}active{{end}}" href="/-/u"{{if eq .Section "people"}} aria-current="page"{{end}}>Users</a>
+    <a class="{{if eq .Section "activity"}}active{{end}}" href="/-/activity"{{if eq .Section "activity"}} aria-current="page"{{end}}>Activity</a>
     {{if .InstanceAdmin}}<a class="{{if eq .Section "admin"}}active{{end}}" href="/-/admin"{{if eq .Section "admin"}} aria-current="page"{{end}}>Admin</a>{{end}}
   </nav>
   <div class="topsearch" role="search">

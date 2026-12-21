@@ -21,6 +21,7 @@ import (
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
+	"rodent.software/vole/forge/pin"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/forge/secret"
 	"rodent.software/vole/forge/session"
@@ -42,6 +43,7 @@ type Server struct {
 	Runs     *runs.Store
 	Index    *index.Store
 	Channels *channel.Store
+	Pins     *pin.Store
 	LFS      *lfs.Store
 	Locks    *lfs.LockStore
 	// Secrets is the per-repository store behind the settings page and the
@@ -175,6 +177,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.Sessions = inst.Sessions
 	wp.Secrets = inst.Secrets
 	wp.ChannelStore = inst.Channels
+	wp.Pins = inst.Pins
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
 	if cfg.DevLogin != "" {
 		log.Warn("development login enabled", "account", cfg.DevLogin, "http_addr", cfg.HTTPAddr)
@@ -187,7 +190,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 
 	s := &Server{
 		Cfg: cfg, Repos: inst.Repos, Identity: inst.Identity, Sessions: inst.Sessions,
-		Runs: inst.Runs, Index: inst.Index, Channels: inst.Channels, acme: acme,
+		Runs: inst.Runs, Index: inst.Index, Channels: inst.Channels, Pins: inst.Pins, acme: acme,
 		LFS: inst.LFS, Locks: inst.Locks, Secrets: inst.Secrets,
 		Proxy: proxy, SSH: ssh, SSHSessions: sshSessions, Web: wp, Log: log,
 		metadataWake:  make(chan struct{}, 1),
@@ -529,6 +532,9 @@ func (s *Server) Close() error {
 	}
 	if s.Locks != nil {
 		_ = s.Locks.Close()
+	}
+	if s.Pins != nil {
+		_ = s.Pins.Close()
 	}
 	if s.Index != nil {
 		if err := s.Index.Close(); err != nil {

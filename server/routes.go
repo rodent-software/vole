@@ -47,6 +47,7 @@ func (s *Server) assetRoutes(mux *http.ServeMux) {
 func (s *Server) globalRoutes(mux *http.ServeMux) {
 	w := s.Web
 	mux.HandleFunc("GET /{$}", w.IndexPage)
+	mux.HandleFunc("GET /-/repos", w.ReposPage)
 	mux.HandleFunc("GET /-/activity", w.InstanceActivity)
 	// Crawlers discover the public repositories and pages through the sitemap.
 	// robots.txt names the paths worth fetching and points at the index; the
@@ -122,6 +123,8 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /-/admin", w.AdminPage)
 	mux.HandleFunc("GET /-/repos/new", w.AdminNewRepoPage)
 	mux.HandleFunc("POST /-/repos", w.CreateAdminRepo)
+	mux.HandleFunc("POST /-/repos/{name}/pin", w.PinRepo)
+	mux.HandleFunc("POST /-/repos/{name}/unpin", w.UnpinRepo)
 	// The roster is the Accounts tab now; /users stays as the URL the account
 	// detail pages are still below.
 	mux.HandleFunc("GET /-/users", w.AdminUsersPage)

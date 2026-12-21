@@ -49,6 +49,17 @@
   </div>
 </form>
 {{end}}
+{{if .CanPin}}
+<div class="card form-card">
+  <h2>Home page</h2>
+  <p class="muted">{{if .Pinned}}This repository is pinned to the home page, before the other repositories.{{else}}Pin this repository to the home page so it appears before the other repositories.{{end}}</p>
+  <form method="post" action="/-/repos/{{.Name}}/{{if .Pinned}}unpin{{else}}pin{{end}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="next" value="/{{.Name}}/settings">
+    <button type="submit" class="secondary">{{icon "pin"}}{{if .Pinned}}Unpin from home page{{else}}Pin to home page{{end}}</button>
+  </form>
+</div>
+{{end}}
 {{end}}
 
 {{if eq .Tab "access"}}
