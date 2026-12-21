@@ -154,8 +154,8 @@ mkdocs build --strict
 
 `mkdocs serve` rebuilds the site while you edit. Its navigation is the `nav`
 list in `mkdocs.yml`, so a new page needs an entry there as well as a link. The
-theme in `docs-theme/` uses the standard Vole palette and fonts as the forge, so
-a docs change does not need a separate visual language.
+Rodent MkDocs theme package uses the standard Vole palette and fonts as the
+forge, so a docs change does not need a separate visual language.
 
 Python-Markdown only recognizes a fenced block whose opening fence starts at the
 left margin. A fence indented under a list item is read as inline code, so give a

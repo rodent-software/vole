@@ -1,7 +1,7 @@
 # The documentation site. MkDocs renders docs/ into dist/site, which
 # `vole pages deploy dist/site` publishes as a snapshot.
 #
-# The theme is the local docs-theme/ directory, with the standard Vole dark
+# The theme is the Rodent MkDocs theme package, with the standard Vole dark
 # palette and typography and no third-party theme or CDN in the build.
 site_name: Vole
 site_description: The forge that lives in your Git repo.
@@ -16,13 +16,12 @@ repo_url: https://rodent.software/vole
 repo_name: rodent.software/vole
 
 theme:
-  name: null
-  custom_dir: docs-theme
-  locale: en
-  # MkDocs only renders a template as a static page when it is listed here. The
-  # site is served by Vole pages, which uses the 404 page for a missing path.
-  static_templates:
-    - 404.html
+  name: rodent
+  brand_note: docs
+  favicon: assets/brand/favicon-32.png
+  favicon_dark: assets/brand/favicon-32-dark.png
+  favicon_svg: assets/brand/favicon.svg
+  footer: Vole is free and open-source software under the Apache License 2.0.
 
 markdown_extensions:
   - toc:
