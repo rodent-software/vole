@@ -3,7 +3,7 @@ title: "Add repository directory and home page pins"
 state: open
 author: keenan
 base: main
-head: f68226731791b2169d82be2d681155b70461ca6b
+head: 23075c8106ec98dd4485ac4586e0d93f45fe1c5c
 head_ref: add-repos-page
 created: 2026-12-21T22:10:15Z
 ---
