@@ -58,6 +58,7 @@ func TestGuestForUsesTheAdvertisedPairs(t *testing.T) {
 	box := runnerBox{guests: []ci.Guest{
 		{Platform: ci.PlatformLinux, Arch: ci.ArchAMD64},
 		{Platform: ci.PlatformMacOS, Arch: ci.ArchARM64},
+		{Platform: ci.PlatformWindows, Arch: ci.ArchAMD64},
 	}}
 	for _, tc := range []struct {
 		name, platform, arch string
@@ -65,6 +66,7 @@ func TestGuestForUsesTheAdvertisedPairs(t *testing.T) {
 	}{
 		{"linux", ci.PlatformLinux, ci.ArchAMD64, true},
 		{"macos", ci.PlatformMacOS, ci.ArchARM64, true},
+		{"windows", ci.PlatformWindows, ci.ArchAMD64, true},
 		{"wrong arch", ci.PlatformLinux, ci.ArchARM64, false},
 		{"wrong platform", ci.PlatformMacOS, ci.ArchAMD64, false},
 		{"legacy run", "", "", true},
@@ -86,10 +88,10 @@ func TestGuestForUsesTheAdvertisedPairs(t *testing.T) {
 		t.Fatal("a job with a platform and no architecture was accepted")
 	}
 
-	// Windows is refused as an unsupported platform, not merely as one this
-	// runner does not advertise, because no executor can run it yet.
-	if _, err := box.guestFor(&runnerJob{ID: "r1", Platform: ci.PlatformWindows, Architecture: ci.ArchAMD64}); err == nil || !strings.Contains(err.Error(), "not supported") {
-		t.Fatalf("a windows job was not refused as unsupported: %v", err)
+	// windows-arm64 is not a guest any backend supports, not merely one this
+	// runner does not advertise.
+	if _, err := box.guestFor(&runnerJob{ID: "r1", Platform: ci.PlatformWindows, Architecture: ci.ArchARM64}); err == nil || !strings.Contains(err.Error(), "amd64 only") {
+		t.Fatalf("a windows arm64 job was not refused as unsupported: %v", err)
 	}
 }
 

@@ -1045,13 +1045,12 @@ jobs:
       - run: go build ./...
 ```
 
-The supported values are `linux-amd64`, `linux-arm64`, and `macos-arm64`.
-Windows guests are refused at validation: Paca can boot them on Hyper-V/HCS and
-Apple silicon Virtualization.framework, but no Vole executor runs Windows guest
-jobs yet, so accepting one would leave it queued forever. A runner advertises
-the guests it can actually boot, and the scheduler only leases the job to one
-that offers this guest. An image whose manifest records a different guest is
-refused before the VM starts.
+The supported values are `linux-amd64`, `linux-arm64`, `macos-arm64`, and
+`windows-amd64`. Windows guests run on Windows Hyper-V/HCS hosts only; they are
+not offered by Linux or macOS hosts, and Windows arm64 is not supported. A
+runner advertises the guests it can actually boot, and the scheduler only leases
+the job to one that offers this guest. An image whose manifest records a
+different guest is refused before the VM starts.
 
 The workflow spelling is `macos`; Paca writes the same guest as `darwin` in an
 image manifest. Vole maps the two, so `guest: macos-arm64` matches a macOS image.
@@ -1061,9 +1060,11 @@ workflow files migrate, but new workflows should write `guest: <platform>-<arch>
 A job cannot use both spellings.
 
 A runner started without `--guest` derives its pairs from what its executor can
-boot: a Linux host offers `linux/<host arch>`, and a macOS arm64 host offers
-`macos/arm64` and `linux/arm64`. A Linux pair is only offered when Paca's guest
-assets are installed. See [Runners](runner.md#platform-and-architecture).
+boot: a Linux host offers `linux/<host arch>`, a macOS arm64 host offers
+`macos/arm64` and `linux/arm64`, and a Windows amd64 host offers `windows/amd64`
+plus `linux/amd64` when Paca's Linux HCS assets are installed. A Linux pair is
+only offered when Paca's guest assets are installed. See
+[Runners](runner.md#platform-and-architecture).
 
 #### `runs-on`
 

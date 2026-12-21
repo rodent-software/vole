@@ -310,9 +310,9 @@ func TestHostGuestsFor(t *testing.T) {
 		{"linux", "arm64", true, "linux/arm64"},
 		{"darwin", "arm64", true, "macos/arm64,linux/arm64"},
 		{"darwin", "amd64", true, "linux/amd64"},
-		{"windows", "amd64", true, "linux/amd64"},
+		{"windows", "amd64", true, "windows/amd64,linux/amd64"},
 		{"windows", "arm64", true, ""},
-		{"windows", "amd64", false, ""},
+		{"windows", "amd64", false, "windows/amd64"},
 		{"linux", "amd64", false, ""},
 		{"linux", "riscv64", true, ""},
 	}
@@ -864,8 +864,12 @@ func TestCapabilitiesAdvertisesBootableGuests(t *testing.T) {
 		}
 	case "windows":
 		if runtime.GOARCH == "amd64" {
-			if len(guests) != 1 || guests[0] != "linux/amd64" {
-				t.Fatalf("a Windows amd64 host advertised %v", guests)
+			want := map[string]bool{"windows/amd64": true, "linux/amd64": true}
+			for _, raw := range guests {
+				delete(want, raw)
+			}
+			if len(want) > 0 {
+				t.Fatalf("a Windows amd64 host did not advertise %v: %v", want, guests)
 			}
 		}
 	case "darwin":

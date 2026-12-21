@@ -94,6 +94,8 @@ func validateJob(job *runnerJob) error {
 		add("platform: %v", err)
 	} else if err := ci.ValidArchitecture(job.Architecture); err != nil {
 		add("architecture: %v", err)
+	} else if err := ci.ValidGuest(job.Platform, job.Architecture); err != nil {
+		add("guest: %v", err)
 	}
 	if job.EventPayload != "" {
 		switch {

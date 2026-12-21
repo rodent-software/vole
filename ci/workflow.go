@@ -226,8 +226,8 @@ type Job struct {
 	// Platform and Architecture are the guest the job runs in, from `platform:` and
 	// `architecture:`. They are required: the scheduler only leases the job to a
 	// runner advertising the same pair, and the executor refuses an image whose own
-	// guest is different. Platform is one of linux or macos; Architecture is amd64
-	// or arm64.
+	// guest is different. Platform is one of linux, macos or windows; Architecture
+	// is amd64 or arm64.
 	Platform     string
 	Architecture string
 	// Labels are the runner labels this job requires (`runs-on`). They describe a
@@ -1203,16 +1203,16 @@ func Parse(file string, content string) (*Workflow, []string) {
 		case oldSet:
 			if err := ValidPlatform(oldPlatform); err != nil {
 				bad("jobs.%s.platform: %v", id, err)
+			} else if err := ValidArchitecture(oldArch); err != nil {
+				bad("jobs.%s.architecture: %v", id, err)
+			} else if err := ValidGuest(oldPlatform, oldArch); err != nil {
+				bad("jobs.%s: %v", id, err)
 			} else {
 				job.Platform = oldPlatform
-			}
-			if err := ValidArchitecture(oldArch); err != nil {
-				bad("jobs.%s.architecture: %v", id, err)
-			} else {
 				job.Architecture = oldArch
 			}
 		default:
-			bad("jobs.%s.guest: a guest is required (linux-amd64, linux-arm64 or macos-arm64)", id)
+			bad("jobs.%s.guest: a guest is required (linux-amd64, linux-arm64, macos-arm64 or windows-amd64)", id)
 		}
 		// runs-on is validated here rather than at lease time: a label a job asks for and
 		// no runner can ever carry leaves the job queued forever, which looks like a busy
@@ -1232,7 +1232,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 				continue
 			}
 			if PlatformLabel(label) {
-				bad("jobs.%s.runs-on: %q is a guest or architecture, not a runner label; write guest: <linux|macos>-<amd64|arm64>, and keep runs-on for machine labels such as gpu", id, label)
+				bad("jobs.%s.runs-on: %q is a guest or architecture, not a runner label; write guest: <linux|macos|windows>-<amd64|arm64>, and keep runs-on for machine labels such as gpu", id, label)
 				continue
 			}
 			if seenLabels[label] {

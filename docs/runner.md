@@ -39,8 +39,9 @@ host package; set `PACA_VIRTIOFSD` when it is not on `PATH`.
 
 On Windows, install the Linux HCS assets with `paca assets install-linux`; they
 land under `%ProgramData%\Paca\assets\linux` as `vmlinuz` and
-`paca-initramfs.cpio.gz`. A Windows runner offers `linux/amd64` jobs, which run
-through HCS direct kernel boot.
+`paca-initramfs.cpio.gz`. A Windows amd64 runner offers `windows/amd64` jobs and,
+when those assets are installed, `linux/amd64` jobs through HCS direct kernel
+boot. Windows jobs also need Hyper-V and membership in Hyper-V Administrators.
 
 ## Who can run jobs and report results {: #who-can-run-jobs-and-report-results }
 
@@ -156,10 +157,12 @@ A runner advertises the pairs it can actually boot; the scheduler only leases a
 job to a runner that offers its pair, before any image is pulled.
 
 The default set is derived from the host and the executor, not from the host
-alone: a Linux host offers `linux/<host arch>`, and a macOS arm64 host offers
-`macos/arm64` plus `linux/arm64`. A Linux pair is only advertised when Paca's
-Linux guest assets and hypervisor are installed, because a runner that claims a
-guest it cannot boot takes the job and fails it. `--guest` replaces the set,
+alone: a Linux host offers `linux/<host arch>`, a macOS arm64 host offers
+`macos/arm64` plus `linux/arm64`, and a Windows amd64 host offers `windows/amd64`
+plus `linux/amd64` when its Linux assets are installed. A Linux pair is only
+advertised when Paca's Linux guest assets and hypervisor are installed, because
+a runner that claims a guest it cannot boot takes the job and fails it. Windows
+guests are offered only on Windows Hyper-V/HCS hosts. `--guest` replaces the set,
 which is what an operator uses to restrict a machine or to expand it
 deliberately. The executor still checks the image's own guest against the job
 before a VM starts, so an incorrect expansion fails the job rather than silently

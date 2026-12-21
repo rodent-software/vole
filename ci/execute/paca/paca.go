@@ -118,13 +118,14 @@ func (e *Executor) Capabilities() execute.Capabilities {
 // hostGuests is what this Paca installation can boot, derived from the host and
 // from the assets the runtime needs. Paca's macOS host runs an arm64 macOS disk
 // image and an arm64 Linux rootfs image; a Linux host runs Linux guests of its
-// own architecture; a Windows host runs linux/amd64 rootfs guests through HCS.
-// A host whose architecture the schema does not name advertises nothing rather
-// than a pair no workflow can ask for.
+// own architecture; a Windows host runs windows/amd64 disk guests and linux/amd64
+// rootfs guests through HCS. A host whose architecture the schema does not name
+// advertises nothing rather than a pair no workflow can ask for.
 //
 // A Linux pair is only advertised when the guest assets are actually installed: a
 // runner that claims a guest it cannot boot takes the job and fails it, which is
-// worse than waiting for a machine that can.
+// worse than waiting for a machine that can. Windows guests do not use those
+// assets, so they are advertised independently of them.
 func (e *Executor) hostGuests() []string {
 	return hostGuestsFor(runtime.GOOS, runtime.GOARCH, e.checkLinuxAssets())
 }
@@ -134,6 +135,9 @@ func hostGuestsFor(goos, arch string, linuxAssetsErr error) []string {
 		return nil
 	}
 	var guests []string
+	if goos == "windows" && arch == ci.ArchAMD64 {
+		guests = append(guests, ci.PlatformWindows+"/"+ci.ArchAMD64)
+	}
 	if goos == "darwin" && arch == ci.ArchARM64 {
 		guests = append(guests, ci.PlatformMacOS+"/"+arch)
 	}

@@ -42,22 +42,20 @@ func (g Guest) Slug() string { return g.Platform + "-" + g.Arch }
 func (g Guest) IsZero() bool { return g.Platform == "" && g.Arch == "" }
 
 // ValidPlatform reports why platform is not one a job may name. The set is the
-// guests a Vole runner can execute today; a value outside it is a typo or a
-// backend that does not exist yet, and both are better refused at the push than
-// left queued forever with no runner to lease it. Paca can boot Windows guests,
-// but no executor runs them yet, so windows is refused rather than accepted.
+// guests a Vole runner can execute; a value outside it is a typo or a backend
+// that does not exist yet, and both are better refused at the push than left
+// queued forever with no runner to lease it. A runner still only offers the
+// guests it can boot, so Windows stays unavailable on Linux and macOS hosts.
 func ValidPlatform(platform string) error {
 	switch platform {
-	case PlatformLinux, PlatformMacOS:
+	case PlatformLinux, PlatformMacOS, PlatformWindows:
 		return nil
-	case PlatformWindows:
-		return fmt.Errorf("windows guests are not supported by any Vole runner yet")
 	case "":
-		return fmt.Errorf("a platform is required (linux or macos)")
+		return fmt.Errorf("a platform is required (linux, macos or windows)")
 	case "darwin", "osx":
 		return fmt.Errorf("%q is the image-manifest spelling; write macos", platform)
 	default:
-		return fmt.Errorf("%q is not a platform (linux or macos)", platform)
+		return fmt.Errorf("%q is not a platform (linux, macos or windows)", platform)
 	}
 }
 
@@ -94,6 +92,22 @@ func NormalizePlatform(platform string) string {
 	}
 }
 
+// ValidGuest reports why platform/arch is not a guest a job may name. The
+// platform and architecture are checked first, then the pairs the backends
+// support: Paca runs Windows guests on amd64 only.
+func ValidGuest(platform, arch string) error {
+	if err := ValidPlatform(platform); err != nil {
+		return err
+	}
+	if err := ValidArchitecture(arch); err != nil {
+		return err
+	}
+	if platform == PlatformWindows && arch != ArchAMD64 {
+		return fmt.Errorf("windows guests are amd64 only")
+	}
+	return nil
+}
+
 // ParseGuest parses a platform/architecture pair, the form a runner advertises on
 // its command line and over the lease wire.
 func ParseGuest(s string) (Guest, error) {
@@ -101,10 +115,7 @@ func ParseGuest(s string) (Guest, error) {
 	if !ok {
 		return Guest{}, fmt.Errorf("%q is not a platform/architecture pair (try linux/arm64)", s)
 	}
-	if err := ValidPlatform(platform); err != nil {
-		return Guest{}, err
-	}
-	if err := ValidArchitecture(arch); err != nil {
+	if err := ValidGuest(platform, arch); err != nil {
 		return Guest{}, err
 	}
 	return Guest{Platform: platform, Arch: arch}, nil
@@ -116,7 +127,7 @@ func ParseGuest(s string) (Guest, error) {
 func ParseGuestSlug(s string) (Guest, error) {
 	text := strings.TrimSpace(s)
 	if text == "" {
-		return Guest{}, fmt.Errorf("a guest is required (linux-amd64, linux-arm64 or macos-arm64)")
+		return Guest{}, fmt.Errorf("a guest is required (linux-amd64, linux-arm64, macos-arm64 or windows-amd64)")
 	}
 	if strings.Contains(text, "/") {
 		return Guest{}, fmt.Errorf("%q uses platform/architecture; write the guest as %s", text, strings.ReplaceAll(text, "/", "-"))
@@ -126,10 +137,7 @@ func ParseGuestSlug(s string) (Guest, error) {
 		return Guest{}, fmt.Errorf("%q is not a guest slug (try linux-amd64)", text)
 	}
 	platform, arch := text[:i], text[i+1:]
-	if err := ValidPlatform(platform); err != nil {
-		return Guest{}, err
-	}
-	if err := ValidArchitecture(arch); err != nil {
+	if err := ValidGuest(platform, arch); err != nil {
 		return Guest{}, err
 	}
 	return Guest{Platform: platform, Arch: arch}, nil

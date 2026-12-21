@@ -127,6 +127,9 @@ func (b runnerBox) guestFor(job *runnerJob) (ci.Guest, error) {
 	if err := ci.ValidArchitecture(job.Architecture); err != nil {
 		return ci.Guest{}, fmt.Errorf("job %s: architecture: %w", job.ID, err)
 	}
+	if err := ci.ValidGuest(job.Platform, job.Architecture); err != nil {
+		return ci.Guest{}, fmt.Errorf("job %s: %w", job.ID, err)
+	}
 	want := ci.Guest{Platform: job.Platform, Arch: job.Architecture}
 	for _, guest := range b.guests {
 		if guest == want {

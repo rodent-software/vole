@@ -25,6 +25,13 @@ func TestJobGuestIsRequiredAndValidated(t *testing.T) {
 	if wf.Jobs[0].Platform != PlatformLinux || wf.Jobs[0].Architecture != ArchAMD64 {
 		t.Fatalf("job = %+v", wf.Jobs[0])
 	}
+	wf, problems = Parse("ci.yaml", body("windows-amd64"))
+	if len(problems) > 0 {
+		t.Fatalf("a windows guest was refused: %v", problems)
+	}
+	if wf.Jobs[0].Platform != PlatformWindows || wf.Jobs[0].Architecture != ArchAMD64 {
+		t.Fatalf("windows job = %+v", wf.Jobs[0])
+	}
 
 	for _, tc := range []struct {
 		name, guest, want string
@@ -36,7 +43,7 @@ func TestJobGuestIsRequiredAndValidated(t *testing.T) {
 		{"unknown architecture", "linux-mips", "not an architecture"},
 		{"manifest spelling", "darwin-arm64", "write macos"},
 		{"alias architecture", "linux-aarch64", "write arm64"},
-		{"windows unsupported", "windows-amd64", "windows guests are not supported"},
+		{"windows arm64 unsupported", "windows-arm64", "windows guests are amd64 only"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, problems := Parse("ci.yaml", body(tc.guest))
@@ -71,6 +78,7 @@ func TestParseGuestSlug(t *testing.T) {
 		{"linux-amd64", Guest{PlatformLinux, ArchAMD64}},
 		{"linux-arm64", Guest{PlatformLinux, ArchARM64}},
 		{"macos-arm64", Guest{PlatformMacOS, ArchARM64}},
+		{"windows-amd64", Guest{PlatformWindows, ArchAMD64}},
 	} {
 		got, err := ParseGuestSlug(tc.src)
 		if err != nil || got != tc.want {
@@ -80,7 +88,7 @@ func TestParseGuestSlug(t *testing.T) {
 			t.Fatalf("Guest.Slug() = %q", got.Slug())
 		}
 	}
-	for _, bad := range []string{"", "linux", "linux/amd64", "linux-", "-amd64", "darwin-arm64", "windows-amd64", "linux-x86_64", "Linux-amd64"} {
+	for _, bad := range []string{"", "linux", "linux/amd64", "linux-", "-amd64", "darwin-arm64", "windows-arm64", "linux-x86_64", "Linux-amd64"} {
 		if _, err := ParseGuestSlug(bad); err == nil {
 			t.Fatalf("ParseGuestSlug(%q) was accepted", bad)
 		}
@@ -97,6 +105,8 @@ func TestParseGuest(t *testing.T) {
 	}{
 		{"linux/amd64", Guest{PlatformLinux, ArchAMD64}},
 		{"linux/arm64", Guest{PlatformLinux, ArchARM64}},
+		{"macos/arm64", Guest{PlatformMacOS, ArchARM64}},
+		{"windows/amd64", Guest{PlatformWindows, ArchAMD64}},
 	} {
 		got, err := ParseGuest(tc.src)
 		if err != nil || got != tc.want {
@@ -106,7 +116,7 @@ func TestParseGuest(t *testing.T) {
 			t.Fatalf("Guest.String() = %q, want %q", got.String(), tc.src)
 		}
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/amd64", "darwin/arm64", "windows/amd64", "linux/x86_64", "Linux/amd64"} {
+	for _, bad := range []string{"", "linux", "linux/", "/amd64", "darwin/arm64", "windows/arm64", "linux/x86_64", "Linux/amd64"} {
 		if _, err := ParseGuest(bad); err == nil {
 			t.Fatalf("ParseGuest(%q) was accepted", bad)
 		}
