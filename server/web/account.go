@@ -92,6 +92,10 @@ func (w *Web) AddAccountKey(rw http.ResponseWriter, r *http.Request) {
 		if strings.Contains(msg, "already registered") {
 			// Do not turn a known public key into a lookup of somebody else's name.
 			msg = "that SSH key is already registered"
+		} else if strings.Contains(msg, "not an SSH public key") {
+			// The parser's diagnostic names internal line positions; say what to do
+			// instead of repeating it in the modal.
+			msg = "that is not an SSH public key; paste the contents of a .pub file"
 		}
 		w.renderAccountKeyError(rw, r, pr, http.StatusBadRequest, msg, key, label)
 		return

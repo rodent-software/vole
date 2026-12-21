@@ -688,6 +688,7 @@ func (w *Web) renderAccountError(rw http.ResponseWriter, r *http.Request, pr *pr
 	view.KeyInput = keyInput
 	if keyInput != "" {
 		view.OpenCredential = "ssh-key"
+		view.Page.InlineError = true
 	}
 	w.render(rw, "account", view, status)
 }
@@ -702,6 +703,7 @@ func (w *Web) renderAccountKeyError(rw http.ResponseWriter, r *http.Request, pr 
 	view.KeyInput = keyInput
 	view.KeyLabelInput = labelInput
 	view.OpenCredential = "ssh-key"
+	view.Page.InlineError = true
 	w.render(rw, "account", view, status)
 }
 

@@ -1369,40 +1369,99 @@ const fitTextarea = (area) => {
 })();
 
 // The Add credential dialog: one button opens the modal, then the person picks
-// the kind of credential and gets that form without leaving the dialog.
+// the kind of credential and gets that form without leaving the dialog. The
+// header carries the step title and back control, and a generated device link is
+// cleared when the dialog closes so it cannot linger on screen.
 (() => {
   const dialog = document.querySelector('[data-credential-dialog]');
   if (!dialog) return;
   const choices = dialog.querySelector('[data-credential-choices]');
   const panels = Array.from(dialog.querySelectorAll('[data-credential-panel]'));
-  const show = (name) => {
-    const panel = name ? panels.find((item) => item.dataset.credentialPanel === name) : null;
-    if (choices) choices.hidden = Boolean(panel);
-    panels.forEach((item) => { item.hidden = item !== panel; });
+  const title = dialog.querySelector('[data-credential-dialog-title]');
+  const back = dialog.querySelector('[data-credential-back]');
+  const deviceForm = dialog.querySelector('form[data-auth="device-link"]');
+  let lastChoice = null;
+
+  const resetDeviceLink = () => {
+    if (!deviceForm) return;
+    const result = deviceForm.querySelector('[data-device-link-result]');
+    const input = deviceForm.querySelector('[data-device-link]');
+    const copy = deviceForm.querySelector('[data-copy-device-link]');
+    const qr = deviceForm.querySelector('[data-device-link-qr]');
+    const expires = deviceForm.querySelector('[data-device-link-expires]');
+    const create = deviceForm.querySelector('[data-device-link-create]');
+    const cancel = deviceForm.querySelector('[data-device-link-cancel]');
+    const done = deviceForm.querySelector('[data-device-link-done]');
+    if (result) result.hidden = true;
+    if (input) {
+      input.value = '';
+      input.removeAttribute('title');
+    }
+    if (copy) copy.setAttribute('data-copy', '');
+    if (qr) {
+      qr.hidden = true;
+      qr.removeAttribute('src');
+    }
+    if (expires) expires.textContent = '';
+    if (create) create.hidden = false;
+    if (cancel) cancel.hidden = false;
+    if (done) done.hidden = true;
+  };
+
+  const focusChoice = (name) => {
+    const choice = name
+      ? dialog.querySelector(`[data-credential-choice="${name}"]`)
+      : dialog.querySelector('[data-credential-choice]');
+    if (choice && !choice.disabled) choice.focus();
+  };
+
+  const focusPanel = (panel) => {
     if (!panel) return;
     const target = panel.querySelector('textarea, input[type="text"], button[type="submit"]');
     if (target) target.focus();
   };
-  const open = (name) => {
-    show(name || '');
-    if (!dialog.open) dialog.showModal();
+
+  const show = (name, focus = true) => {
+    const panel = name ? panels.find((item) => item.dataset.credentialPanel === name) : null;
+    dialog.querySelectorAll('[data-auth-error]').forEach((node) => { node.textContent = ''; });
+    if (choices) choices.hidden = Boolean(panel);
+    panels.forEach((item) => { item.hidden = item !== panel; });
+    if (title) title.textContent = panel ? (panel.dataset.credentialTitle || 'Add credential') : 'Add credential';
+    if (back) back.hidden = !panel;
+    if (!focus) return;
+    if (panel) focusPanel(panel);
+    else focusChoice(lastChoice);
   };
+
+  const open = (name) => {
+    if (name) lastChoice = name;
+    if (!dialog.open) dialog.showModal();
+    show(name || '', true);
+  };
+
+  const close = () => {
+    if (dialog.open) dialog.close();
+  };
+
   document.addEventListener('click', (event) => {
     if (event.target.closest('[data-credential-dialog-open]')) {
       event.preventDefault();
+      resetDeviceLink();
       open(dialog.dataset.openCredential || '');
       return;
     }
     if (!dialog.contains(event.target)) return;
     if (event.target.closest('[data-credential-dialog-close]')) {
       event.preventDefault();
-      dialog.close();
+      close();
       return;
     }
     const choice = event.target.closest('[data-credential-choice]');
     if (choice) {
       event.preventDefault();
-      show(choice.dataset.credentialChoice);
+      if (choice.disabled) return;
+      lastChoice = choice.dataset.credentialChoice;
+      show(lastChoice);
       return;
     }
     if (event.target.closest('[data-credential-back]')) {
@@ -1410,10 +1469,18 @@ const fitTextarea = (area) => {
       show('');
     }
   });
+
   dialog.addEventListener('click', (event) => {
-    if (event.target === dialog) dialog.close();
+    if (event.target === dialog) close();
   });
-  if (dialog.dataset.openCredential) open(dialog.dataset.openCredential);
+  dialog.addEventListener('close', resetDeviceLink);
+
+  if (dialog.dataset.openCredential) {
+    const first = dialog.dataset.openCredential;
+    dialog.dataset.openCredential = '';
+    lastChoice = first;
+    open(first);
+  }
 })();
 
 // The issue or change title: the pencil beside the heading swaps it for a

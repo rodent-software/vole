@@ -131,14 +131,21 @@
           const copy=form.querySelector('[data-copy-device-link]');
           const qr=form.querySelector('[data-device-link-qr]');
           const expires=form.querySelector('[data-device-link-expires]');
-          if(input)input.value=done.link||'';
+          const create=form.querySelector('[data-device-link-create]');
+          const cancel=form.querySelector('[data-device-link-cancel]');
+          const doneBtn=form.querySelector('[data-device-link-done]');
+          if(input){input.value=done.link||'';input.title=done.link||'';}
           if(copy)copy.setAttribute('data-copy',done.link||'');
           if(qr){
             if(done.qr){qr.src=done.qr;qr.hidden=false;}
             else{qr.removeAttribute('src');qr.hidden=true;}
           }
           if(expires)expires.textContent=done.expires?new Date(done.expires).toLocaleString():'';
+          if(create)create.hidden=true;
+          if(cancel)cancel.hidden=true;
+          if(doneBtn)doneBtn.hidden=false;
           if(result)result.hidden=false;
+          requestAnimationFrame(function(){if(copy)copy.focus();else if(input)input.focus();});
         }
       }catch(err){fail(form,err)}finally{form.dataset.busy='';setBusy(form,false)}
     })

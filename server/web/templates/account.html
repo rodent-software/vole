@@ -16,7 +16,6 @@
   </nav>
 </div>
 
-{{if and .Error (not .OpenCredential)}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
 {{if .Notice}}<div class="flash good" role="status">{{.Notice}}</div>{{end}}
 
 {{if eq .Tab "profile"}}
@@ -110,87 +109,90 @@
 
 <dialog class="credential-dialog" id="add-credential" data-credential-dialog data-open-credential="{{.OpenCredential}}" aria-labelledby="add-credential-title">
   <div class="credential-dialog-head">
-    <h2 id="add-credential-title">Add credential</h2>
-    <button type="button" class="ghost compact" data-credential-dialog-close aria-label="Close dialog">{{icon "x"}}</button>
+    <button type="button" class="ghost compact credential-back" data-credential-back aria-label="Back to credential types" hidden>{{icon "chevron-right"}}</button>
+    <h2 id="add-credential-title" data-credential-dialog-title>Add credential</h2>
+    <button type="button" class="ghost compact credential-close" data-credential-dialog-close aria-label="Close dialog">{{icon "x"}}</button>
   </div>
-  <div class="credential-choices" data-credential-choices>
-    <button type="button" class="credential-choice" data-credential-choice="ssh-key">
-      <span class="credential-choice-icon">{{icon "terminal"}}</span>
-      <span><strong>Public SSH key</strong><span class="credential-choice-desc">Paste an authorized_keys line for Git over SSH.</span></span>
-    </button>
-    <button type="button" class="credential-choice" data-credential-choice="passkey"{{if not .Enabled}} disabled{{end}}>
-      <span class="credential-choice-icon">{{icon "lock"}}</span>
-      <span><strong>Passkey</strong><span class="credential-choice-desc">Register this device or a security key for browser sign-in.</span></span>
-    </button>
-    <button type="button" class="credential-choice" data-credential-choice="device-link"{{if not .Enabled}} disabled{{end}}>
-      <span class="credential-choice-icon">{{icon "link"}}</span>
-      <span><strong>Device Link</strong><span class="credential-choice-desc">Add another device with a one-time link from an existing passkey.</span></span>
-    </button>
-    {{if not .Enabled}}<p class="muted">{{.Reason}}</p>{{end}}
-  </div>
-  <div class="credential-panels">
-    <section class="credential-panel" data-credential-panel="ssh-key" hidden>
-      <button type="button" class="ghost compact credential-back" data-credential-back><span aria-hidden="true">←</span> Back</button>
-      <h3>Public SSH key</h3>
+  <div class="credential-dialog-body">
+    <div class="credential-choices" data-credential-choices>
+      <p class="credential-intro">Choose how you want to authenticate. You can add more than one.</p>
+      <button type="button" class="credential-choice" data-credential-choice="ssh-key">
+        <span class="credential-choice-icon">{{icon "terminal"}}</span>
+        <span class="credential-choice-body"><strong>Public SSH key</strong><span class="credential-choice-desc">Push, clone, and use the CLI over SSH.</span></span>
+        <span class="credential-choice-arrow">{{icon "chevron-right"}}</span>
+      </button>
+      <button type="button" class="credential-choice" data-credential-choice="passkey"{{if not .Enabled}} disabled{{end}}>
+        <span class="credential-choice-icon">{{icon "lock"}}</span>
+        <span class="credential-choice-body"><strong>Passkey</strong><span class="credential-choice-desc">Sign in to this browser with a passkey or security key.</span></span>
+        <span class="credential-choice-arrow">{{icon "chevron-right"}}</span>
+      </button>
+      <button type="button" class="credential-choice" data-credential-choice="device-link"{{if not .Enabled}} disabled{{end}}>
+        <span class="credential-choice-icon">{{icon "link"}}</span>
+        <span class="credential-choice-body"><strong>Device link</strong><span class="credential-choice-desc">Add another device with a one-time link from an existing passkey.</span></span>
+        <span class="credential-choice-arrow">{{icon "chevron-right"}}</span>
+      </button>
+      {{if not .Enabled}}<p class="credential-unavailable" role="status">{{icon "info"}}<span>{{.Reason}}</span></p>{{end}}
+    </div>
+    <section class="credential-panel" data-credential-panel="ssh-key" data-credential-title="Add public SSH key" hidden>
+      <p class="credential-panel-intro">Paste the public half of a key, such as <code>~/.ssh/id_ed25519.pub</code>. It authenticates Git pushes, clones, and the CLI over SSH.</p>
       <form method="post" action="/-/account/keys" class="form-block">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
-        {{if and .Error (eq .OpenCredential "ssh-key")}}<p class="error" role="alert">{{.Error}}</p>{{end}}
-        <label for="public-key">Public key</label>
+        {{if and .Error (eq .OpenCredential "ssh-key")}}<p class="error credential-error" role="alert">{{.Error}}</p>{{end}}
+        <label class="credential-field-label" for="public-key">Public key</label>
         <div class="card form-card key-card">
-          <textarea id="public-key" name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required>{{.KeyInput}}</textarea>
+          <textarea id="public-key" name="key" rows="4" placeholder="ssh-ed25519 AAAA... you@example.com" required spellcheck="false" autocomplete="off" autocapitalize="off">{{.KeyInput}}</textarea>
         </div>
-        <label>Label (optional)
-          <input type="text" name="label" value="{{.KeyLabelInput}}" maxlength="128" placeholder="work laptop, build key">
+        <label>Label <span class="credential-optional">(optional)</span>
+          <input id="new-key-label" type="text" name="label" value="{{.KeyLabelInput}}" maxlength="128" placeholder="work laptop, build key">
         </label>
-        <p class="muted">A label helps you tell keys apart; you can change it later.</p>
-        <div class="form-actions">
+        <p class="muted credential-hint">Leave this blank to use the comment at the end of the key.</p>
+        <div class="form-actions credential-actions">
           <button class="secondary" type="button" data-credential-dialog-close>Cancel</button>
           <button type="submit">{{icon "plus"}}Add SSH key</button>
         </div>
       </form>
     </section>
     {{if .Enabled}}
-    <section class="credential-panel" data-credential-panel="passkey" hidden>
-      <button type="button" class="ghost compact credential-back" data-credential-back><span aria-hidden="true">←</span> Back</button>
-      <h3>Passkey</h3>
-      <p class="muted">Register this device or a security key for browser sign-in.</p>
+    <section class="credential-panel" data-credential-panel="passkey" data-credential-title="Add a passkey" hidden>
+      <p class="credential-panel-intro">Your browser will ask you to create a passkey on this device or a security key. Use it to sign in to this browser without a password.</p>
       <form data-auth="passkey" class="form-block">
-        <div class="card form-card">
-          <label>Label <input type="text" name="label" maxlength="128" placeholder="laptop, phone, security key"></label>
-          <p class="error" data-auth-error role="alert"></p>
-        </div>
-        <div class="form-actions">
+        <label>Label <span class="credential-optional">(optional)</span>
+          <input id="new-passkey-label" type="text" name="label" maxlength="128" placeholder="laptop, phone, security key">
+        </label>
+        <p class="error credential-error" data-auth-error role="alert" aria-live="polite"></p>
+        <div class="form-actions credential-actions">
           <button class="secondary" type="button" data-credential-dialog-close>Cancel</button>
           <button type="submit">{{icon "plus"}}Register this device</button>
         </div>
       </form>
     </section>
-    <section class="credential-panel" data-credential-panel="device-link" hidden>
-      <button type="button" class="ghost compact credential-back" data-credential-back><span aria-hidden="true">←</span> Back</button>
-      <h3>Device Link</h3>
+    <section class="credential-panel" data-credential-panel="device-link" data-credential-title="Create a device link" hidden>
+      <p class="credential-panel-intro">Confirm with an existing passkey to create a one-time link for adding a passkey on another device. Use this when your passkey is not synced.</p>
       <form data-auth="device-link" class="form-block">
-        <div class="card form-card">
-          <p class="muted">Confirm with an existing passkey to get a one-time link for adding a passkey on another device. Use this when the passkey is not synced. The link expires after 15 minutes.</p>
-          <p class="error" data-auth-error role="alert" aria-live="polite"></p>
-          <div data-device-link-result hidden>
-            <p class="muted">Scan with your phone camera to open the link on the new device before <span data-device-link-expires></span>, or copy the link instead. It works once; earlier unused links stop working.</p>
-            <div class="device-link-share">
-              <div class="device-link-qr-wrap">
-                <img class="device-link-qr" alt="QR code for the enrollment link" width="200" height="200" data-device-link-qr hidden>
-                <p class="muted">Scan with your phone camera</p>
-              </div>
-              <div class="device-link-copy">
-                <label>Enrollment link
-                  <input type="text" readonly data-device-link>
-                </label>
-                <div class="form-actions"><button type="button" class="secondary" data-copy-device-link>{{icon "copy"}}Copy link</button></div>
-              </div>
+        <p class="error credential-error" data-auth-error role="alert" aria-live="polite"></p>
+        <div class="device-link-result" data-device-link-result role="status" hidden>
+          <div class="device-link-result-head">
+            <strong>Link ready</strong>
+            <span class="muted">Expires <span data-device-link-expires></span></span>
+          </div>
+          <div class="device-link-share">
+            <div class="device-link-qr-wrap">
+              <img class="device-link-qr" alt="QR code for the enrollment link" width="160" height="160" data-device-link-qr hidden>
+              <p class="muted">Scan with your phone</p>
+            </div>
+            <div class="device-link-copy">
+              <label>Enrollment link
+                <input type="text" readonly data-device-link>
+              </label>
+              <div class="form-actions"><button type="button" class="secondary compact" data-copy-device-link>{{icon "copy"}}Copy link</button></div>
             </div>
           </div>
-          <div class="form-actions">
-            <button class="secondary" type="button" data-credential-dialog-close>Cancel</button>
-            <button type="submit">{{icon "plus"}}Create device link</button>
-          </div>
+          <p class="muted credential-hint">Open the link on the new device before it expires. It works once; creating another link stops this one from working.</p>
+        </div>
+        <div class="form-actions credential-actions">
+          <button class="secondary" type="button" data-credential-dialog-close data-device-link-cancel>Cancel</button>
+          <button type="submit" data-device-link-create>{{icon "plus"}}Create device link</button>
+          <button type="button" data-credential-dialog-close data-device-link-done hidden>Done</button>
         </div>
       </form>
     </section>

@@ -201,7 +201,7 @@ including issues, comments, reviews, and approvals when the account's role allow
 them.
 
 To sign in on a machine where the passkey is not synced, create a one-time link
-from **Account → Security → Add credential → Device Link** or run
+from **Account → Security → Add credential → Device link** or run
 `vole passkey enroll` using the SSH key, scan its QR code or open the link on the
 new machine. An admin-issued enrollment link remains the fallback when neither
 credential is reachable.

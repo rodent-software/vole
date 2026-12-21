@@ -76,7 +76,7 @@ vole admin --remote ssh://git@forge.example.com:2222 account invite alice
 Send the enrollment link through a private channel. After signing in, Alice can
 add another passkey or an SSH key from **Account**. To add a passkey on a device
 where hers is not synced, she can confirm with an existing passkey under
-**Account → Security → Add credential → Device Link** and scan the QR code, or
+**Account → Security → Add credential → Device link** and scan the QR code, or
 run `vole passkey enroll --qr` with her SSH key;
 both print a one-time link for the new device. An admin can also add a key for
 someone:

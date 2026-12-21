@@ -82,7 +82,7 @@ browser.
 When a passkey is not synced to the machine you are using, authorize a one-time
 enrollment link from an existing credential:
 
-- In a signed-in browser, open **Account → Security → Add credential → Device Link** and confirm with
+- In a signed-in browser, open **Account → Security → Add credential → Device link** and confirm with
   an existing passkey. The link is shown once with a QR code to scan with a phone
   camera, and expires after 15 minutes.
 - With an SSH key in a clone, run:
@@ -338,7 +338,7 @@ for unsupported browsers and older credentials.
 
 Enrollment links are single-use and expire. Issuing another link invalidates the
 previous one. Administrator-issued links last 72 hours; self-service device links
-created from **Account → Security → Add credential → Device Link** or `vole passkey enroll` last 15
+created from **Account → Security → Add credential → Device link** or `vole passkey enroll` last 15
 minutes. Creation and redemption are recorded in the audit log. The token
 travels in the URL fragment:
 

@@ -381,7 +381,7 @@ func TestDeviceEnrollmentLinkBeginsAfterPasskeyStepUp(t *testing.T) {
 		!strings.Contains(body, `data-auth="device-link"`) ||
 		!strings.Contains(body, `data-device-link-result`) ||
 		!strings.Contains(body, `data-device-link-qr`) ||
-		!strings.Contains(body, "Scan with your phone camera") ||
+		!strings.Contains(body, "Scan with your phone") ||
 		!strings.Contains(body, "Create device link") {
 		t.Fatalf("account page has no device enrollment form: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -949,9 +949,14 @@ func TestAccountFormErrorsPreserveInput(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid key: status=%d body=%s", resp.StatusCode, body)
 	}
+	if strings.Contains(body, `<div class="flash bad" role="alert">`) {
+		t.Fatalf("invalid key shows a page-level error behind the dialog:\n%s", body)
+	}
 	for _, want := range []string{
 		`<!doctype html>`, `id="credentials"`, `role="alert"`,
-		"not an SSH public key", `name="key"`, badKey, `data-open-credential="ssh-key"`,
+		"not an SSH public key", "paste the contents of a .pub file",
+		`name="key"`, badKey, `data-open-credential="ssh-key"`,
+		`class="error credential-error"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("invalid key response is missing %q:\n%s", want, body)
@@ -1115,7 +1120,10 @@ func TestAccountPageTabsOrganizeProfileAndSecurity(t *testing.T) {
 		"Credentials", `class="mobile-cards credentials-table"`,
 		">Add credential</button>", `data-credential-dialog-open`,
 		`data-credential-choice="ssh-key"`, `data-credential-choice="passkey"`, `data-credential-choice="device-link"`,
-		"Public SSH key", ">Passkey<", "Device Link",
+		"Public SSH key", ">Passkey<", "Device link",
+		`data-credential-dialog-title`, `data-credential-back`, `class="credential-dialog-body"`,
+		`data-credential-title="Add public SSH key"`, `data-credential-title="Add a passkey"`,
+		`data-credential-title="Create a device link"`, `data-device-link-create`, `data-device-link-done`,
 		`data-auth="passkey"`, `data-auth="device-link"`,
 		`action="/-/account/keys/rename"`, `action="/-/account/passkeys/rename"`,
 		`class="inline-edit"`, `data-inline-edit-close`, `class="value-copy"`, `data-copy=`,

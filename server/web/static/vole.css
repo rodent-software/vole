@@ -3070,19 +3070,36 @@ table.acl select { min-width: 9rem; }
   margin-top: var(--space-2);
 }
 .auth > .card { margin: 0; }
+.device-link-result {
+  margin: 14px 0 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.device-link-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+.device-link-result-head strong { color: var(--fg); font-size: var(--text-ui); }
+.device-link-result-head .muted { font-size: var(--text-sm); }
 .device-link-share {
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
+  grid-template-columns: 160px minmax(0, 1fr);
   gap: var(--space-3);
   align-items: start;
-  margin-top: var(--space-3);
 }
 .device-link-qr-wrap { text-align: center; }
+.device-link-qr-wrap p { margin: 4px 0 0; font-size: var(--text-xs); }
 .device-link-qr[hidden] { display: none; }
 .device-link-qr {
   display: block;
   width: 100%;
-  max-width: 180px;
+  max-width: 160px;
   height: auto;
   margin: 0 auto 6px;
   padding: 8px;
@@ -3091,9 +3108,19 @@ table.acl select { min-width: 9rem; }
   background: #fff;
 }
 .device-link-copy { min-width: 0; }
-@media (max-width: 720px) {
+.device-link-copy label { margin: 0; }
+.device-link-copy input[type="text"] {
+  width: 100%;
+  max-width: none;
+  margin-top: 5px;
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+}
+.device-link-copy .form-actions { margin-top: 8px; justify-content: flex-start; }
+@media (max-width: 560px) {
+  .credential-dialog { margin-top: 12px; max-height: calc(100dvh - 24px); }
   .device-link-share { grid-template-columns: 1fr; }
-  .device-link-qr-wrap { display: none; }
+  .device-link-qr-wrap { display: flex; flex-direction: column; align-items: center; }
 }
 .form-card input[type="text"],
 .form-card input[type="password"],
@@ -3197,36 +3224,49 @@ button.link, .link { min-height: 0; }
 .credential-label { display: inline-block; max-width: 16rem; overflow-wrap: anywhere; }
 .credential-label.is-empty { color: var(--fg-faint); font-style: italic; }
 
-/* The Add credential dialog asks which kind of credential to create, then
-   swaps to that form in the same modal. */
+/* The Add credential dialog: a compact chooser that swaps to one form in the
+   same modal. The header stays fixed while the body scrolls, so long forms and
+   device-link results work on a phone without pushing the close control away. */
 .credential-dialog {
-  width: min(34rem, calc(100vw - 32px));
-  max-height: min(86vh, 44rem);
+  width: min(36rem, calc(100vw - 24px));
+  max-height: min(88vh, 44rem);
+  max-height: min(88dvh, 44rem);
+  margin: max(16px, 6vh) auto auto;
   padding: 0;
   color: var(--fg);
   background: var(--bg-panel);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--shape-lg);
+  box-shadow: var(--bevel-plate), var(--shadow-lg);
+  overflow: hidden;
 }
+.credential-dialog[open] { display: flex; flex-direction: column; }
+.credential-dialog[hidden], .credential-dialog [hidden] { display: none !important; }
 .credential-dialog::backdrop { background: var(--scrim); }
 .credential-dialog-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-4) var(--space-2);
+  gap: 8px;
+  padding: 12px var(--space-4);
+  background: var(--bg-raised);
   border-bottom: 1px solid var(--border);
 }
-.credential-dialog-head h2 { margin: 0; color: var(--fg); font-size: var(--text-lg); }
+.credential-dialog-head h2 { flex: 1; min-width: 0; margin: 0; color: var(--fg); font-size: var(--text-lg); }
+.credential-back, .credential-close { width: 30px; height: 30px; min-height: 0; padding: 0; flex: 0 0 auto; }
+.credential-back, .credential-close { box-shadow: none; }
+.credential-back:hover, .credential-close:hover { box-shadow: none; }
+.credential-back .icon { width: 16px; height: 16px; transform: rotate(180deg); }
+.credential-close .icon { width: 16px; height: 16px; }
+.credential-dialog-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .credential-choices { display: flex; flex-direction: column; gap: 8px; padding: var(--space-4); }
-.credential-choices[hidden], .credential-panel[hidden] { display: none; }
+.credential-intro { margin: 0 0 4px; color: var(--fg-muted); font-size: var(--text-sm); line-height: 1.5; }
 .credential-choice {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 16px;
+  align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 12px;
+  padding: 12px 14px;
   text-align: left;
   white-space: normal;
   background: var(--bg-raised);
@@ -3236,24 +3276,54 @@ button.link, .link { min-height: 0; }
   box-shadow: var(--bevel-plate);
 }
 .credential-choice:hover:not(:disabled) { border-color: var(--accent); background: var(--bg-hover); filter: none; }
-.credential-choice strong { display: block; margin-bottom: 2px; }
+.credential-choice-body { display: block; min-width: 0; }
+.credential-choice strong { display: block; margin-bottom: 2px; color: var(--fg); }
 .credential-choice-desc { display: block; color: var(--fg-muted); font-size: var(--text-sm); line-height: 1.45; }
 .credential-choice-icon {
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
   color: var(--accent);
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
   border-radius: var(--radius);
 }
+.credential-choice-icon .icon { width: 17px; height: 17px; }
+.credential-choice-arrow { display: inline-flex; color: var(--fg-faint); }
+.credential-choice-arrow .icon { width: 16px; height: 16px; }
+.credential-choice:hover:not(:disabled) .credential-choice-arrow { color: var(--accent); }
+.credential-choice:disabled .credential-choice-icon { color: var(--fg-faint); background: var(--bg); border-color: var(--border); }
+.credential-choice:disabled .credential-choice-arrow { visibility: hidden; }
+.credential-unavailable {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.credential-unavailable .icon { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 1px; color: var(--fg-faint); }
 .credential-panel { padding: var(--space-4); }
-.credential-panel h3 { margin: 6px 0 8px; color: var(--fg); font-size: var(--text-ui); }
+.credential-panel-intro { margin: 0 0 4px; color: var(--fg-muted); font-size: var(--text-ui); line-height: 1.55; }
+.credential-panel-intro code { font-family: var(--mono); font-size: var(--text-sm); color: var(--fg); }
 .credential-panel .form-block { margin: 0; }
-.credential-back { margin: 0 0 6px -6px; }
-.credential-back span { line-height: 1; }
+.credential-panel .credential-field-label { margin: 14px 0 6px; color: var(--fg-muted); font-size: var(--text-ui); }
+.credential-panel label { margin: 14px 0 0; }
+.credential-panel label > input { margin-top: 5px; }
+.credential-panel input[type="text"], .credential-panel textarea { max-width: none; }
+.credential-panel .key-card { margin: 0; }
+.credential-panel .key-card textarea { min-height: 6.5rem; font-family: var(--mono); font-size: var(--text-sm); }
+.credential-optional { margin-left: 3px; color: var(--fg-faint); font-size: var(--text-xs); font-weight: 400; }
+.credential-hint { margin: 6px 0 0; font-size: var(--text-sm); line-height: 1.45; }
+.credential-panel .error { margin: 12px 0 0; font-size: var(--text-sm); line-height: 1.45; }
+.credential-panel .error:empty { display: none; }
+.credential-actions { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 
 /* Label token input: the bordered box is the control, the text input inside it
    adds labels, and selected labels are removable chips. */

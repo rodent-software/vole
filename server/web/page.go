@@ -18,6 +18,9 @@ import (
 type Page struct {
 	Title string
 	Error string
+	// InlineError asks the chrome to leave the error to the page body, for a
+	// view that shows it inside an already-focused surface such as a dialog.
+	InlineError bool
 	// RepoName is the repository the path names, empty on instance-wide pages.
 	// The header reads it instead of parsing the URL again.
 	RepoName    string
