@@ -1,6 +1,6 @@
 ---
 title: "Build Windows .vole/images Pacafiles in workflows"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T01:12:46Z
 labels:
