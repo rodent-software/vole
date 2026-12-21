@@ -1,6 +1,6 @@
 ---
 title: "Introduce Vole at a glance in the README"
-state: open
+state: closed
 author: keenan
 base: main
 head: 1c20ba9416959daad022c71ff3a9f4534213cb75
