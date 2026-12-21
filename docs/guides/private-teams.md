@@ -74,8 +74,11 @@ vole admin --remote ssh://git@forge.example.com:2222 account invite alice
 ```
 
 Send the enrollment link through a private channel. After signing in, Alice can
-add another passkey or an SSH key from **Account**. An admin can also add a key
-for someone:
+add another passkey or an SSH key from **Account**. To add a passkey on a device
+where hers is not synced, she can confirm with an existing passkey under
+**Account → Add another device**, or run `vole passkey enroll` with her SSH key;
+both print a one-time link for the new device. An admin can also add a key for
+someone:
 
 ```sh
 vole admin --remote ssh://git@forge.example.com:2222 \
@@ -85,8 +88,10 @@ vole admin --remote ssh://git@forge.example.com:2222 \
 Account names are permanent and appear in branches, approvals, locks, and
 history; choose them carefully. Alice can sign in and push, but creating an
 account grants no repository access. Grant repository roles in the next step.
-If Alice loses every passkey, issue a fresh enrollment link with `account
-invite`; an SSH key preserves Git access but not browser sign-in.
+If Alice loses every passkey, she can still run `vole passkey enroll` from a
+clone with her SSH key to add a new passkey; otherwise issue a fresh enrollment
+link with `account invite`. An SSH key preserves Git access and can authorize
+that link, but it does not itself sign in to the browser.
 
 For shared automation, create bot accounts rather than sharing a person's key:
 

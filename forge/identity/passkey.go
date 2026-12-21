@@ -9,9 +9,10 @@ package identity
 // one-time bearer secret, stored only as a hash, that lets the account holder
 // register their first passkey.
 //
-// Invites are deliberately short-lived and single-use. Losing every passkey is
-// recovered by an administrator issuing another invite out of band, not by an
-// email reset flow.
+// Invites are deliberately short-lived and single-use. An existing passkey or
+// SSH key can authorize a new device link, and losing every passkey still has
+// the administrator-issued invite as an out-of-band recovery path rather than
+// an email reset flow.
 
 import (
 	"crypto/rand"
@@ -30,10 +31,15 @@ import (
 )
 
 const (
-	// DefaultInviteTTL is how long an enrollment link stays usable. Long enough
-	// for an administrator to hand it over; short enough that a leaked link is
-	// not an indefinite key to the account.
+	// DefaultInviteTTL is how long an administrator-issued enrollment link stays
+	// usable. Long enough for an administrator to hand it over; short enough that
+	// a leaked link is not an indefinite key to the account.
 	DefaultInviteTTL = 72 * time.Hour
+
+	// DeviceEnrollTTL is how long a self-service link for adding a passkey on
+	// another device stays usable. The person is holding both ends of the handoff,
+	// so the link does not need a day to travel.
+	DeviceEnrollTTL = 15 * time.Minute
 
 	inviteTokenBytes = 32
 
@@ -163,7 +169,9 @@ func (s *Store) CreateWithInviteRole(name string, role access.Role, actor string
 }
 
 // Invite issues a fresh enrollment link for an existing account and supersedes
-// any unused link that came before it.
+// any unused link that came before it. The caller chooses the TTL: an
+// administrator-issued link uses DefaultInviteTTL, while a link authorized by
+// an existing passkey or SSH key uses DeviceEnrollTTL.
 func (s *Store) Invite(name, actor string, ttl time.Duration) (*Invite, error) {
 	now := time.Now().UTC()
 	token, tokenHash, err := newInviteToken()
@@ -224,7 +232,7 @@ WHERE i.token_hash = ? AND i.used_at IS NULL AND i.expires > ? AND u.status = 'a
 	return &a, nil
 }
 
-// AcceptInvite consumes an enrollment token and attaches the first passkey. The
+// AcceptInvite consumes an enrollment token and attaches a passkey. The
 // conditional update and the credential insert are one transaction, so two
 // browsers racing on the same link cannot both claim the account.
 func (s *Store) AcceptInvite(token string, cred Credential, actor string) (*Account, error) {

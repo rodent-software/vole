@@ -749,8 +749,16 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		ch.Exit(s.serveWhoAmI(ch, user, repoArg))
 		return
 	}
+	// An ordinary account key can authorize a short-lived link for adding a
+	// passkey on another device. Run credentials are refused above with every
+	// other server verb, and the identity store refuses bots.
+	if len(argv) == 1 && argv[0] == "vole-passkey-enroll" {
+		ch.Accept()
+		ch.Exit(s.servePasskeyEnroll(ch, user))
+		return
+	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch and vole-channel are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch and vole-channel are available")
 		return
 	}
 	verb := argv[0]

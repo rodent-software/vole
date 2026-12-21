@@ -269,8 +269,14 @@ func (w *Web) InviteBegin(rw http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Token string `json:"token"`
+		Label string `json:"label"`
 	}
 	if err := decodeJSONBody(r, &body); err != nil {
+		writeJSONError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	label := strings.TrimSpace(body.Label)
+	if err := identity.ValidateCredentialLabel(label); err != nil {
 		writeJSONError(rw, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -293,7 +299,7 @@ func (w *Web) InviteBegin(rw http.ResponseWriter, r *http.Request) {
 	}
 	if err := w.beginCeremony(rw, ceremony{
 		Kind: "invite", Data: *data, Name: acct.Name,
-		InviteToken: strings.TrimSpace(body.Token),
+		InviteToken: strings.TrimSpace(body.Token), Label: label,
 	}, creation); err != nil {
 		writeJSONError(rw, http.StatusInternalServerError, "cannot store the ceremony")
 	}
@@ -331,7 +337,15 @@ func (w *Web) InviteFinish(rw http.ResponseWriter, r *http.Request) {
 		writeJSONError(rw, http.StatusBadRequest, "enrollment failed: "+err.Error())
 		return
 	}
-	acct, err = w.Ident.AcceptInvite(c.InviteToken, fromWebAuthn(cred, "first passkey"), acct.Name)
+	label := strings.TrimSpace(c.Label)
+	if label == "" {
+		if len(user.creds) == 0 {
+			label = "first passkey"
+		} else {
+			label = "passkey"
+		}
+	}
+	acct, err = w.Ident.AcceptInvite(c.InviteToken, fromWebAuthn(cred, label), acct.Name)
 	if err != nil {
 		writeJSONError(rw, http.StatusBadRequest, "this enrollment link is no longer valid")
 		return
@@ -665,6 +679,121 @@ func (w *Web) AddPasskeyFinish(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true})
+}
+
+// DeviceLinkBegin starts a step-up assertion for the signed-in account. The
+// assertion must prove the account still has a passkey, and finishing it mints
+// a short-lived enrollment link for adding a passkey on another device.
+func (w *Web) DeviceLinkBegin(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
+	pr, ok := w.requireAPIUser(rw, r)
+	if !ok {
+		return
+	}
+	if !w.checkCSRF(r) {
+		writeJSONError(rw, http.StatusForbidden, "bad request")
+		return
+	}
+	if !w.enabled() {
+		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	if !w.limit(rw, r, w.limits.beginAddress, "device-link:"+w.clientAddress(r)) {
+		return
+	}
+	if !w.limit(rw, r, w.limits.beginAccount, "device-link:"+pr.account.Name) {
+		return
+	}
+	user, err := w.waUser(pr.account)
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot read the account")
+		return
+	}
+	if len(user.creds) == 0 {
+		writeJSONError(rw, http.StatusConflict, "this account has no passkey to verify with; add a passkey on this device or use your SSH key")
+		return
+	}
+	assertion, data, err := w.Auth.WA.BeginLogin(user, webauthn.WithUserVerification(protocol.VerificationRequired))
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, "cannot begin verification: "+err.Error())
+		return
+	}
+	if err := w.beginCeremony(rw, ceremony{
+		Kind: "device-link", Data: *data, Name: pr.account.Name,
+	}, assertion); err != nil {
+		w.Logger("auth: cannot store a device-link ceremony: %v", err)
+		writeJSONError(rw, http.StatusServiceUnavailable,
+			"too many enrollment attempts in progress; try again in a few minutes")
+	}
+}
+
+// DeviceLinkFinish verifies the step-up assertion and creates a one-time link
+// for adding a passkey on another device. It supersedes any earlier unused link
+// for the same account, and the new credential is added when that link is
+// redeemed rather than replacing the passkey used here.
+func (w *Web) DeviceLinkFinish(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
+	pr, ok := w.requireAPIUser(rw, r)
+	if !ok {
+		return
+	}
+	if !w.checkCSRF(r) {
+		writeJSONError(rw, http.StatusForbidden, "bad request")
+		return
+	}
+	if !w.enabled() {
+		writeJSONError(rw, http.StatusServiceUnavailable, authReason(w.Auth))
+		return
+	}
+	if !w.limit(rw, r, w.limits.finish, "device-link:"+w.clientAddress(r)) {
+		return
+	}
+	c, ok := w.takeCeremony(rw, r)
+	if !ok {
+		return
+	}
+	if c.Kind != "device-link" || c.Name != pr.account.Name {
+		writeJSONError(rw, http.StatusBadRequest, "wrong ceremony")
+		return
+	}
+	acct, err := w.Ident.Find(pr.account.Name)
+	if err != nil || !acct.Active() {
+		writeJSONError(rw, http.StatusUnauthorized, "verification failed")
+		return
+	}
+	user, err := w.waUser(acct)
+	if err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot read the account")
+		return
+	}
+	cred, err := w.Auth.WA.FinishLogin(user, c.Data, r)
+	if err != nil || cred == nil {
+		writeJSONError(rw, http.StatusUnauthorized, "passkey verification failed")
+		return
+	}
+	if cred.Authenticator.CloneWarning {
+		w.audit("auth.clone-warning", acct.Name, acct.Name,
+			"the passkey's signature counter did not advance; device enrollment refused")
+		writeJSONError(rw, http.StatusUnauthorized,
+			"this passkey looks copied: its signature counter did not advance. Ask an instance admin to review it.")
+		return
+	}
+	if err := w.Ident.UpdateCredential(cred.ID, cred.Authenticator.SignCount, time.Now().UTC()); err != nil {
+		writeJSONError(rw, http.StatusInternalServerError, "cannot update the passkey")
+		return
+	}
+	inv, err := w.Ident.Invite(acct.Name, acct.Name, identity.DeviceEnrollTTL)
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, err.Error())
+		return
+	}
+	link := "/-/invite#" + inv.Token
+	if base := w.Cfg.BaseURL(); base != "" {
+		link = base + link
+	}
+	writeJSON(rw, http.StatusOK, map[string]any{
+		"ok": true, "link": link, "expires": inv.Expires.UTC().Format(time.RFC3339),
+	})
 }
 
 // DevLogin signs a loopback browser in as the account named by dev_login. It is

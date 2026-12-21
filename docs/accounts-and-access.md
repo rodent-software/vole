@@ -72,11 +72,41 @@ resolve to the same account, and adding a key can also be done later from
 
 From **Account**, a signed-in person can add, rename, or remove passkeys; add or
 remove SSH keys; and review sessions. Removing the last passkey is refused when
-it is the account's only credential. An SSH key preserves Git access but not
-browser sign-in.
+it is the account's only credential. An SSH key preserves Git access and can
+authorize a new passkey enrollment link, but it does not itself sign in to the
+browser.
 
-If every passkey is lost, an instance admin issues a fresh enrollment link.
-There is no password reset. See
+### Adding a passkey on another device
+
+When a passkey is not synced to the machine you are using, authorize a one-time
+enrollment link from an existing credential:
+
+- In a signed-in browser, open **Account → Add another device** and confirm with
+  an existing passkey. The link is shown once and expires after 15 minutes.
+- With an SSH key in a clone, run:
+
+  ```sh
+  vole passkey enroll
+  ```
+
+  The command prints the same one-time link for the account the SSH key resolves
+  to. It needs no admin role and refuses bot accounts and per-run workflow
+  credentials.
+
+Open the link on the new device, optionally label the passkey, and create it. The
+new credential is added to the same account; existing passkeys stay valid. Any
+earlier unused link for the account stops working when a new one is issued.
+
+If neither an existing passkey nor an SSH key is reachable, an instance admin can
+still issue an enrollment link:
+
+```sh
+vole admin account invite alice
+```
+
+If every passkey is lost, an account with an SSH key can run
+`vole passkey enroll` to add a passkey; otherwise an instance admin issues a
+fresh enrollment link. There is no password reset. See
 [Browser credential security](#browser-credential-security)
 for token, rate-limit, and cloned-passkey protections.
 
@@ -290,7 +320,10 @@ username field supports WebAuthn conditional UI through
 for unsupported browsers and older credentials.
 
 Enrollment links are single-use and expire. Issuing another link invalidates the
-previous one. The token travels in the URL fragment:
+previous one. Administrator-issued links last 72 hours; self-service device links
+created from **Account → Add another device** or `vole passkey enroll` last 15
+minutes. Creation and redemption are recorded in the audit log. The token
+travels in the URL fragment:
 
 ```text
 https://forge.example.com/-/invite#<token>
@@ -305,10 +338,11 @@ hashes. Retiring an account deletes its sessions. Removing a passkey deletes
 sessions created by that passkey, including the session used for removal.
 Renaming a passkey changes only its display label. Removing a final credential
 is refused; an SSH key counts as a remaining Git credential even though it does
-not provide browser sign-in.
+not itself provide browser sign-in (it can authorize a new enrollment link).
 
-Sign-in, registration, enrollment, and passkey creation are rate-limited by
-client address, with an additional account-name budget for sign-in. Ceremonies
+Sign-in, registration, enrollment, device-link creation, and passkey creation are
+rate-limited by client address, with additional account-name budgets for sign-in
+and device-link creation. Ceremonies
 expire after five minutes and their in-flight store is bounded. Excess requests
 receive `429` and `Retry-After`. Behind a trusted proxy, configure
 `git_http_client_ip_header` so limits use visitor addresses rather than the

@@ -99,6 +99,41 @@ func TestCreateWithInviteAndAcceptPasskey(t *testing.T) {
 	}
 }
 
+func TestDeviceInviteIsShortLivedAndKeepsExistingPasskeys(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	first := testCredential(t, "laptop")
+	if _, err := s.CreatePasskey("alice", first, "self-registration"); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now()
+	inv, err := s.Invite("alice", "alice", DeviceEnrollTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := inv.Expires.Sub(before); d <= 14*time.Minute || d > DeviceEnrollTTL+time.Second {
+		t.Fatalf("device invite lifetime = %s, want about %s", d, DeviceEnrollTTL)
+	}
+	second := testCredential(t, "work laptop")
+	if _, err := s.AcceptInvite(inv.Token, second, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	creds, err := s.Credentials("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(creds) != 2 {
+		t.Fatalf("credentials = %d, want the old passkey and the new one", len(creds))
+	}
+	labels := map[string]bool{}
+	for _, c := range creds {
+		labels[c.Label] = true
+	}
+	if !labels["laptop"] || !labels["work laptop"] {
+		t.Fatalf("credential labels = %v, want both passkeys", labels)
+	}
+}
+
 func TestNewInviteSupersedesTheOldOne(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

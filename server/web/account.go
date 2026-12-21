@@ -69,8 +69,8 @@ func (w *Web) RenameAccountPasskey(rw http.ResponseWriter, r *http.Request) {
 // The last passkey is the last way into the browser, so it is refused when the account
 // has no SSH key either: an account with neither can only be brought back by an
 // instance admin, and losing the only way in should never be a click that succeeded.
-// An SSH key is a way in — it pushes and clones — so an account that has one loses only
-// its browser sign-in.
+// An SSH key is a way in — it pushes, clones, and can authorize a new enrollment
+// link — so an account that has one loses only its current browser sign-in.
 func (w *Web) RemoveAccountPasskey(rw http.ResponseWriter, r *http.Request) {
 	pr, ok := w.beginPost(rw, r, maxTinyForm)
 	if !ok {

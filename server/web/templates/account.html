@@ -103,6 +103,24 @@
 <p class="muted">{{.Reason}}</p>
 {{end}}
 
+{{if .Enabled}}
+<h2 id="add-device">Add another device</h2>
+<form data-auth="device-link" class="form-block">
+  <div class="card form-card">
+    <p class="muted">Confirm with an existing passkey to get a one-time link for adding a passkey on another device. Use this when the passkey is not synced. The link expires after 15 minutes.</p>
+    <p class="error" data-auth-error role="alert" aria-live="polite"></p>
+    <div data-device-link-result hidden>
+      <label>Enrollment link
+        <input type="text" readonly data-device-link>
+      </label>
+      <p class="muted">Open this link on the new device before <span data-device-link-expires></span>. It works once; earlier unused links stop working.</p>
+      <div class="form-actions"><button type="button" class="secondary" data-copy-device-link>{{icon "copy"}}Copy link</button></div>
+    </div>
+    <div class="form-actions"><button type="submit">{{icon "plus"}}Create device link</button></div>
+  </div>
+</form>
+{{end}}
+
 <h2>Sessions</h2>
 {{if .Sessions}}
 <div class="panel">

@@ -11,12 +11,13 @@
 <form class="auth" data-auth="login" data-next="{{.Next}}">
   <div class="card form-card">
     <h1>Sign in</h1>
-    <p class="muted">Use a passkey saved on this device. Leave the account name blank to choose a passkey from your browser, or enter your name if your passkey was registered for one account.</p>
+    <p class="muted">Use a passkey on this device, a synced passkey, or your phone or security key. Leave the account name blank to choose a passkey from your browser, or enter your name if your passkey was registered for one account.</p>
     <label>Account name <span class="muted">(optional)</span>
       <input type="text" name="username" autocomplete="username webauthn" autofocus>
     </label>
     <p class="error" data-auth-error role="alert" aria-live="polite"></p>
     <div class="form-actions"><button type="submit">Sign in with a passkey</button></div>
+    <p class="muted">On a new device without a synced passkey? Create a one-time link from <strong>Account → Add another device</strong> on a signed-in device, or run <code>vole passkey enroll</code> with your SSH key.</p>
     {{if .Registration}}
     <p class="muted auth-alt">New to {{.InstanceName}}? <a href="/-/register">Create an account</a>.</p>
     {{else}}
@@ -107,8 +108,12 @@
 <form class="auth" data-auth="invite">
   <div class="card form-card">
     <h1>Enrollment link</h1>
-    <p class="muted">Register this device as a passkey for the account this link belongs to.
-    The link works once. The account name appears once the passkey is created.</p>
+    <p class="muted">Register a passkey on this device for the account this link belongs to.
+    The link works once and expires.</p>
+    <p class="muted" data-invite-account hidden>Account: <strong data-invite-account-name></strong></p>
+    <label>Label <span class="muted">(optional)</span>
+      <input type="text" name="label" maxlength="128" placeholder="new laptop, phone, security key">
+    </label>
     <p class="error" data-auth-error></p>
     <div class="form-actions"><button type="submit">Create a passkey</button></div>
   </div>

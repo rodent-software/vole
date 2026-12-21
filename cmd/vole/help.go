@@ -96,7 +96,7 @@ var cliSections = []section{
 				"command rather than a document so that the version in hand is the version\n" +
 				"described, however old the instance or the clone.",
 		},
-		Groups: []*group{guideGroup},
+		Groups: []*group{guideGroup, passkeyGroup},
 	},
 	{
 		Title:  "Instance",

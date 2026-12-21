@@ -160,6 +160,8 @@ func run(args []string) error {
 		return cmdGC(args[1:])
 	case "whoami":
 		return cmdWhoami(args[1:])
+	case "passkey":
+		return cmdPasskey(args[1:])
 	case "guide":
 		return cmdGuide(args[1:])
 	case "version", "-v", "--version":
@@ -186,7 +188,7 @@ func helpTopic(name string) error {
 	switch name {
 	case "serve", "admin", "account", "user", "repo", "acl", "index", "issue",
 		"change", "request", "requests", "cr", "workflow", "service", "runner", "run",
-		"release", "secret", "secrets", "pages", "gc", "whoami", "guide",
+		"release", "secret", "secrets", "pages", "gc", "whoami", "passkey", "guide",
 		"ssh-authorized-keys", "ssh-exec", "ssh-shell", "ssh-config":
 		return run([]string{name, "-h"})
 	}

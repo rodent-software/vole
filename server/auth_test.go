@@ -341,6 +341,18 @@ func TestWebAuthnBeginEndpoints(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
 		t.Fatalf("invite begin: status=%d body=%v", resp.StatusCode, out)
 	}
+	resp, out = f.browserJSON(t, "/-/auth/invite/begin", "", "", map[string]string{
+		"token": inv.Token, "label": "work laptop",
+	})
+	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
+		t.Fatalf("invite begin with label: status=%d body=%v", resp.StatusCode, out)
+	}
+	resp, _ = f.browserJSON(t, "/-/auth/invite/begin", "", "", map[string]string{
+		"token": inv.Token, "label": strings.Repeat("x", identity.MaxCredentialLabel+1),
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invite begin with oversized label: status=%d, want 400", resp.StatusCode)
+	}
 
 	// Account registration is state-changing and must demand the CSRF token.
 	sess, cookie := f.browserSession(t, f.ownerID)
@@ -351,6 +363,52 @@ func TestWebAuthnBeginEndpoints(t *testing.T) {
 	resp, out = f.browserJSON(t, "/-/account/passkeys/begin", cookie, sess.CSRF, map[string]string{"label": "phone"})
 	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
 		t.Fatalf("passkey begin: status=%d body=%v", resp.StatusCode, out)
+	}
+}
+
+func TestDeviceEnrollmentLinkBeginsAfterPasskeyStepUp(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	cred := identity.Credential{ID: []byte("passkey-laptop"), PublicKey: []byte("key-laptop"), Label: "laptop"}
+	if err := f.srv.Identity.AddCredential(f.ownerID, cred, "test"); err != nil {
+		t.Fatal(err)
+	}
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	resp, body := f.browserGet(t, "/-/account", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Add another device") ||
+		!strings.Contains(body, `data-auth="device-link"`) ||
+		!strings.Contains(body, `data-device-link-result`) ||
+		!strings.Contains(body, "Create device link") {
+		t.Fatalf("account page has no device enrollment form: status=%d body=%s", resp.StatusCode, body)
+	}
+
+	resp, _ = f.browserJSON(t, "/-/account/passkeys/device/begin", "", "", map[string]any{})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous device link begin: status=%d, want 401", resp.StatusCode)
+	}
+	resp, _ = f.browserJSON(t, "/-/account/passkeys/device/begin", cookie, "", map[string]any{})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("device link begin without CSRF: status=%d, want 403", resp.StatusCode)
+	}
+	resp, out := f.browserJSON(t, "/-/account/passkeys/device/begin", cookie, sess.CSRF, map[string]any{})
+	if resp.StatusCode != http.StatusOK || out["publicKey"] == nil {
+		t.Fatalf("device link begin: status=%d body=%v", resp.StatusCode, out)
+	}
+	pk, ok := out["publicKey"].(map[string]any)
+	if !ok {
+		t.Fatalf("device link begin has no assertion options: %v", out)
+	}
+	if pk["userVerification"] != "required" {
+		t.Fatalf("device link userVerification = %v, want required", pk["userVerification"])
+	}
+	if allow, ok := pk["allowCredentials"].([]any); !ok || len(allow) != 1 {
+		t.Fatalf("device link allowCredentials = %v, want the account's passkey", pk["allowCredentials"])
+	}
+
+	resp, _ = f.browserJSON(t, "/-/account/passkeys/device/finish", cookie, sess.CSRF, map[string]any{})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("device link finish without a ceremony: status=%d, want 400", resp.StatusCode)
 	}
 }
 

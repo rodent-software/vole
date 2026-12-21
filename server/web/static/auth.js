@@ -82,7 +82,15 @@
           const token=location.hash.replace(/^#/,'');
           if(!token)throw new Error('This enrollment link is incomplete. Ask an instance admin for a new one.');
           passkeySupport();
-          const b=await post('/-/auth/invite/begin',{token:token});
+          const label=form.label?form.label.value.trim():'';
+          const b=await post('/-/auth/invite/begin',{token:token,label:label});
+          const who=(b.publicKey&&b.publicKey.user&&b.publicKey.user.name)||'';
+          const accountBox=form.querySelector('[data-invite-account]');
+          if(accountBox&&who){
+            const accountName=accountBox.querySelector('[data-invite-account-name]');
+            if(accountName)accountName.textContent=who;
+            accountBox.hidden=false;
+          }
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
           const done=await post('/-/auth/invite/finish',resp(c));
           location.href=done.redirect||'/';
@@ -98,6 +106,19 @@
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
           await post('/-/account/passkeys/finish',resp(c),true);
           location.reload();
+        }else if(form.dataset.auth==='device-link'){
+          passkeySupport();
+          const b=await post('/-/account/passkeys/device/begin',{},true);
+          const c=await navigator.credentials.get({publicKey:prepGet(b)});
+          const done=await post('/-/account/passkeys/device/finish',resp(c),true);
+          const result=form.querySelector('[data-device-link-result]');
+          const input=form.querySelector('[data-device-link]');
+          const copy=form.querySelector('[data-copy-device-link]');
+          const expires=form.querySelector('[data-device-link-expires]');
+          if(input)input.value=done.link||'';
+          if(copy)copy.setAttribute('data-copy',done.link||'');
+          if(expires)expires.textContent=done.expires?new Date(done.expires).toLocaleString():'';
+          if(result)result.hidden=false;
         }
       }catch(err){fail(form,err)}finally{form.dataset.busy='';setBusy(form,false)}
     })

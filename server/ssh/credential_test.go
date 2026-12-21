@@ -47,9 +47,11 @@ func TestRunCredentialUsesLFSOnlyForItsRepository(t *testing.T) {
 	}
 
 	// Server verbs remain outside the run credential even when its account holds
-	// an admin role.
-	out, errs, code = runOverSSH(t, h, credKey, "vole-run-list demo", "")
-	if code == 0 || !strings.Contains(out+errs, "job credential may only") {
-		t.Fatalf("a run credential reached a server verb: code=%d stdout=%q stderr=%q", code, out, errs)
+	// an admin role. Minting a browser enrollment link is not a job capability.
+	for _, command := range []string{"vole-run-list demo", "vole-passkey-enroll"} {
+		out, errs, code = runOverSSH(t, h, credKey, command, "")
+		if code == 0 || !strings.Contains(out+errs, "job credential may only") {
+			t.Fatalf("a run credential reached server verb %q: code=%d stdout=%q stderr=%q", command, code, out, errs)
+		}
 	}
 }

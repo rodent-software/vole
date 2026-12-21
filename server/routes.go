@@ -104,6 +104,8 @@ func (s *Server) authRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /-/account/passkeys/remove", w.RemoveAccountPasskey)
 	mux.HandleFunc("POST /-/account/passkeys/begin", w.AddPasskeyBegin)
 	mux.HandleFunc("POST /-/account/passkeys/finish", w.AddPasskeyFinish)
+	mux.HandleFunc("POST /-/account/passkeys/device/begin", w.DeviceLinkBegin)
+	mux.HandleFunc("POST /-/account/passkeys/device/finish", w.DeviceLinkFinish)
 }
 
 // adminRoutes are the instance-wide pages. Every handler checks the instance

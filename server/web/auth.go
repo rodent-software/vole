@@ -599,7 +599,7 @@ func writeJSONError(rw http.ResponseWriter, status int, msg string) {
 // ---------- ceremony state ----------
 
 type ceremony struct {
-	Kind        string // login | invite | passkey | register
+	Kind        string // login | invite | passkey | register | device-link
 	Data        webauthn.SessionData
 	Name        string
 	InviteToken string

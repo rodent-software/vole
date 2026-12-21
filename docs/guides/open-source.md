@@ -199,6 +199,11 @@ session authenticates work in the web interface, while the SSH key
 authenticates Git over SSH and the `vole` CLI, including issues, comments,
 reviews, and approvals when the account's role allows them.
 
+To sign in on a machine where the passkey is not synced, create a one-time link
+from **Account → Add another device** or run `vole passkey enroll` using the SSH
+key, then open that link on the new machine. An admin-issued enrollment link
+remains the fallback when neither credential is reachable.
+
 ### A contributor proposes a change
 
 A contributor cannot push a shared branch. Their writable namespace is
