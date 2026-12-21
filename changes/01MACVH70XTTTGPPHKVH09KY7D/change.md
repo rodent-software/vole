@@ -3,7 +3,7 @@ title: "Make home repository cards larger and richer"
 state: open
 author: keenan
 base: main
-head: c4303f4553bb81c5ed38151c94b3db0b7d4f396f
+head: d8f70939e378a385611086f6a666338cb6b52faf
 head_ref: home-repo-cards
 closes:
   - 01MACV9KJE2THC5E4WMRJEJ8JP
