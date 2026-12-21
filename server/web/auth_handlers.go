@@ -554,8 +554,9 @@ func (w *Web) AccountPage(rw http.ResponseWriter, r *http.Request) {
 }
 
 // WelcomePage is the short first-run stop after self-registration. A browser
-// passkey signs in to the forge, but Git pushes use an SSH key, so the page
-// points at the key form before sending the new account on its way.
+// passkey signs in to the website, while an SSH key authenticates Git over SSH
+// and the vole CLI, so the page points at the key form before sending the new
+// account on its way.
 func (w *Web) WelcomePage(rw http.ResponseWriter, r *http.Request) {
 	w.noStore(rw)
 	pr, ok := w.requireHTMLUser(rw, r)

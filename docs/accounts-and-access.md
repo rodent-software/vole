@@ -64,8 +64,11 @@ To enroll and sign in:
    cookie and stores only the session token's hash.
 
 After self-registration, the welcome page prompts the new account to add an SSH
-key for Git pushes and clones. The browser session and the SSH key are separate
-credentials; adding a key can also be done later from **Account**.
+key. A passkey signs in to the browser; an SSH key authenticates Git over SSH
+and the `vole` command line, which can also manage issues, change requests,
+reviews, and approvals when the account's role allows it. Both credentials
+resolve to the same account, and adding a key can also be done later from
+**Account**.
 
 From **Account**, a signed-in person can add, rename, or remove passkeys; add or
 remove SSH keys; and review sessions. Removing the last passkey is refused when

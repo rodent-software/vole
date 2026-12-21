@@ -79,12 +79,12 @@
       {{if .HasKey}}
       <li class="welcome-step">
         <strong>SSH key added</strong>
-        <p class="muted">You can push and clone over SSH. Manage your keys from <a href="/-/account#ssh-keys">Account</a>.</p>
+        <p class="muted">You can clone and push over SSH and use the <code>vole</code> command line. Manage your keys from <a href="/-/account#ssh-keys">Account</a>.</p>
       </li>
       {{else}}
       <li class="welcome-step">
-        <strong>Add an SSH key to push over Git</strong>
-        <p class="muted">Issues, comments, reviews, and approvals use your browser session. Pushing and cloning over SSH use an SSH key.</p>
+        <strong>Add an SSH key for Git and the command line</strong>
+        <p class="muted">Use an SSH key to clone and push over SSH and to run <code>vole</code> for issues, comments, reviews, and approvals. Your passkey signs in to this website. Both credentials act as the same account.</p>
         <a class="button" href="/-/account#ssh-keys">Add an SSH key</a>
       </li>
       {{end}}

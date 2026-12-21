@@ -194,8 +194,10 @@ link.
 
 After registration, the welcome page prompts them to add an SSH key. They open
 **Account → SSH keys** and paste the public half of the key they will push with
-(`~/.ssh/id_ed25519.pub`). The browser session authenticates issues, comments,
-reviews, and approvals; the SSH key authenticates Git and the CLI.
+(`~/.ssh/id_ed25519.pub`). Both credentials act as the same account: the browser
+session authenticates work in the web interface, while the SSH key
+authenticates Git over SSH and the `vole` CLI, including issues, comments,
+reviews, and approvals when the account's role allows them.
 
 ### A contributor proposes a change
 

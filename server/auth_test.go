@@ -794,7 +794,9 @@ func TestWelcomePageRequiresSignInAndPromptsForSSHKey(t *testing.T) {
 	_, cookie := f.browserSession(t, acct.Name)
 	resp, body := f.browserGet(t, "/-/welcome", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Welcome, newbie") ||
-		!strings.Contains(body, "Add an SSH key") || !strings.Contains(body, `href="/-/account#ssh-keys"`) {
+		!strings.Contains(body, "Add an SSH key for Git and the command line") ||
+		!strings.Contains(body, "Both credentials act as the same account") ||
+		!strings.Contains(body, `href="/-/account#ssh-keys"`) {
 		t.Fatalf("welcome page: status=%d body=%s", resp.StatusCode, body)
 	}
 	_, cookie = f.browserSession(t, f.ownerID)
