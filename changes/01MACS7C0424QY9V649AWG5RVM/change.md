@@ -19,3 +19,33 @@ Reworks the sign-in and open-registration pages around a two-column form/help la
 - Updates auth page tests for the new structure and extends the auth centering test to cover both the split layout and the single-card enrollment layout.
 
 Verification: go test ./... -count=1; go vet ./...; go run ./cmd/vole workflow check; node --check server/web/static/auth.js server/web/static/app.js. Checked desktop, tablet, and mobile screenshots and exercised the real registration step transition, Back button, and restored input focus/value in Chromium.
+
+## Screenshots
+
+### Desktop
+
+Sign in:
+
+![Sign in page at desktop width](attachments/login-desktop.png)
+
+Create an account — step 1:
+
+![Create an account step 1 at desktop width](attachments/register-step1-desktop.png)
+
+Create an account — step 2:
+
+![Create an account step 2 at desktop width](attachments/register-step2-desktop.png)
+
+### Mobile
+
+Sign in:
+
+![Sign in page at mobile width](attachments/login-mobile.png)
+
+Create an account — step 1:
+
+![Create an account step 1 at mobile width](attachments/register-step1-mobile.png)
+
+Create an account — step 2:
+
+![Create an account step 2 at mobile width](attachments/register-step2-mobile.png)
