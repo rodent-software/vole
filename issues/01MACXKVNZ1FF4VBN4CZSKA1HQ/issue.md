@@ -1,6 +1,6 @@
 ---
 title: "Use a tilde favicon and remove the embedded docs theme"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T18:25:26Z
 labels:
