@@ -3,6 +3,7 @@ package server_test
 import (
 	"crypto/rand"
 	"encoding/json"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -949,8 +950,8 @@ func TestAccountFormErrorsPreserveInput(t *testing.T) {
 		t.Fatalf("invalid key: status=%d body=%s", resp.StatusCode, body)
 	}
 	for _, want := range []string{
-		`<!doctype html>`, `id="ssh-keys"`, `role="alert"`,
-		"not an SSH public key", `name="key"`, badKey,
+		`<!doctype html>`, `id="credentials"`, `role="alert"`,
+		"not an SSH public key", `name="key"`, badKey, `data-open-credential="ssh-key"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("invalid key response is missing %q:\n%s", want, body)
@@ -1060,9 +1061,10 @@ func TestAccountSavesAndShowsProfileBio(t *testing.T) {
 	}
 }
 
-// The account page separates public profile text, credentials and sessions, and
-// browser-local appearance into their own tabs.
-func TestAccountPageTabsOrganizeProfileSecurityAndAppearance(t *testing.T) {
+// The account page separates the public profile form from credentials and
+// sessions. The old appearance tab is gone, so an old appearance link falls back
+// to Profile.
+func TestAccountPageTabsOrganizeProfileAndSecurity(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
 	cred := identity.Credential{ID: []byte("passkey-laptop"), PublicKey: []byte("key-laptop"), Label: "laptop"}
@@ -1085,14 +1087,23 @@ func TestAccountPageTabsOrganizeProfileSecurityAndAppearance(t *testing.T) {
 		`aria-label="Account"`,
 		`class="active" href="/-/account" aria-current="page"`,
 		`href="/-/account?tab=security"`,
-		`href="/-/account?tab=appearance"`,
 		`action="/-/account/bio"`,
+		`data-md-editor`,
+		`data-md-preview-url="/-/account/bio/preview"`,
+		`data-md-tab="preview"`,
+		`data-md-format="bold"`,
+		`value="` + f.ownerID + `" disabled readonly`,
+		`>Status`, `>Joined`, `>Instance role`,
+		`<p class="page-sub">Manage your public profile`,
 	} {
 		if !strings.Contains(overview, want) {
 			t.Fatalf("profile tab is missing %q:\n%s", want, overview)
 		}
 	}
-	for _, other := range []string{"SSH keys", "Passkeys", "data-font-scale-select"} {
+	for _, other := range []string{
+		`href="/-/account?tab=appearance"`, "data-font-scale-select",
+		"Add credential", `data-credential-dialog`, "Sessions",
+	} {
 		if strings.Contains(overview, other) {
 			t.Fatalf("profile tab shows another tab's content %q:\n%s", other, overview)
 		}
@@ -1101,33 +1112,157 @@ func TestAccountPageTabsOrganizeProfileSecurityAndAppearance(t *testing.T) {
 	security := profile("/-/account?tab=security")
 	for _, want := range []string{
 		`class="active" href="/-/account?tab=security" aria-current="page"`,
-		"SSH keys", "Passkeys", "Sessions",
-		`class="inline-edit"`, `data-inline-edit-close`, `>Rename</summary>`,
-		`class="add-panel"`, `class="value-copy"`, `data-copy=`, `title="Copy fingerprint"`,
+		"Credentials", `class="mobile-cards credentials-table"`,
+		">Add credential</button>", `data-credential-dialog-open`,
+		`data-credential-choice="ssh-key"`, `data-credential-choice="passkey"`, `data-credential-choice="device-link"`,
+		"Public SSH key", ">Passkey<", "Device Link",
+		`data-auth="passkey"`, `data-auth="device-link"`,
+		`action="/-/account/keys/rename"`, `action="/-/account/passkeys/rename"`,
+		`class="inline-edit"`, `data-inline-edit-close`, `class="value-copy"`, `data-copy=`,
+		`title="Copy SSH key fingerprint"`, `title="Copy passkey credential ID"`,
+		">Type<", ">Label<", ">Identifier<", ">Created<", ">Last used<",
+		"SSH key", "Passkey", "Sessions",
 	} {
 		if !strings.Contains(security, want) {
 			t.Fatalf("security tab is missing %q:\n%s", want, security)
 		}
 	}
-	for _, other := range []string{`action="/-/account/bio"`, "data-font-scale-select"} {
+	for _, other := range []string{
+		`action="/-/account/bio"`, "data-font-scale-select", `>Rename</summary>`,
+		`class="add-panel"`, "Appearance",
+	} {
 		if strings.Contains(security, other) {
 			t.Fatalf("security tab shows another tab's content %q:\n%s", other, security)
 		}
 	}
 
-	appearance := profile("/-/account?tab=appearance")
-	if !strings.Contains(appearance, `class="active" href="/-/account?tab=appearance" aria-current="page"`) ||
-		!strings.Contains(appearance, "data-font-scale-select") {
-		t.Fatalf("appearance tab is missing its headers or picker:\n%s", appearance)
-	}
-	for _, other := range []string{`action="/-/account/bio"`, "SSH keys", "Sessions"} {
-		if strings.Contains(appearance, other) {
-			t.Fatalf("appearance tab shows another tab's content %q:\n%s", other, appearance)
+	// Old appearance links fall back to Profile, not a missing section.
+	for _, path := range []string{"/-/account?tab=appearance", "/-/account?tab=bogus"} {
+		got := profile(path)
+		if !strings.Contains(got, `action="/-/account/bio"`) || strings.Contains(got, "data-font-scale-select") {
+			t.Fatalf("%s did not fall back to profile:\n%s", path, got)
 		}
 	}
-	// An unknown tab falls back to profile, not a missing section.
-	if got := profile("/-/account?tab=bogus"); !strings.Contains(got, `action="/-/account/bio"`) {
-		t.Fatalf("unknown account tab did not fall back to profile:\n%s", got)
+}
+
+// SSH keys carry editable labels and usage timestamps, and a rejected label
+// keeps the inline editor open with the submitted text.
+func TestAccountLabelsSSHKeysAndShowsUsage(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+	pub, _ := keypair(t, filepath.Join(f.cfg.DataDir, "id_key_label"))
+	parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(pub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := ssh.FingerprintSHA256(parsed)
+
+	resp, body := f.browserPost(t, "/-/account/keys", cookie, url.Values{
+		"csrf": {sess.CSRF}, "key": {pub}, "label": {" work laptop "},
+	})
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/-/account?tab=security&saved=key-added" {
+		t.Fatalf("add labelled key: status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	keys, err := f.srv.Identity.Keys(f.ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var added identity.Key
+	for _, key := range keys {
+		if key.Fingerprint == fp {
+			added = key
+		}
+	}
+	if added.Fingerprint == "" || added.Comment != "work laptop" || added.Created.IsZero() || !added.LastUsed.IsZero() {
+		t.Fatalf("added key = %+v, want label, created time, and no last use yet", added)
+	}
+
+	used := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Second)
+	if err := f.srv.Identity.UpdateKeyLastUsed(fp, used); err != nil {
+		t.Fatal(err)
+	}
+	_, page := f.browserGet(t, "/-/account?tab=security", cookie)
+	page = html.UnescapeString(page)
+	for _, want := range []string{
+		"work laptop", "SSH key", ">Created<", ">Last used<",
+		`title="` + used.Format("2006-01-02 15:04 MST") + `"`,
+		`name="fingerprint" value="` + fp + `"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("security table is missing %q:\n%s", want, page)
+		}
+	}
+
+	// Renaming changes only the stored label, not the fingerprint.
+	resp, body = f.browserPost(t, "/-/account/keys/rename", cookie, url.Values{
+		"csrf": {sess.CSRF}, "fingerprint": {fp}, "label": {"build key"},
+	})
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/-/account?tab=security&saved=key-renamed" {
+		t.Fatalf("rename key: status=%d location=%q body=%s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	if _, page := f.browserGet(t, "/-/account?tab=security&saved=key-renamed", cookie); !strings.Contains(page, "SSH key renamed.") {
+		t.Fatalf("renamed key has no confirmation:\n%s", page)
+	}
+	keys, _ = f.srv.Identity.Keys(f.ownerID)
+	for _, key := range keys {
+		if key.Fingerprint == fp && key.Comment != "build key" {
+			t.Fatalf("renamed key label = %q, want build key", key.Comment)
+		}
+	}
+
+	overlong := strings.Repeat("x", identity.MaxKeyLabel+1)
+	resp, body = f.browserPost(t, "/-/account/keys/rename", cookie, url.Values{
+		"csrf": {sess.CSRF}, "fingerprint": {fp}, "label": {overlong},
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("overlong key label: status=%d body=%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{`role="alert"`, "SSH key label", overlong, `class="inline-edit" open`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("invalid key label response is missing %q:\n%s", want, body)
+		}
+	}
+	keys, _ = f.srv.Identity.Keys(f.ownerID)
+	for _, key := range keys {
+		if key.Fingerprint == fp && key.Comment != "build key" {
+			t.Fatalf("refused rename changed the key label to %q", key.Comment)
+		}
+	}
+}
+
+// The bio editor has the same Write/Preview toolbar and sanitizer as the issue
+// editor, and mentions still link to real accounts in preview.
+func TestAccountBioPreviewMatchesProfileRenderer(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	sess, cookie := f.browserSession(t, f.ownerID)
+
+	resp, preview := f.browserPost(t, "/-/account/bio/preview", cookie, url.Values{
+		"csrf": {sess.CSRF},
+		"body": {"Works on **voles** with @" + f.ownerID + ".\n\n<script>alert(1)</script>\n"},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("bio preview = %d:\n%s", resp.StatusCode, preview)
+	}
+	for _, want := range []string{
+		"<strong>voles</strong>", `href="/-/u/` + f.ownerID + `"`, ">@" + f.ownerID + "</a>",
+	} {
+		if !strings.Contains(preview, want) {
+			t.Fatalf("bio preview is missing %q:\n%s", want, preview)
+		}
+	}
+	if strings.Contains(preview, "<script>") || strings.Contains(preview, "alert(1)") {
+		t.Fatalf("bio preview leaked a script:\n%s", preview)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("bio preview Content-Type = %q", ct)
+	}
+	resp, _ = f.browserPost(t, "/-/account/bio/preview", cookie, url.Values{
+		"csrf": {"wrong"}, "body": {"**nope**"},
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("bio preview without CSRF = %d, want 403", resp.StatusCode)
 	}
 }
 

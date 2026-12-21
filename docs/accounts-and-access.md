@@ -82,7 +82,7 @@ browser.
 When a passkey is not synced to the machine you are using, authorize a one-time
 enrollment link from an existing credential:
 
-- In a signed-in browser, open **Account → Add another device** and confirm with
+- In a signed-in browser, open **Account → Security → Add credential → Device Link** and confirm with
   an existing passkey. The link is shown once with a QR code to scan with a phone
   camera, and expires after 15 minutes.
 - With an SSH key in a clone, run:
@@ -293,12 +293,14 @@ where the account has visible work; Activity holds the filterable feed. Counts
 and events include only repositories the current reader may access. Retired
 profiles remain available because issues and reviews still refer to their names.
 
-A signed-in account manages its own account on `/-/account`, which has Profile,
-Security, and Appearance tabs. Profile holds the public bio; Security holds SSH
-keys, passkeys, and browser sessions; Appearance holds the browser-local text
-size. The bio is Markdown, bounded in length, and rendered through the same
-parser and sanitizer as issue bodies, so mentions link to existing accounts and
-raw HTML is not trusted.
+A signed-in account manages its own account on `/-/account`, which has Profile
+and Security tabs. Profile shows the permanent account name, status, join date,
+and instance role beside an editable public bio; Security holds one table of SSH
+keys and passkeys with editable labels, creation and last-used times, plus a
+single Add credential dialog and the browser-session list. The bio is Markdown
+with the shared Write/Preview editor, bounded in length, and rendered through
+the same parser and sanitizer as issue bodies, so mentions link to existing
+accounts and raw HTML is not trusted.
 
 Writing `@name` in an issue, comment, change request, or release note links to
 that profile. Unknown names and mentions inside code samples remain plain text.
@@ -336,7 +338,7 @@ for unsupported browsers and older credentials.
 
 Enrollment links are single-use and expire. Issuing another link invalidates the
 previous one. Administrator-issued links last 72 hours; self-service device links
-created from **Account → Add another device** or `vole passkey enroll` last 15
+created from **Account → Security → Add credential → Device Link** or `vole passkey enroll` last 15
 minutes. Creation and redemption are recorded in the audit log. The token
 travels in the URL fragment:
 

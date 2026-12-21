@@ -539,25 +539,107 @@ func (w *Web) Logout(rw http.ResponseWriter, r *http.Request) {
 // accountPageView is the whole Account page. A failed write re-renders this
 // same view with the error and any value worth preserving, so the person keeps
 // the page and the form instead of receiving a bare text error.
+type accountCredentialRow struct {
+	Kind             string
+	Type             string
+	Icon             string
+	Detail           string
+	ID               string
+	IDName           string
+	IDShort          string
+	Label            string
+	EmptyLabel       string
+	LabelPlaceholder string
+	CopyTitle        string
+	RenameAction     string
+	RemoveAction     string
+	RemoveConfirm    string
+	Created          time.Time
+	LastUsed         time.Time
+}
+
 type accountPageView struct {
 	Page
 	Account        *identity.Account
+	Keys           []identity.Key
 	Credentials    []identity.Credential
+	CredentialRows []accountCredentialRow
 	Sessions       []session.Session
 	CurrentSession string
 	Enabled        bool
 	Reason         string
 	Error          string
 	KeyInput       string
+	KeyLabelInput  string
+	OpenCredential string
+	EditKind       string
 	EditID         string
 	EditLabel      string
-	BioLimit       int
+	BioEditor      markdownEditorView
 	Notice         string
 	Tab            string
 	Tabs           []accountTab
 }
 
+func accountCredentialRows(keys []identity.Key, creds []identity.Credential) []accountCredentialRow {
+	rows := make([]accountCredentialRow, 0, len(keys)+len(creds))
+	for _, key := range keys {
+		confirm := "Remove this SSH key?"
+		if len(keys) == 1 && len(creds) == 0 {
+			confirm = "This is your last credential. If you remove it, an instance admin will need to issue an enrollment link. Remove this SSH key?"
+		}
+		rows = append(rows, accountCredentialRow{
+			Kind:             "key",
+			Type:             "SSH key",
+			Icon:             "terminal",
+			Detail:           key.Type,
+			ID:               key.Fingerprint,
+			IDName:           "fingerprint",
+			IDShort:          shortenMiddle(key.Fingerprint, 15, 4),
+			Label:            key.Comment,
+			EmptyLabel:       "Add a label",
+			LabelPlaceholder: "work laptop, build key",
+			CopyTitle:        "Copy SSH key fingerprint",
+			RenameAction:     "/-/account/keys/rename",
+			RemoveAction:     "/-/account/keys/remove",
+			RemoveConfirm:    confirm,
+			Created:          key.Created,
+			LastUsed:         key.LastUsed,
+		})
+	}
+	for _, cred := range creds {
+		id := identity.CredentialIDString(cred.ID)
+		confirm := "Remove this passkey? Sessions that signed in with it end now."
+		if len(creds) == 1 && len(keys) == 0 {
+			confirm = "This is your last credential. If you remove it, an instance admin will need to issue an enrollment link. Remove this passkey?"
+		}
+		rows = append(rows, accountCredentialRow{
+			Kind:             "passkey",
+			Type:             "Passkey",
+			Icon:             "lock",
+			Detail:           "WebAuthn",
+			ID:               id,
+			IDName:           "credential",
+			IDShort:          shortenMiddle(id, 10, 6),
+			Label:            cred.Label,
+			EmptyLabel:       "Add a label",
+			LabelPlaceholder: "laptop, phone, security key",
+			CopyTitle:        "Copy passkey credential ID",
+			RenameAction:     "/-/account/passkeys/rename",
+			RemoveAction:     "/-/account/passkeys/remove",
+			RemoveConfirm:    confirm,
+			Created:          cred.Created,
+			LastUsed:         cred.LastUsed,
+		})
+	}
+	return rows
+}
+
 func (w *Web) accountPageView(r *http.Request, pr *principal, tab string) (accountPageView, error) {
+	keys, err := w.Ident.Keys(pr.account.Name)
+	if err != nil {
+		return accountPageView{}, err
+	}
 	creds, err := w.Ident.Credentials(pr.account.Name)
 	if err != nil {
 		return accountPageView{}, err
@@ -573,15 +655,21 @@ func (w *Web) accountPageView(r *http.Request, pr *principal, tab string) (accou
 	if pr.session != nil {
 		currentSession = pr.session.ID
 	}
+	bioEditor := markdownEditor("", "bio-text", "bio", pr.account.Bio,
+		"Tell people what you work on, or leave this blank.", "Profile bio", "Profile bio", "", false, false, false, false)
+	bioEditor.PreviewURL = "/-/account/bio/preview"
+	bioEditor.MaxLength = identity.MaxBio
 	return accountPageView{
 		Page:           w.page(r, "Account"),
 		Account:        pr.account,
+		Keys:           keys,
 		Credentials:    creds,
+		CredentialRows: accountCredentialRows(keys, creds),
 		Sessions:       sessions,
 		CurrentSession: currentSession,
 		Enabled:        w.enabled(),
 		Reason:         authReason(w.Auth),
-		BioLimit:       identity.MaxBio,
+		BioEditor:      bioEditor,
 		Notice:         accountNotice(r.URL.Query().Get("saved")),
 		Tab:            tab,
 		Tabs:           accountTabs,
@@ -593,23 +681,64 @@ func (w *Web) accountPageView(r *http.Request, pr *principal, tab string) (accou
 func (w *Web) renderAccountError(rw http.ResponseWriter, r *http.Request, pr *principal, status int, msg, keyInput string) {
 	view, err := w.accountPageView(r, pr, "security")
 	if err != nil {
-		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
+		w.serverError(rw, r, "cannot read credentials: "+err.Error())
 		return
 	}
 	view.Error = msg
 	view.KeyInput = keyInput
+	if keyInput != "" {
+		view.OpenCredential = "ssh-key"
+	}
+	w.render(rw, "account", view, status)
+}
+
+func (w *Web) renderAccountKeyError(rw http.ResponseWriter, r *http.Request, pr *principal, status int, msg, keyInput, labelInput string) {
+	view, err := w.accountPageView(r, pr, "security")
+	if err != nil {
+		w.serverError(rw, r, "cannot read credentials: "+err.Error())
+		return
+	}
+	view.Error = msg
+	view.KeyInput = keyInput
+	view.KeyLabelInput = labelInput
+	view.OpenCredential = "ssh-key"
 	w.render(rw, "account", view, status)
 }
 
 func (w *Web) renderAccountPasskeyError(rw http.ResponseWriter, r *http.Request, pr *principal, status int, msg, credential, label string) {
 	view, err := w.accountPageView(r, pr, "security")
 	if err != nil {
-		w.serverError(rw, r, "cannot read passkeys: "+err.Error())
+		w.serverError(rw, r, "cannot read credentials: "+err.Error())
 		return
 	}
 	view.Error = msg
+	view.EditKind = "passkey"
 	view.EditID = credential
 	view.EditLabel = label
+	w.render(rw, "account", view, status)
+}
+
+func (w *Web) renderAccountKeyRenameError(rw http.ResponseWriter, r *http.Request, pr *principal, status int, msg, fingerprint, label string) {
+	view, err := w.accountPageView(r, pr, "security")
+	if err != nil {
+		w.serverError(rw, r, "cannot read credentials: "+err.Error())
+		return
+	}
+	view.Error = msg
+	view.EditKind = "key"
+	view.EditID = fingerprint
+	view.EditLabel = label
+	w.render(rw, "account", view, status)
+}
+
+func (w *Web) renderAccountBioError(rw http.ResponseWriter, r *http.Request, pr *principal, status int, msg, bio string) {
+	view, err := w.accountPageView(r, pr, "profile")
+	if err != nil {
+		w.serverError(rw, r, "cannot read profile: "+err.Error())
+		return
+	}
+	view.Error = msg
+	view.BioEditor.Value = bio
 	w.render(rw, "account", view, status)
 }
 

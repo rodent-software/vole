@@ -1,9 +1,8 @@
 package web
 
-// The stylesheet's design tokens are the customization surface and the type
-// scale keeps the account page's text-size preference effective. These tests
+// The stylesheet's design tokens are the customization surface. These tests
 // catch a misspelled var(), a dead token, or a literal font size that would
-// bypass --font-scale.
+// bypass the type scale.
 
 import (
 	"fmt"
@@ -54,7 +53,7 @@ func TestStylesheetDesignTokens(t *testing.T) {
 
 	for _, line := range strings.Split(source, "\n") {
 		if cssLiteralFontSize.MatchString(line) {
-			t.Errorf("vole.css has a literal font size; use a --text-* token so --font-scale applies: %s", strings.TrimSpace(line))
+			t.Errorf("vole.css has a literal font size; use a --text-* token: %s", strings.TrimSpace(line))
 		}
 	}
 }

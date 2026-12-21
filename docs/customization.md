@@ -106,9 +106,8 @@ so it can override any design token for the instance. Override design tokens
 instead of copying component rules so layout, contrast, and responsive behavior
 remain intact.
 
-The Account page's Appearance section stores only the reader's text size in the
-browser. There is no theme picker, light/dark switch, or `profile/themes/`
-directory in the customization repository.
+There is no theme picker, light/dark switch, text-size preset, or
+`profile/themes/` directory in the customization repository.
 
 ### Design tokens
 
@@ -129,9 +128,7 @@ the standard theme.
 The shape, spacing, control, type, and motion tokens are scales. Change a scale
 token when the change should reach every component, and use a component token
 when it should not. `--radius` and `--radius-lg` remain aliases for the two
-common shape steps, so an existing override of either still applies. Every type
-token is multiplied by `--font-scale` where it is used; leave `--font-scale` to
-the reader's text-size preference.
+common shape steps, so an existing override of either still applies.
 
 | Group | Tokens |
 |---|---|
@@ -144,7 +141,7 @@ the reader's text-size preference.
 | Spacing | `--space-1`, `--space-2`, `--space-3`, `--space-4`, `--space-5`, `--space-6`, `--space-8` |
 | Controls | `--control-height-sm`, `--control-height`, `--control-height-lg`, `--control-padding-x`, `--control-padding-x-sm` |
 | Interaction | `--focus-ring-color`, `--focus-ring-width`, `--focus-ring-offset`, `--disabled-opacity`, `--selection-bg` |
-| Type | `--font`, `--mono`, `--fs`, `--lh`, `--text-3xs`, `--text-2xs`, `--text-xs`, `--text-sm`, `--text-md`, `--text-ui`, `--text-base`, `--text-lg`, `--text-xl`, `--text-2xl`, `--text-3xl`, `--text-4xl`, `--text-5xl`; leave `--font-scale` to the reader's text-size preference |
+| Type | `--font`, `--mono`, `--fs`, `--lh`, `--text-3xs`, `--text-2xs`, `--text-xs`, `--text-sm`, `--text-md`, `--text-ui`, `--text-base`, `--text-lg`, `--text-xl`, `--text-2xl`, `--text-3xl`, `--text-4xl`, `--text-5xl` |
 | Motion and elevation | `--motion-fast`, `--motion-normal`, `--ease-standard`, `--shadow-sm`, `--shadow-bar`, `--shadow-md`, `--shadow-lg`, `--scrim` |
 | Material | `--bevel-highlight`, `--bevel-shadow`, `--bevel-plate`, `--field-inset`, `--ring-inset`, `--control-face`, `--control-face-hover`, `--accent-face`, `--accent-border`, `--ember-glow` |
 | Syntax | `--syn-comment`, `--syn-punctuation`, `--syn-operator`, `--syn-number`, `--syn-string`, `--syn-keyword`, `--syn-function`, `--syn-type`, `--syn-variable`, `--syn-added`, `--syn-deleted` |

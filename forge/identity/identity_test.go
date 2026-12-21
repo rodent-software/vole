@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"rodent.software/vole/forge/access"
@@ -367,6 +368,141 @@ func TestConcurrentAddsAllLand(t *testing.T) {
 	}
 	if got := len(s.Snapshot().ByName["keenan"].Keys); got != n {
 		t.Fatalf("after concurrent adds: %d keys, want %d", got, n)
+	}
+}
+
+func TestKeyLabelsUsageAndTimestamps(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	line, fp := pubLine(t)
+	if _, err := s.Create("keenan", line, "test"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.Find("keenan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Keys[0].Created.IsZero() || !a.Keys[0].LastUsed.IsZero() {
+		t.Fatalf("created key timestamps = %+v", a.Keys[0])
+	}
+
+	second, secondFP := pubLine(t)
+	if _, err := s.AddKeyWithLabel("keenan", second, " build key ", "test"); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := s.Keys("keenan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 2 {
+		t.Fatalf("keys = %+v, want 2", keys)
+	}
+	var added Key
+	for _, key := range keys {
+		if key.Fingerprint == secondFP {
+			added = key
+		}
+	}
+	if added.Comment != "build key" || added.Created.IsZero() {
+		t.Fatalf("labelled key = %+v", added)
+	}
+
+	used := time.Now().UTC().Truncate(time.Second)
+	if err := s.UpdateKeyLastUsed(fp, used); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateKeyLastUsed("sha256:missing", used); err == nil {
+		t.Fatal("updating an unknown key timestamp succeeded")
+	}
+	keys, _ = s.Keys("keenan")
+	for _, key := range keys {
+		if key.Fingerprint == fp && !key.LastUsed.Equal(used) {
+			t.Fatalf("last used = %v, want %v", key.LastUsed, used)
+		}
+	}
+
+	if err := s.RenameKey("keenan", fp, "laptop", "test"); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ = s.Keys("keenan")
+	for _, key := range keys {
+		if key.Fingerprint == fp && (key.Comment != "laptop" || key.Fingerprint != fp) {
+			t.Fatalf("renamed key = %+v", key)
+		}
+	}
+	if err := s.RenameKey("keenan", "sha256:missing", "x", "test"); err == nil {
+		t.Fatal("renaming an unknown key succeeded")
+	}
+	if err := s.RenameKey("keenan", fp, strings.Repeat("x", MaxKeyLabel+1), "test"); err == nil {
+		t.Fatal("an overlong key label was accepted")
+	}
+	data, err := os.ReadFile(s.AuditPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "identity.key-rename") {
+		t.Fatalf("key rename was not audited:\n%s", data)
+	}
+}
+
+// A name-keyed roster created before key timestamps existed gains the columns
+// without losing its keys, and old rows report unknown/never rather than an
+// invented time.
+func TestRosterAddsKeyUsageColumns(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "instance.db")
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyLine, keyFP := pubLine(t)
+	if _, err := db.Exec(`
+CREATE TABLE users (
+  name          TEXT PRIMARY KEY,
+  status        TEXT NOT NULL DEFAULT 'active',
+  created       INTEGER NOT NULL,
+  instance_role TEXT NOT NULL DEFAULT 'none'
+);
+CREATE TABLE user_keys (
+  fingerprint TEXT PRIMARY KEY,
+  user_name   TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  type        TEXT NOT NULL,
+  line        TEXT NOT NULL,
+  comment     TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO users(name, status, created, instance_role) VALUES('wilbur', 'active', 1700000000, 'none');
+`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO user_keys(fingerprint, user_name, type, line, comment) VALUES(?,?,?,?,?)`,
+		keyFP, "wilbur", "ssh-ed25519", keyLine, "old key"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.AuditPath = filepath.Join(t.TempDir(), "audit.log")
+	keys, err := s.Keys("wilbur")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 1 || keys[0].Fingerprint != keyFP || keys[0].Comment != "old key" {
+		t.Fatalf("upgraded keys = %+v", keys)
+	}
+	if !keys[0].Created.IsZero() || !keys[0].LastUsed.IsZero() {
+		t.Fatalf("legacy key timestamps = %+v, want zero", keys[0])
+	}
+	if err := s.RenameKey("wilbur", keyFP, "renamed", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateKeyLastUsed(keyFP, time.Now().UTC()); err != nil {
+		t.Fatal(err)
 	}
 }
 

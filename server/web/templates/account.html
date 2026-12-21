@@ -3,7 +3,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Account</h1>
-    <p class="page-sub"><strong>{{.Account.Name}}</strong> <span class="state {{.Account.Status}}">{{.Account.Status}}</span> · joined {{.Account.Created.Format "January 2006"}} · your account name is permanent · <a href="/-/u/{{.Account.Name}}">view profile</a></p>
+    <p class="page-sub">Manage your public profile, credentials, and browser sessions.</p>
   </div>
 </div>
 
@@ -16,104 +16,84 @@
   </nav>
 </div>
 
-{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
+{{if and .Error (not .OpenCredential)}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
 {{if .Notice}}<div class="flash good" role="status">{{.Notice}}</div>{{end}}
 
 {{if eq .Tab "profile"}}
-<h2 id="bio">Bio</h2>
-<p class="muted">Shown on your profile. Markdown is supported; mentions link to accounts that exist.</p>
+<h2 id="profile">Profile</h2>
+<p class="muted">Your public profile and account details. Only the bio is editable.</p>
 <form method="post" action="/-/account/bio" class="form-block">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label for="bio-text">Profile bio</label>
   <div class="card form-card">
-    <textarea id="bio-text" name="bio" rows="6" maxlength="{{.BioLimit}}" placeholder="Tell people what you work on, or leave this blank.">{{.Account.Bio}}</textarea>
+    <div class="profile-form-grid">
+      <label>Username
+        <input type="text" value="{{.Account.Name}}" disabled readonly aria-describedby="username-note" title="Account names are permanent">
+      </label>
+      <label>Status
+        <input type="text" value="{{if .Account.Active}}Active{{else}}Retired{{end}}" disabled readonly>
+      </label>
+      <label>Joined
+        <input type="text" value="{{.Account.Created.Format "January 2, 2006"}}" disabled readonly>
+      </label>
+      <label>Instance role
+        <input type="text" value="{{.Account.Role.String}}" disabled readonly>
+      </label>
+    </div>
+    <p class="muted profile-field-note" id="username-note">Your account name is permanent and identifies your work across repositories.</p>
+    {{template "markdown_editor" .BioEditor}}
   </div>
   <div class="form-actions"><button type="submit">{{icon "check"}}Save bio</button></div>
 </form>
 {{end}}
 
 {{if eq .Tab "security"}}
-<h2 id="ssh-keys">SSH keys</h2>
-{{if .Account.Keys}}
-<div class="panel">
-  <table class="mobile-cards">
-    <thead><tr><th>Fingerprint</th><th>Type</th><th>Comment</th><th></th></tr></thead>
-    <tbody>
-    {{range .Account.Keys}}
-    <tr>
-      <td data-label="Fingerprint">
-        <div class="value-copy">
-          <code title="{{.Fingerprint}}">{{shorten .Fingerprint 15 4}}</code>
-          <button class="ghost compact" type="button" data-copy="{{.Fingerprint}}" title="Copy fingerprint" aria-label="Copy SSH key fingerprint">{{icon "copy"}}</button>
-        </div>
-      </td>
-      <td class="muted" data-label="Type">{{.Type}}</td>
-      <td class="muted" data-label="Comment">{{.Comment}}</td>
-      <td>
-        <div class="row-actions">
-          <form method="post" action="/-/account/keys/remove"{{if and (eq (len $.Account.Keys) 1) (not $.Credentials)}} data-confirm="This is your last credential. If you remove it, an instance admin will need to issue an enrollment link. Remove this SSH key?"{{else}} data-confirm="Remove this SSH key?"{{end}}>
-            <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
-            <button class="ghost danger compact" type="submit">{{icon "circle-x"}}Remove</button>
-          </form>
-        </div>
-      </td>
-    </tr>
-    {{end}}
-    </tbody>
-  </table>
+<div class="section-head">
+  <h2 id="credentials">Credentials</h2>
+  <button type="button" class="secondary" data-credential-dialog-open>{{icon "plus"}}Add credential</button>
 </div>
-{{else}}
-<div class="empty-state"><p>No SSH keys yet.</p><p class="muted">Add a public key to push and clone over SSH.</p></div>
-{{end}}
-<details class="add-panel"{{if not .Account.Keys}} open{{end}}>
-  <summary class="button secondary">{{icon "plus"}}Add SSH key</summary>
-  <form method="post" action="/-/account/keys" class="form-block">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label for="public-key">Add public key</label>
-    <div class="card form-card key-card">
-      <textarea id="public-key" name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required>{{.KeyInput}}</textarea>
-    </div>
-    <div class="form-actions"><button type="submit">{{icon "plus"}}Add SSH key</button></div>
-  </form>
-</details>
-
-<h2 id="passkeys">Passkeys</h2>
-{{if .Credentials}}
+<p class="muted">SSH keys and passkeys that can authenticate this account.</p>
+{{if .CredentialRows}}
 <div class="panel">
-  <table class="mobile-cards">
-    <thead><tr><th>Credential</th><th>Label</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+  <table class="mobile-cards credentials-table">
+    <thead><tr><th>Type</th><th>Label</th><th>Identifier</th><th>Created</th><th>Last used</th><th></th></tr></thead>
     <tbody>
-    {{range .Credentials}}
+    {{range .CredentialRows}}
+    {{$editing := and (eq .Kind $.EditKind) (eq .ID $.EditID)}}
     <tr>
-      <td data-label="Credential">
-        <div class="value-copy">
-          <code title="{{credid .ID}}">{{shorten (credid .ID) 10 6}}</code>
-          <button class="ghost compact" type="button" data-copy="{{credid .ID}}" title="Copy passkey ID" aria-label="Copy passkey credential ID">{{icon "copy"}}</button>
-        </div>
+      <td data-label="Type">
+        <span class="credential-kind">{{icon .Icon}}{{.Type}}</span>
+        {{if .Detail}}<div class="muted credential-detail">{{.Detail}}</div>{{end}}
       </td>
       <td data-label="Label">
-        <span>{{if .Label}}{{.Label}}{{else}}<span class="muted">Unnamed passkey</span>{{end}}</span>
-        <details class="inline-edit"{{if eq (credid .ID) $.EditID}} open{{end}}>
-          <summary class="button ghost compact">{{icon "pencil"}}Rename</summary>
-          <form method="post" action="/-/account/passkeys/rename" class="inline-edit-form">
+        <details class="inline-edit"{{if $editing}} open{{end}}>
+          <summary title="Edit label" aria-label="Edit {{.Type}} label">
+            <span class="credential-label{{if not .Label}} is-empty{{end}}">{{if .Label}}{{.Label}}{{else}}{{.EmptyLabel}}{{end}}</span>
+            {{icon "pencil"}}
+          </summary>
+          <form method="post" action="{{.RenameAction}}" class="inline-edit-form">
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <input type="hidden" name="credential" value="{{credid .ID}}">
-            <input type="text" name="label" value="{{if eq (credid .ID) $.EditID}}{{$.EditLabel}}{{else}}{{.Label}}{{end}}" maxlength="128" placeholder="passkey" aria-label="Passkey label">
+            <input type="hidden" name="{{.IDName}}" value="{{.ID}}">
+            <input type="text" name="label" value="{{if $editing}}{{$.EditLabel}}{{else}}{{.Label}}{{end}}" maxlength="128" placeholder="{{.LabelPlaceholder}}" aria-label="{{.Type}} label">
             <div class="form-actions">
-              <button class="secondary compact" type="button" data-inline-edit-close>{{icon "x"}}Cancel</button>
               <button class="compact" type="submit">{{icon "check"}}Save</button>
+              <button class="ghost compact" type="button" data-inline-edit-close>{{icon "x"}}Cancel</button>
             </div>
           </form>
         </details>
       </td>
-      <td class="muted" data-label="Created">{{since .Created.Unix}}</td>
-      <td class="muted" data-label="Last used">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed.Unix}}{{end}}</td>
-      <td>
+      <td data-label="Identifier">
+        <div class="value-copy">
+          <code title="{{.ID}}">{{.IDShort}}</code>
+          <button class="ghost compact" type="button" data-copy="{{.ID}}" title="{{.CopyTitle}}" aria-label="{{.CopyTitle}}">{{icon "copy"}}</button>
+        </div>
+      </td>
+      <td class="muted nowrap" data-label="Created" title="{{if not .Created.IsZero}}{{.Created.Format "2006-01-02 15:04 MST"}}{{else}}Unknown{{end}}">{{if .Created.IsZero}}unknown{{else}}{{since .Created.Unix}}{{end}}</td>
+      <td class="muted nowrap" data-label="Last used" title="{{if not .LastUsed.IsZero}}{{.LastUsed.Format "2006-01-02 15:04 MST"}}{{else}}Never{{end}}">{{if .LastUsed.IsZero}}never{{else}}{{since .LastUsed.Unix}}{{end}}</td>
+      <td data-label="Actions">
         <div class="row-actions">
-          <form method="post" action="/-/account/passkeys/remove" data-confirm="Remove this passkey? Sessions that signed in with it end now.">
+          <form method="post" action="{{.RemoveAction}}" data-confirm="{{.RemoveConfirm}}">
             <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <input type="hidden" name="credential" value="{{credid .ID}}">
+            <input type="hidden" name="{{.IDName}}" value="{{.ID}}">
             <button class="ghost danger compact" type="submit">{{icon "circle-x"}}Remove</button>
           </form>
         </div>
@@ -123,51 +103,100 @@
     </tbody>
   </table>
 </div>
-<p class="muted">A label is only what you call a passkey; renaming one does not change what it can do. Removing one ends the sessions that signed in with it. Your last passkey cannot be removed while it is your only way into your account: register another passkey or add an SSH key first.</p>
 {{else}}
-<div class="empty-state"><p>No passkeys yet.</p><p class="muted">Register this device to sign in to the browser with a passkey.</p></div>
+<div class="empty-state"><p>No credentials yet.</p><p class="muted">Add a public SSH key or a passkey to sign in and push.</p></div>
 {{end}}
+<p class="muted">A label is only what you call a credential; editing one does not change what it can do. Removing a passkey ends the sessions that signed in with it. Your last passkey cannot be removed while it is your only way into your account: register another passkey or add an SSH key first.</p>
 
-{{if .Enabled}}
-<details class="add-panel"{{if not .Credentials}} open{{end}}>
-  <summary class="button secondary">{{icon "plus"}}Register a passkey</summary>
-  <form data-auth="passkey" class="form-block">
-    <div class="card form-card">
-      <label>Label <input type="text" name="label" maxlength="128" placeholder="laptop, phone, security key"></label>
-      <p class="error" data-auth-error role="alert"></p>
-    </div>
-    <div class="form-actions"><button type="submit">{{icon "plus"}}Register this device</button></div>
-  </form>
-</details>
-{{else}}
-<p class="muted">{{.Reason}}</p>
-{{end}}
-
-{{if .Enabled}}
-<h2 id="add-device">Add another device</h2>
-<form data-auth="device-link" class="form-block">
-  <div class="card form-card">
-    <p class="muted">Confirm with an existing passkey to get a one-time link for adding a passkey on another device. Use this when the passkey is not synced. The link expires after 15 minutes.</p>
-    <p class="error" data-auth-error role="alert" aria-live="polite"></p>
-    <div data-device-link-result hidden>
-      <p class="muted">Scan with your phone camera to open the link on the new device before <span data-device-link-expires></span>, or copy the link instead. It works once; earlier unused links stop working.</p>
-      <div class="device-link-share">
-        <div class="device-link-qr-wrap">
-          <img class="device-link-qr" alt="QR code for the enrollment link" width="200" height="200" data-device-link-qr hidden>
-          <p class="muted">Scan with your phone camera</p>
-        </div>
-        <div class="device-link-copy">
-          <label>Enrollment link
-            <input type="text" readonly data-device-link>
-          </label>
-          <div class="form-actions"><button type="button" class="secondary" data-copy-device-link>{{icon "copy"}}Copy link</button></div>
-        </div>
-      </div>
-    </div>
-    <div class="form-actions"><button type="submit">{{icon "plus"}}Create device link</button></div>
+<dialog class="credential-dialog" id="add-credential" data-credential-dialog data-open-credential="{{.OpenCredential}}" aria-labelledby="add-credential-title">
+  <div class="credential-dialog-head">
+    <h2 id="add-credential-title">Add credential</h2>
+    <button type="button" class="ghost compact" data-credential-dialog-close aria-label="Close dialog">{{icon "x"}}</button>
   </div>
-</form>
-{{end}}
+  <div class="credential-choices" data-credential-choices>
+    <button type="button" class="credential-choice" data-credential-choice="ssh-key">
+      <span class="credential-choice-icon">{{icon "terminal"}}</span>
+      <span><strong>Public SSH key</strong><span class="credential-choice-desc">Paste an authorized_keys line for Git over SSH.</span></span>
+    </button>
+    <button type="button" class="credential-choice" data-credential-choice="passkey"{{if not .Enabled}} disabled{{end}}>
+      <span class="credential-choice-icon">{{icon "lock"}}</span>
+      <span><strong>Passkey</strong><span class="credential-choice-desc">Register this device or a security key for browser sign-in.</span></span>
+    </button>
+    <button type="button" class="credential-choice" data-credential-choice="device-link"{{if not .Enabled}} disabled{{end}}>
+      <span class="credential-choice-icon">{{icon "link"}}</span>
+      <span><strong>Device Link</strong><span class="credential-choice-desc">Add another device with a one-time link from an existing passkey.</span></span>
+    </button>
+    {{if not .Enabled}}<p class="muted">{{.Reason}}</p>{{end}}
+  </div>
+  <div class="credential-panels">
+    <section class="credential-panel" data-credential-panel="ssh-key" hidden>
+      <button type="button" class="ghost compact credential-back" data-credential-back><span aria-hidden="true">←</span> Back</button>
+      <h3>Public SSH key</h3>
+      <form method="post" action="/-/account/keys" class="form-block">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        {{if and .Error (eq .OpenCredential "ssh-key")}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+        <label for="public-key">Public key</label>
+        <div class="card form-card key-card">
+          <textarea id="public-key" name="key" rows="3" placeholder="ssh-ed25519 AAAA... you@example.com" required>{{.KeyInput}}</textarea>
+        </div>
+        <label>Label (optional)
+          <input type="text" name="label" value="{{.KeyLabelInput}}" maxlength="128" placeholder="work laptop, build key">
+        </label>
+        <p class="muted">A label helps you tell keys apart; you can change it later.</p>
+        <div class="form-actions">
+          <button class="secondary" type="button" data-credential-dialog-close>Cancel</button>
+          <button type="submit">{{icon "plus"}}Add SSH key</button>
+        </div>
+      </form>
+    </section>
+    {{if .Enabled}}
+    <section class="credential-panel" data-credential-panel="passkey" hidden>
+      <button type="button" class="ghost compact credential-back" data-credential-back><span aria-hidden="true">←</span> Back</button>
+      <h3>Passkey</h3>
+      <p class="muted">Register this device or a security key for browser sign-in.</p>
+      <form data-auth="passkey" class="form-block">
+        <div class="card form-card">
+          <label>Label <input type="text" name="label" maxlength="128" placeholder="laptop, phone, security key"></label>
+          <p class="error" data-auth-error role="alert"></p>
+        </div>
+        <div class="form-actions">
+          <button class="secondary" type="button" data-credential-dialog-close>Cancel</button>
+          <button type="submit">{{icon "plus"}}Register this device</button>
+        </div>
+      </form>
+    </section>
+    <section class="credential-panel" data-credential-panel="device-link" hidden>
+      <button type="button" class="ghost compact credential-back" data-credential-back><span aria-hidden="true">←</span> Back</button>
+      <h3>Device Link</h3>
+      <form data-auth="device-link" class="form-block">
+        <div class="card form-card">
+          <p class="muted">Confirm with an existing passkey to get a one-time link for adding a passkey on another device. Use this when the passkey is not synced. The link expires after 15 minutes.</p>
+          <p class="error" data-auth-error role="alert" aria-live="polite"></p>
+          <div data-device-link-result hidden>
+            <p class="muted">Scan with your phone camera to open the link on the new device before <span data-device-link-expires></span>, or copy the link instead. It works once; earlier unused links stop working.</p>
+            <div class="device-link-share">
+              <div class="device-link-qr-wrap">
+                <img class="device-link-qr" alt="QR code for the enrollment link" width="200" height="200" data-device-link-qr hidden>
+                <p class="muted">Scan with your phone camera</p>
+              </div>
+              <div class="device-link-copy">
+                <label>Enrollment link
+                  <input type="text" readonly data-device-link>
+                </label>
+                <div class="form-actions"><button type="button" class="secondary" data-copy-device-link>{{icon "copy"}}Copy link</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="secondary" type="button" data-credential-dialog-close>Cancel</button>
+            <button type="submit">{{icon "plus"}}Create device link</button>
+          </div>
+        </div>
+      </form>
+    </section>
+    {{end}}
+  </div>
+</dialog>
 
 <div class="with-more">
   <h2>Sessions</h2>
@@ -208,20 +237,6 @@
 {{else}}
 <div class="empty-state"><p>No sessions.</p></div>
 {{end}}
-{{end}}
-
-{{if eq .Tab "appearance"}}
-<h2>Appearance</h2>
-<div class="card form-card">
-  <label>Text size
-    <select data-font-scale-select aria-label="Text size">
-      <option value="small">Small · 90%</option>
-      <option value="medium" selected>Medium · 100%</option>
-      <option value="large">Large · 110%</option>
-    </select>
-  </label>
-  <p class="muted">Stored in this browser, not on your account. Text size scales labels, prose, and code.</p>
-</div>
 {{end}}
 {{template "footer" .}}
 {{end}}

@@ -177,10 +177,10 @@ func TestStaticAssetsAreServedFromTheBinary(t *testing.T) {
 	}
 }
 
-// Vole has one standard theme with a fixed token block, and the account page
-// owns only the text-size preference. The appearance script must run before the
-// stylesheet so a stored text size does not flash.
-func TestStandardThemeAndTextSizePicker(t *testing.T) {
+// Vole has one standard theme with a fixed token block. The old browser-local
+// text-size preference and appearance tab are gone, including the script and
+// stylesheet multiplier that implemented them.
+func TestStandardTheme(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
@@ -189,10 +189,8 @@ func TestStandardThemeAndTextSizePicker(t *testing.T) {
 		t.Fatalf("landing page = %d", code)
 	}
 	for _, want := range []string{
-		`src="/-/static/appearance.js"`,
 		`href="/-/static/vole.css"`,
 		`data-theme="vole"`,
-		`data-font-scale="medium"`,
 	} {
 		if !strings.Contains(shell, want) {
 			t.Errorf("the shell does not carry %s", want)
@@ -200,35 +198,28 @@ func TestStandardThemeAndTextSizePicker(t *testing.T) {
 	}
 	for _, unwanted := range []string{
 		"data-theme-select", "data-themes", "everforest.css", "palettes.css",
+		"appearance.js", "data-font-scale",
 	} {
 		if strings.Contains(shell, unwanted) {
-			t.Errorf("the shell still carries removed theme support %s", unwanted)
+			t.Errorf("the shell still carries removed appearance support %s", unwanted)
 		}
-	}
-	if script, sheet := strings.Index(shell, "/-/static/appearance.js"), strings.Index(shell, "/-/static/vole.css"); script < 0 || sheet < 0 || script > sheet {
-		t.Error("appearance.js must run before the stylesheet so a stored text size does not flash")
 	}
 
 	_, cookie := f.browserSession(t, f.ownerID)
-	resp, account := f.browserGet(t, "/-/account?tab=appearance", cookie)
+	resp, account := f.browserGet(t, "/-/account?tab=security", cookie)
 	if resp.StatusCode != 200 {
-		t.Fatalf("/-/account?tab=appearance = %d", resp.StatusCode)
+		t.Fatalf("/-/account?tab=security = %d", resp.StatusCode)
 	}
-	if strings.Contains(account, "data-theme-select") {
-		t.Fatal("the account page still carries the removed theme picker")
-	}
-	if !strings.Contains(account, "data-font-scale-select") {
-		t.Fatal("the account page does not carry the text-size picker")
-	}
-	for _, size := range []string{"small", "medium", "large"} {
-		if !strings.Contains(account, `value="`+size+`"`) {
-			t.Errorf("the text-size picker does not offer %s", size)
-		}
+	if strings.Contains(account, "data-theme-select") || strings.Contains(account, "data-font-scale-select") {
+		t.Fatal("the account page still carries a removed appearance control")
 	}
 
-	for _, path := range []string{"/-/static/everforest.css", "/-/static/palettes.css", "/-/static/theme.js"} {
+	for _, path := range []string{
+		"/-/static/everforest.css", "/-/static/palettes.css", "/-/static/theme.js",
+		"/-/static/appearance.js",
+	} {
 		if code, _ := f.get(path); code != 404 {
-			t.Errorf("%s = %d, want 404 after the theme system removal", path, code)
+			t.Errorf("%s = %d, want 404 after the appearance removal", path, code)
 		}
 	}
 
@@ -238,10 +229,8 @@ func TestStandardThemeAndTextSizePicker(t *testing.T) {
 	}
 	for _, want := range []string{
 		`color-scheme: dark`,
-		`--font-scale: 0.9`,
-		`--font-scale: 1.1`,
 		`--text-md: 13.2px`,
-		`font-size: calc(var(--text-md) * var(--font-scale))`,
+		`font-size: var(--text-md)`,
 		`--syn-comment:`,
 		`--bg: #11100f`,
 		`--accent: #e98b63`,
@@ -250,24 +239,9 @@ func TestStandardThemeAndTextSizePicker(t *testing.T) {
 			t.Errorf("the standard stylesheet does not carry %s", want)
 		}
 	}
-	for _, unwanted := range []string{`prefers-color-scheme`, `everforest`, `data-theme^=`} {
+	for _, unwanted := range []string{`prefers-color-scheme`, `everforest`, `data-theme^=`, `--font-scale`, `data-font-scale`} {
 		if strings.Contains(base, unwanted) {
-			t.Errorf("the standard stylesheet still carries removed theme support %s", unwanted)
-		}
-	}
-
-	code, script := f.get("/-/static/appearance.js")
-	if code != 200 {
-		t.Fatalf("/-/static/appearance.js = %d", code)
-	}
-	for _, want := range []string{"localStorage", "dataset.fontScale", "vole-font-scale", "data-font-scale-select"} {
-		if !strings.Contains(script, want) {
-			t.Errorf("the appearance script does not carry %s", want)
-		}
-	}
-	for _, unwanted := range []string{"dataset.theme", "prefers-color-scheme", "vole-theme"} {
-		if strings.Contains(script, unwanted) {
-			t.Errorf("the appearance script still carries removed theme support %s", unwanted)
+			t.Errorf("the standard stylesheet still carries removed appearance support %s", unwanted)
 		}
 	}
 }
@@ -282,7 +256,7 @@ func TestAccountTablesUseThePanelSurface(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("/-/account?tab=security = %d", resp.StatusCode)
 	}
-	for _, heading := range []string{"SSH keys", "Sessions"} {
+	for _, heading := range []string{"Credentials", "Sessions"} {
 		at := strings.Index(body, ">"+heading+"</h2>")
 		if at < 0 {
 			t.Fatalf("account page has no %s section", heading)
@@ -439,9 +413,6 @@ func TestTheFaviconsShipAndTheShellNamesThem(t *testing.T) {
 	}
 	if !strings.Contains(svg, "prefers-color-scheme") || !strings.Contains(svg, "#000") || !strings.Contains(svg, "#fff") {
 		t.Error("the SVG favicon does not switch between black and white with the browser preference")
-	}
-	if _, script := f.get("/-/static/appearance.js"); strings.Contains(script, "favicon") {
-		t.Error("the appearance script must not choose the favicon; the browser window preference does")
 	}
 	if strings.Contains(shell, "logo.svg") {
 		t.Error("the shell still points at the removed logo.svg")

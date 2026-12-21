@@ -129,6 +129,13 @@ type profileView struct {
 	Pager  pager
 }
 
+// renderAccountBio renders the public profile bio with the shared Markdown
+// sanitizer and mention linker. It has no repository context: names mention
+// accounts, "#' references stay literal, and relative links are left as written.
+func (w *Web) renderAccountBio(src string) template.HTML {
+	return w.renderTreeMarkdown(treeDoc{Mentions: true}, src)
+}
+
 // ProfilePage serves GET /u/{name}.
 func (w *Web) ProfilePage(rw http.ResponseWriter, r *http.Request) {
 	if w.Ident == nil {
@@ -190,7 +197,7 @@ func (w *Web) ProfilePage(rw http.ResponseWriter, r *http.Request) {
 	page.NoIndex = true
 	var bio template.HTML
 	if text := strings.TrimSpace(acct.Bio); text != "" {
-		bio = w.renderTreeMarkdown(treeDoc{Mentions: true}, text)
+		bio = w.renderAccountBio(text)
 	}
 	view := profileView{
 		Page: page, Name: acct.Name, Bot: acct.Bot(), Active: acct.Active(), Joined: acct.Created,

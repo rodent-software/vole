@@ -151,7 +151,6 @@ lists the token groups and has a starter block ready to edit.
  *   type       --font --mono --fs --lh --text-3xs --text-2xs --text-xs
  *              --text-sm --text-md --text-ui --text-base --text-lg --text-xl
  *              --text-2xl --text-3xl --text-4xl --text-5xl
- *              (--font-scale is the reader's text-size preset: leave it alone)
  *   motion     --motion-fast --motion-normal --ease-standard
  *              --shadow-sm --shadow-md --shadow-lg --scrim
  *   syntax     --syn-comment --syn-punctuation --syn-operator --syn-number

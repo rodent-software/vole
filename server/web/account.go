@@ -21,12 +21,11 @@ type accountTab struct {
 var accountTabs = []accountTab{
 	{Key: "profile", Label: "Profile", Icon: "user"},
 	{Key: "security", Label: "Security", Icon: "lock"},
-	{Key: "appearance", Label: "Appearance", Icon: "sliders-horizontal"},
 }
 
 func parseAccountTab(raw string) string {
 	switch raw {
-	case "profile", "security", "appearance":
+	case "profile", "security":
 		return raw
 	}
 	return "profile"
@@ -40,6 +39,8 @@ func accountNotice(saved string) string {
 		return "Bio saved."
 	case "key-added":
 		return "SSH key added."
+	case "key-renamed":
+		return "SSH key renamed."
 	case "key-removed":
 		return "SSH key removed."
 	case "passkey-renamed":
@@ -62,8 +63,9 @@ func (w *Web) SaveAccountBio(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := w.Ident.SetBio(pr.account.Name, r.PostFormValue("bio"), pr.account.Name); err != nil {
-		http.Error(rw, err.Error(), http.StatusBadRequest)
+	bio := r.PostFormValue("bio")
+	if _, err := w.Ident.SetBio(pr.account.Name, bio, pr.account.Name); err != nil {
+		w.renderAccountBioError(rw, r, pr, http.StatusBadRequest, err.Error(), bio)
 		return
 	}
 	w.audit("web.account.bio", pr.account.Name, "", "updated")
@@ -79,26 +81,50 @@ func (w *Web) AddAccountKey(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := strings.TrimSpace(r.PostFormValue("key"))
+	label := strings.TrimSpace(r.PostFormValue("label"))
 	if key == "" {
-		w.renderAccountError(rw, r, pr, http.StatusBadRequest, "paste an SSH public key", "")
+		w.renderAccountKeyError(rw, r, pr, http.StatusBadRequest, "paste an SSH public key", key, label)
 		return
 	}
-	fp, err := w.Ident.AddKey(pr.account.Name, key, pr.account.Name)
+	fp, err := w.Ident.AddKeyWithLabel(pr.account.Name, key, label, pr.account.Name)
 	if err != nil {
 		msg := err.Error()
 		if strings.Contains(msg, "already registered") {
 			// Do not turn a known public key into a lookup of somebody else's name.
 			msg = "that SSH key is already registered"
 		}
-		w.renderAccountError(rw, r, pr, http.StatusBadRequest, msg, key)
+		w.renderAccountKeyError(rw, r, pr, http.StatusBadRequest, msg, key, label)
 		return
 	}
 	w.audit("web.key.add", pr.account.Name, "", fp)
 	http.Redirect(rw, r, "/-/account?tab=security&saved=key-added", http.StatusSeeOther)
 }
 
-// RemoveAccountKey detaches one of the signed-in account's own keys. It is the
-// same operation an instance admin can perform, scoped by the session account.
+// RenameAccountKey relabels one of the signed-in account's own SSH keys. The
+// key line and fingerprint stay unchanged; only the display label moves.
+func (w *Web) RenameAccountKey(rw http.ResponseWriter, r *http.Request) {
+	pr, ok := w.beginPost(rw, r, maxTinyForm)
+	if !ok {
+		return
+	}
+	fingerprint := strings.TrimSpace(r.PostFormValue("fingerprint"))
+	label := strings.TrimSpace(r.PostFormValue("label"))
+	if fingerprint == "" {
+		w.renderAccountKeyRenameError(rw, r, pr, http.StatusBadRequest, "choose a key", fingerprint, label)
+		return
+	}
+	if err := w.Ident.RenameKey(pr.account.Name, fingerprint, label, pr.account.Name); err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "has no key") {
+			status = http.StatusNotFound
+		}
+		w.renderAccountKeyRenameError(rw, r, pr, status, err.Error(), fingerprint, label)
+		return
+	}
+	w.audit("web.key.rename", pr.account.Name, "", fingerprint+" "+label)
+	http.Redirect(rw, r, "/-/account?tab=security&saved=key-renamed", http.StatusSeeOther)
+}
+
 // RenameAccountPasskey relabels one of the signed-in account's own passkeys. A label
 // is display text: the credential id is what signs in, so this is a small update and
 // not a re-registration.

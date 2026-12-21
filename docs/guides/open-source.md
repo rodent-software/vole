@@ -193,16 +193,18 @@ registration is closed, an admin creates the account and sends the enrollment
 link.
 
 After registration, the welcome page prompts them to add an SSH key. They open
-**Account → SSH keys** and paste the public half of the key they will push with
-(`~/.ssh/id_ed25519.pub`). Both credentials act as the same account: the browser
-session authenticates work in the web interface, while the SSH key
-authenticates Git over SSH and the `vole` CLI, including issues, comments,
-reviews, and approvals when the account's role allows them.
+**Account → Security → Add credential → Public SSH key** and paste the public
+half of the key they will push with (`~/.ssh/id_ed25519.pub`). Both credentials
+act as the same account: the browser session authenticates work in the web
+interface, while the SSH key authenticates Git over SSH and the `vole` CLI,
+including issues, comments, reviews, and approvals when the account's role allows
+them.
 
 To sign in on a machine where the passkey is not synced, create a one-time link
-from **Account → Add another device** or run `vole passkey enroll` using the SSH
-key, scan its QR code or open the link on the new machine. An admin-issued
-enrollment link remains the fallback when neither credential is reachable.
+from **Account → Security → Add credential → Device Link** or run
+`vole passkey enroll` using the SSH key, scan its QR code or open the link on the
+new machine. An admin-issued enrollment link remains the fallback when neither
+credential is reachable.
 
 ### A contributor proposes a change
 

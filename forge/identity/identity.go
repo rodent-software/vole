@@ -69,7 +69,14 @@ type Key struct {
 	Fingerprint string `json:"fingerprint"`
 	Type        string `json:"type"`
 	Line        string `json:"line"`
-	Comment     string `json:"comment,omitempty"`
+	// Comment is the key's editable label. The authorized_keys line keeps its
+	// original inline comment, while this is the display name the account owner
+	// can change later.
+	Comment string `json:"comment,omitempty"`
+	// Created and LastUsed are zero for keys imported from an older roster that
+	// did not record them. LastUsed is updated after a successful SSH handshake.
+	Created  time.Time `json:"created,omitempty"`
+	LastUsed time.Time `json:"last_used,omitempty"`
 }
 
 // Kinds of account. A bot is an automation identity: it holds repository roles and
@@ -94,6 +101,20 @@ func ValidKind(kind string) error {
 // MaxBio is the longest profile bio an account may store, counted in characters
 // rather than bytes so non-ASCII prose is not penalised.
 const MaxBio = 2000
+
+// MaxKeyLabel bounds the editable label shown beside an SSH key. It matches the
+// passkey label cap because both live in the same credentials table.
+const MaxKeyLabel = 128
+
+// ValidateKeyLabel trims an SSH key label and checks its byte length. An empty
+// label is allowed and means the key has no display name yet.
+func ValidateKeyLabel(label string) (string, error) {
+	label = strings.TrimSpace(label)
+	if len(label) > MaxKeyLabel {
+		return "", fmt.Errorf("identity: SSH key label is %d bytes, limit %d", len(label), MaxKeyLabel)
+	}
+	return label, nil
+}
 
 // ValidateBio trims a bio and checks its length. The trimmed value is returned
 // so a bio that is only whitespace is stored as an empty profile.
@@ -174,7 +195,9 @@ CREATE TABLE IF NOT EXISTS user_keys (
   user_name   TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
   type        TEXT NOT NULL,
   line        TEXT NOT NULL,
-  comment     TEXT NOT NULL DEFAULT ''
+  comment     TEXT NOT NULL DEFAULT '',
+  created     INTEGER NOT NULL DEFAULT 0,
+  last_used   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS user_keys_owner ON user_keys(user_name);
 CREATE TABLE IF NOT EXISTS user_credentials (
@@ -313,7 +336,9 @@ CREATE TABLE user_keys_new (
   user_name   TEXT NOT NULL REFERENCES users_new(name) ON DELETE CASCADE,
   type        TEXT NOT NULL,
   line        TEXT NOT NULL,
-  comment     TEXT NOT NULL DEFAULT ''
+  comment     TEXT NOT NULL DEFAULT '',
+  created     INTEGER NOT NULL DEFAULT 0,
+  last_used   INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE instance_admins_new (
   user_name TEXT PRIMARY KEY REFERENCES users_new(name) ON DELETE CASCADE
@@ -454,6 +479,29 @@ func migrateBio(db *sql.DB) error {
 	}
 	_, err = db.Exec(`ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''`)
 	return err
+}
+
+// migrateKeyUsage adds timestamps to SSH keys from a roster that predates them.
+// Existing keys start at zero, which the account page shows as unknown/never
+// rather than inventing a creation time.
+func migrateKeyUsage(db *sql.DB) error {
+	hasKeys, err := tableExists(db, "user_keys")
+	if err != nil || !hasKeys {
+		return err
+	}
+	for _, column := range []string{"created", "last_used"} {
+		has, err := columnExists(db, "user_keys", column)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE user_keys ADD COLUMN ` + column + ` INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // migrateInstanceRoles turns the old instance_admins table into the instance_role
@@ -683,6 +731,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("identity: %w", err)
 	}
+	if err := migrateKeyUsage(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("identity: %w", err)
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("identity: %w", err)
@@ -797,7 +849,7 @@ func (s *Store) load() (*Snapshot, error) {
 		return nil, err
 	}
 
-	keys, err := s.db.Query(`SELECT fingerprint, user_name, type, line, comment FROM user_keys ORDER BY fingerprint`)
+	keys, err := s.db.Query(`SELECT fingerprint, user_name, type, line, comment, created, last_used FROM user_keys ORDER BY fingerprint`)
 	if err != nil {
 		return nil, fmt.Errorf("identity: read roster: %w", err)
 	}
@@ -805,8 +857,15 @@ func (s *Store) load() (*Snapshot, error) {
 	for keys.Next() {
 		var k Key
 		var owner string
-		if err := keys.Scan(&k.Fingerprint, &owner, &k.Type, &k.Line, &k.Comment); err != nil {
+		var created, lastUsed int64
+		if err := keys.Scan(&k.Fingerprint, &owner, &k.Type, &k.Line, &k.Comment, &created, &lastUsed); err != nil {
 			return nil, fmt.Errorf("identity: read roster: %w", err)
+		}
+		if created > 0 {
+			k.Created = time.Unix(created, 0).UTC()
+		}
+		if lastUsed > 0 {
+			k.LastUsed = time.Unix(lastUsed, 0).UTC()
 		}
 		a, ok := snap.ByName[owner]
 		if !ok {
@@ -1119,8 +1178,8 @@ func createAccount(tx *sql.Tx, name, kind string, role access.Role, now time.Tim
 		return fmt.Errorf("identity: create %s: %w", name, err)
 	}
 	if key != nil {
-		if _, err := tx.Exec(`INSERT INTO user_keys(fingerprint, user_name, type, line, comment) VALUES(?,?,?,?,?)`,
-			key.Fingerprint, name, key.Type, key.Line, key.Comment); err != nil {
+		if _, err := tx.Exec(`INSERT INTO user_keys(fingerprint, user_name, type, line, comment, created, last_used) VALUES(?,?,?,?,?,?,0)`,
+			key.Fingerprint, name, key.Type, key.Line, key.Comment, now.Unix()); err != nil {
 			return fmt.Errorf("identity: create %s: %w", name, err)
 		}
 	}
@@ -1210,13 +1269,61 @@ func keyOwner(tx *sql.Tx, fingerprint string) (string, error) {
 	return owner, nil
 }
 
+// Keys lists an account's SSH keys from the roster with their labels and
+// timestamps. The snapshot keeps authentication fast, while the account page
+// reads this so a last-used update is visible without reloading the roster.
+func (s *Store) Keys(name string) ([]Key, error) {
+	a, err := s.Find(name)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT fingerprint, type, line, comment, created, last_used FROM user_keys WHERE user_name=? ORDER BY fingerprint`, a.Name)
+	if err != nil {
+		return nil, fmt.Errorf("identity: read keys: %w", err)
+	}
+	defer rows.Close()
+	var keys []Key
+	for rows.Next() {
+		var k Key
+		var created, lastUsed int64
+		if err := rows.Scan(&k.Fingerprint, &k.Type, &k.Line, &k.Comment, &created, &lastUsed); err != nil {
+			return nil, fmt.Errorf("identity: read keys: %w", err)
+		}
+		if created > 0 {
+			k.Created = time.Unix(created, 0).UTC()
+		}
+		if lastUsed > 0 {
+			k.LastUsed = time.Unix(lastUsed, 0).UTC()
+		}
+		keys = append(keys, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return keys, nil
+}
+
 // AddKey attaches an authorized_keys line to an account and returns its
 // fingerprint. Creation requires a key; this is for adding another one.
 func (s *Store) AddKey(name, authorizedKey, actor string) (string, error) {
+	return s.AddKeyWithLabel(name, authorizedKey, "", actor)
+}
+
+// AddKeyWithLabel is AddKey with an optional display label. When label is
+// empty the comment parsed from the key line is kept, matching the way
+// authorized_keys has always named keys.
+func (s *Store) AddKeyWithLabel(name, authorizedKey, label, actor string) (string, error) {
 	key, err := parseKey(authorizedKey)
 	if err != nil {
 		return "", err
 	}
+	if strings.TrimSpace(label) != "" {
+		key.Comment, err = ValidateKeyLabel(label)
+		if err != nil {
+			return "", err
+		}
+	}
+	now := time.Now().UTC()
 	err = s.mutate("identity.add-key", actor, name, key.Fingerprint+" "+key.Comment, func(tx *sql.Tx) error {
 		a, err := findTx(tx, name)
 		if err != nil {
@@ -1232,8 +1339,8 @@ func (s *Store) AddKey(name, authorizedKey, actor string) (string, error) {
 		case owner != "":
 			return fmt.Errorf("identity: that key is already registered to %s", owner)
 		}
-		if _, err := tx.Exec(`INSERT INTO user_keys(fingerprint, user_name, type, line, comment) VALUES(?,?,?,?,?)`,
-			key.Fingerprint, a.Name, key.Type, key.Line, key.Comment); err != nil {
+		if _, err := tx.Exec(`INSERT INTO user_keys(fingerprint, user_name, type, line, comment, created, last_used) VALUES(?,?,?,?,?,?,0)`,
+			key.Fingerprint, a.Name, key.Type, key.Line, key.Comment, now.Unix()); err != nil {
 			return fmt.Errorf("identity: add key: %w", err)
 		}
 		return nil
@@ -1242,6 +1349,52 @@ func (s *Store) AddKey(name, authorizedKey, actor string) (string, error) {
 		return "", err
 	}
 	return key.Fingerprint, nil
+}
+
+// RenameKey changes the display label on one of an account's SSH keys. The
+// authorized_keys line and fingerprint stay untouched, so this is display text
+// only, like a passkey label.
+func (s *Store) RenameKey(name, fingerprint, label, actor string) error {
+	label, err := ValidateKeyLabel(label)
+	if err != nil {
+		return err
+	}
+	return s.mutate("identity.key-rename", actor, name, fingerprint+" "+label, func(tx *sql.Tx) error {
+		a, err := findTx(tx, name)
+		if err != nil {
+			return err
+		}
+		res, err := tx.Exec(`UPDATE user_keys SET comment=? WHERE fingerprint=? AND user_name=?`, label, fingerprint, a.Name)
+		if err != nil {
+			return fmt.Errorf("identity: rename key: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("identity: %s has no key %s", a.Name, fingerprint)
+		}
+		return nil
+	})
+}
+
+// UpdateKeyLastUsed records when an SSH key last completed a handshake. It is
+// deliberately not audited and does not reload the snapshot: this runs on the
+// authentication path, and the account page reads fresh key rows.
+func (s *Store) UpdateKeyLastUsed(fingerprint string, lastUsed time.Time) error {
+	res, err := s.db.Exec(`UPDATE user_keys SET last_used=? WHERE fingerprint=?`, unixOrZero(lastUsed), fingerprint)
+	if err != nil {
+		return fmt.Errorf("identity: update key last used: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("identity: no SSH key %s", fingerprint)
+	}
+	return nil
 }
 
 // RemoveKey revokes one key. An exact fingerprint or a unique prefix is accepted.

@@ -1368,6 +1368,54 @@ const fitTextarea = (area) => {
   }, true);
 })();
 
+// The Add credential dialog: one button opens the modal, then the person picks
+// the kind of credential and gets that form without leaving the dialog.
+(() => {
+  const dialog = document.querySelector('[data-credential-dialog]');
+  if (!dialog) return;
+  const choices = dialog.querySelector('[data-credential-choices]');
+  const panels = Array.from(dialog.querySelectorAll('[data-credential-panel]'));
+  const show = (name) => {
+    const panel = name ? panels.find((item) => item.dataset.credentialPanel === name) : null;
+    if (choices) choices.hidden = Boolean(panel);
+    panels.forEach((item) => { item.hidden = item !== panel; });
+    if (!panel) return;
+    const target = panel.querySelector('textarea, input[type="text"], button[type="submit"]');
+    if (target) target.focus();
+  };
+  const open = (name) => {
+    show(name || '');
+    if (!dialog.open) dialog.showModal();
+  };
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('[data-credential-dialog-open]')) {
+      event.preventDefault();
+      open(dialog.dataset.openCredential || '');
+      return;
+    }
+    if (!dialog.contains(event.target)) return;
+    if (event.target.closest('[data-credential-dialog-close]')) {
+      event.preventDefault();
+      dialog.close();
+      return;
+    }
+    const choice = event.target.closest('[data-credential-choice]');
+    if (choice) {
+      event.preventDefault();
+      show(choice.dataset.credentialChoice);
+      return;
+    }
+    if (event.target.closest('[data-credential-back]')) {
+      event.preventDefault();
+      show('');
+    }
+  });
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  if (dialog.dataset.openCredential) open(dialog.dataset.openCredential);
+})();
+
 // The issue or change title: the pencil beside the heading swaps it for a
 // title-only form. The description has its own comment-style menu and form, so
 // this is deliberately only the heading.

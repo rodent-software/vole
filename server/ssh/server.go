@@ -264,6 +264,13 @@ func New(cfg Config) (*Server, error) {
 				cfg.Log.Warn("ssh: unknown key", "fingerprint", fp, "remote", c.RemoteAddr().String())
 				return nil, fmt.Errorf("key not registered")
 			}
+			if !scoped {
+				// Track the last use of a long-lived account key for the account
+				// page. A failed timestamp update must not turn a valid key away.
+				if err := cfg.Identity.UpdateKeyLastUsed(fp, time.Now().UTC()); err != nil {
+					cfg.Log.Warn("ssh: record key last used", "fingerprint", fp, "error", err)
+				}
+			}
 			ext := map[string]string{"user": name, "fingerprint": fp}
 			if scoped {
 				ext["credential"] = fp
