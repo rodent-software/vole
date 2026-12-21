@@ -1,6 +1,6 @@
 ---
 title: "Improve sign-in and open-enrollment onboarding"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T01:28:28Z
 labels:

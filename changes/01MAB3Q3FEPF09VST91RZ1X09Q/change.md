@@ -1,6 +1,6 @@
 ---
 title: "Improve sign-in and open-enrollment onboarding"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7856d3bbe85e502ec8f99fde63595cc6a17d7363
@@ -8,6 +8,10 @@ head_ref: improve-auth-onboarding
 closes:
   - 01MAB3DRG5QHQJD0V56KCQ0GJG
 created: 2026-12-21T01:33:35Z
+merged_base: f7b5f921dc62873fd85f90c37914147810f48bc3
+merged_head: 7856d3bbe85e502ec8f99fde63595cc6a17d7363
+merged_by: keenan
+merged_at: 2026-12-21T01:43:12Z
 ---
 Improve the first-run experience for open enrollment.
 
