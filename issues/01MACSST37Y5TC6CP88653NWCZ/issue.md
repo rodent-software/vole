@@ -1,6 +1,6 @@
 ---
 title: "Polish the shared Markdown editor controls"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T17:18:46Z
 labels:

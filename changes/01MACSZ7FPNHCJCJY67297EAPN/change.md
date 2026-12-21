@@ -1,6 +1,6 @@
 ---
 title: "Polish the shared Markdown editor controls"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8c4090f00bb314bb40d4b281353a784ea2842fe9
@@ -8,6 +8,10 @@ head_ref: markdown-editor-help
 closes:
   - 01MACSST37Y5TC6CP88653NWCZ
 created: 2026-12-21T17:21:44Z
+merged_base: 2c2c3eccc6f8dd4e54bf2eca771e70b6134206f6
+merged_head: 8c4090f00bb314bb40d4b281353a784ea2842fe9
+merged_by: keenan
+merged_at: 2026-12-21T17:27:11Z
 ---
 Improves the shared Markdown editor used by issues, changes, comments, releases, channels, and profile bios.
 
