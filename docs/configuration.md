@@ -244,7 +244,6 @@ explains the HTTP transport controls.
 | `ssh_handshake_timeout_seconds` | `20` | Maximum time for an SSH handshake |
 | `ssh_socket` | `/run/vole/ssh.sock` on unix, `%ProgramData%\vole\ssh.sock` on Windows | Socket `vole ssh-exec` reaches `vole serve` on when sshd authenticates; keep it outside `data_dir` |
 | `instance_name` | `"Vole"` | Document titles, home page heading, and brand-link accessible name |
-| `instance_repo` | `"vole-instance"` | Repository that supplies instance customization; empty disables it |
 | `public_url` | empty | Canonical browser origin; HTTPS enables passkey sign-in |
 | `acme_email` | empty | Contact address sent to the certificate authority |
 | `acme_domains` | empty | Certificate host names; empty uses the host in `public_url` |
@@ -393,4 +392,3 @@ can write the local data directory can alter the local log.
   machine.
 - [Accounts and access](accounts-and-access.md) — grant roles and credentials.
 - [Backup and restore](backup-and-restore.md) — back up and restore an instance.
-- [Customization](customization.md) — change the landing page, themes, and assets.

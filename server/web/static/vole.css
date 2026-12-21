@@ -1,7 +1,6 @@
 /* Vole's web surface. The standard Vole theme lives in the token block below;
    every colour, type, shape, spacing, control, and motion value is a custom
-   property so an instance can override it from profile/custom.css without
-   copying component rules.
+   property so components share one scale without copying values.
 
    Sections, in file order. Rules cascade in this order too, so a later section
    can override an earlier one and a section cannot be moved without checking
@@ -33,7 +32,7 @@
      pager                      previous/next between list pages
      code search                per-file result blocks
      blame                      per-line commit column
-     landing page               introduction card, repository grid, feed rail
+     landing page               repository grid, feed rail
      status page                instance storage, runners, configuration
      language colours           file-icon and language-dot palette
 
@@ -4202,16 +4201,6 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 .hero-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-
-/* The introduction sits in the repository column, above the list, so it is as
-   wide as the work rather than as wide as the page. */
-.readme-card { margin: 0 0 var(--space-5); }
-.readme-body { padding: 18px var(--space-5); }
-.readme-empty {
-  margin: 0 0 20px;
-  color: var(--fg-muted);
-  font-size: var(--text-ui);
-}
 
 /* Repositories beside the rail. */
 .home-grid {

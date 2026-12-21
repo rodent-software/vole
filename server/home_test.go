@@ -22,7 +22,6 @@ func TestHomeIsALandingPage(t *testing.T) {
 		c.InstanceName = "Acme Forge"
 	})
 	f.publish(f.repo)
-	f.instanceRepo(t, map[string][]byte{"profile/README.md": []byte("What this forge is for.")})
 
 	code, body := f.get("/")
 	if code != 200 {
@@ -30,7 +29,6 @@ func TestHomeIsALandingPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		`class="hero"`, "<h1>Acme Forge</h1>",
-		`readme-card`, `class="md readme-body"`, "What this forge is for.",
 		`class="repo-card home-repo-card"`, `href="/demo"`, `href="/demo/tree/main"`,
 		"Latest", `href="/-/activity"`,
 	} {
@@ -39,11 +37,11 @@ func TestHomeIsALandingPage(t *testing.T) {
 		}
 	}
 	for _, unwanted := range []string{
-		`class="readme-head"`, `class="readme-name"`,
+		`class="readme-card"`, `class="readme-head"`, `class="readme-name"`,
 		`href="/?edit=1`, `name="intro"`,
 	} {
 		if strings.Contains(body, unwanted) {
-			t.Fatalf("home still has the old introduction header or editor %q:\n%s", unwanted, body)
+			t.Fatalf("home still has a removed element %q:\n%s", unwanted, body)
 		}
 	}
 	if strings.Contains(body, "Recent activity") {
@@ -52,12 +50,10 @@ func TestHomeIsALandingPage(t *testing.T) {
 	if strings.Contains(body, `<h2>Acme Forge</h2>`) {
 		t.Fatalf("home repeats the page heading as a section heading:\n%s", body)
 	}
-	// The introduction belongs to the repository column, not the whole page.
 	main := strings.Index(body, `class="home-main"`)
-	readme := strings.Index(body, "readme-card")
 	rail := strings.Index(body, `class="home-rail"`)
-	if main < 0 || readme < 0 || rail < 0 || main > readme || readme > rail {
-		t.Fatalf("the introduction is not inside the repository column (main=%d readme=%d rail=%d):\n%s", main, readme, rail, body)
+	if main < 0 || rail < 0 || main > rail {
+		t.Fatalf("the repository column is not before the rail (main=%d rail=%d):\n%s", main, rail, body)
 	}
 }
 
@@ -307,7 +303,6 @@ func TestHomeRailShowsTheNewestEventsAcrossRepositories(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
-	f.instanceRepo(t, map[string][]byte{"profile/README.md": []byte("What this forge is for.")})
 	m := mustRepo(t, f)
 	base := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
 	for i := 0; i < 12; i++ {

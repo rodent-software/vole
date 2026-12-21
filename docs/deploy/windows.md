@@ -42,7 +42,7 @@ The installer does the part a service needs:
 | Event Log | source `Vole` in the Application log, for start and stop failures |
 
 It registers the service to start automatically after a short delay, creates the
-instance database and instance repository if they are not there, gives the
+instance database if it is not there, gives the
 service account access to the data, log, and configuration, and starts the
 service. It does not create an administrator: who administers the instance is
 your decision, not the package's.

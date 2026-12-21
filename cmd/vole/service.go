@@ -70,8 +70,8 @@ var serviceGroup = &group{
 					"`--config` defaults to %ProgramData%\\Vole\\vole.toml, which is written with a\n" +
 					"documented default when it does not exist; the configuration is not part of\n" +
 					"any package, so uninstalling leaves it and the data it names. The instance's\n" +
-					"database and instance repository are created when they are missing, as the\n" +
-					"Linux package's post-install step does; no account is created.\n" +
+					"database is created when it is missing, as the Linux package's post-install\n" +
+					"step does; no account is created.\n" +
 					"`data_dir` must be an absolute path: a service starts in %SystemRoot%\\System32,\n" +
 					"not in the directory it was installed from.",
 				"`--role runner` registers a separate `VoleRunner` service that runs `vole runner`\n" +

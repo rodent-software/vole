@@ -21,7 +21,6 @@ import (
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
-	"rodent.software/vole/forge/instancerepo"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/forge/secret"
 	"rodent.software/vole/forge/session"
@@ -45,8 +44,6 @@ type Server struct {
 	Channels *channel.Store
 	LFS      *lfs.Store
 	Locks    *lfs.LockStore
-	// InstanceRepo is the repository whose tree customizes the instance.
-	InstanceRepo *instancerepo.Store
 	// Secrets is the per-repository store behind the settings page and the
 	// `vole secret` verbs. Values never leave it except to a caller it has audited.
 	Secrets *secret.Store
@@ -176,7 +173,6 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.LFS = inst.LFS
 	wp.Locks = inst.Locks
 	wp.Sessions = inst.Sessions
-	wp.InstanceRepo = inst.InstanceRepo
 	wp.Secrets = inst.Secrets
 	wp.ChannelStore = inst.Channels
 	wp.Logger = func(format string, args ...any) { log.Warn(fmt.Sprintf(format, args...)) }
@@ -196,7 +192,6 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Proxy: proxy, SSH: ssh, SSHSessions: sshSessions, Web: wp, Log: log,
 		metadataWake:  make(chan struct{}, 1),
 		autoMergeWake: make(chan struct{}, 1),
-		InstanceRepo:  inst.InstanceRepo,
 	}
 	wp.Logs = inst.Logs
 	wp.AllowCI = s.allowContributorCI
@@ -226,12 +221,6 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	// listeners itself (the tests, an embedder) must still get roster reloads,
 	// queue ingestion and lease expiry.
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	if s.InstanceRepo != nil && s.InstanceRepo.Enabled() {
-		if err := s.InstanceRepo.Reload(); err != nil {
-			log.Warn("instance repository: cannot load", "repo", cfg.InstanceRepo, "err", err)
-		}
-		go s.watchInstanceRepo(s.ctx)
-	}
 	go s.watchRoster(s.ctx)
 	go s.watchSpool(s.ctx)
 	go s.watchRefs(s.ctx)

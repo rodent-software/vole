@@ -27,6 +27,7 @@ in with passkeys.
 - [Issues](https://vole.rodent.software/issues/): file, label, assign, comment, close, and the on-disk format.
 - [Change requests](https://vole.rodent.software/change-requests/): open, review, approve, land, stack, and the approval rules.
 - [LFS and file locking](https://vole.rodent.software/lfs/): large file storage and lock assertions.
+- [Previews](https://vole.rodent.software/previews/): image and 3D model previews in the code browser, diffs, change requests, and Markdown.
 
 ## Automate
 
@@ -47,7 +48,6 @@ in with passkeys.
 - [Deploy on Windows](https://vole.rodent.software/deploy/windows/): the MSI, the Windows service, and the sshd limits.
 - [Backup and restore](https://vole.rodent.software/backup-and-restore/): what to copy, how to restore, and how to protect backups.
 - [Configuration](https://vole.rodent.software/configuration/): the common `vole.toml` setups, every setting, refused combinations, instance data, and the audit log.
-- [Customization](https://vole.rodent.software/customization/): the landing page, themes, design tokens, and image/model previews.
 - [Accounts and access](https://vole.rodent.software/accounts-and-access/): keys, passkeys, roles, contributor branches, and reference details.
 
 ## Reference

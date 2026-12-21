@@ -54,6 +54,7 @@ nav:
       - Issues: issues.md
       - Change requests: change-requests.md
       - LFS and file locking: lfs.md
+      - Previews: previews.md
   - Automate:
       - Workflows: workflows.md
       - Runners: runner.md
@@ -69,7 +70,6 @@ nav:
   - Administer an instance:
       - Accounts and access: accounts-and-access.md
       - Configuration: configuration.md
-      - Customization: customization.md
       - Backup and restore: backup-and-restore.md
   - Reference:
       - CLI: cli.md

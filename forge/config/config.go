@@ -162,10 +162,6 @@ type Config struct {
 	OpenRegistrationRole string `toml:"open_registration_role"`
 	// InstanceName is the heading on the landing page. Empty uses "Vole".
 	InstanceName string `toml:"instance_name"`
-	// InstanceRepo names the repository whose tree customizes this instance:
-	// profile/README.md, profile/custom.css, profile/favicon.svg and assets/.
-	// Empty disables the customization entirely.
-	InstanceRepo string `toml:"instance_repo"`
 	// PublicURL is where this instance is reachable from a browser:
 	// "https://forge.example.com" behind a proxy, normally. It is optional for a
 	// read-only instance; browser login is enabled only when it is an https URL,
@@ -220,7 +216,6 @@ func defaults() *Config {
 		PagesProcs:           4,
 		PagesCacheBytes:      32 << 20, // 32 MiB holds several 10k-file sites
 		OpenRegistrationRole: "none",
-		InstanceRepo:         "vole-instance",
 	}
 }
 
@@ -410,10 +405,6 @@ ssh_addr = "127.0.0.1:2222"
 
 # What the home page calls this forge. Empty uses "Vole".
 # instance_name = "Acme Forge"
-
-# The repository whose tree customizes this instance: profile/README.md,
-# profile/custom.css, profile/favicon.svg, and assets/. Empty disables it.
-# instance_repo = "vole-instance"
 
 # Development only: sign loopback browser requests in as this account. Refused
 # unless http_addr is a loopback address. Never enable this on a shared instance.

@@ -23,7 +23,6 @@ import (
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/index"
-	"rodent.software/vole/forge/instancerepo"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/forge/secret"
 	"rodent.software/vole/forge/session"
@@ -43,10 +42,6 @@ type Instance struct {
 	Locks    *lfs.LockStore
 	LFS      *lfs.Store
 	Logs     *logs.Store
-	// InstanceRepo is the repository whose tree customizes the instance: the
-	// profile README, custom CSS, favicon, and assets. Nil or disabled means the
-	// instance keeps its built-in presentation.
-	InstanceRepo *instancerepo.Store
 	// Secrets holds each repository's sealed values. It is a separate database
 	// from the instance database because it is the one whose contents are
 	// encrypted, and it is opened last because nothing else depends on it.
@@ -195,7 +190,6 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 		Locks:        lk,
 		LFS:          lfs.New(cfg.LFSDir(), cfg.LFSObjectMaxBytes),
 		Logs:         logs.New(cfg.LogsDir()),
-		InstanceRepo: instancerepo.New(rs, cfg.InstanceRepo),
 		Secrets:      secrets,
 		Channels:     channels,
 		ImportedACLs: imported,
@@ -379,47 +373,7 @@ func InitAt(cfgPath string) (string, error) {
 	if _, err := secure.HardenFileIfExists(cfg.InstanceDB()); err != nil {
 		return "", err
 	}
-	if err := seedInstanceRepo(cfg); err != nil {
-		return "", err
-	}
 	return abs, nil
-}
-
-// seedInstanceRepo creates the configured instance repository during init and
-// seeds its starter tree. It is idempotent: a repository that already has a
-// commit is left exactly as it is, so `vole admin init` stays an upgrade path.
-func seedInstanceRepo(cfg *config.Config) error {
-	name := strings.TrimSpace(cfg.InstanceRepo)
-	if name == "" {
-		return nil
-	}
-	acls, err := access.Open(cfg.InstanceDB())
-	if err != nil {
-		return fmt.Errorf("open access rules: %w", err)
-	}
-	defer acls.Close()
-	acls.AuditPath = cfg.AuditLog()
-	bin, err := os.Executable()
-	if err != nil {
-		bin = "vole"
-	}
-	repos := repo.New(cfg.ReposDir(), bin, acls)
-	m, created, err := instancerepo.Ensure(repos, name, "", "vole")
-	if err != nil {
-		return fmt.Errorf("instance repository %s: %w", name, err)
-	}
-	if !created {
-		return nil
-	}
-	ix, err := index.Open(cfg.IndexDB())
-	if err != nil {
-		return fmt.Errorf("open index: %w", err)
-	}
-	defer ix.Close()
-	if err := ix.Upsert(m); err != nil {
-		return fmt.Errorf("index the instance repository: %w", err)
-	}
-	return nil
 }
 
 // RenameRepo moves a repository and everything keyed by its old name: the

@@ -32,9 +32,8 @@ open_registration = false
 # available for Git.
 git_http = false
 
-# Show the team a home-page introduction and shared styling.
+# Name the forge in the home page heading, document titles, and brand link.
 instance_name = "Example Forge"
-instance_repo = "vole-instance"
 ```
 
 Restart Vole after changing `vole.toml`. Then create the first instance admin on
@@ -51,11 +50,6 @@ Open the enrollment link in a private browser window and register a passkey.
 Vole uses passkeys for browser sign-in and SSH keys for Git; there is no password
 database. Browser sign-in requires an HTTPS `public_url`, so keep TLS configured
 even for an internal team.
-
-The customization repository named by `instance_repo` supplies the landing-page
-introduction, favicon, and shared CSS; see
-[Customization](../customization.md). It is private by default and is an
-ordinary repository rather than a separate service.
 
 ## 2. Create accounts and bring people in
 

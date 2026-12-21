@@ -60,9 +60,6 @@ type adminPageView struct {
 	RunnerWindow   string
 	Config         *statusConfigView
 
-	// InstanceRepo is the Configuration tab's Instance repository panel.
-	InstanceRepo instanceRepoView
-
 	// AccountSummary is the overview's counts, derived from the roster the users
 	// directory lists.
 	AccountSummary adminAccountSummary
@@ -150,7 +147,7 @@ func (w *Web) adminView(r *http.Request, tab, msg string) adminPageView {
 	case "audit":
 		v.Audit = w.auditView(r)
 	default:
-		w.fillStatusView(r, &v)
+		w.fillStatusView(&v)
 	}
 	return v
 }

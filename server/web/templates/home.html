@@ -13,12 +13,9 @@
   </div>
 </section>
 
-{{if and (not .Cards) (not .Query)}}{{template "home_readme" .}}{{end}}
-
 {{if .Cards}}
 <div class="home-grid">
   <section class="home-main">
-    {{if not .Query}}{{template "home_readme" .}}{{end}}
     {{if .Query}}
     <div class="section-head">
       <h2>Results</h2>
@@ -72,16 +69,6 @@
 {{template "footer" .}}
 {{end}}
 
-{{define "home_readme"}}
-{{if .Intro}}
-<section class="panel readme-card" id="readme">
-  <div class="md readme-body">{{.Intro}}</div>
-</section>
-{{else if and .InstanceAdmin (not .RepoReady)}}
-<p class="readme-empty">This instance has no repository for customization yet. Create it on the
-  <a href="/-/admin?tab=configuration">Admin Configuration</a> page to customize this introduction, the styles, and the assets.</p>
-{{end}}
-{{end}}
 
 {{define "repo_card"}}
 <article class="repo-card home-repo-card">

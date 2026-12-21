@@ -22,7 +22,6 @@ import (
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 
-	"rodent.software/vole/forge/instancerepo"
 	"rodent.software/vole/metadata"
 )
 
@@ -45,10 +44,6 @@ type treeDoc struct {
 	Repo string
 	Ref  string
 	Path string
-	// Instance marks the introduction written in the instance repository. It
-	// has no Ref to resolve against, and the only files it can name are the
-	// customization assets under assets/, which are served from a fixed URL.
-	Instance bool
 	// Mentions links @name to the account it addresses. It is set for the
 	// documents that address people — an issue, a comment, a change request, a
 	// release note — and left off for a README or a documentation file, where a
@@ -81,28 +76,15 @@ func (w *Web) renderMarkdownWithAttachments(repoName, src, attachmentBase string
 	return w.renderTreeMarkdown(treeDoc{Repo: repoName, Mentions: true, AttachmentBase: attachmentBase}, src)
 }
 
-// renderInstanceMarkdown renders the landing page's introduction. An instance
-// admin writes it on the home page rather than pushing it, but it is still text
-// from a form that ends up in a page, so it goes through the same parser and
-// sanitizer as an issue body. It has no repository and addresses nobody: `#123` stays literal
-// and `@name` stays a name.
-//
-// A relative link in it is a path in the instance repository, and the only
-// files that repository serves are the assets, so `![logo](assets/logo.png)`
-// finds the picture instead of resolving against the landing page's URL.
-func (w *Web) renderInstanceMarkdown(src string) template.HTML {
-	return w.renderTreeMarkdown(treeDoc{Instance: true}, src)
-}
-
 // renderTreeMarkdown is renderMarkdown for a document that has a place in the
 // tree. A README is rendered from the repository overview and from the code
 // browser, so a link written as `docs/getting-started.md` would resolve under
 // `/<repo>` and 404; here it is resolved against the document's own directory
 // and pointed at the code browser, which is the surface that serves files.
 func (w *Web) renderTreeMarkdown(doc treeDoc, src string) template.HTML {
-	// #123 names an issue in a repository. An instance-level document has no
-	// repository, so the reference is left as text rather than turned into a
-	// link with an empty repository in it.
+	// #123 names an issue in a repository. A document with no repository leaves
+	// the reference as text rather than turning it into a link with an empty
+	// repository in it.
 	if doc.Repo != "" {
 		src = linkCrossReferences(doc.Repo, src)
 	}
@@ -144,10 +126,9 @@ func rewriteTreeLinks(doc ast.Node, tree treeDoc, source []byte) {
 			}
 			v.Destination = []byte(href)
 			// Only a document in a tree resolves to a raw route the viewer can
-			// fetch, so an issue body or the instance introduction keeps its
-			// images as written.
+			// fetch, so an issue body keeps its images as written.
 			format, name := "", ""
-			if tree.Ref != "" && !tree.Instance {
+			if tree.Ref != "" {
 				format, name = previewModel(href)
 			}
 			if format == "" {
@@ -270,9 +251,6 @@ func newSanitizer() *bluemonday.Policy {
 // previews the file and then jumps. `..` is clamped at the repository root rather
 // than allowed to walk out of it.
 func docHref(doc treeDoc, dest string, image bool) (string, bool) {
-	if doc.Instance {
-		return instanceAssetHref(dest)
-	}
 	if doc.AttachmentBase != "" {
 		if href, ok := attachmentHref(doc.AttachmentBase, dest); ok {
 			return href, true
@@ -352,37 +330,6 @@ func attachmentHref(base, dest string) (string, bool) {
 		return "", false
 	}
 	return base + "/" + pathURL(rel) + suffix, true
-}
-
-// instanceAssetHref points a relative destination in the instance introduction
-// at the customization asset it names. CSS, images and fonts under assets/ are
-// the only files the instance repository serves, so anything else is left as
-// written rather than linked to a route that does not exist. A fragment and
-// query are kept, and `..` is clamped at the repository root.
-func instanceAssetHref(dest string) (string, bool) {
-	if dest == "" || strings.HasPrefix(dest, "/") {
-		return "", false
-	}
-	u, err := url.Parse(dest)
-	if err != nil || u.Scheme != "" || u.Host != "" {
-		return "", false
-	}
-	name, suffix := dest, ""
-	if i := strings.IndexAny(dest, "?#"); i >= 0 {
-		name, suffix = dest[:i], dest[i:]
-	}
-	if name == "" {
-		return "", false
-	}
-	target := strings.TrimPrefix(path.Clean("/"+name), "/")
-	if !strings.HasPrefix(target, instancerepo.AssetsPrefix) {
-		return "", false
-	}
-	rel := strings.TrimPrefix(target, instancerepo.AssetsPrefix)
-	if rel == "" {
-		return "", false
-	}
-	return instanceAssetPrefix + instancerepo.AssetsPrefix + pathURL(rel) + suffix, true
 }
 
 func linkCrossReferences(repoName, src string) string {

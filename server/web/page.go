@@ -66,11 +66,6 @@ type Page struct {
 	// renamed instance is renamed in the tab as well as on the landing page. It
 	// is never empty.
 	InstanceName string
-	// InstanceCSS and InstanceFavicon are the instance repository's overrides,
-	// empty when the repository has no such file. The chrome links them after the
-	// built-in assets so a theme wins without removing the defaults.
-	InstanceCSS     string
-	InstanceFavicon string
 	// Description, CanonicalURL, SocialTitle, and SocialImage feed the meta
 	// description and link-preview tags in the document shell. They are set by
 	// page() so every full page has one source for its preview metadata.

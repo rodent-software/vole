@@ -27,7 +27,6 @@ import (
 
 	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/runs"
-	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/config"
@@ -534,53 +533,6 @@ func keypair(t *testing.T, path string) (pubLine, privPath string) {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))), path
-}
-
-// instanceRepo creates the instance's customization repository with files and
-// reloads the snapshot, so a test can seed a theme without a push. It is the
-// fixture equivalent of cloning the repository and committing.
-func (f *fixture) instanceRepo(t *testing.T, files map[string][]byte) {
-	t.Helper()
-	name := f.cfg.InstanceRepo
-	if name == "" {
-		name = "vole-instance"
-		f.cfg.InstanceRepo = name
-	}
-	if _, err := f.srv.Repos.Meta(name); err != nil {
-		m, err := f.srv.Repos.Create(name, repo.CreateOptions{Owner: f.ownerID, Description: "instance customization"})
-		if err != nil {
-			t.Fatalf("create instance repo: %v", err)
-		}
-		if f.srv.Index != nil {
-			if err := f.srv.Index.Upsert(m); err != nil {
-				t.Fatalf("index instance repo: %v", err)
-			}
-		}
-	}
-	m, err := f.srv.Repos.Open(name)
-	if err != nil {
-		t.Fatalf("open instance repo: %v", err)
-	}
-	g := m.Git()
-	if len(files) > 0 {
-		tree, err := git.WriteFlatTree(g, files)
-		if err != nil {
-			t.Fatalf("write instance tree: %v", err)
-		}
-		parent, _ := g.RevParseRaw("refs/heads/" + m.DefaultBranch)
-		commit, err := g.CommitTreeAs(tree, parent, "seed instance repository", f.ownerID)
-		if err != nil {
-			t.Fatalf("commit instance tree: %v", err)
-		}
-		if err := g.UpdateRef("refs/heads/"+m.DefaultBranch, commit); err != nil {
-			t.Fatalf("move instance branch: %v", err)
-		}
-	}
-	if f.srv.InstanceRepo != nil {
-		if err := f.srv.InstanceRepo.Reload(); err != nil {
-			t.Fatalf("reload instance repo: %v", err)
-		}
-	}
 }
 
 // addWriter creates a second user with maintain access and returns their key path.

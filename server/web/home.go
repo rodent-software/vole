@@ -2,15 +2,12 @@ package web
 
 // The landing page and the instance-wide activity feed.
 //
-// The landing page is the instance introduction, then the repository grid beside
-// a rail of what is happening and what the code is written in. The introduction
-// is read from the instance repository like every other customization, so there
-// is no second copy of the instance name or an editor to keep in sync. The cards
-// and the rail come from one read per repository, so listing a repository does
-// not cost a second walk over its history.
+// The landing page is the repository grid beside a rail of what is happening and
+// what the code is written in. The cards and the rail come from one read per
+// repository, so listing a repository does not cost a second walk over its
+// history.
 
 import (
-	"html/template"
 	"net/http"
 	"net/url"
 	"sort"
@@ -21,7 +18,6 @@ import (
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/index"
-	"rodent.software/vole/forge/instancerepo"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/internal/lang"
 )
@@ -52,12 +48,6 @@ type repoCard struct {
 
 type homeData struct {
 	Page
-	// Intro is the rendered, sanitized introduction. Empty means there is no
-	// introduction to show.
-	Intro template.HTML
-	// RepoReady reports that the instance repository has a usable snapshot, so
-	// the page can be customized at all.
-	RepoReady        bool
 	Cards            []repoCard
 	Events           []activityEvent
 	OpenRegistration bool
@@ -83,8 +73,7 @@ func (w *Web) IndexPage(rw http.ResponseWriter, r *http.Request) {
 	w.render(rw, "index", data, 0)
 }
 
-// homeView builds the landing page: the introduction, the repository grid, and
-// the activity rail.
+// homeView builds the landing page: the repository grid and the activity rail.
 func (w *Web) homeView(r *http.Request, query string) (homeData, error) {
 	entries, err := w.visibleRepos(r, query)
 	if err != nil {
@@ -95,21 +84,6 @@ func (w *Web) homeView(r *http.Request, query string) (homeData, error) {
 	data := homeData{
 		Page:             page,
 		OpenRegistration: w.Cfg != nil && w.Cfg.OpenRegistration,
-	}
-	var snap *instancerepo.Snapshot
-	if w.InstanceRepo != nil {
-		snap = w.InstanceRepo.Current()
-	}
-	data.RepoReady = snap != nil
-	if snap != nil {
-		// A signed-in viewer sees the member-only README when one exists.
-		shown := snap.Readme
-		if page.LoggedIn && len(snap.PrivateReadme) > 0 {
-			shown = snap.PrivateReadme
-		}
-		if text := strings.TrimSpace(string(shown)); text != "" {
-			data.Intro = w.renderInstanceMarkdown(text)
-		}
 	}
 
 	var events []activityEvent

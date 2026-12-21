@@ -17,20 +17,17 @@ func TestPagesCarryLinkPreviewMetadata(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.InstanceName = "Acme Forge" })
 	f.publish(f.repo)
-	f.instanceRepo(t, map[string][]byte{
-		"profile/README.md": []byte("# Welcome\n\n*A forge for Acme.*\n\nMore detail stays off the card."),
-	})
 	base := f.http.URL
 	card := base + "/-/static/social-card.png"
 
 	_, body := f.get("/")
 	for _, want := range []string{
-		`<meta name="description" content="A forge for Acme.">`,
+		`<meta name="description" content="` + defaultDescriptionForTest + `">`,
 		`<link rel="canonical" href="` + base + `/">`,
 		`<meta property="og:type" content="website">`,
 		`<meta property="og:site_name" content="Acme Forge">`,
 		`<meta property="og:title" content="Acme Forge">`,
-		`<meta property="og:description" content="A forge for Acme.">`,
+		`<meta property="og:description" content="` + defaultDescriptionForTest + `">`,
 		`<meta property="og:url" content="` + base + `/">`,
 		`<meta property="og:image" content="` + card + `">`,
 		`<meta property="og:image:width" content="1200">`,
@@ -38,7 +35,7 @@ func TestPagesCarryLinkPreviewMetadata(t *testing.T) {
 		`<meta property="og:image:alt" content="Vole — The forge that lives in your Git repo.">`,
 		`<meta name="twitter:card" content="summary_large_image">`,
 		`<meta name="twitter:title" content="Acme Forge">`,
-		`<meta name="twitter:description" content="A forge for Acme.">`,
+		`<meta name="twitter:description" content="` + defaultDescriptionForTest + `">`,
 		`<meta name="twitter:image" content="` + card + `">`,
 	} {
 		if !strings.Contains(body, want) {
@@ -47,7 +44,7 @@ func TestPagesCarryLinkPreviewMetadata(t *testing.T) {
 	}
 
 	// A repository page uses the repository description, its own path, and its
-	// own page title rather than the instance introduction.
+	// own page title rather than the landing-page default.
 	_, body = f.get("/demo")
 	for _, want := range []string{
 		`<meta name="description" content="demo repo">`,
@@ -65,14 +62,6 @@ func TestPagesCarryLinkPreviewMetadata(t *testing.T) {
 	_, body = f.get("/?q=demo")
 	if !strings.Contains(body, `<link rel="canonical" href="`+base+`/">`) {
 		t.Fatalf("search results have no stable canonical URL:\n%s", body)
-	}
-
-	// The fallback description still fills the tags on an instance with no
-	// introduction repository.
-	plain := newFixture(t)
-	_, body = plain.get("/")
-	if !strings.Contains(body, `<meta name="description" content="`+defaultDescriptionForTest+`">`) {
-		t.Fatalf("home without an introduction has no fallback description:\n%s", body)
 	}
 }
 

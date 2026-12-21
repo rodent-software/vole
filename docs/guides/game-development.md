@@ -526,6 +526,5 @@ rules.
   collection.
 - [Workflows](../workflows.md) and [Runners](../runner.md) — images, labels,
   caches, secrets, artifacts, and job limits.
-- [Customization](../customization.md#media-previews) — image and model preview
-  behavior.
+- [Previews](../previews.md) — image and model preview behavior.
 - [Releases](../releases.md) — release files, channels, and downloads.

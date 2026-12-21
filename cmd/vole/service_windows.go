@@ -253,8 +253,8 @@ func serviceInstall(f *flags, target serviceTarget) error {
 		return err
 	}
 
-	// Create the database and the instance repository if they are not there, the
-	// same step the Linux package's post-install runs: `serve` refuses to start
+	// Create the database if it is not there, the same step the Linux package's
+	// post-install runs: `serve` refuses to start
 	// without them, and an installer that left a service which cannot start would
 	// report success and then fail on the next boot. It is idempotent, so an
 	// upgrade or a reinstall runs it again safely.

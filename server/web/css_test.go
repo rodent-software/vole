@@ -1,8 +1,8 @@
 package web
 
-// The stylesheet's design tokens are the customization surface. These tests
-// catch a misspelled var(), a dead token, or a literal font size that would
-// bypass the type scale.
+// The stylesheet's design tokens define the standard theme. These tests catch a
+// misspelled var(), a dead token, or a literal font size that would bypass the
+// type scale.
 
 import (
 	"fmt"

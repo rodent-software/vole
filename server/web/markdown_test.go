@@ -102,31 +102,6 @@ func TestDocHrefResolvesAgainstTheDocument(t *testing.T) {
 	}
 }
 
-// The instance introduction lives in the instance repository, but the only
-// files that repository serves are the assets. A relative destination that names
-// one has to come out as the URL the asset route answers, or a picture in the
-// landing page is a broken image.
-func TestInstanceIntroResolvesAssets(t *testing.T) {
-	t.Parallel()
-	w := newTestWeb(t)
-	got := string(w.renderInstanceMarkdown("![logo](assets/logo.png)\n\n" +
-		"![climb](../assets/dark/logo.png)\n\n" +
-		"[style](assets/site.css?v=2#top)\n\n" +
-		"[readme](../README.md)\n\n" +
-		"![remote](https://example.com/logo.png)\n"))
-	for _, want := range []string{
-		`src="/-/static/custom/assets/logo.png"`,
-		`src="/-/static/custom/assets/dark/logo.png"`,
-		`href="/-/static/custom/assets/site.css?v=2#top"`,
-		`href="../README.md"`,
-		`src="https://example.com/logo.png"`,
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("intro is missing %q:\n%s", want, got)
-		}
-	}
-}
-
 // A body may name an entity by its durable ULID or by its `#42` alias. Both link,
 // and the alias goes to the kind-agnostic route because only the server can say
 // whether a number names an issue or a change request.
@@ -173,25 +148,6 @@ func TestCrossReferencesLinkBothForms(t *testing.T) {
 	}
 }
 
-// The instance introduction has no repository, so a `#42` in it must stay the
-// text it was written as. Linking it would produce //n/42, which is a page
-// that cannot exist, and it is the kind of broken link only a reader notices.
-func TestInstanceIntroIsNotLinkedIntoARepository(t *testing.T) {
-	t.Parallel()
-	w := newTestWeb(t)
-	got := string(w.renderInstanceMarkdown("# Welcome\n\nSee #42 and @keenan.\n\n<script>alert(1)</script>\n"))
-	for _, want := range []string{"<h1>Welcome</h1>", "#42", "@keenan"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("intro is missing %q:\n%s", want, got)
-		}
-	}
-	for _, unwanted := range []string{"<script", "//"} {
-		if strings.Contains(got, unwanted) {
-			t.Fatalf("intro contains %q:\n%s", unwanted, got)
-		}
-	}
-}
-
 // A README that names a 3D model is showing the model, not asking for an image.
 // The bytes are a mesh, so an <img> is a broken image; the path becomes the same
 // viewer host the code browser writes, with the download link a reader without
@@ -222,21 +178,16 @@ func TestMarkdownRendersAModelAsAPreview(t *testing.T) {
 
 // A body with no place in a tree has no raw route to fetch, so a model path in it
 // stays the image it was written as rather than becoming a viewer that cannot
-// load. The same is true of the instance introduction, whose assets are not
-// served with a model's type.
+// load.
 func TestMarkdownKeepsAModelImageWithoutATree(t *testing.T) {
 	t.Parallel()
 	w := newTestWeb(t)
-	for _, got := range []string{
-		string(w.renderTreeMarkdown(treeDoc{Repo: "demo"}, "![rack](assets/rack.stl)\n")),
-		string(w.renderInstanceMarkdown("![rack](assets/rack.stl)\n")),
-	} {
-		if !strings.Contains(got, "<img ") {
-			t.Fatalf("a document without a tree lost its image:\n%s", got)
-		}
-		if strings.Contains(got, "model-viewer") {
-			t.Fatalf("a document without a tree rendered a viewer:\n%s", got)
-		}
+	got := string(w.renderTreeMarkdown(treeDoc{Repo: "demo"}, "![rack](assets/rack.stl)\n"))
+	if !strings.Contains(got, "<img ") {
+		t.Fatalf("a document without a tree lost its image:\n%s", got)
+	}
+	if strings.Contains(got, "model-viewer") {
+		t.Fatalf("a document without a tree rendered a viewer:\n%s", got)
 	}
 }
 

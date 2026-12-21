@@ -17,6 +17,8 @@ package server
 import (
 	"fmt"
 	"net/http"
+
+	"rodent.software/vole/server/web"
 )
 
 // routes builds the forge's HTTP surface. The catch-all is registered last for
@@ -36,7 +38,7 @@ func (s *Server) routes() *http.ServeMux {
 // assetRoutes serves the embedded stylesheet, scripts, and favicon. Assets are
 // compiled into the binary, so there is no directory to deploy beside it.
 func (s *Server) assetRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /-/static/", s.Web.Static())
+	mux.Handle("GET /-/static/", web.Static())
 }
 
 // globalRoutes are the destinations that are not scoped to a repository:
@@ -118,7 +120,6 @@ func (s *Server) authRoutes(mux *http.ServeMux) {
 func (s *Server) adminRoutes(mux *http.ServeMux) {
 	w := s.Web
 	mux.HandleFunc("GET /-/admin", w.AdminPage)
-	mux.HandleFunc("POST /-/admin/instance/repo", w.CreateInstanceRepo)
 	mux.HandleFunc("GET /-/repos/new", w.AdminNewRepoPage)
 	mux.HandleFunc("POST /-/repos", w.CreateAdminRepo)
 	// The roster is the Accounts tab now; /users stays as the URL the account

@@ -417,27 +417,6 @@ func (w *Web) page(r *http.Request, title string) Page {
 	if p.LoggedIn && w.Ident != nil {
 		p.InstanceAdmin = w.Ident.IsAdmin(p.AccountName)
 	}
-	if w.InstanceRepo != nil {
-		if snap := w.InstanceRepo.Current(); snap != nil {
-			v := snap.Commit
-			if len(v) > 12 {
-				v = v[:12]
-			}
-			if len(snap.CSS) > 0 {
-				p.InstanceCSS = "/-/static/custom/profile/custom.css?v=" + v
-			}
-			if len(snap.Favicon) > 0 {
-				p.InstanceFavicon = "/-/static/custom/profile/favicon.svg?v=" + v
-			}
-			shown := snap.Readme
-			if p.LoggedIn && len(snap.PrivateReadme) > 0 {
-				shown = snap.PrivateReadme
-			}
-			if d := socialDescription(cleanMarkdownParagraph(string(shown))); d != "" {
-				p.Description = d
-			}
-		}
-	}
 	if w.Repos != nil {
 		// A path outside /-/ names a repository in its first segment. A profile
 		// (/-/u/{name}) and the admin account page (/-/users/{name}) share the
