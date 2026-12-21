@@ -1,5 +1,5 @@
 ---
-title: "Use an anvil favicon and remove the embedded docs theme"
+title: "Use a tilde favicon and remove the embedded docs theme"
 state: open
 author: keenan
 created: 2026-12-21T18:25:26Z
@@ -8,4 +8,4 @@ labels:
 assignees:
   - keenan
 ---
-Replace the Vole favicon with an anvil, drop the unused full-size static/logo.png asset, and remove the old local docs-theme now that it lives in the mkdocs-rodent repository. Point the docs build at the packaged Rodent theme and keep the anvil favicons under docs/assets/brand/.
+Replace the Vole favicon with a monochrome tilde (a home-directory mark), drop the unused full-size static/logo.png asset, and remove the old local docs-theme now that it lives in the mkdocs-rodent repository. Point the docs build at the packaged Rodent theme and keep the tilde favicons under docs/assets/brand/.
