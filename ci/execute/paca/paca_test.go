@@ -572,8 +572,7 @@ func TestPruneImagesByAge(t *testing.T) {
 	}
 }
 
-func TestStartUsesSharesWhenPoolIsDisabled(t *testing.T) {
-	t.Setenv("PACA_POOL", "0")
+func TestStartAttachesSharesLive(t *testing.T) {
 	exec, log := fakePaca(t)
 	_, err := exec.Start(context.Background(), execute.Spec{
 		Name:  "vole-job-1",
@@ -601,8 +600,14 @@ func TestStartUsesSharesWhenPoolIsDisabled(t *testing.T) {
 			t.Fatalf("calls:\n%s\nmissing %q", text, want)
 		}
 	}
-	if strings.Contains(text, "cp /tmp/cache vole-job-1:/cache") {
-		t.Fatalf("pool-disabled run copied a shared cache:\n%s", text)
+	for _, unwanted := range []string{
+		"--pool",
+		"cp /tmp/cache vole-job-1:/cache",
+		"cp /tmp/run vole-job-1:/run/vole",
+	} {
+		if strings.Contains(text, unwanted) {
+			t.Fatalf("calls:\n%s\nunexpected %q", text, unwanted)
+		}
 	}
 }
 
@@ -651,28 +656,34 @@ func TestStartExecAndCleanup(t *testing.T) {
 	for _, want := range []string{
 		"create tahoe --name vole-job-1",
 		"--network none",
-		"--pool --pool-target 2",
+		"--share /tmp/cache:cache:/cache",
+		"--share /tmp/run:run:/run/vole",
 		"--memory 2048",
 		"--cpu 2",
 		"cp /tmp/work vole-job-1:/workspace",
-		"cp /tmp/cache vole-job-1:/cache",
-		"cp /tmp/run vole-job-1:/run/vole",
 		"cp vole-job-1:/workspace /tmp/work",
-		"cp vole-job-1:/cache /tmp/cache",
-		"cp vole-job-1:/run/vole /tmp/run",
 		"rm --force vole-old",
 	} {
 		if !strings.Contains(string(calls), want) {
 			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
 		}
 	}
-	if strings.Contains(string(calls), "--secret") {
-		t.Fatalf("a job without secrets passed a secret mount:\n%s", calls)
+	for _, unwanted := range []string{
+		"--pool",
+		"--secret",
+		"cp /tmp/cache vole-job-1:/cache",
+		"cp /tmp/run vole-job-1:/run/vole",
+		"cp vole-job-1:/cache /tmp/cache",
+		"cp vole-job-1:/run/vole /tmp/run",
+	} {
+		if strings.Contains(string(calls), unwanted) {
+			t.Fatalf("calls:\n%s\nunexpected %q", calls, unwanted)
+		}
 	}
 	sandbox.Stop()
 }
 
-func TestStartSecretJobUsesReadOnlyMountAndSkipsPool(t *testing.T) {
+func TestStartSecretJobUsesReadOnlyMount(t *testing.T) {
 	exec, log := fakePaca(t)
 	source := filepath.Join(t.TempDir(), "secrets.env")
 	const value = "TOPSECRETVALUE"
@@ -725,7 +736,7 @@ func TestStartSecretJobUsesReadOnlyMountAndSkipsPool(t *testing.T) {
 	}
 	calls = readCalls(t, log)
 	if strings.Contains(calls, "cp vole-secret-job:/cache") || strings.Contains(calls, "cp vole-secret-job:/run/vole") {
-		t.Fatalf("a cold-booted secret job copied shares back:\n%s", calls)
+		t.Fatalf("a secret job copied shares back:\n%s", calls)
 	}
 	sandbox.Stop()
 }

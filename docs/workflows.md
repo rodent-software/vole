@@ -1223,10 +1223,8 @@ script, so a value is in the step's shell and never its argv. Local
 `vole workflow run` uses the same mount path, id, and cleanup.
 
 Every process in the job VM can read the mounted file, and Vole's masking is best
-effort as described below. A job with delivered secret values does not use a
-pre-booted macOS warm pool slot, so it cold boots with live shares. There is no
-expressions layer: a value is a variable, and a step that builds a name at
-runtime reads the file itself.
+effort as described below. There is no expressions layer: a value is a variable,
+and a step that builds a name at runtime reads the file itself.
 
 The runner replaces each delivered value with `***` as the log is written, so a step
 that prints one by accident does not put it in the log the instance stores. This is

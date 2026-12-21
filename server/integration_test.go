@@ -3312,7 +3312,7 @@ func (f *fixture) ciEnvFor(keyPath string) []string {
 	env := append(os.Environ(), "VOLE_SSH_COMMAND="+sshCmd, "GIT_SSH_COMMAND="+sshCmd,
 		"GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"FAKE_RUNTIME_STATE="+fakeRuntimeState, "PACA_HOME="+fakePacaHome,
-		"PACA_VIRTIOFSD=/bin/true", "PACA_POOL=0")
+		"PACA_VIRTIOFSD=/bin/true")
 	// The runner requires an OCI runtime. Put the test script first so this package
 	// does not depend on Docker being installed or usable in a sandboxed test host.
 	for i, kv := range env {

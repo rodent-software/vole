@@ -488,8 +488,8 @@ func prepared(home, name string) bool {
 }
 
 // facts are the parts of a local Paca image Vole needs to run a job in it: the
-// guest OS chooses the pool and the user, and a missing marker means the image
-// is macOS (the only backend before Linux rootfs images).
+// guest OS chooses the user, and a missing marker means the image is macOS (the
+// only backend before Linux rootfs images).
 type imageFacts struct {
 	OS   string
 	Arch string
@@ -600,12 +600,9 @@ func (e *Executor) findImage(ctx context.Context, ref string) (string, bool) {
 // Start creates one prepared VM, makes the job tree and shares available at the
 // paths Vole's steps expect, and mounts declared secrets read-only when the job
 // has delivered values. The checkout on macOS is copy-in, not a live virtiofs
-// mount: the benchmark measured the share ~80x slower on a small-file tree. With
-// the warm pool enabled the cache and run shares are copied in and back out too,
-// because a pre-booted guest cannot have a new virtiofs device attached at
-// checkout. A job with secrets cannot use a pre-booted pool slot, so it cold
-// boots with live shares and the read-only secret mount. CopyOut returns them and
-// the job tree before artifacts are read.
+// mount: the benchmark measured the share ~80x slower on a small-file tree. The
+// cache and run shares are attached live at create. CopyOut returns the job tree
+// before artifacts are read.
 func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbox, error) {
 	if (spec.SecretsSource == "") != (spec.SecretsFile == "") {
 		return nil, fmt.Errorf("paca executor: secrets source and guest target must be set together")
@@ -627,26 +624,10 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 			return nil, err
 		}
 	}
-	hasSecrets := spec.SecretsSource != ""
-	// A pre-booted slot cannot gain the read-only secret mount. Keep the warm pool
-	// and its copy-in path for jobs without secrets; a secret-bearing job cold boots
-	// with live shares.
-	usePool := !hasSecrets && os.Getenv("PACA_POOL") != "0" && facts.OS != "linux"
-	copyShares := usePool
 	args := []string{"create", spec.Image, "--name", spec.Name,
 		"--boot-timeout", defaultBootTimeout, "--network", networkArg(facts.OS, network)}
-	if hasSecrets {
+	if spec.SecretsSource != "" {
 		args = append(args, "--secret", secretsMountID+"=file:"+spec.SecretsSource+",target="+spec.SecretsFile)
-	}
-	// A warm pool removes macOS boot from the interactive path. A missing or
-	// incompatible slot falls back to a cold boot inside paca create; the target
-	// is the host's two-guest cap so a runner with --jobs 2 can keep both ready.
-	if usePool {
-		target := os.Getenv("PACA_POOL_TARGET")
-		if target == "" {
-			target = "2"
-		}
-		args = append(args, "--pool", "--pool-target", target)
 	}
 	if spec.Memory != "" {
 		limit, err := memoryMiB(spec.Memory)
@@ -662,19 +643,17 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 		}
 		args = append(args, "--cpu", strconv.Itoa(cpus))
 	}
-	if !copyShares {
-		seen := map[string]bool{}
-		for _, share := range shares {
-			if share.Host == "" || share.Path == "" {
-				continue
-			}
-			tag := shareTag(share.Path)
-			if seen[tag] {
-				tag = tag + "-2"
-			}
-			seen[tag] = true
-			args = append(args, "--share", share.Host+":"+tag+":"+share.Path)
+	seen := map[string]bool{}
+	for _, share := range shares {
+		if share.Host == "" || share.Path == "" {
+			continue
 		}
+		tag := shareTag(share.Path)
+		if seen[tag] {
+			tag = tag + "-2"
+		}
+		seen[tag] = true
+		args = append(args, "--share", share.Host+":"+tag+":"+share.Path)
 	}
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, e.binary, args...)
@@ -694,24 +673,12 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	sb := &sandbox{
 		executor: e, name: spec.Name, env: spec.Env, secrets: spec.SecretsFile,
 		workHost: spec.Work.Host, workPath: workPath,
-		copyShares: copyShares, shares: shares,
 		guestOS: facts.OS, execUser: execUser, imageEnv: facts.Env,
 	}
 	if spec.Work.Host != "" {
 		if err := e.copyIn(ctx, spec.Work.Host, spec.Name+":"+workPath); err != nil {
 			e.remove(spec.Name)
 			return nil, fmt.Errorf("paca cp %s -> %s: %w", spec.Work.Host, workPath, err)
-		}
-	}
-	if copyShares {
-		for _, share := range shares {
-			if share.Host == "" || share.Path == "" {
-				continue
-			}
-			if err := e.copyIn(ctx, share.Host, spec.Name+":"+share.Path); err != nil {
-				e.remove(spec.Name)
-				return nil, fmt.Errorf("paca cp %s -> %s: %w", share.Host, share.Path, err)
-			}
 		}
 	}
 	return sb, nil
@@ -779,17 +746,15 @@ func shareTag(path string) string {
 }
 
 type sandbox struct {
-	executor   *Executor
-	name       string
-	env        map[string]string
-	secrets    string
-	workHost   string
-	workPath   string
-	copyShares bool
-	shares     []execute.Share
-	guestOS    string
-	execUser   string
-	imageEnv   map[string]string
+	executor *Executor
+	name     string
+	env      map[string]string
+	secrets  string
+	workHost string
+	workPath string
+	guestOS  string
+	execUser string
+	imageEnv map[string]string
 }
 
 func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
@@ -842,22 +807,12 @@ func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 	return exec.CommandContext(ctx, s.executor.binary, args...)
 }
 
-// CopyOut returns the job tree and, when the warm pool is in use, the copied
-// cache and run directories to the host before artifacts are read.
+// CopyOut returns the job tree to the host before artifacts are read. Cache and
+// run directories are live shares, so they are already visible on the host.
 func (s *sandbox) CopyOut(ctx context.Context) error {
 	if s.workHost != "" {
 		if err := s.copyOut(ctx, s.name+":"+s.workPath, s.workHost); err != nil {
 			return err
-		}
-	}
-	if s.copyShares {
-		for _, share := range s.shares {
-			if share.Host == "" || share.Path == "" {
-				continue
-			}
-			if err := s.copyOut(ctx, s.name+":"+share.Path, share.Host); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

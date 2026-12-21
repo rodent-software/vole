@@ -122,8 +122,7 @@ create)
 			mkdir -p "$host"
 			record "share $host:$tag:$guest"
 			;;
-		--rootfs|--memory|--cpu|--boot-timeout|--pool-target) shift 2 ;;
-		--pool) shift ;;
+		--rootfs|--memory|--cpu|--boot-timeout) shift 2 ;;
 		*) shift ;;
 		esac
 	done

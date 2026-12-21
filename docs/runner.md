@@ -187,8 +187,6 @@ networking gives a Linux guest its NAT device and a macOS guest its NAT device.
 | `PACA_LINUX_KERNEL` | Override the kernel path for Linux guests. |
 | `PACA_LINUX_INITRAMFS` | Override the base initramfs path for Linux guests. |
 | `PACA_CLOUD_HYPERVISOR` | Override the Cloud Hypervisor binary. |
-| `PACA_POOL` | `0` disables the macOS warm pool. |
-| `PACA_POOL_TARGET` | Idle target for the macOS warm pool (default `2`). |
 | `PACA_REMOTE` | The Paca Git LFS remote for `paca://` images, usually the instance's `paca` repository. |
 | `PACA_PREFIX` | Optional reference prefix for `PACA_REMOTE`. |
 | `PACA_KNOWN_HOSTS` | Paca's SSH known-hosts file. |
@@ -252,20 +250,10 @@ configuration; Vole adds no second credential. A local prepared image name is
 used as-is. A digest-pinned reference is the image's identity, so two tags for one
 digest share the local copy.
 
-The macOS warm pool is enabled by default. Prepare the image, then fill two idle
-slots once so the first jobs of a burst do not pay a cold boot:
-
-```sh
-paca pool fill --image tahoe-base --network none --slots 2
-paca pool status
-```
-
-A pre-booted guest cannot gain a new virtiofs device at checkout, so the executor
-copies `/cache` and `/run/vole` in and back out with `paca cp` while the pool is
-enabled, just as it does for `/workspace`. A job with delivered secret values
-cannot use a pre-booted slot: it cold boots with live shares and the read-only
-secret mount. `PACA_POOL=0` switches back to live shares. `paca pool drain`
-removes idle slots on shutdown; a leased slot is removed with its job.
+Each job starts a fresh VM and cold boots the prepared image. `/cache` and
+`/run/vole` are live shares attached when the VM starts, and `/workspace` is
+copied in and back out. A job with delivered secret values gets its secrets
+through Paca's read-only secret mount.
 
 Each step runs as the guest's `admin` user through `paca exec`. Use `--jobs 2` to
 match the tested two-concurrent-VM budget; the runner removes stale `vole-*` runs
