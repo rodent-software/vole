@@ -3,7 +3,7 @@ title: "Rework the sign-in and sign-up layout"
 state: open
 author: keenan
 base: main
-head: 245b8e987e0e14ac3ebdb8f4e763f497957af574
+head: 2505f8fd67a5eb9c59e551095ad7effe5437c4b5
 head_ref: auth-pages-layout
 closes:
   - 01MACS6T664J5P7SH5RS9SGSY3
