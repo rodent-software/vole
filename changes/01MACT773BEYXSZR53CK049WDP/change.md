@@ -1,6 +1,6 @@
 ---
 title: "Put Markdown editors last in forms"
-state: open
+state: merged
 author: keenan
 base: main
 head: a5fb5dc9a8c2fda280b60d77e6c846e345447a50
@@ -8,6 +8,10 @@ head_ref: markdown-editor-last
 closes:
   - 01MACT4DADRE1QZ924EP04X7ST
 created: 2026-12-21T17:26:06Z
+merged_base: 8c4090f00bb314bb40d4b281353a784ea2842fe9
+merged_head: 453f4ebad7dfc754d0c1a9ce800766ebc00035db
+merged_by: keenan
+merged_at: 2026-12-21T17:29:25Z
 ---
 Keeps the shared Markdown editor as the last field on forms that also collect short metadata, immediately before the form actions.
 
