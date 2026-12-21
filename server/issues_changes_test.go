@@ -369,11 +369,29 @@ func TestNewIssueAndChangePages(t *testing.T) {
 	if !strings.Contains(body, sess.CSRF) {
 		t.Fatal("new issue page has no CSRF token")
 	}
+	// The long-form editor is the last field, after the short metadata inputs.
+	labelsAt := strings.Index(body, `data-label-item="label"`)
+	assigneesAt := strings.Index(body, `data-label-item="assignee"`)
+	issueEditorAt := strings.Index(body, `data-md-editor`)
+	issueSubmitAt := strings.Index(body, "Open issue")
+	if labelsAt < 0 || assigneesAt < 0 || issueEditorAt < 0 ||
+		!(labelsAt < assigneesAt && assigneesAt < issueEditorAt && issueEditorAt < issueSubmitAt) {
+		t.Fatalf("new issue fields are out of order: labels=%d assignees=%d editor=%d submit=%d\n%s",
+			labelsAt, assigneesAt, issueEditorAt, issueSubmitAt, body)
+	}
 
 	resp, body = f.browserGet(t, "/"+f.repo+"/changes/new", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/`+f.repo+`/changes"`) ||
 		!strings.Contains(body, "feature") || !strings.Contains(body, "Open change") {
 		t.Fatalf("new change page = %d:\n%s", resp.StatusCode, body)
+	}
+	closesAt := strings.Index(body, `name="closes"`)
+	requestEditorAt := strings.Index(body, `data-md-editor`)
+	requestSubmitAt := strings.Index(body, "Open change")
+	if closesAt < 0 || requestEditorAt < 0 ||
+		!(closesAt < requestEditorAt && requestEditorAt < requestSubmitAt) {
+		t.Fatalf("new change fields are out of order: closes=%d editor=%d submit=%d\n%s",
+			closesAt, requestEditorAt, requestSubmitAt, body)
 	}
 
 	// The list page links to the pages instead of embedding the forms.
@@ -686,6 +704,11 @@ func TestRepositoryCanRequireALinkedIssueForNewChanges(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "requires a linked issue") ||
 		!strings.Contains(body, "required") {
 		t.Fatalf("new change page does not explain the rule (%d):\n%s", resp.StatusCode, body)
+	}
+	noteAt := strings.Index(body, "This repository requires a linked issue")
+	editorAt := strings.Index(body, `data-md-editor`)
+	if noteAt < 0 || editorAt < 0 || noteAt > editorAt {
+		t.Fatalf("linked-issue note is below the editor: note=%d editor=%d\n%s", noteAt, editorAt, body)
 	}
 
 	form := url.Values{
