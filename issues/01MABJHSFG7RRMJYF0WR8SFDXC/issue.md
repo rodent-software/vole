@@ -1,6 +1,6 @@
 ---
 title: "Add Markdown preview and syntax help to prose editors"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T05:52:49Z
 labels:
