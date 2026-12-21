@@ -1,0 +1,21 @@
+---
+title: "Build Windows .vole/images Pacafiles in workflows"
+state: open
+author: keenan
+base: windows-job-execution
+head: 2310115f25668945e9f01bf17760f75a7689460f
+head_ref: windows-image-builds
+closes:
+  - 01MAB2GZREXVMCSDGKQ82B45V1
+created: 2026-12-21T01:16:45Z
+---
+This is the image-file slice stacked on the Windows execution change. It makes `.vole/images` Pacafiles build in a Windows guest instead of taking the macOS-style path.
+
+Changes:
+- Windows image definitions default to `cmd /c` when no shell is set; POSIX definitions keep `/bin/sh -c`.
+- Image build steps run with a Windows work directory default, omit `--user`, skip `/bin/sync`, and use `--network nat` for bridge networking.
+- Windows definitions reject guest user selection and explicitly refuse `build.vtpm` rather than silently ignoring it (the pinned Paca parser dependency does not expose that field yet).
+- Documented Windows base-image preparation and Windows Pacafile rules in `docs/images.md` and `docs/workflows.md`.
+- Added fake-Paca coverage for the Windows build command line, commit path, image env, and validation refusals.
+
+Verified with `go test ./ci/... ./cmd/vole`, `go run ./cmd/vole workflow check`, `gofmt`, and `git diff --check`. A live Windows Hyper-V smoke test is still required for end-to-end execution.
