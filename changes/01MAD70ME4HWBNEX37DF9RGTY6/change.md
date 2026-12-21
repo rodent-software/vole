@@ -3,7 +3,7 @@ title: "Make the README a hands-on introduction to Vole"
 state: open
 author: keenan
 base: main
-head: dcbb189f3260a55d59ecd1e744770f6042c403fc
+head: 1c20ba9416959daad022c71ff3a9f4534213cb75
 head_ref: readme-landing-page
 closes:
   - 01MAD6JY418EHNAP4S4DC8D7J7
