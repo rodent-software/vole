@@ -4255,7 +4255,7 @@ textarea:focus-visible {
 .repo-vis .icon { width: 12px; height: 12px; }
 .repo-lang { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; font-size: var(--text-2xs); color: var(--fg-faint); }
 .lang-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-faint); }
-.repo-updated { flex: 0 0 auto; color: var(--fg-faint); font-size: var(--text-xs); }
+.repo-updated { flex: 0 0 auto; margin-left: auto; color: var(--fg-faint); font-size: var(--text-xs); }
 .repo-card .repo-desc {
   color: var(--fg-muted);
   font-size: var(--text-md);
@@ -4304,6 +4304,16 @@ textarea:focus-visible {
 .repo-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
 .repo-chips .chip { padding: 1px 7px; font-size: var(--text-2xs); gap: 4px; }
 .repo-chips .chip .icon { width: 11px; height: 11px; }
+.repo-chips .repo-site {
+  min-height: var(--control-height-sm);
+  padding: 1px 7px;
+  gap: 4px;
+  border-radius: var(--shape-sm);
+  color: var(--fg-muted);
+  font-size: var(--text-2xs);
+}
+.repo-chips .repo-site:hover { color: var(--fg); background: var(--control-face-hover); }
+.repo-chips .repo-site .icon { width: 11px; height: 11px; }
 .repo-chips .status { font-size: var(--text-3xs); letter-spacing: 0.03em; }
 .repo-chips .status::before { width: 5px; height: 5px; }
 

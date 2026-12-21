@@ -284,3 +284,43 @@ func TestSiteNeedsAPublicRepositoryAndAReferencedBranch(t *testing.T) {
 		t.Fatalf("unknown repo site = %d, want 404", code)
 	}
 }
+
+// TestHomeCardPlacesUpdatedInTheTopRowAndSiteWithTheChips keeps the card's
+// metadata where the rest of the card can be scanned: the update age stays in
+// the top-right corner, and the Site link sits inline with the other chips.
+func TestHomeCardPlacesUpdatedInTheTopRowAndSiteWithTheChips(t *testing.T) {
+	t.Parallel()
+	f := pagesFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"README.md": "readme\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push commit: %v\n%s", err, errs)
+	}
+	f.pushPages(t, map[string]string{"index.html": "hello\n"})
+
+	_, body := f.get("/")
+	start := strings.Index(body, `class="repo-card`)
+	if start < 0 {
+		t.Fatalf("home has no repository card:\n%s", body)
+	}
+	end := strings.Index(body[start:], `</article>`)
+	if end < 0 {
+		t.Fatalf("home repository card is not closed:\n%s", body)
+	}
+	card := body[start : start+end]
+	top := strings.Index(card, `class="repo-card-top"`)
+	foot := strings.Index(card, `class="repo-card-foot"`)
+	chips := strings.Index(card, `class="repo-chips"`)
+	meta := strings.Index(card, `class="repo-card-meta"`)
+	updated := strings.Index(card, `class="repo-updated"`)
+	site := strings.Index(card, `repo-site`)
+	if top < 0 || foot < 0 || chips < 0 || meta < 0 || updated < 0 || site < 0 {
+		t.Fatalf("card is missing layout markers:\n%s", card)
+	}
+	if updated < top || updated > foot {
+		t.Fatalf("Updated is not in the card top row:\n%s", card)
+	}
+	if site < chips || site > meta {
+		t.Fatalf("Site is not inline with the card chips:\n%s", card)
+	}
+}
