@@ -2,7 +2,7 @@
 title: "Show QR codes for device enrollment links"
 state: open
 author: keenan
-base: device-enrollment-links
+base: main
 head: dbc53975af534a80959e400076690ec85cd35e44
 head_ref: device-enrollment-qr
 closes:
