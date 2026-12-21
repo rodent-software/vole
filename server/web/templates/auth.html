@@ -99,7 +99,7 @@
           <p class="muted">Use Touch ID, Windows Hello, a phone, or a security key when your browser prompts you.</p>
         </div>
       </div>
-      <p class="muted auth-passkey-note">Your fingerprint, face, or PIN stays on your device; {{.InstanceName}} stores only the passkey's public key. This passkey is how you sign in, and you can add another device later.</p>
+      <p class="muted auth-passkey-note">Your fingerprint, face, or PIN stays on your device; {{.InstanceName}} stores only the passkey's public key.</p>
       <p class="error auth-error" data-auth-error role="alert" aria-live="polite"></p>
       <div class="form-actions auth-step-actions">
         <button type="button" class="secondary" data-auth-back>Change name</button>
@@ -115,7 +115,7 @@
     <section class="card auth-help">
       <h2>About your passkey</h2>
       <ul class="auth-list">
-        <li><strong>Your biometrics stay local</strong><span>Your fingerprint, face, or PIN stays on your device; {{.InstanceName}} stores only the passkey's public key.</span></li>
+        <li><strong>No password to remember</strong><span>This passkey signs you in to {{.InstanceName}}; there is no password to create or reset.</span></li>
         <li><strong>More devices later</strong><span>Sign in and open <strong>Account → Security</strong> to add another passkey or create a device link.</span></li>
       </ul>
     </section>
