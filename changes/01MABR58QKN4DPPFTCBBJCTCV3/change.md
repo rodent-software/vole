@@ -1,6 +1,6 @@
 ---
 title: "Refine account profile and credential management"
-state: open
+state: merged
 author: keenan
 base: main
 head: aa7e005bbb916e1031b2a67f0e34fd673bbe6f18
@@ -8,6 +8,10 @@ head_ref: account-edit-followup
 closes:
   - 01MABR4P2GY5C49XW03KS8XCT4
 created: 2026-12-21T07:30:50Z
+merged_base: 5ab8ceb9c93378d5dbad8e35e389529b4b31b05b
+merged_head: aa7e005bbb916e1031b2a67f0e34fd673bbe6f18
+merged_by: keenan
+merged_at: 2026-12-21T07:32:31Z
 ---
 This follow-up reworks the Account Profile and Security tabs.
 

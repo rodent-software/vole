@@ -1,6 +1,6 @@
 ---
 title: "Refine account profile and credential management"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T07:30:31Z
 labels:
