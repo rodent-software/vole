@@ -1,6 +1,6 @@
 ---
 title: "Replace native confirmation prompts with a themed dialog"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T05:52:55Z
 labels:
