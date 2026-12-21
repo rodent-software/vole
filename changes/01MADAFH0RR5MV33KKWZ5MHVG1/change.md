@@ -1,11 +1,15 @@
 ---
 title: "Add repository directory and home page pins"
-state: open
+state: merged
 author: keenan
 base: main
 head: 23075c8106ec98dd4485ac4586e0d93f45fe1c5c
 head_ref: add-repos-page
 created: 2026-12-21T22:10:15Z
+merged_base: 76e260d3e835b7e5f2d516364938cc3aa5402830
+merged_head: 23075c8106ec98dd4485ac4586e0d93f45fe1c5c
+merged_by: keenan
+merged_at: 2026-12-21T22:19:40Z
 ---
 ## Summary
 
