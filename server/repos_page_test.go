@@ -121,6 +121,12 @@ func TestHomeTruncatesReposAndPinsFromAdmin(t *testing.T) {
 	if !strings.Contains(body, `href="/`+pinned+`"`) || !strings.Contains(body, `repo-pinned`) {
 		t.Fatalf("pinned repository is not on the home page:\n%s", body)
 	}
+	if !strings.Contains(body, `class="secondary compact repo-pin-toggle repo-pinned" title="Unpin from the home page" aria-label="Unpin from the home page"`) {
+		t.Fatalf("pinned home card has no compact icon-only unpin control:\n%s", body)
+	}
+	if strings.Contains(body, `class="chip repo-pinned"`) {
+		t.Fatalf("pinned home card repeats the pinned state as a chip:\n%s", body)
+	}
 	pinIdx := strings.Index(body, `href="/`+pinned+`"`)
 	firstCard := strings.Index(body, `class="repo-card home-repo-card"`)
 	if pinIdx < firstCard || pinIdx > firstCard+500 {

@@ -87,7 +87,6 @@
   {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
   <div class="repo-card-foot">
     <div class="repo-chips">
-      {{if .Pinned}}<span class="chip repo-pinned" title="Pinned to the home page">{{icon "pin"}}Pinned</span>{{end}}
       {{if .Branch}}<a class="chip repo-branch" href="/{{.Name}}/tree/{{esc .Branch}}" title="Default branch">{{icon "git-branch"}}{{.Branch}}</a>{{end}}
       {{if .OpenIssues}}<a class="chip" href="/{{.Name}}/issues">{{icon "circle-dot"}}{{.OpenIssues}} issue{{if ne .OpenIssues 1}}s{{end}}</a>{{end}}
       {{if .OpenChanges}}<a class="chip" href="/{{.Name}}/changes">{{icon "git-pull-request"}}{{.OpenChanges}} change{{if ne .OpenChanges 1}}s{{end}}</a>{{end}}
@@ -100,7 +99,7 @@
       <form class="inline repo-pin" method="post" action="/-/repos/{{.Name}}/{{if .Pinned}}unpin{{else}}pin{{end}}">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <input type="hidden" name="next" value="{{.Next}}">
-        <button type="submit" class="secondary compact" title="{{if .Pinned}}Unpin from the home page{{else}}Pin to the home page{{end}}">{{icon "pin"}}{{if .Pinned}}Unpin{{else}}Pin{{end}}</button>
+        <button type="submit" class="secondary compact repo-pin-toggle{{if .Pinned}} repo-pinned{{end}}" title="{{if .Pinned}}Unpin from the home page{{else}}Pin to the home page{{end}}" aria-label="{{if .Pinned}}Unpin from the home page{{else}}Pin to the home page{{end}}">{{icon "pin"}}</button>
       </form>
       {{end}}
     </div>

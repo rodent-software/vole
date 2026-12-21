@@ -4287,7 +4287,8 @@ textarea:focus-visible {
   z-index: 2;
 }
 .repo-pin { margin: 0; }
-.repo-pinned { color: var(--accent); }
+.repo-pin-toggle { flex: 0 0 auto; width: 28px; padding: 0; }
+.repo-pin-toggle.repo-pinned { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .home-repo-card .repo-card-top { align-items: center; gap: var(--space-3); min-height: 28px; }
 .repo-card-title { display: flex; flex: 1 1 auto; align-items: baseline; gap: 7px; min-width: 0; }
 .home-repo-card h3 { font-size: var(--text-lg); }
