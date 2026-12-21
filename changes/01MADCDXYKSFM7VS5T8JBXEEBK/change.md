@@ -3,7 +3,7 @@ title: "Add forge-wide contributors to the home page"
 state: open
 author: keenan
 base: main
-head: 5e2e75ae6a785a63dc5c086a46986770780115c0
+head: 38e3bce399f8612792d1be8c220f7ac573e913e2
 head_ref: home-contributors
 created: 2026-12-21T22:44:20Z
 ---
