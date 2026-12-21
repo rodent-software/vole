@@ -1,11 +1,15 @@
 ---
 title: "Simplify the repository card pin control"
-state: open
+state: merged
 author: keenan
 base: main
 head: c0a9b22aeb5bb0c3c54b07cfa0d20eb33d3bca25
 head_ref: fix-repo-pin-control
 created: 2026-12-21T22:29:52Z
+merged_base: 23075c8106ec98dd4485ac4586e0d93f45fe1c5c
+merged_head: c0a9b22aeb5bb0c3c54b07cfa0d20eb33d3bca25
+merged_by: keenan
+merged_at: 2026-12-21T22:35:20Z
 ---
 ## Summary
 
