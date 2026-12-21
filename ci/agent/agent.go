@@ -986,6 +986,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		out.Setup = &setup
 		s.finish(remote, co, job, log, stream, out, box)
 	}
+	paths := ci.PathsFor(job.Platform)
 	// The cache is held from here until after the container is gone, so eviction
 	// cannot take a namespace this job has mounted. The lock is taken before the
 	// container starts and released after it stops: the other order would leave a
@@ -1102,12 +1103,12 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fail("%s", err)
 		return
 	}
-	// The run directory is mounted at /run/vole for the pinned event payload and the
-	// run credential. Both arrive as files rather than as interpolated commands: a
-	// large issue body cannot make an argument oversized, and a credential never
-	// becomes an argument at all. Secrets are separate: Vole renders them to a
-	// private host file outside this share and Paca mounts it read-only at
-	// /run/vole/secrets.env.
+	// The run directory is mounted at the guest's run path for the pinned event
+	// payload and the run credential. Both arrive as files rather than as
+	// interpolated commands: a large issue body cannot make an argument oversized,
+	// and a credential never becomes an argument at all. Secrets are separate:
+	// Vole renders them to a private host file outside this share and Paca mounts
+	// it read-only at the guest's secrets path.
 	shares := cacheMounts
 	env := job.Env
 	runDir := ""
@@ -1118,7 +1119,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 			return
 		}
 		defer os.RemoveAll(runDir)
-		shares = append(shares, execute.Share{Host: runDir, Path: "/run/vole"})
+		shares = append(shares, execute.Share{Host: runDir, Path: paths.Run})
 	}
 	if job.EventPayload != "" {
 		if err := os.WriteFile(filepath.Join(runDir, "event.json"), []byte(job.EventPayload), 0o600); err != nil {
@@ -1131,18 +1132,18 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		}
 		env["VOLE_EVENT"] = job.Trigger
 		env["VOLE_EVENT_ACTION"] = job.TriggerAction
-		env["VOLE_EVENT_PATH"] = "/run/vole/event.json"
+		env["VOLE_EVENT_PATH"] = paths.Event
 	}
 	secretsFile := ""
 	secretsSource := ""
 	secretsDir := ""
 	if len(job.Secrets) > 0 {
-		script, err := secretsScript(job.Secrets)
+		script, err := secretsScript(job.Secrets, job.Platform)
 		if err != nil {
 			fail("%s", err)
 			return
 		}
-		// The host file is private and outside /run/vole. Paca resolves it at
+		// The host file is private and outside the guest's run path. Paca resolves it at
 		// create time and stages its own read-only copy, so Vole removes this one
 		// as soon as Start returns (and on every earlier failure path).
 		secretsDir, err = os.MkdirTemp(filepath.Dir(co.Work), "secrets-"+job.ID+"-"+fmt.Sprint(job.Attempt)+"-")
@@ -1164,7 +1165,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 			fail("cannot prepare the secrets: %s", err)
 			return
 		}
-		secretsFile = "/run/vole/secrets.env"
+		secretsFile = paths.Secrets
 	}
 	if job.Credential != nil {
 		// The key is a file, not a value in the environment, so `git push` finds it by
@@ -1206,7 +1207,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	started, err := box.exec.Start(ctx, execute.Spec{
 		Name:          jobName(box, job),
 		Image:         image,
-		Work:          execute.Share{Host: co.Work, Path: "/workspace"},
+		Work:          execute.Share{Host: co.Work, Path: paths.Work},
 		Shares:        shares,
 		Env:           env,
 		SecretsFile:   secretsFile,
@@ -1384,7 +1385,7 @@ func (s *runnerSession) cacheFor(job *runnerJob) ([]execute.Share, func()) {
 		fmt.Fprintf(os.Stderr, "vole runner: cannot prepare a cache for %s: %v\n", job.Repo, err)
 		return nil, func() {}
 	}
-	return []execute.Share{{Host: ns, Path: jobcache.Mount}}, release
+	return []execute.Share{{Host: ns, Path: ci.PathsFor(job.Platform).Cache}}, release
 }
 
 // trimJobCache bounds the job cache until the runner stops. Each pass skips a
@@ -2066,10 +2067,10 @@ func secretValues(job *runnerJob) []string {
 // secretsScript renders a job's delivered values as the file every step sources.
 // The rendering lives in ci/execute because every backend that runs shell steps
 // sources the same file, so a local run writes exactly the same file a runner does.
-func secretsScript(secrets map[string]runnerSecret) ([]byte, error) {
+func secretsScript(secrets map[string]runnerSecret, platform string) ([]byte, error) {
 	values := make(map[string]string, len(secrets))
 	for name, delivered := range secrets {
 		values[name] = delivered.Value
 	}
-	return execute.SecretsEnv(values)
+	return execute.SecretsEnvFor(platform, values)
 }

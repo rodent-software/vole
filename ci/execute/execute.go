@@ -7,9 +7,9 @@
 // image, creating an environment for one job, running a shell step in it while the
 // lease stays alive, and removing it afterwards.
 //
-// A job's steps run in a Paca VM: a Linux microVM on a Linux host, a Linux HCS
-// guest on a Windows host, or a macOS guest on Apple silicon. The image is
-// imported into Paca's rootfs or disk format
+// A job's steps run in a Paca VM: a Linux microVM on a Linux host, a Linux or
+// Windows HCS guest on a Windows host, or a macOS guest on Apple silicon. The
+// image is imported into Paca's rootfs or disk format
 // and the steps go through `paca exec`, so there is no container runtime on the
 // host. The interface is stated in terms of what a job needs, and a backend that
 // cannot honour part of it says so through Capabilities instead of quietly
@@ -36,6 +36,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"rodent.software/vole/ci"
 )
 
 // Executor is one implementation of job execution.
@@ -228,10 +230,12 @@ type Spec struct {
 	// here cannot collide with the reserves: the workflow validator refuses those.
 	Env map[string]string
 	// SecretsFile, when set, is the path of a file *inside* the environment holding
-	// `export NAME='value'` lines, which every step sources before its own script. A
-	// secret then reaches the step's shell and never its argv, which matters because
-	// a runtime's or a hypervisor's argument list is visible to every process on the
-	// host. The caller writes the file; the caller owns what is in it.
+	// shell statements that set each secret, which every step sources before its own
+	// script. POSIX guests use `export NAME='value'` lines and Windows guests use
+	// PowerShell `$env:NAME = 'value'` lines. A secret then reaches the step's shell
+	// and never its argv, which matters because a runtime's or a hypervisor's
+	// argument list is visible to every process on the host. The caller writes the
+	// file; the caller owns what is in it.
 	//
 	// SecretsSource is the host path of that file. A backend mounts it into the
 	// environment read-only at SecretsFile, and emits no mount when it is empty.
@@ -286,32 +290,47 @@ type Sandbox interface {
 	Stop()
 }
 
-// StepScript is the shell text one step runs: the secrets file is sourced first, so
-// every step's own shell exports the values and no value is ever an argument. A
-// step that shadows one of its own is the step's business; the file is its
-// environment.
-func StepScript(script, secretsFile string) string {
+// StepScriptFor returns the shell text one step runs on the guest platform: the
+// secrets file is sourced first, so every step's own shell has the values and no
+// value is ever an argument. A step that shadows one of its own is the step's
+// business; the file is its environment.
+func StepScriptFor(platform, script, secretsFile string) string {
 	if secretsFile == "" {
 		return script
+	}
+	if platform == ci.PlatformWindows {
+		quoted := strings.ReplaceAll(secretsFile, "'", "''")
+		return ". '" + quoted + "'\n" + script
 	}
 	return ". " + secretsFile + "\n" + script
 }
 
-// SecretsEnv renders the values a job runs with as the file every step sources.
-// Each line exports one variable and the value is POSIX single-quoted, so a quote
-// becomes '\” and a newline stays a newline; nothing is interpolated. Names are
-// sorted so the same values produce the same bytes.
+// StepScript is StepScriptFor for POSIX guests.
+func StepScript(script, secretsFile string) string {
+	return StepScriptFor(ci.PlatformLinux, script, secretsFile)
+}
+
+// SecretsEnvFor renders the values a job runs with as the file every step sources
+// for the guest platform. Each line sets one variable and the value is quoted for
+// the shell, so a quote stays data and a newline stays a newline; nothing is
+// interpolated. Names are sorted so the same values produce the same bytes.
 //
 // It lives here rather than in a backend because every backend that runs shell
 // steps reads the same file, and two renderings that disagreed about quoting would
 // be a secret that leaks or a step that fails depending on which executor ran it.
-func SecretsEnv(values map[string]string) ([]byte, error) {
+func SecretsEnvFor(platform string, values map[string]string) ([]byte, error) {
 	names := make([]string, 0, len(values))
 	for name := range values {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	var b strings.Builder
+	quote := func(value string) string {
+		if platform == ci.PlatformWindows {
+			return strings.ReplaceAll(value, "'", "''")
+		}
+		return strings.ReplaceAll(value, "'", `'\''`)
+	}
 	for _, name := range names {
 		value := values[name]
 		if strings.ContainsRune(value, 0) {
@@ -319,9 +338,20 @@ func SecretsEnv(values map[string]string) ([]byte, error) {
 			// command, so it cannot be written even though the store refuses it.
 			return nil, fmt.Errorf("secret %s contains a NUL byte", name)
 		}
+		if platform == ci.PlatformWindows {
+			b.WriteString("$env:" + name + " = '")
+			b.WriteString(quote(value))
+			b.WriteString("'\n")
+			continue
+		}
 		b.WriteString("export " + name + "='")
-		b.WriteString(strings.ReplaceAll(value, "'", `'\''`))
+		b.WriteString(quote(value))
 		b.WriteString("'\n")
 	}
 	return []byte(b.String()), nil
+}
+
+// SecretsEnv is SecretsEnvFor for POSIX guests.
+func SecretsEnv(values map[string]string) ([]byte, error) {
+	return SecretsEnvFor(ci.PlatformLinux, values)
 }

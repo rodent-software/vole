@@ -313,6 +313,7 @@ func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executo
 // working tree is bound in, so the run sees uncommitted edits and leaves its
 // outputs where the steps would have put them.
 func runJobLocally(root string, target workflowJob, backend execute.Executor, cacheRoot string, cacheReuse bool, defaultNetwork, memory, cpus string) error {
+	paths := ci.PathsFor(target.job.Platform)
 	network, err := localNetwork(defaultNetwork, target.job)
 	if err != nil {
 		return err
@@ -374,7 +375,7 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 	secretsSource := ""
 	secretsDir := ""
 	if len(values) > 0 {
-		env, err := execute.SecretsEnv(values)
+		env, err := execute.SecretsEnvFor(target.job.Platform, values)
 		if err != nil {
 			return err
 		}
@@ -397,12 +398,12 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		if err := os.WriteFile(secretsSource, env, 0o600); err != nil {
 			return err
 		}
-		secretsFile = "/run/vole/secrets.env"
+		secretsFile = paths.Secrets
 	}
 	sandbox, err := backend.Start(context.Background(), execute.Spec{
 		Name:          name,
 		Image:         image,
-		Work:          execute.Share{Host: root, Path: "/workspace"},
+		Work:          execute.Share{Host: root, Path: paths.Work},
 		Shares:        shares,
 		Env:           target.job.Env,
 		SecretsFile:   secretsFile,
@@ -527,7 +528,7 @@ func localCache(cacheRoot, root string, job ci.Job, reuse bool) ([]execute.Share
 		fmt.Fprintf(os.Stderr, "note: cannot prepare a job cache: %v\n", err)
 		return nil, func() {}
 	}
-	return []execute.Share{{Host: ns, Path: jobcache.Mount}}, release
+	return []execute.Share{{Host: ns, Path: ci.PathsFor(job.Platform).Cache}}, release
 }
 
 // stepOutput is where a local step's output goes. A job with secrets masks the

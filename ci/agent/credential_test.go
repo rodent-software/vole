@@ -3,6 +3,8 @@ package agent
 import (
 	"strings"
 	"testing"
+
+	"rodent.software/vole/ci"
 )
 
 // The job pushes to the instance it was leased from, so the known_hosts entry has to
@@ -60,5 +62,29 @@ func TestCredentialEnvironmentPointsAtTheKey(t *testing.T) {
 	}
 	if _, ok := pinned["VOLE_RUN_ID"]; ok {
 		t.Fatal("the pinned environment was edited in place")
+	}
+}
+
+// A Windows job gets Windows guest paths, but Git for Windows parses
+// GIT_SSH_COMMAND through an MSYS shell, so the command uses forward slashes.
+func TestCredentialEnvironmentUsesWindowsPaths(t *testing.T) {
+	t.Parallel()
+	job := &runnerJob{
+		ID: "01M6FFY0BARR9YDQ3KK64VQ0MG", Repo: "demo",
+		Platform: ci.PlatformWindows, Architecture: ci.ArchAMD64,
+	}
+	env, err := withCredentialEnv(map[string]string{}, "ssh://git@forge.example.com:2222/demo", job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["VOLE_KNOWN_HOSTS"] != `C:\run\vole\known_hosts` {
+		t.Fatalf("VOLE_KNOWN_HOSTS = %q", env["VOLE_KNOWN_HOSTS"])
+	}
+	if !strings.Contains(env["GIT_SSH_COMMAND"], "-i C:/run/vole/id_bot") ||
+		!strings.Contains(env["GIT_SSH_COMMAND"], "UserKnownHostsFile=C:/run/vole/known_hosts") {
+		t.Fatalf("GIT_SSH_COMMAND = %q", env["GIT_SSH_COMMAND"])
+	}
+	if strings.Contains(env["GIT_SSH_COMMAND"], `\`) {
+		t.Fatalf("GIT_SSH_COMMAND contains backslashes: %q", env["GIT_SSH_COMMAND"])
 	}
 }

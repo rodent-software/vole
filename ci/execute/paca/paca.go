@@ -553,10 +553,10 @@ func prepareError(what string, code int, lost, canceled bool) error {
 	}
 }
 
-// networkArg maps Vole's network names onto what Paca's guest takes. A Linux
-// rootfs microVM calls its NAT device nat; a macOS guest calls it bridge.
+// networkArg maps Vole's network names onto what Paca's guest takes. Linux and
+// Windows guests call their NAT device nat; a macOS guest calls it bridge.
 func networkArg(guestOS, network string) string {
-	if guestOS == "linux" && network == "bridge" {
+	if (guestOS == "linux" || guestOS == "windows") && network == "bridge" {
 		return "nat"
 	}
 	return network
@@ -608,10 +608,11 @@ func (e *Executor) findImage(ctx context.Context, ref string) (string, bool) {
 // cache and run shares are attached live at create. CopyOut returns the job tree
 // before artifacts are read.
 func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbox, error) {
+	facts := e.facts(spec.Image)
 	if (spec.SecretsSource == "") != (spec.SecretsFile == "") {
 		return nil, fmt.Errorf("paca executor: secrets source and guest target must be set together")
 	}
-	if spec.SecretsFile != "" && !strings.HasPrefix(spec.SecretsFile, "/") {
+	if spec.SecretsFile != "" && !absoluteGuestPath(facts.OS, spec.SecretsFile) {
 		return nil, fmt.Errorf("paca executor: secrets file %q is not a path in the guest", spec.SecretsFile)
 	}
 	shares := append([]execute.Share{}, spec.Shares...)
@@ -622,7 +623,6 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	if network != "none" && network != "bridge" {
 		return nil, fmt.Errorf("paca executor: network %q is not none or bridge", spec.Network)
 	}
-	facts := e.facts(spec.Image)
 	if facts.OS == "linux" {
 		if err := e.checkLinuxAssets(); err != nil {
 			return nil, err
@@ -652,11 +652,19 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 		if share.Host == "" || share.Path == "" {
 			continue
 		}
-		tag := shareTag(share.Path)
-		if seen[tag] {
-			tag = tag + "-2"
+		tag := shareTag(facts.OS, share.Path)
+		key := tag
+		if facts.OS == "windows" {
+			key = strings.ToLower(tag)
 		}
-		seen[tag] = true
+		if seen[key] {
+			tag = tag + "-2"
+			key = tag
+			if facts.OS == "windows" {
+				key = strings.ToLower(tag)
+			}
+		}
+		seen[key] = true
 		args = append(args, "--share", share.Host+":"+tag+":"+share.Path)
 	}
 	var stderr bytes.Buffer
@@ -668,11 +676,14 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	}
 	workPath := spec.Work.Path
 	if workPath == "" {
-		workPath = "/workspace"
+		workPath = ci.PathsFor(facts.OS).Work
 	}
 	execUser := "admin"
-	if facts.OS == "linux" {
+	switch facts.OS {
+	case "linux":
 		execUser = "root"
+	case "windows":
+		execUser = ""
 	}
 	sb := &sandbox{
 		executor: e, name: spec.Name, env: spec.Env, secrets: spec.SecretsFile,
@@ -733,7 +744,41 @@ func memoryMiB(value string) (int, error) {
 	return mib, nil
 }
 
-func shareTag(path string) string {
+func shareTag(guestOS, path string) string {
+	if guestOS == "windows" {
+		normalized := strings.ToLower(strings.ReplaceAll(path, "/", `\`))
+		switch strings.TrimSuffix(normalized, `\`) {
+		case `c:\workspace`:
+			return "workspace"
+		case `c:\cache`:
+			return "cache"
+		case `c:\run\vole`:
+			return "run"
+		}
+		var b strings.Builder
+		lastDash := false
+		for _, r := range path {
+			switch {
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
+				r == '.', r == '_', r == '-':
+				b.WriteRune(r)
+				lastDash = r == '-'
+			default:
+				if !lastDash {
+					b.WriteByte('-')
+					lastDash = true
+				}
+			}
+		}
+		tag := strings.Trim(b.String(), "-.")
+		if len(tag) > 64 {
+			tag = strings.TrimRight(tag[:64], "-.")
+		}
+		if tag == "" {
+			return "share"
+		}
+		return tag
+	}
 	switch path {
 	case "/workspace":
 		return "workspace"
@@ -749,6 +794,22 @@ func shareTag(path string) string {
 	return tag
 }
 
+// absoluteGuestPath reports whether path is an absolute path inside a guest of
+// this OS. POSIX guests use /; Windows guests need a drive-qualified path.
+func absoluteGuestPath(guestOS, path string) bool {
+	if guestOS == "windows" {
+		if len(path) < 3 {
+			return false
+		}
+		c := path[0]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+			return false
+		}
+		return path[1] == ':' && (path[2] == '\\' || path[2] == '/')
+	}
+	return strings.HasPrefix(path, "/")
+}
+
 type sandbox struct {
 	executor *Executor
 	name     string
@@ -762,7 +823,7 @@ type sandbox struct {
 }
 
 func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
-	script = execute.StepScript(script, s.secrets)
+	script = execute.StepScriptFor(s.guestOS, script, s.secrets)
 	if s.guestOS == "linux" {
 		// The guest agent starts with the kernel's default soft limit, which is
 		// smaller than a parallel Go test suite needs. The step shell runs as
@@ -772,7 +833,7 @@ func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 	}
 	work := s.workPath
 	if work == "" {
-		work = "/workspace"
+		work = ci.PathsFor(s.guestOS).Work
 	}
 	args := []string{"exec", s.name, "--cwd", work}
 	if s.execUser != "" {
@@ -792,7 +853,7 @@ func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 	variables["GIT_CONFIG_COUNT"] = "1"
 	variables["GIT_CONFIG_KEY_0"] = "safe.directory"
 	variables["GIT_CONFIG_VALUE_0"] = "*"
-	if s.guestOS != "linux" {
+	if s.guestOS == "darwin" {
 		variables["HOME"] = "/tmp"
 		variables["TMPDIR"] = "/tmp"
 	}
@@ -807,7 +868,11 @@ func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 	for _, key := range keys {
 		args = append(args, "--env", key+"="+variables[key])
 	}
-	args = append(args, "--", "/bin/sh", "-c", script)
+	if s.guestOS == "windows" {
+		args = append(args, "--", "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	} else {
+		args = append(args, "--", "/bin/sh", "-c", script)
+	}
 	return exec.CommandContext(ctx, s.executor.binary, args...)
 }
 

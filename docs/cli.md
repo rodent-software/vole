@@ -592,23 +592,26 @@ security boundary. The SSH host key is verified against your known_hosts, and an
 unknown or changed host is refused. Populate the file with
 `ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.
 
-Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host
-or a Linux HCS guest on a Windows host, or a macOS guest on Apple silicon.
+Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,
+a Linux or Windows HCS guest on a Windows host, or a macOS guest on Apple
+silicon.
 A workflow's image: is a paca:// reference
 pulled from Paca's own store or a local prepared image name; an image-file
 definition is a Pacafile, built in a guest from another Paca image and cached
 by its digest. Network none withholds the VM
 network device; network bridge uses the VM's NAT. Memory and CPU limits become
 VM settings. Service containers are not available, so a job that declares one
-is refused before it starts. The guest paths are /workspace, /cache and
-/run/vole. Linux guests need Paca's guest kernel and initramfs; amd64 and
+is refused before it starts. POSIX guest paths are /workspace, /cache and
+/run/vole; Windows guest paths are C:\workspace, C:\cache and
+C:\run\vole. Linux guests need Paca's guest kernel and initramfs; amd64 and
 arm64 use the built-in direct KVM VMM, while other architectures also need
 Cloud Hypervisor. A Linux job fails with a sentence when they are missing.
 
-Job cache. Each job gets a writable directory at /cache, kept under --dir/cache
-and reused by later jobs of the same repository and image. The runner mounts it
-and sets no variables: a job opts in by pointing its own at /cache, in the
-image's env: (for example GOCACHE=/cache/go-build) or in the step. Namespaces
+Job cache. Each job gets a writable directory at /cache (C:\cache on
+Windows), kept under --dir/cache and reused by later jobs of the same
+repository and image. The runner mounts it and sets no variables: a job opts
+in by pointing its own at /cache, in the image's env: (for example
+GOCACHE=/cache/go-build) or in the step. Namespaces
 are per repository, and contributor branches get their own, so one branch
 cannot seed another's cache.
 
@@ -706,10 +709,10 @@ filters and runs-on, publishes no artifacts, and deploys no site. A job whose
 guest this machine does not offer is refused before any image is pulled;
 --guest names one deliberately, as <os>-<arch>.
 
-Each job gets a cache at /cache, kept under the user cache directory and reused
-by later runs of the same repository and image. As on a runner, nothing is
-cached until the image's env: (or the step) points a tool at /cache; --no-cache
-mounts it and empties it after every job.
+Each job gets a cache at /cache (C:\cache on Windows), kept under the user
+cache directory and reused by later runs of the same repository and image.
+As on a runner, nothing is cached until the image's env: (or the step) points
+a tool at /cache; --no-cache mounts it and empties it after every job.
 
 `check` — The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents.
 

@@ -884,3 +884,125 @@ func TestCapabilitiesAdvertisesBootableGuests(t *testing.T) {
 		}
 	}
 }
+
+func windowsImage(t *testing.T, e *Executor, name string) {
+	t.Helper()
+	dir := filepath.Join(e.home, "vms", name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"),
+		[]byte(`{"os":"windows","arch":"amd64","boot":"disk","diskFormat":"vhdx"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agent.json"),
+		[]byte(`{"guestOS":"windows","port":1024}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStartWindowsGuestUsesWindowsPathsAndShell(t *testing.T) {
+	exec, log := fakePaca(t)
+	windowsImage(t, exec, "win")
+	source := filepath.Join(t.TempDir(), "secrets.env")
+	if err := os.WriteFile(source, []byte("$env:TOKEN = 'value'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	sandbox, err := exec.Start(ctx, execute.Spec{
+		Name:  "vole-win-1",
+		Image: "win",
+		Work:  execute.Share{Host: "/tmp/work", Path: `C:\workspace`},
+		Shares: []execute.Share{
+			{Host: "/tmp/cache", Path: `C:\cache`},
+			{Host: "/tmp/run", Path: `C:\run\vole`},
+		},
+		SecretsSource: source,
+		SecretsFile:   `C:\run\vole\secrets.env`,
+		Network:       "bridge",
+		Memory:        "2G",
+		CPUs:          "2",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := readCalls(t, log)
+	for _, want := range []string{
+		"create win --name vole-win-1",
+		"--network nat",
+		"--secret vole-secrets=file:" + source + `,target=C:\run\vole\secrets.env`,
+		`--share /tmp/cache:cache:C:\cache`,
+		`--share /tmp/run:run:C:\run\vole`,
+		`cp /tmp/work vole-win-1:C:\workspace`,
+	} {
+		if !strings.Contains(calls, want) {
+			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+		}
+	}
+	for _, unwanted := range []string{
+		"--user",
+		"cp /tmp/cache",
+		"cp /tmp/run",
+	} {
+		if strings.Contains(calls, unwanted) {
+			t.Fatalf("calls:\n%s\nunexpected %q", calls, unwanted)
+		}
+	}
+	args := strings.Join(sandbox.Exec(ctx, "Write-Output hi").Args, " ")
+	for _, want := range []string{
+		`exec vole-win-1 --cwd C:\workspace`,
+		`powershell.exe -NoProfile -NonInteractive -Command`,
+		`. 'C:\run\vole\secrets.env'`,
+		"Write-Output hi",
+	} {
+		if !strings.Contains(args, want) {
+			t.Fatalf("exec args %q missing %q", args, want)
+		}
+	}
+	for _, unwanted := range []string{
+		"--user",
+		"HOME=/tmp",
+		"TMPDIR=/tmp",
+	} {
+		if strings.Contains(args, unwanted) {
+			t.Fatalf("exec args %q unexpectedly contain %q", args, unwanted)
+		}
+	}
+	if err := sandbox.CopyOut(ctx); err != nil {
+		t.Fatal(err)
+	}
+	calls = readCalls(t, log)
+	if !strings.Contains(calls, `cp vole-win-1:C:\workspace /tmp/work`) {
+		t.Fatalf("calls:\n%s\nmissing workspace copy-out", calls)
+	}
+	if strings.Contains(calls, "cp vole-win-1:/cache") || strings.Contains(calls, "cp vole-win-1:/run/vole") {
+		t.Fatalf("a Windows job copied shares back:\n%s", calls)
+	}
+	// General Windows paths are sanitized into tags Paca accepts.
+	if got := shareTag("windows", `D:\Build Output`); got != "D-Build-Output" {
+		t.Fatalf("windows share tag = %q", got)
+	}
+}
+
+func TestStartWindowsGuestValidatesSecretsPath(t *testing.T) {
+	exec, log := fakePaca(t)
+	windowsImage(t, exec, "win")
+	source := filepath.Join(t.TempDir(), "secrets.env")
+	if err := os.WriteFile(source, []byte("$env:A = '1'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := exec.Start(context.Background(), execute.Spec{
+		Name:          "vole-win-2",
+		Image:         "win",
+		SecretsSource: source,
+		SecretsFile:   "/run/vole/secrets.env",
+	})
+	if err == nil || !strings.Contains(err.Error(), "secrets file") {
+		t.Fatalf("error = %v", err)
+	}
+	if _, statErr := os.Stat(log); statErr == nil {
+		if calls := readCalls(t, log); strings.Contains(calls, "create ") {
+			t.Fatalf("invalid Windows secrets path started a VM:\n%s", calls)
+		}
+	}
+}

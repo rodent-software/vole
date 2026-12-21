@@ -2,7 +2,8 @@
 
 A runner leases jobs over SSH and executes each one in a Paca VM on its own host.
 There is no container runtime in the path: a Linux job runs in a Linux microVM,
-and a macOS job runs in a prepared macOS guest. Keep the runner separate from the
+a macOS job runs in a prepared macOS guest, and a Windows job runs in a prepared
+Windows guest on a Windows Hyper-V/HCS host. Keep the runner separate from the
 forge server: the forge queues and records work, while the runner owns Paca, its
 image store, the job caches, and trusted checkouts.
 
@@ -14,8 +15,9 @@ You need:
   initramfs, scratch disk, Cloud Hypervisor), and virtiofsd;
 - **Apple silicon host:** Paca, and a prepared macOS image for macOS jobs
   (`tahoe-base` or one built from it);
-- **Windows host:** Hyper-V, Paca with its Linux HCS assets, and `paca.exe` on the
-  runner account's `PATH` or `PACA_BIN`; see
+- **Windows host:** Hyper-V, membership in Hyper-V Administrators, Paca, a
+  prepared Windows VHDX image for Windows jobs, Paca's Linux HCS assets for Linux
+  jobs, and `paca.exe` on the runner account's `PATH` or `PACA_BIN`; see
   [CI runners on Windows](deploy/windows.md#ci-runners-on-windows);
 - network access to the instance's SSH listener;
 - the instance's `paca` repository, or another Paca store named by
@@ -263,6 +265,32 @@ match the tested two-concurrent-VM budget; the runner removes stale `vole-*` run
 on startup. The image must provide `/bin/sh` and the toolchain the steps need; for
 Xcode, build and prepare an image that has Xcode, not just the Command Line
 Tools.
+
+## Windows jobs with Paca {: #windows-jobs-with-paca }
+
+A Windows job names a prepared Windows VHDX image with Paca's guest agent
+installed as the `paca-agent` service:
+
+```yaml
+jobs:
+  test:
+    guest: windows-amd64
+    image: win-base
+    steps:
+      - run: Get-ComputerInfo | Select-Object WindowsProductName
+```
+
+Windows guests run only on a Windows amd64 host with Hyper-V; Linux and macOS
+hosts do not offer them. Vole passes `--network nat` for a job that asks for
+`network: bridge` and omits Paca's `--user` selection because Windows guests run
+as the guest's configured administrator.
+
+The guest paths are `C:\workspace`, `C:\cache`, and `C:\run\vole`. Secrets are
+mounted read-only at `C:\run\vole\secrets.env` as PowerShell
+`$env:NAME = 'value'` assignments, and credentials use
+`C:\run\vole\id_bot` and `C:\run\vole\known_hosts`. Each step runs with
+PowerShell (`powershell.exe -NoProfile -NonInteractive -Command`). Local
+`vole workflow run` uses the same layout.
 
 ## Verify the runner
 

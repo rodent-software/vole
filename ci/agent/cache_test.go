@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"rodent.software/vole/ci"
 	jobcache "rodent.software/vole/ci/cache"
 )
 
@@ -114,5 +115,18 @@ func TestNoCacheHoldsTheNamespaceExclusively(t *testing.T) {
 	if held {
 		other()
 		t.Fatal("a --no-cache job did not hold its namespace exclusively")
+	}
+}
+
+func TestCacheMountPathFollowsGuest(t *testing.T) {
+	t.Parallel()
+	s := &runnerSession{cacheRoot: t.TempDir(), cacheReuse: true}
+	mounts, release := s.cacheFor(&runnerJob{
+		Repo: "demo", Ref: "refs/heads/main", Image: "win",
+		Platform: ci.PlatformWindows, Architecture: ci.ArchAMD64,
+	})
+	defer release()
+	if len(mounts) != 1 || mounts[0].Path != `C:\cache` {
+		t.Fatalf("mounts = %+v, want one at C:\\cache", mounts)
 	}
 }

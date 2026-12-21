@@ -187,9 +187,6 @@ what the MSI runs.
 - **Authenticode signing and winget.** The MSI is unsigned, and there is no
   package-manager entry yet; see
   [#408](https://rodent.software/vole/n/408). arm64 is not built.
-- **Windows guest jobs.** A Windows host runs `linux/amd64` runner jobs through
-  Paca's HCS path. Paca can boot Windows guests, but no Vole executor runs
-  Windows guest jobs yet.
 
 ## Put sshd in front of Vole
 
@@ -199,13 +196,16 @@ file modes. Keep `ssh_listen = "tcp"` and the built-in listener on 2222.
 ## CI runners on Windows
 
 The package installs the forge server and CLI, and its `vole.exe` includes
-`vole runner`; it does not install Paca or configure a runner. A Windows host
-with Hyper-V and Paca's Linux HCS assets can run `linux/amd64` jobs through HCS
-direct kernel boot.
+`vole runner`; it does not install Paca or configure a runner. A Windows amd64
+host with Hyper-V can run `windows/amd64` jobs in prepared Windows VHDX images,
+and `linux/amd64` jobs through HCS direct kernel boot when Paca's Linux guest
+assets are installed.
 
-You need a Windows host with Hyper-V, Paca installed with `paca.exe` on the
-runner account's `PATH` (or `PACA_BIN` set), and Paca's Linux guest assets
-installed as that account (`paca assets install-linux`, which writes `vmlinuz`
+You need a Windows host with Hyper-V and membership in Hyper-V Administrators,
+Paca installed with `paca.exe` on the runner account's `PATH` (or `PACA_BIN`
+set), a prepared Windows base image with `paca-agent.exe` installed as the
+`paca-agent` service for Windows jobs, and Paca's Linux guest assets installed as
+that account for Linux jobs (`paca assets install-linux`, which writes `vmlinuz`
 and `paca-initramfs.cpio.gz` under `%ProgramData%\Paca\assets\linux`). The
 runner also needs `git.exe` and `ssh.exe` on `PATH`, an SSH key for an account
 with the `runner` role on each repository, and a `known_hosts` file for the
@@ -226,8 +226,9 @@ Start it inline to verify the connection:
   --guest linux/amd64
 ```
 
-A Windows runner advertises `linux/amd64` only, for jobs with
-`guest: linux-amd64`.
+Without `--guest`, a Windows amd64 runner advertises `windows/amd64` and, when
+Paca's Linux assets are installed, `linux/amd64`. Pass `--guest windows/amd64`
+to restrict it to Windows jobs, or repeat `--guest` to list both.
 
 ### Install the runner as a service
 

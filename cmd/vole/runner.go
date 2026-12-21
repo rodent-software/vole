@@ -62,23 +62,26 @@ var runnerGroup = &group{
 			"security boundary. The SSH host key is verified against your known_hosts, and an\n" +
 			"unknown or changed host is refused. Populate the file with\n" +
 			"`ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.",
-		"Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host\n" +
-			"or a Linux HCS guest on a Windows host, or a macOS guest on Apple silicon.\n" +
+		"Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,\n" +
+			"a Linux or Windows HCS guest on a Windows host, or a macOS guest on Apple\n" +
+			"silicon.\n" +
 			"A workflow's image: is a paca:// reference\n" +
 			"pulled from Paca's own store or a local prepared image name; an image-file\n" +
 			"definition is a Pacafile, built in a guest from another Paca image and cached\n" +
 			"by its digest. Network none withholds the VM\n" +
 			"network device; network bridge uses the VM's NAT. Memory and CPU limits become\n" +
 			"VM settings. Service containers are not available, so a job that declares one\n" +
-			"is refused before it starts. The guest paths are /workspace, /cache and\n" +
-			"/run/vole. Linux guests need Paca's guest kernel and initramfs; amd64 and\n" +
+			"is refused before it starts. POSIX guest paths are /workspace, /cache and\n" +
+			"/run/vole; Windows guest paths are C:\\workspace, C:\\cache and\n" +
+			"C:\\run\\vole. Linux guests need Paca's guest kernel and initramfs; amd64 and\n" +
 			"arm64 use the built-in direct KVM VMM, while other architectures also need\n" +
 			"Cloud Hypervisor. A Linux job fails with a sentence when they are missing.\n" +
 			"\n" +
-			"Job cache. Each job gets a writable directory at /cache, kept under --dir/cache\n" +
-			"and reused by later jobs of the same repository and image. The runner mounts it\n" +
-			"and sets no variables: a job opts in by pointing its own at /cache, in the\n" +
-			"image's env: (for example GOCACHE=/cache/go-build) or in the step. Namespaces\n" +
+			"Job cache. Each job gets a writable directory at /cache (C:\\cache on\n" +
+			"Windows), kept under --dir/cache and reused by later jobs of the same\n" +
+			"repository and image. The runner mounts it and sets no variables: a job opts\n" +
+			"in by pointing its own at /cache, in the image's env: (for example\n" +
+			"GOCACHE=/cache/go-build) or in the step. Namespaces\n" +
 			"are per repository, and contributor branches get their own, so one branch\n" +
 			"cannot seed another's cache.",
 		"Saved checkouts. The first job for a repository clones it once into --dir and\n" +

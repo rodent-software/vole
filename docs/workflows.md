@@ -24,8 +24,9 @@ Start on the `main` branch of a Go module with tests. For another toolchain,
 replace the image and test command in the example.
 
 !!! note "Local runs need Paca"
-    A local job runs in a Paca VM: a Linux microVM on a Linux host, a Linux HCS
-    guest on a Windows host, or a macOS guest on Apple silicon. A `paca://` image is pulled from Paca's store and a
+    A local job runs in a Paca VM: a Linux microVM on a Linux host, a Linux or
+    Windows HCS guest on a Windows host, or a macOS guest on Apple silicon. A
+    `paca://` image is pulled from Paca's store and a
     local prepared image is used as-is; an image-file Pacafile is built in a guest
     from another Paca image. The job tree is copied in and back out. A pushed job
     runs on a runner; see
@@ -1208,19 +1209,22 @@ vole: DEPLOY_TOKEN is not set for this repository, so this job runs without it.
 ```
 
 A step that requires one says so with the shell's own check:
-`: "${DEPLOY_TOKEN:?DEPLOY_TOKEN is not set}"`.
+`: "${DEPLOY_TOKEN:?DEPLOY_TOKEN is not set}"` on POSIX guests, or
+`if (-not $env:DEPLOY_TOKEN) { throw 'DEPLOY_TOKEN is not set' }` on Windows.
 
 A value is at most 128 KiB, the kernel's limit for one `NAME=value` string in a
 process environment, and it is not part of the workflow, of any container argument,
 or of any run record. A record names the version of each value the job ran with.
 
 The runner renders the values delivered for an attempt into a mode-`0600` file in
-a private mode-`0700` host directory outside `/run/vole`, and passes that source
-to Paca, which mounts it read-only at `/run/vole/secrets.env`. Paca stages its own
+a private mode-`0700` host directory outside the guest run directory, and passes
+that source to Paca, which mounts it read-only at `/run/vole/secrets.env` on POSIX
+guests or `C:\run\vole\secrets.env` on Windows guests. Paca stages its own
 read-only copy and excludes it from image commits and cache snapshots; Vole
 deletes its host copy as soon as the VM is created (and on every failure or
-cancellation path). Every step sources `/run/vole/secrets.env` before its own
-script, so a value is in the step's shell and never its argv. Local
+cancellation path). POSIX values are `export NAME='value'` lines and Windows
+values are PowerShell `$env:NAME = 'value'` lines. Every step sources the file
+before its own script, so a value is in the step's shell and never its argv. Local
 `vole workflow run` uses the same mount path, id, and cleanup.
 
 Every process in the job VM can read the mounted file, and Vole's masking is best
@@ -1332,14 +1336,20 @@ A non-empty list of shell steps, at most 100. Steps run in order. A step that ex
 non-zero stops the job and becomes the job's exit code.
 
 Steps run inside the job's VM, in the disposable checkout. They share the guest
-and its writable overlay with the other steps in the same job.
+and its writable overlay with the other steps in the same job. POSIX guests run
+each step with `/bin/sh -c`; Windows guests run each step with
+`powershell.exe -NoProfile -NonInteractive -Command`, so write Windows step
+scripts in PowerShell.
+
+Guest paths are `/workspace`, `/cache`, and `/run/vole` on POSIX guests, and
+`C:\workspace`, `C:\cache`, and `C:\run\vole` on Windows guests.
 
 ##### Step fields
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `name` | string | no | first line of `run` | Display name in the log. |
-| `run` | string | yes | — | Shell command executed with `/bin/sh -c`. |
+| `run` | string | yes | — | Shell command executed with `/bin/sh -c` on POSIX guests or PowerShell on Windows guests. |
 | `timeout` | duration string | no | the job's remaining budget, or `10m` | Maximum time for this step. |
 
 ```yaml

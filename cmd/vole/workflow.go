@@ -44,10 +44,10 @@ var workflowGroup = &group{
 			"filters and runs-on, publishes no artifacts, and deploys no site. A job whose\n" +
 			"guest this machine does not offer is refused before any image is pulled;\n" +
 			"--guest names one deliberately, as <os>-<arch>.",
-		"Each job gets a cache at /cache, kept under the user cache directory and reused\n" +
-			"by later runs of the same repository and image. As on a runner, nothing is\n" +
-			"cached until the image's env: (or the step) points a tool at /cache; --no-cache\n" +
-			"mounts it and empties it after every job.",
+		"Each job gets a cache at /cache (C:\\cache on Windows), kept under the user\n" +
+			"cache directory and reused by later runs of the same repository and image.\n" +
+			"As on a runner, nothing is cached until the image's env: (or the step) points\n" +
+			"a tool at /cache; --no-cache mounts it and empties it after every job.",
 	},
 	See: []seeAlso{{"Workflows", "workflows.md"}, {"Workflow reference", "workflows.md#workflow-reference"}},
 }
