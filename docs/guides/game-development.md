@@ -189,11 +189,12 @@ without breaking links or downloads.
 ## 5. Build engines in CI
 
 CI jobs run in Paca VMs on a runner host. A job declares its guest:
-`linux-amd64` and `linux-arm64` run on Linux hosts, and `macos-arm64` runs on
-Apple silicon. Windows guest jobs are not supported yet; a Windows machine can
-run Vole's forge or a runner for `linux-amd64` jobs, but a workflow cannot ask
-for a Windows guest. Build Windows targets on a Linux or macOS toolchain if your
-engine supports cross-compilation, or keep that build outside Vole for now.
+`linux-amd64` and `linux-arm64` run on Linux hosts, `macos-arm64` runs on Apple
+silicon, and `windows-amd64` runs on a Windows host with Hyper-V and a prepared
+Windows VHDX image. Windows jobs run steps in PowerShell and use
+`C:\workspace`, `C:\cache`, and `C:\run\vole` as their guest paths. Build
+Windows targets on a Linux or macOS toolchain if your engine supports
+cross-compilation, or run a Windows runner when the build needs Windows itself.
 
 Use `runs-on` for real machine capabilities such as a GPU. Start a runner with
 the matching labels and enough memory for the editor:
@@ -373,10 +374,12 @@ jobs:
 ```
 
 Use a macOS runner (`guest: macos-arm64`) with an image that has Xcode and the
-Unity macOS/iOS modules for Apple targets. Secrets are mounted read-only at
-`/run/vole/secrets.env` inside the VM and are available to every process in the
-job; masking in logs is best effort, and a secret written into an artifact or
-site is published. Keep the license out of published files.
+Unity macOS/iOS modules for Apple targets, or a Windows runner
+(`guest: windows-amd64`) with a prepared Windows image for Windows targets.
+Secrets are mounted read-only at `/run/vole/secrets.env` on POSIX guests or
+`C:\run\vole\secrets.env` on Windows guests, and are available to every
+process in the job; masking in logs is best effort, and a secret written into an
+artifact or site is published. Keep the license out of published files.
 
 ### Unreal
 
@@ -413,9 +416,10 @@ jobs:
 ```
 
 For macOS or iOS targets, use a `macos-arm64` job on a macOS runner with an
-image that carries the matching engine and Xcode. Windows guest jobs are not
-supported yet, so a Windows-only Unreal build needs a supported cross-compile
-workflow on Linux or a build outside Vole.
+image that carries the matching engine and Xcode. For Windows targets, use a
+`windows-amd64` job on a Windows Hyper-V runner with a prepared Windows image
+that carries Unreal Engine, and run the Windows automation (for example
+`RunUAT.bat BuildCookRun`) in its PowerShell step.
 
 ### Job limits to plan for
 
@@ -424,8 +428,9 @@ workflow on Linux or a build outside Vole.
 - One run publishes at most 32 artifact declarations, 256 files, and 4 GiB in
   total. Split large per-platform builds into separate jobs or workflows, and
   keep packed downloads under the run artifact bound.
-- The runner mounts a reusable cache at `/cache`; point engine, package manager,
-  and rendering caches there in `image.env` or the job's `env:`.
+- The runner mounts a reusable cache at `/cache` (`C:\cache` on Windows); point
+  engine, package manager, and rendering caches there in `image.env` or the
+  job's `env:`.
 - A missing declared secret leaves its variable unset and logs a note. Add
   `: "${NAME:?NAME is not set}"` when a build needs the value.
 
