@@ -90,6 +90,41 @@ func TestSearchFindsIssuesChangesAndComments(t *testing.T) {
 	}
 }
 
+// Repositories, accounts and release tags join the palette and keep the same
+// visibility rule as repository pages.
+func TestSearchFindsRepositoriesAccountsAndReleases(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	work := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	if _, errs, err := runGit(t, work, "tag", "-a", "v9.8.7", "-m", "release notes\n"); err != nil {
+		t.Fatalf("tag: %s", errs)
+	}
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "refs/tags/v9.8.7:refs/tags/v9.8.7"); err != nil {
+		t.Fatalf("push tag: %s", errs)
+	}
+	_, cookie := f.browserSession(t, f.ownerID)
+
+	page := f.palette(t, "demo", cookie)
+	if !strings.Contains(page, "Repositories") || !strings.Contains(page, `href="/demo"`) ||
+		!strings.Contains(page, "Repository") {
+		t.Fatalf("palette did not find the repository:\n%s", page)
+	}
+	page = f.palette(t, "keenan", cookie)
+	if !strings.Contains(page, "Accounts") || !strings.Contains(page, `href="/-/u/keenan"`) ||
+		!strings.Contains(page, "Account") {
+		t.Fatalf("palette did not find the account:\n%s", page)
+	}
+	page = f.palette(t, "v9.8.7", cookie)
+	if !strings.Contains(page, "Releases") || !strings.Contains(page, `href="/demo/releases/v9.8.7"`) ||
+		!strings.Contains(page, "Release") {
+		t.Fatalf("palette did not find the release:\n%s", page)
+	}
+}
+
 // TestSearchPaletteIsWiredIntoTheTopBar: the launcher, the dialog and the
 // fragment it fetches are one feature; a rename in one file silently leaves the
 // others pointing at nothing. The old /search page is gone, so nothing may link
@@ -154,6 +189,12 @@ func TestSearchDoesNotShowPrivateRepositories(t *testing.T) {
 	}
 	if !strings.Contains(page, "Nothing matches") {
 		t.Fatalf("anonymous search did not report an empty result:\n%s", page)
+	}
+	if page := f.palette(t, "secret", cookie); !strings.Contains(page, `href="/secret"`) {
+		t.Fatalf("the owner cannot find the private repository:\n%s", page)
+	}
+	if page := f.palette(t, "secret", ""); strings.Contains(page, `href="/secret"`) {
+		t.Fatalf("anonymous search returned the private repository:\n%s", page)
 	}
 }
 

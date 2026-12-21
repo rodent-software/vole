@@ -10,6 +10,7 @@ import (
 	"html"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"rodent.software/vole/forge/index"
@@ -21,6 +22,7 @@ import (
 const searchLimit = 30
 
 type searchResultView struct {
+	Group     string
 	KindLabel string
 	Repo      string
 	URL       string
@@ -83,21 +85,68 @@ func (w *Web) searchResults(r *http.Request, query string, limit int) ([]searchR
 	for _, e := range visible {
 		names[e.ID] = e.Name
 	}
+	needle := strings.ToLower(query)
+	results := make([]searchResultView, 0, limit)
+
+	// Repositories and accounts are read from the visible set and roster, then
+	// release tags from the index. The issue/change search fills the remaining
+	// rows, so a repository or account named by the query is never buried under
+	// a screenful of text matches.
+	for _, e := range visible {
+		if strings.Contains(strings.ToLower(e.Name), needle) ||
+			strings.Contains(strings.ToLower(e.Description), needle) {
+			results = append(results, searchResultView{
+				Group: "Repositories", KindLabel: "Repository", Title: e.Name, URL: "/" + e.Name,
+			})
+		}
+	}
+	if w.Ident != nil {
+		for _, a := range w.Ident.All() {
+			if !strings.Contains(strings.ToLower(a.Name), needle) {
+				continue
+			}
+			label := "Account"
+			if a.Bot() {
+				label = "Bot account"
+			} else if !a.Active() {
+				label = "Retired account"
+			}
+			results = append(results, searchResultView{
+				Group: "Accounts", KindLabel: label, Title: a.Name,
+				URL: "/-/u/" + url.PathEscape(a.Name),
+			})
+		}
+	}
+	for _, e := range visible {
+		tags, err := w.Index.Tags(e.ID, 0)
+		if err != nil {
+			return nil, err
+		}
+		for _, tag := range tags {
+			if !strings.Contains(strings.ToLower(tag.Name), needle) &&
+				!strings.Contains(strings.ToLower(tag.Subject), needle) {
+				continue
+			}
+			results = append(results, searchResultView{
+				Group: "Releases", KindLabel: "Release", Repo: e.Name,
+				Title: tag.Name, URL: "/" + e.Name + "/releases/" + url.PathEscape(tag.Name),
+			})
+		}
+	}
 	list, err := w.Index.Search(ids, query, limit)
 	if err != nil {
 		return nil, err
 	}
-	results := make([]searchResultView, 0, len(list))
 	for _, res := range list {
 		name := names[res.RepoID]
 		results = append(results, searchResultView{
-			KindLabel: searchKindLabel(res.Kind),
-			Repo:      name,
-			URL:       searchResultURL(name, res),
-			Title:     res.Title,
-			Number:    res.Number,
-			Snippet:   searchSnippet(res.Body),
+			Group: "Issues and changes", KindLabel: searchKindLabel(res.Kind),
+			Repo: name, URL: searchResultURL(name, res), Title: res.Title,
+			Number: res.Number, Snippet: searchSnippet(res.Body),
 		})
+	}
+	if len(results) > limit {
+		results = results[:limit]
 	}
 	return results, nil
 }
