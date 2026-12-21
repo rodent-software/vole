@@ -1,6 +1,6 @@
 ---
 title: "Improve attachment and release upload UX"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T05:53:21Z
 labels:
