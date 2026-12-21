@@ -35,8 +35,8 @@
       <input type="text" name="closes" placeholder="Issue numbers such as #42, separated by spaces — closed when this lands"{{if .RequiresLinkedIssue}} required aria-required="true"{{end}}>
     </label>
     {{if .RequiresLinkedIssue}}<p class="muted">This repository requires a linked issue. Add the issue number here; it closes when this change lands.</p>{{end}}
-    {{template "markdown_editor" (mdEditor .Name "request-new-body" "body" "" "Why should this land?" "Description" "Description" "" true false false false)}}
     {{if not .HeadBranches}}<p class="muted">Push a branch first. Contributors can push only under <code>refs/heads/contrib/&lt;account-name&gt;/</code>.</p>{{end}}
+    {{template "markdown_editor" (mdEditor .Name "request-new-body" "body" "" "Why should this land?" "Description" "Description" "" true false false false)}}
   </div>
   <div class="form-actions">
     <a class="button secondary" href="/{{.Name}}/changes">{{icon "x"}}Cancel</a>
