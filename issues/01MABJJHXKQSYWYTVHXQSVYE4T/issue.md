@@ -8,7 +8,7 @@ labels:
 assignees:
   - keenan
 ---
-Long bio, issue, change, comment, and release edits can be lost by navigating away or closing the tab. There is no dirty-state warning or draft preservation.
+Long issue, change, comment, release, and settings edits can be lost by navigating away or closing the tab. There is no dirty-state warning or draft preservation.
 
 Acceptance criteria:
 - Track edits in long-form inputs and warn on unload/navigation when there are unsaved changes.
