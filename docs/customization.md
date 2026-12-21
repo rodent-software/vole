@@ -160,10 +160,11 @@ meaning; run status labels keep a crisp dot; the dot is not repeated on state
 plates.
 
 Markdown fields use one `.md-editor` frame: a ruled Write/Preview bar with
-formatting controls over a recessed writing well, and the attachment picker
-inside the same frame where the record supports attachments. Preview renders
-through the same server-side Markdown sanitiser as the published page. With
-scripts off the textarea and file input remain ordinary form controls.
+heading and formatting controls over a recessed writing well, a `?` button that
+opens the formatting reference, and the attachment picker inside the same frame
+where the record supports attachments. Preview renders through the same
+server-side Markdown sanitiser as the published page. With scripts off the
+textarea and file input remain ordinary form controls.
 
 The Forge standard palette keeps text, syntax highlighting, filled control
 labels, and text on the soft status and accent tints at or above 4.5:1 contrast.

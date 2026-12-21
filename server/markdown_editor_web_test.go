@@ -28,8 +28,12 @@ func TestMarkdownEditorMarkupAndPreview(t *testing.T) {
 	for _, want := range []string{
 		`data-md-editor`, `data-md-tab="write"`, `data-md-tab="preview"`,
 		`data-md-format="bold"`, `data-md-format="link"`, `data-md-attach`,
+		`data-md-format="heading-1"`, `data-md-format="heading-2"`, `data-md-format="heading-3"`,
+		`data-md-help-open`, `aria-controls="issue-new-body-help"`,
+		`class="md-help-dialog"`, `id="issue-new-body-help"`,
+		`aria-labelledby="issue-new-body-help-title"`, `class="md-help-list"`,
 		`name="attachments"`, `data-md-file`, `data-md-preview-url="/` + f.repo + `/markdown/preview"`,
-		`class="md-editor-help"`, `Markdown help`, `@name`, `#123`,
+		`Markdown help`, `@name`, `#123`, `attachments/name.png`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("new issue editor is missing %q:\n%s", want, page)
@@ -38,13 +42,24 @@ func TestMarkdownEditorMarkupAndPreview(t *testing.T) {
 	if strings.Contains(page, `<label>Attachments`) {
 		t.Fatalf("new issue still renders the old separate attachment field:\n%s", page)
 	}
+	if strings.Contains(page, `class="md-editor-help"`) {
+		t.Fatalf("new issue still renders the old inline markdown help:\n%s", page)
+	}
+	code, script := f.get("/-/static/app.js")
+	if code != 200 || !strings.Contains(script, "data-md-help-dialog") ||
+		!strings.Contains(script, "data-md-help-open") ||
+		!strings.Contains(script, "case 'heading-3'") {
+		t.Fatalf("app.js does not drive the markdown help dialog or heading controls: code=%d", code)
+	}
 
 	// Release notes and channel descriptions use the same editor without an
 	// attachment input, because they have no attachment namespace.
 	resp, page = f.browserGet(t, "/"+f.repo+"/releases/new", cookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(page, `id="release-notes"`) ||
 		!strings.Contains(page, `data-md-preview-url="/`+f.repo+`/markdown/preview"`) ||
-		strings.Contains(page, `name="attachments"`) {
+		!strings.Contains(page, `data-md-help-dialog`) ||
+		strings.Contains(page, `name="attachments"`) ||
+		strings.Contains(page, `attachments/name.png`) {
 		t.Fatalf("release notes editor = %d:\n%s", resp.StatusCode, page)
 	}
 	work := workRepo(t, map[string]string{"readme.md": "hello\n"})

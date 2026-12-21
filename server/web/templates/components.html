@@ -28,16 +28,21 @@
     <div class="md-editor-tools" role="toolbar" aria-label="Formatting">
       <button type="button" class="md-editor-tool" data-md-format="bold" title="Bold (Ctrl+B)" aria-label="Bold">{{icon "bold"}}</button>
       <button type="button" class="md-editor-tool" data-md-format="italic" title="Italic (Ctrl+I)" aria-label="Italic">{{icon "italic"}}</button>
-      <button type="button" class="md-editor-tool" data-md-format="heading" title="Heading" aria-label="Heading">{{icon "heading-2"}}</button>
+      <button type="button" class="md-editor-tool" data-md-format="heading-1" title="Heading 1" aria-label="Heading 1"><span class="md-editor-heading-label" aria-hidden="true">H1</span></button>
+      <button type="button" class="md-editor-tool" data-md-format="heading-2" title="Heading 2" aria-label="Heading 2"><span class="md-editor-heading-label" aria-hidden="true">H2</span></button>
+      <button type="button" class="md-editor-tool" data-md-format="heading-3" title="Heading 3" aria-label="Heading 3"><span class="md-editor-heading-label" aria-hidden="true">H3</span></button>
       <button type="button" class="md-editor-tool" data-md-format="link" title="Link (Ctrl+K)" aria-label="Link">{{icon "link"}}</button>
       <button type="button" class="md-editor-tool" data-md-format="quote" title="Quote" aria-label="Quote">{{icon "quote"}}</button>
       <button type="button" class="md-editor-tool" data-md-format="code" title="Code" aria-label="Code">{{icon "code"}}</button>
       <button type="button" class="md-editor-tool" data-md-format="list" title="Bulleted list" aria-label="Bulleted list">{{icon "list"}}</button>
       <button type="button" class="md-editor-tool" data-md-format="ordered" title="Numbered list" aria-label="Numbered list">{{icon "list-ordered"}}</button>
     </div>
-    {{if .Attachments}}
-    <button type="button" class="md-editor-attach" data-md-attach hidden title="Attach files" aria-label="Attach files">{{icon "paperclip"}}<span>Attach</span></button>
-    {{end}}
+    <div class="md-editor-bar-end">
+      {{if .Attachments}}
+      <button type="button" class="md-editor-attach" data-md-attach hidden title="Attach files" aria-label="Attach files">{{icon "paperclip"}}<span>Attach</span></button>
+      {{end}}
+      <button type="button" class="md-editor-help-button" data-md-help-open aria-haspopup="dialog" aria-controls="{{.ID}}-help" title="Markdown help" aria-label="Markdown help">{{icon "circle-help"}}</button>
+    </div>
   </div>
   <div class="md-editor-surface">
     <textarea id="{{.ID}}" name="{{.Name}}" placeholder="{{.Placeholder}}" aria-label="{{.AriaLabel}}"{{if .Required}} required{{end}}{{if .Autofocus}} autofocus{{end}}{{if .MaxLength}} maxlength="{{.MaxLength}}"{{end}} data-autosize data-md-input>{{.Value}}</textarea>
@@ -50,13 +55,28 @@
     <ul class="md-editor-files" data-md-files aria-label="Attached files" hidden></ul>
   </div>
   {{end}}
-  <details class="md-editor-help">
-    <summary>Markdown help</summary>
-    <div class="md-editor-help-body">
-      <p>Use <code># Heading</code> for a heading, <code>**bold**</code> and <code>*italic*</code> for emphasis, <code>`code`</code> or fenced blocks for code, and <code>- item</code> or <code>1. item</code> for lists.</p>
-      <p>Links are <code>[text](https://example.com)</code>. In issues, changes, and comments, <code>@name</code> links an existing account and <code>#123</code> links an issue or change.</p>
+  <dialog class="md-help-dialog" id="{{.ID}}-help" data-md-help-dialog aria-labelledby="{{.ID}}-help-title">
+    <div class="md-help-dialog-head">
+      <h2 id="{{.ID}}-help-title">Markdown help</h2>
+      <button type="button" class="ghost compact md-help-close" data-md-help-close aria-label="Close markdown help">{{icon "x"}}</button>
     </div>
-  </details>
+    <div class="md-help-dialog-body">
+      <p class="md-help-intro">Write Markdown in the editor, then switch to Preview to see how it will render.</p>
+      <dl class="md-help-list">
+        <div><dt>Headings</dt><dd><code># Heading 1</code>, <code>## Heading 2</code>, <code>### Heading 3</code></dd></div>
+        <div><dt>Emphasis</dt><dd><code>**bold**</code> and <code>*italic*</code></dd></div>
+        <div><dt>Lists</dt><dd><code>- item</code> for bullets, <code>1. item</code> for numbered steps</dd></div>
+        <div><dt>Quote</dt><dd><code>&gt; quoted text</code></dd></div>
+        <div><dt>Code</dt><dd><code>`inline code`</code>, or fenced blocks surrounded by <code>```</code></dd></div>
+        <div><dt>Link</dt><dd><code>[text](https://example.com)</code></dd></div>
+        <div><dt>Mentions</dt><dd>In issues, changes, and comments, <code>@name</code> links an existing account and <code>#123</code> links an issue or change.</dd></div>
+        {{if .Attachments}}<div><dt>Attachments</dt><dd>Drop or paste files, or use <strong>Attach</strong>. Link a file as <code>attachments/name.png</code>.</dd></div>{{end}}
+      </dl>
+    </div>
+    <div class="md-help-dialog-actions">
+      <button type="button" class="secondary compact" data-md-help-close>Close</button>
+    </div>
+  </dialog>
 </div>
 {{end}}
 

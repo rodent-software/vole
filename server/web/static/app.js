@@ -193,9 +193,17 @@ const fitTextarea = (area) => {
       case 'italic':
         wrapSelection(area, '*', '*', 'italic text');
         break;
-      case 'heading':
-        prefixLines(area, (line) => (/^#{1,6}\s/.test(line) ? line.replace(/^#{1,6}\s+/, '') : `## ${line}`));
+      case 'heading-1':
+      case 'heading-2':
+      case 'heading-3': {
+        const level = Number(kind.slice(-1));
+        prefixLines(area, (line) => {
+          const existing = line.match(/^#{1,6}\s+/);
+          if (existing && existing[0].trim().length === level) return line.slice(existing[0].length);
+          return `${'#'.repeat(level)} ${line.replace(/^#{1,6}\s+/, '')}`;
+        });
         break;
+      }
       case 'link':
         insertLink(area);
         break;
@@ -236,6 +244,7 @@ const fitTextarea = (area) => {
     const preview = root.querySelector('[data-md-preview]');
     if (!area || !preview) return;
     const tabs = Array.from(root.querySelectorAll('[data-md-tab]'));
+    const helpDialog = root.querySelector('[data-md-help-dialog]');
     const fileInput = root.querySelector('[data-md-file]');
     const attach = root.querySelector('[data-md-attach]');
     const filesList = root.querySelector('[data-md-files]');
@@ -402,6 +411,20 @@ const fitTextarea = (area) => {
     };
 
     root.addEventListener('click', (event) => {
+      if (helpDialog) {
+        if (event.target.closest('[data-md-help-open]')) {
+          event.preventDefault();
+          if (typeof helpDialog.showModal === 'function') helpDialog.showModal();
+          else helpDialog.setAttribute('open', '');
+          return;
+        }
+        if (event.target.closest('[data-md-help-close]') || event.target === helpDialog) {
+          event.preventDefault();
+          if (typeof helpDialog.close === 'function') helpDialog.close();
+          else helpDialog.removeAttribute('open');
+          return;
+        }
+      }
       const tab = event.target.closest('[data-md-tab]');
       if (tab) {
         event.preventDefault();
