@@ -266,3 +266,17 @@
 </nav>
 {{end}}
 {{end}}
+{{/* The repository overview and the home page share one contributor row: the
+     account link, an optional bot badge, and only the nonzero work counts. */}}
+{{define "contributor_list"}}
+<ul class="contributors">
+  {{range .}}
+  <li>
+    <span class="cname">{{template "userlink" (user .Name)}}{{if .Bot}} <span class="state">bot</span>{{end}}</span>
+    <span class="contributor-stats">
+      {{range .Stats}}<span class="contrib-stat" tabindex="0" role="img" aria-label="{{.Label}}" data-tip="{{.Label}}">{{icon .Icon}}{{.Count}}</span>{{end}}
+    </span>
+  </li>
+  {{end}}
+</ul>
+{{end}}

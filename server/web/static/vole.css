@@ -4211,6 +4211,7 @@ textarea:focus-visible {
 }
 .home-main { min-width: 0; }
 .home-rail { position: sticky; top: 16px; }
+.home-contributors { margin-top: 24px; }
 
 .section-head {
   display: flex;

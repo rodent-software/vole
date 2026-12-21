@@ -265,6 +265,13 @@ func (w *Web) overviewContributors(memo *requestMemo, m *repo.Meta) []contributo
 	if err != nil {
 		return nil
 	}
+	return w.rankContributors(sums, overviewContributorLimit)
+}
+
+// rankContributors turns contributor sums into the ordered short list both the
+// repository overview and the landing page render: only known accounts, never
+// a zero row, and never past the caller's limit.
+func (w *Web) rankContributors(sums map[string]index.ContributorSummary, limit int) []contributorView {
 	list := make([]contributorView, 0, len(sums))
 	for name, sum := range sums {
 		view := contributorView{
@@ -305,8 +312,8 @@ func (w *Web) overviewContributors(memo *requestMemo, m *repo.Meta) []contributo
 		}
 		return list[i].Name < list[j].Name
 	})
-	if len(list) > overviewContributorLimit {
-		list = list[:overviewContributorLimit]
+	if limit > 0 && len(list) > limit {
+		list = list[:limit]
 	}
 	return list
 }

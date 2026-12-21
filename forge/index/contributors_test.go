@@ -155,4 +155,19 @@ func TestContributorSummariesIsOneRepository(t *testing.T) {
 	if _, ok := otherSums["alice"]; ok {
 		t.Fatalf("the other repository inherited demo's work: %+v", otherSums)
 	}
+
+	across, err := s.ContributorSummariesFor([]string{m.ID, other.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if across["alice"].Merged != 1 || across["bob"].Merged != 1 {
+		t.Fatalf("across = %+v, want alice and bob's one merged change each", across)
+	}
+	empty, err := s.ContributorSummariesFor(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty) != 0 {
+		t.Fatalf("empty repository set = %+v, want no contributors", empty)
+	}
 }

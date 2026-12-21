@@ -107,16 +107,7 @@ git push -u origin {{.Ref}}</pre>
     <section id="contributors">
       <h2>{{icon "users"}}Contributors</h2>
       {{if .Contributors}}
-      <ul class="contributors">
-        {{range .Contributors}}
-        <li>
-          <span class="cname">{{template "userlink" (user .Name)}}{{if .Bot}} <span class="state">bot</span>{{end}}</span>
-          <span class="contributor-stats">
-            {{range .Stats}}<span class="contrib-stat" tabindex="0" role="img" aria-label="{{.Label}}" data-tip="{{.Label}}">{{icon .Icon}}{{.Count}}</span>{{end}}
-          </span>
-        </li>
-        {{end}}
-      </ul>
+      {{template "contributor_list" .Contributors}}
       {{else}}
       <p class="muted">No contributions yet.</p>
       {{end}}

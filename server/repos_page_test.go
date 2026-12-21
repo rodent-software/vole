@@ -149,3 +149,65 @@ func TestHomeTruncatesReposAndPinsFromAdmin(t *testing.T) {
 		t.Fatalf("unpinned repository is still marked pinned:\n%s", body)
 	}
 }
+func TestHomeContributorsAreForgeWideAndRespectVisibility(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	f.addWriter(t) // wilbur
+	f.publish(f.repo)
+
+	public, err := f.srv.Repos.Create("public-extra", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(public); err != nil {
+		t.Fatal(err)
+	}
+	f.publish(public.Name)
+
+	hidden, err := f.srv.Repos.Create("private-extra", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Private})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(hidden); err != nil {
+		t.Fatal(err)
+	}
+
+	head := strings.Repeat("a", 40)
+	pushChange := func(repo, id string) {
+		t.Helper()
+		work := f.issuesRepo(t, map[string]string{
+			"changes/" + id + "/change.md": requestFileMerged(
+				"Merged in "+repo, "main", head, "wilbur", "keenan", nil),
+			"changes/" + id + "/approvals/keenan.md": approvalFile("main", head),
+		})
+		if _, errs, err := f.git(work, "push", f.sshURL(repo), "HEAD:refs/heads/vole"); err != nil {
+			t.Fatalf("push metadata to %s: %v\n%s", repo, err, errs)
+		}
+	}
+	pushChange(f.repo, "01M5JR2JK29KKMAA1T9MDNTR21")
+	pushChange(public.Name, "01M5JR2JK29KKMAA1T9MDNTR22")
+	pushChange(hidden.Name, "01M5JR2JK29KKMAA1T9MDNTR23")
+
+	_, body := f.get("/")
+	for _, want := range []string{
+		`class="home-contributors"`,
+		`<h2>Contributors</h2>`,
+		`href="/-/u/wilbur"`, `data-tip="2 changes merged"`,
+		`href="/-/u/keenan"`, `data-tip="2 reviews"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("home contributors missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `data-tip="3 changes merged"`) {
+		t.Fatalf("home contributors leaked private repository activity:\n%s", body)
+	}
+
+	_, cookie := f.browserSession(t, f.ownerID)
+	_, body = f.browserGet(t, "/", cookie)
+	for _, want := range []string{`data-tip="3 changes merged"`, `data-tip="3 reviews"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("signed-in home contributors missing %q:\n%s", want, body)
+		}
+	}
+}

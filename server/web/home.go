@@ -30,6 +30,9 @@ const (
 	// linking to the full directory at /-/repos. Pinned repositories are ordered
 	// first, so an admin can keep an important repository on the home page.
 	homeRepoLimit = 10
+	// homeContributorLimit is how many accounts the landing page's forge-wide
+	// contributor list names, matching the repository overview's short list.
+	homeContributorLimit = overviewContributorLimit
 	// instanceEventPage is what one page of /activity shows.
 	instanceEventPage = 50
 )
@@ -63,6 +66,7 @@ type homeData struct {
 	Page
 	Cards            []repoCard
 	Events           []activityEvent
+	Contributors     []contributorView
 	OpenRegistration bool
 }
 
@@ -99,11 +103,17 @@ func (w *Web) homeView(r *http.Request, query string) (homeData, error) {
 		OpenRegistration: w.Cfg != nil && w.Cfg.OpenRegistration,
 	}
 
-	var events []activityEvent
+	var (
+		events       []activityEvent
+		contributors []contributorView
+	)
 	memo := memoOf(r)
 	if w.Index != nil {
 		data.Cards = w.repoCards(memo, entries, r)
 		events = w.homeEvents(memo, entries)
+		if query == "" {
+			contributors = w.instanceContributors(memo, entries)
+		}
 	} else {
 		// A Web without an index (a test, or a CLI-shaped Web) builds the cards
 		// and the rail from git, as every page used to.
@@ -132,6 +142,7 @@ func (w *Web) homeView(r *http.Request, query string) (homeData, error) {
 			events = events[:homeEventLimit]
 		}
 		data.Events = events
+		data.Contributors = contributors
 	}
 	return data, nil
 }
@@ -296,6 +307,33 @@ func (w *Web) homeEvents(memo *requestMemo, entries []index.Entry) []activityEve
 		out = append(out, w.activityEventFromRow(row, names[row.RepoID], true))
 	}
 	return out
+}
+
+// instanceContributors is the landing page's forge-wide contributor list. It
+// adds the same counts the repository overview shows across every repository
+// the viewer can read, then ranks the accounts once. A repository missing from
+// entries is either invisible to this viewer or unreadable, so it contributes
+// nothing.
+func (w *Web) instanceContributors(memo *requestMemo, entries []index.Entry) []contributorView {
+	if w.Index == nil || len(entries) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(entries))
+	for _, e := range entries {
+		m, err := w.Repos.Meta(e.Name)
+		if err != nil {
+			continue
+		}
+		if err := w.ensureIndex(memo, m); err != nil {
+			continue
+		}
+		ids = append(ids, e.ID)
+	}
+	sums, err := w.Index.ContributorSummariesFor(ids)
+	if err != nil {
+		return nil
+	}
+	return w.rankContributors(sums, homeContributorLimit)
 }
 
 // repoCardsFromGit is the fallback for a Web without an index: one pass per

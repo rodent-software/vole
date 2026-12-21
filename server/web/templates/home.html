@@ -43,6 +43,15 @@
     {{else}}
     <p class="muted">Nothing has happened yet. Push a commit, open an issue, or queue a run.</p>
     {{end}}
+
+    <section class="home-contributors">
+      <div class="section-head"><h2>Contributors</h2></div>
+      {{if .Contributors}}
+      {{template "contributor_list" .Contributors}}
+      {{else}}
+      <p class="muted">No contributions yet.</p>
+      {{end}}
+    </section>
   </aside>
   {{end}}
 </div>
