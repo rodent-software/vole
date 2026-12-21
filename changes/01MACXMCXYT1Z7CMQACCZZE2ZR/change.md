@@ -1,5 +1,5 @@
 ---
-title: "Use an anvil favicon and remove the embedded docs theme"
+title: "Use a tilde favicon and remove the embedded docs theme"
 state: open
 author: keenan
 base: main
@@ -9,9 +9,9 @@ closes:
   - 01MACXKVNZ1FF4VBN4CZSKA1HQ
 created: 2026-12-21T18:25:43Z
 ---
-Replaces the Vole favicon with a monochrome anvil that follows the browser colour scheme across the SVG and 16/32px PNG assets, and removes the unused full-size server/web/static/logo.png icon.
+Replaces the Vole favicon with a monochrome tilde that follows the browser colour scheme across the SVG and 16/32px PNG assets, and removes the unused full-size server/web/static/logo.png icon.
 
-The docs build now uses the packaged Rodent MkDocs theme instead of the old docs-theme directory. The anvil favicons live under docs/assets/brand/, requirements.txt pins the theme commit, the theme-specific Pygments generator is removed, and NOTICE no longer lists Mermaid as a vendored Vole asset. DEVELOPMENT.md describes the packaged theme.
+The docs build now uses the packaged Rodent MkDocs theme instead of the old docs-theme directory. The tilde favicons live under docs/assets/brand/, requirements.txt pins the theme commit, the theme-specific Pygments generator is removed, and NOTICE no longer lists Mermaid as a vendored Vole asset. DEVELOPMENT.md describes the packaged theme.
 
 Verification:
 - go test ./server -run TestTheFaviconsShipAndTheShellNamesThem -count=1
