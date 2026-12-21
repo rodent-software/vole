@@ -3,7 +3,7 @@ title: "Improve sign-in and open-enrollment onboarding"
 state: open
 author: keenan
 base: main
-head: e89335b2b159b23b1fcaeaf00e28c863f670ae60
+head: 7856d3bbe85e502ec8f99fde63595cc6a17d7363
 head_ref: improve-auth-onboarding
 closes:
   - 01MAB3DRG5QHQJD0V56KCQ0GJG
