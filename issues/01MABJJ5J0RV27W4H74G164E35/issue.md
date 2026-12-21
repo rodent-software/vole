@@ -1,6 +1,6 @@
 ---
 title: "Handle failed HTMX requests and manage focus after swaps"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T05:53:02Z
 labels:
