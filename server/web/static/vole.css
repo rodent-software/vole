@@ -4274,8 +4274,24 @@ textarea:focus-visible {
   -webkit-box-orient: vertical;
 }
 .home-repo-card {
+  position: relative;
   gap: 10px;
   padding: 18px var(--space-5);
+  cursor: pointer;
+}
+/* The title link stretches over the card, so the whole row is the repository
+   link without repeating an "Open repository" action in the footer. */
+.home-repo-card .repo-card-title h3 a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+.home-repo-card .repo-card-summary a,
+.home-repo-card .repo-card-foot a {
+  position: relative;
+  z-index: 2;
 }
 .home-repo-card .repo-card-top { align-items: center; gap: var(--space-3); }
 .repo-card-title { display: flex; flex: 1 1 auto; align-items: baseline; gap: 7px; min-width: 0; }
@@ -4287,16 +4303,12 @@ textarea:focus-visible {
   line-height: 1.5;
   -webkit-line-clamp: 3;
 }
-.repo-card-foot { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; }
+.repo-card-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .repo-card-foot .repo-chips { margin-top: 0; }
 .repo-branch { color: var(--fg-muted); }
-.repo-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.repo-site { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: var(--text-sm); }
+.repo-site { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: var(--text-sm); }
 .repo-site:hover { text-decoration: underline; }
-.repo-site .icon { width: 13px; height: 13px; }
-.repo-open { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-muted); font-size: var(--text-sm); }
-.repo-open:hover { color: var(--accent); text-decoration: none; }
-.repo-open .icon { width: 13px; height: 13px; }
+.repo-site .icon { width: 12px; height: 12px; }
 .repo-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
 .repo-chips .chip { padding: 1px 7px; font-size: var(--text-2xs); gap: 4px; }
 .repo-chips .chip .icon { width: 11px; height: 11px; }

@@ -32,7 +32,6 @@ func TestHomeIsALandingPage(t *testing.T) {
 		`class="hero"`, "<h1>Home</h1>",
 		`readme-card`, `class="md readme-body"`, "What this forge is for.",
 		`class="repo-card home-repo-card"`, `href="/demo"`, `href="/demo/tree/main"`,
-		"Open repository",
 		"Latest", `href="/-/activity"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -295,6 +294,9 @@ func TestHomeCardShowsDefaultBranchWithoutCommit(t *testing.T) {
 	}
 	if strings.Contains(body, `class="repo-commit"`) {
 		t.Fatalf("home card still shows the latest commit:\n%s", body)
+	}
+	if strings.Contains(body, "Open repository") || strings.Contains(body, `class="repo-open"`) {
+		t.Fatalf("home card still has the redundant open action:\n%s", body)
 	}
 }
 
