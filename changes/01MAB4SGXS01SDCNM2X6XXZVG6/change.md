@@ -1,6 +1,6 @@
 ---
 title: "Add device enrollment links for new passkeys"
-state: open
+state: merged
 author: keenan
 base: main
 head: 5c356a07118e3254949edb84ac4d62e04a5829ba
@@ -8,6 +8,10 @@ head_ref: device-enrollment-links
 closes:
   - 01MAB4HCDEXBVH2HDHS6K4E1MD
 created: 2026-12-21T01:52:22Z
+merged_base: 7856d3bbe85e502ec8f99fde63595cc6a17d7363
+merged_head: 5c356a07118e3254949edb84ac4d62e04a5829ba
+merged_by: keenan
+merged_at: 2026-12-21T04:58:48Z
 ---
 A user whose passkey is not synced cannot add a passkey on a new machine without first getting a browser session there. The Account page only registers the current device, SSH keys could not mint browser credentials, and the only out-of-band path was an admin-issued invite.
 

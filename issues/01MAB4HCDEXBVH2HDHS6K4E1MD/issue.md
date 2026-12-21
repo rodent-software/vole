@@ -1,6 +1,6 @@
 ---
 title: "Enroll a new passkey from another device or SSH key"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T01:47:56Z
 labels:
