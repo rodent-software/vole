@@ -1,6 +1,6 @@
 ---
 title: "Use the tilde emblem for home in the top bar"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T21:30:54Z
 labels:
