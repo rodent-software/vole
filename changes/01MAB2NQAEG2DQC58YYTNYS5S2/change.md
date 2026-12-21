@@ -2,7 +2,7 @@
 title: "Execute Windows guest jobs in the Paca executor and runner"
 state: open
 author: keenan
-base: windows-guest-contract
+base: main
 head: 41de298b216c4f1a4c7f2b94c059534b4588f767
 head_ref: windows-job-execution
 closes:
