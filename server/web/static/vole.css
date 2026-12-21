@@ -4263,7 +4263,7 @@ textarea:focus-visible {
 .repo-vis .icon { width: 12px; height: 12px; }
 .repo-lang { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; font-size: var(--text-2xs); color: var(--fg-faint); }
 .lang-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-faint); }
-.repo-updated { margin-left: auto; flex: 0 0 auto; color: var(--fg-faint); font-size: var(--text-xs); }
+.repo-updated { flex: 0 0 auto; color: var(--fg-faint); font-size: var(--text-xs); }
 .repo-card .repo-desc {
   color: var(--fg-muted);
   font-size: var(--text-md);
@@ -4288,14 +4288,13 @@ textarea:focus-visible {
   z-index: 1;
   border-radius: inherit;
 }
-.home-repo-card .repo-card-summary a,
+.home-repo-card .repo-card-top > a,
 .home-repo-card .repo-card-foot a {
   position: relative;
   z-index: 2;
 }
-.home-repo-card .repo-card-top { align-items: center; gap: var(--space-3); }
+.home-repo-card .repo-card-top { align-items: center; gap: var(--space-3); min-height: 28px; }
 .repo-card-title { display: flex; flex: 1 1 auto; align-items: baseline; gap: 7px; min-width: 0; }
-.repo-card-summary { display: flex; align-items: center; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; margin-left: auto; }
 .home-repo-card h3 { font-size: var(--text-lg); }
 .home-repo-card .repo-desc {
   max-width: 78ch;
@@ -4303,12 +4302,10 @@ textarea:focus-visible {
   line-height: 1.5;
   -webkit-line-clamp: 3;
 }
-.repo-card-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.repo-card-foot { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; }
 .repo-card-foot .repo-chips { margin-top: 0; }
+.repo-card-meta { display: flex; align-items: center; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; margin-left: auto; }
 .repo-branch { color: var(--fg-muted); }
-.repo-site { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: var(--text-sm); }
-.repo-site:hover { text-decoration: underline; }
-.repo-site .icon { width: 12px; height: 12px; }
 .repo-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
 .repo-chips .chip { padding: 1px 7px; font-size: var(--text-2xs); gap: 4px; }
 .repo-chips .chip .icon { width: 11px; height: 11px; }
@@ -4351,7 +4348,7 @@ textarea:focus-visible {
   .repo-grid { grid-template-columns: 1fr; }
   .home-repo-card { padding: 16px; }
   .home-repo-card .repo-card-top { flex-wrap: wrap; }
-  .repo-card-summary { justify-content: flex-start; margin-left: 0; }
+  .repo-card-meta { justify-content: flex-start; margin-left: 0; }
 }
 
 /* ---------- status page ---------- */

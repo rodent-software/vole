@@ -145,7 +145,7 @@ func TestHomeCardOffersSiteOnlyAfterADeploy(t *testing.T) {
 	f := pagesFixture(t)
 	f.publish(f.repo)
 
-	if _, body := f.get("/"); strings.Contains(body, `class="repo-site"`) || strings.Contains(body, ">Site</a>") {
+	if _, body := f.get("/"); strings.Contains(body, `repo-site`) || strings.Contains(body, ">Site</a>") {
 		t.Fatalf("home card offers Site before a deploy:\n%s", body)
 	}
 
@@ -154,7 +154,7 @@ func TestHomeCardOffersSiteOnlyAfterADeploy(t *testing.T) {
 	want := "http://" + f.repo + "." + pagesDomain
 	_, body := f.get("/")
 	for _, need := range []string{
-		`class="repo-site"`, `href="` + want + `"`,
+		`class="button secondary compact repo-site"`, `href="` + want + `"`,
 		`target="_blank"`, `rel="noopener noreferrer"`,
 	} {
 		if !strings.Contains(body, need) {

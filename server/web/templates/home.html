@@ -90,11 +90,7 @@
       <span class="repo-vis" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{if .Private}}{{icon "lock"}}{{else}}{{icon "globe"}}{{end}}</span>
       <h3><a href="/{{.Name}}" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{.Name}}</a></h3>
     </div>
-    <div class="repo-card-summary">
-      {{if .Language}}<span class="repo-lang"><span class="lang-dot {{.LangClass}}" aria-hidden="true"></span>{{.Language}}</span>{{end}}
-      {{if not .Updated.IsZero}}<span class="repo-updated" title="Last activity">Updated {{since .Updated.Unix}}</span>{{end}}
-      {{if .Site}}<a class="repo-site" href="{{.Site}}" target="_blank" rel="noopener noreferrer" title="Open deployed site in a new tab">{{icon "external-link"}}Site</a>{{end}}
-    </div>
+    {{if .Site}}<a class="button secondary compact repo-site" href="{{.Site}}" target="_blank" rel="noopener noreferrer" title="Open deployed site in a new tab">{{icon "external-link"}}Site</a>{{end}}
   </div>
   {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
   <div class="repo-card-foot">
@@ -103,6 +99,10 @@
       {{if .OpenIssues}}<a class="chip" href="/{{.Name}}/issues">{{icon "circle-dot"}}{{.OpenIssues}} issue{{if ne .OpenIssues 1}}s{{end}}</a>{{end}}
       {{if .OpenChanges}}<a class="chip" href="/{{.Name}}/changes">{{icon "git-pull-request"}}{{.OpenChanges}} change{{if ne .OpenChanges 1}}s{{end}}</a>{{end}}
       {{if .LastTag}}<a class="chip" href="/{{.Name}}/releases/{{.LastTag.Name}}">{{icon "tag"}}{{.LastTag.Name}}</a>{{end}}
+    </div>
+    <div class="repo-card-meta">
+      {{if .Language}}<span class="repo-lang"><span class="lang-dot {{.LangClass}}" aria-hidden="true"></span>{{.Language}}</span>{{end}}
+      {{if not .Updated.IsZero}}<span class="repo-updated" title="Last activity">Updated {{since .Updated.Unix}}</span>{{end}}
     </div>
   </div>
 </article>
