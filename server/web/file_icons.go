@@ -14,13 +14,16 @@ func fileIcon(name string) string {
 	switch ext {
 	case ".go", ".rs", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".py",
 		".rb", ".java", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".cs",
-		".php", ".swift", ".kt", ".scala", ".lua", ".pl", ".ex", ".exs":
+		".php", ".swift", ".kt", ".scala", ".lua", ".pl", ".ex", ".exs",
+		".gd", ".gdshader", ".glsl", ".vert", ".frag", ".geom", ".comp",
+		".hlsl", ".wgsl", ".usf", ".ush", ".shader":
 		return "file-code"
 	case ".sh", ".bash", ".zsh", ".fish":
 		return "terminal"
 	case ".md", ".markdown", ".mdown", ".mkd", ".txt", ".rst":
 		return "book-open"
-	case ".json", ".yaml", ".yml", ".toml", ".ini", ".xml", ".conf":
+	case ".json", ".yaml", ".yml", ".toml", ".ini", ".xml", ".conf",
+		".tscn", ".tres", ".godot", ".uproject", ".uplugin", ".unity", ".prefab":
 		return "sliders-horizontal"
 	case ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico":
 		return "image"

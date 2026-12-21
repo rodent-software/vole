@@ -46,6 +46,11 @@ nav:
   - Get started:
       - Install: install.md
       - Quickstart: quickstart.md
+  - Use cases:
+      - Private teams: guides/private-teams.md
+      - Open source projects: guides/open-source.md
+      - Game development: guides/game-development.md
+      - Software factory: guides/software-factory.md
   - Work in a repository:
       - Issues: issues.md
       - Change requests: change-requests.md

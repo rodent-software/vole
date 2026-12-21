@@ -85,8 +85,14 @@ git lfs unlock art/hero.psd
     read and fetch objects, but it cannot take or list locks. Use the SSH clone
     URL, or change `origin` to that URL, before managing locks.
 
-A repository admin can override a lock, for example after its owner leaves. Vole
-records the override in `data/audit.log`. Locks are server state in
+A repository admin can override a lock, for example after its owner leaves:
+
+```sh
+git lfs unlock --force art/hero.psd
+```
+
+The administrator's SSH key is the credential; the override is refused for any
+lower role and Vole records it in `data/audit.log`. Locks are server state in
 `data/instance.db`; they do not travel with clones and are covered by an
 [instance backup](backup-and-restore.md#back-up-an-instance).
 
@@ -128,6 +134,8 @@ requires it rather than as a mandatory daily job.
 
 ## Next
 
+- [Game development](guides/game-development.md) — LFS, locking, and builds for
+  Godot, Unity, and Unreal projects.
 - [Backup and restore](backup-and-restore.md#back-up-an-instance) — back up shared
   objects and lock state.
 - [Releases](releases.md) — attach large versioned downloads.

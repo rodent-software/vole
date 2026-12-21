@@ -130,3 +130,15 @@ Install a signed package for Linux, macOS, or Windows, then follow the
 open an issue. Use [Deploy on Linux](deploy/linux.md) when you are ready to run a
 team server, or browse the [CLI reference](cli.md) to see the complete command
 surface.
+
+For a complete configuration walkthrough matched to how you work, see the use
+case guides:
+
+- [Private teams](guides/private-teams.md) — private repositories, accounts and
+  roles, review policy, CI, deployment secrets, releases, and recovery.
+- [Open source projects](guides/open-source.md) — public registration,
+  contributor branches, review, CI, releases, and a docs site.
+- [Game development](guides/game-development.md) — Git LFS, locking, Godot,
+  Unity, and Unreal builds, previews, and release channels.
+- [Software factory](guides/software-factory.md) — bot accounts, per-run
+  credentials, event-driven agent workflows, gates, and release stages.

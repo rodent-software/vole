@@ -70,7 +70,7 @@ manage access, and administer this repository without making you an instance
 administrator.
 
 !!! tip "Optional: allow anonymous reads"
-    Run `vole admin acl set-default-role demo read` if you want to browse `demo`
+    Run `vole admin acl set-default-role demo reader` if you want to browse `demo`
     without signing in. This quickstart listens only on loopback, so other
     machines still cannot connect. Skip this command to keep `demo` private.
 

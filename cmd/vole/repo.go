@@ -95,10 +95,10 @@ func cmdRepo(args []string) error {
 		}
 		fmt.Printf("created %s (id %s, %s)\n", m.Name, m.ID, visibility)
 		if visibility == repo.Public {
-			fmt.Printf("  anyone may read it; grant access with: vole admin acl set-role %s <account> contribute\n", m.Name)
+			fmt.Printf("  anyone may read it; grant access with: vole admin acl set-role %s <account> contributor\n", m.Name)
 		} else {
 			fmt.Printf("  grant access with: vole admin acl set-role %s <account> admin\n", m.Name)
-			fmt.Printf("  publish for anonymous reads with: vole admin acl set-default-role %s read\n", m.Name)
+			fmt.Printf("  publish for anonymous reads with: vole admin acl set-default-role %s reader\n", m.Name)
 		}
 		return nil
 

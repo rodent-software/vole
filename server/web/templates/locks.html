@@ -13,7 +13,9 @@
 exists for files git cannot merge, so two people cannot overwrite each other's work on
 the same binary.</p>
 <p class="muted">Take and release them with <code>git lfs lock &lt;path&gt;</code> and
-<code>git lfs unlock &lt;path&gt;</code>, or by id with <code>git lfs unlock --id</code>.</p>
+<code>git lfs unlock &lt;path&gt;</code>, or by id with <code>git lfs unlock --id</code>.
+A repository admin can release somebody else's lock with
+<code>git lfs unlock --force &lt;path&gt;</code>; Vole records that override in the audit log.</p>
 {{if .Problem}}<p class="muted">{{.Problem}}</p>{{end}}
 {{if .Locks}}
 <div class="panel">

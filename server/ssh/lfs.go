@@ -10,8 +10,9 @@ import (
 )
 
 // serveLFS runs a git-lfs transfer session: `ssh host git-lfs-transfer <repo>
-// upload|download`. Uploads require the runner role, which is how a job publishes
-// its declared artifacts; downloads use the same read rule the web and clone use —
+// upload|download`. Uploads require contributor access or higher, the same write
+// rule a push uses, so a contributor can push a branch that references LFS assets
+// and take a lock on them; downloads use the same read rule the web and clone use —
 // but resolved against the account that owns the key, so a private repository's
 // members can pull objects over SSH while anonymous readers cannot.
 func (s *Server) serveLFS(ch Session, pathArg, op, user string) {
@@ -47,10 +48,10 @@ func (s *Server) serveLFS(ch Session, pathArg, op, user string) {
 	}
 	role := a.EffectiveRole(user, s.cfg.Identity.IsAdmin(user))
 	canRead := role.AtLeast(access.Read)
-	canWrite := role.AtLeast(access.Runner)
+	canWrite := role.AtLeast(access.Contribute)
 	if op == "upload" && !canWrite {
 		s.cfg.Log.Warn("ssh: refused lfs upload", "user", user, "repo", name, "role", role)
-		refuse("%s does not have runner or maintainer access to %s (role: %s)", user, name, role)
+		refuse("%s does not have contributor, runner or maintainer access to %s (role: %s)", user, name, role)
 		return
 	}
 	if op == "download" && !canRead {

@@ -16,24 +16,17 @@ package ci
 //
 // which resolves .vole/images/go.yaml:
 //
-//	apiVersion: paca.dev/v1alpha1
-//	kind: Image
-//	metadata:
-//	  name: go
-//	spec:
-//	  platform: {os: linux, arch: amd64, boot: rootfs}
-//	  from:
-//	    image: paca://forge.example.com/paca/images/debian:bookworm@sha256:...
-//	  build:
-//	    shell: /bin/sh -c
-//	    steps:
-//	      - run: apt-get update && apt-get install -y --no-install-recommends jq
-//	  image:
-//	    env:
-//	      CGO_ENABLED: "0"
-//	  output:
-//	    type: paca
-//	    ref: paca://local/go:latest
+//	version: v1alpha2
+//	name: go
+//	platform: {os: linux, arch: amd64}
+//	from: paca://forge.example.com/paca/images/debian:bookworm@sha256:...
+//	build:
+//	  shell: /bin/sh -c
+//	  steps:
+//	    - run: apt-get update && apt-get install -y --no-install-recommends jq
+//	image:
+//	  env:
+//	    CGO_ENABLED: "0"
 //
 // The schema is Paca's, parsed by Paca's own pacafile package: Vole does not keep
 // a second image format. What this file adds is policy — where the file lives,

@@ -55,7 +55,7 @@ func For(name string) string {
 		return "3D model"
 	case ".json":
 		return "JSON"
-	case ".yml", ".yaml":
+	case ".yml", ".yaml", ".unity", ".prefab":
 		return "YAML"
 	case ".toml":
 		return "TOML"
@@ -65,6 +65,14 @@ func For(name string) string {
 		return "Protocol Buffers"
 	case ".lua":
 		return "Lua"
+	case ".gd":
+		return "GDScript"
+	case ".gdshader", ".glsl", ".vert", ".frag", ".geom", ".comp", ".hlsl", ".wgsl", ".usf", ".ush", ".shader":
+		return "Shader"
+	case ".tscn", ".tres", ".godot":
+		return "Godot"
+	case ".uproject", ".uplugin":
+		return "JSON"
 	case ".php":
 		return "PHP"
 	case ".swift":
@@ -111,7 +119,13 @@ func Class(name string) string {
 		return "lang-css"
 	case ".stl", ".obj", ".gltf", ".glb", ".3mf":
 		return "lang-model"
-	case ".json", ".yaml", ".yml", ".toml", ".ini", ".xml", ".conf":
+	case ".gd":
+		return "lang-gd"
+	case ".gdshader", ".glsl", ".vert", ".frag", ".geom", ".comp", ".hlsl", ".wgsl", ".usf", ".ush", ".shader":
+		return "lang-shader"
+	case ".tscn", ".tres", ".godot":
+		return "lang-gd"
+	case ".json", ".yaml", ".yml", ".toml", ".ini", ".xml", ".conf", ".uproject", ".uplugin", ".unity", ".prefab":
 		return "lang-config"
 	case ".md", ".markdown", ".mdown", ".mkd", ".txt", ".rst":
 		return "lang-text"

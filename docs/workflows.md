@@ -237,27 +237,19 @@ jobs:
 For a reusable toolchain, define a Pacafile at `.vole/images/go.yaml`:
 
 ```yaml
-apiVersion: paca.dev/v1alpha1
-kind: Image
-metadata:
-  name: go
-spec:
-  platform:
-    os: linux
-    arch: amd64
-    boot: rootfs
-  from:
-    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:<digest>
-  build:
-    shell: /bin/sh -c
-    steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends jq
-  image:
-    env:
-      CGO_ENABLED: "0"
-  output:
-    type: paca
-    ref: paca://local/go:latest
+version: v1alpha2
+name: go
+platform:
+  os: linux
+  arch: amd64
+from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:<digest>
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: apt-get update && apt-get install -y --no-install-recommends jq
+image:
+  env:
+    CGO_ENABLED: "0"
 ```
 
 Reference it by name:
@@ -1277,7 +1269,9 @@ Two things change, and only two:
   metadata write a maintainer's act;
 - the job can push to the instance without a long-lived key in a repository secret.
   The key is valid for this run, and a job whose account is retired or whose key has
-  expired writes nothing.
+  expired writes nothing. It can push and fetch Git refs and LFS objects for the
+  job's repository; it cannot reach another repository or use the server's other SSH
+  verbs.
 
 The credential is a file, not a variable, and the runner points git at it, so a step
 does not need to know it exists:
@@ -1611,31 +1605,26 @@ what the runner does with it.
 
 ```yaml
 # .vole/images/go.yaml
-apiVersion: paca.dev/v1alpha1
-kind: Image
-metadata:
-  name: go
-spec:
-  platform:
-    os: linux
-    arch: amd64
-    boot: rootfs
-  from:
-    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
-  build:
-    shell: /bin/sh -c
-    env:
-      DEBIAN_FRONTEND: noninteractive
-    steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends jq
-      - run: go install example.com/tool@v1.2.3
-  image:
-    env:
-      CGO_ENABLED: "0"
-  output:
-    type: paca
-    ref: paca://local/go:latest
+version: v1alpha2
+name: go
+platform:
+  os: linux
+  arch: amd64
+from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
+build:
+  shell: /bin/sh -c
+  env:
+    DEBIAN_FRONTEND: noninteractive
+  steps:
+    - run: apt-get update && apt-get install -y --no-install-recommends jq
+    - run: go install example.com/tool@v1.2.3
+image:
+  env:
+    CGO_ENABLED: "0"
 ```
+
+The schema is Paca's flat v1alpha2 format. `version` is optional and defaults to
+`v1alpha2`.
 
 ### Location, naming, and limits
 
@@ -1644,7 +1633,7 @@ spec:
 | Location | Directly under `.vole/images/`; subdirectories are rejected |
 | Extension | `.yaml` or `.yml`, as for a workflow |
 | Reference | `image-file: <name>`; the extension is optional |
-| Name | `metadata.name` must equal the file's base name |
+| Name | `name` must equal the file's base name |
 | Maximum file size | 64 KiB |
 | Maximum build steps | 100 |
 | Maximum step command | 64 KiB |
@@ -1652,7 +1641,7 @@ spec:
 | Maximum `env` value | 8 KiB |
 
 A definition is named by its filename without the extension, and
-`metadata.name` must match, so the file and the reference agree:
+`name` must match, so the file and the reference agree:
 
 ```text
 .vole/images/go.yaml      -> image-file: go
@@ -1667,16 +1656,14 @@ Two files for one name (`go.yaml` and `go.yml`) are rejected as ambiguous.
 Paca defines the fields. Vole refuses a Pacafile it could not build the way it
 says, at push time rather than halfway through a job:
 
-- **A guest that matches the job.** `spec.platform.os` and `arch` must equal the
-  job's `guest` platform and architecture.
-- **A pinned base.** `spec.from.image` is a `paca://` reference with an
-  `@sha256:` digest. Vole does not import an OCI or local image, and a floating
-  tag would make a later build a different image.
-- **A local output.** `spec.output.ref` is `paca://local/...` or `file://...`.
-  The runner names the built image by definition digest and never publishes one;
-  publishing a base image is Paca's own pipeline.
-- **A shell.** Paca requires `spec.build.shell` (or a step's `shell`) for a `run`
-  step. `/bin/sh -c` is the usual choice.
+- **A guest that matches the job.** `platform.os` and `platform.arch` must equal
+  the job's `guest` platform and architecture.
+- **A pinned base.** `from` is a `paca://` reference with an `@sha256:` digest.
+  Vole does not import an OCI or local image, and a floating tag would make a
+  later build a different image. The runner names the built image by definition
+  digest and never publishes one; publishing a base image is Paca's own pipeline.
+- **A shell.** Paca requires `build.shell` (or a step's `shell`) for a `run` step.
+  `/bin/sh -c` is the usual choice.
 - **Run steps only.** `copy` and `reboot` are refused: the image is built before
   the job tree is mounted, and a job image is not rebooted while it is built.
 
@@ -1684,30 +1671,30 @@ says, at push time rather than halfway through a job:
 
 | Field | Meaning |
 |---|---|
-| `spec.platform` | The guest, checked against the job |
-| `spec.from.image` | The pinned base |
-| `spec.build.shell`, `user`, `workdir` | Defaults for the build steps |
-| `spec.build.env` | Environment for the build steps only |
-| `spec.build.steps[].run` | A command, run in order, as root by default |
-| `spec.build.steps[].env`, `cwd`, `user`, `shell` | Per-step overrides |
-| `spec.image.env` | Environment recorded in the image and used by the job |
+| `platform.os`, `platform.arch` | The guest, checked against the job |
+| `from` | The pinned base |
+| `build.shell`, `build.user`, `build.workdir` | Defaults for the build steps |
+| `build.env` | Environment for the build steps only |
+| `build.steps[].run` | A command, run in order, as root by default |
+| `build.steps[].env`, `workdir`, `user`, `shell` | Per-step overrides |
+| `image.env` | Environment recorded in the image and used by the job |
 
-Every other field is refused rather than silently ignored: `spec.resources` (the
-runner sets the VM's limits), `spec.context` (there is no build context),
-`spec.build.timeout` (the job's timeout bounds the run), `build.cache`, `secrets`,
-`caches`, `network: none`, the step-level equivalents, and `spec.image.entrypoint`,
-`cmd`, `workingDir` and `user` (the runner supplies the command and its user).
+Every other field is refused rather than silently ignored: `resources` (the runner
+sets the VM's limits), `context` (there is no build context), `build.timeout` (the
+job's timeout bounds the run), `build.cache`, `build.secrets`, `build.caches`,
+`build.network: none`, the step-level equivalents, and `image.entrypoint`, `cmd`,
+`workdir` and `user` (the runner supplies the command and its user).
 
 ### Environment
 
-`spec.build.env` shapes the build; `spec.image.env` becomes part of the image and
-applies when the job runs. They are separate because they do different things: a
-variable a build step needs is not automatically set at runtime, and the other way
-round. A job's own `env:` applies last and wins, so a workflow can point a shared
-image at a different cache directory without editing the definition.
+`build.env` shapes the build; `image.env` becomes part of the image and applies
+when the job runs. They are separate because they do different things: a variable
+a build step needs is not automatically set at runtime, and the other way round. A
+job's own `env:` applies last and wins, so a workflow can point a shared image at
+a different cache directory without editing the definition.
 
-The runner mounts `/cache` and sets no variables for it; `spec.image.env` is where
-a definition opts in. Point the toolchain's own variables at it and downloads are
+The runner mounts `/cache` and sets no variables for it; `image.env` is where a
+definition opts in. Point the toolchain's own variables at it and downloads are
 reused between jobs:
 
 ```yaml
@@ -1756,29 +1743,21 @@ a contributor tip that changes a definition also approves that build.
 
 ```yaml
 # .vole/images/release-toolchain.yaml
-apiVersion: paca.dev/v1alpha1
-kind: Image
-metadata:
-  name: release-toolchain
-spec:
-  platform:
-    os: linux
-    arch: amd64
-    boot: rootfs
-  from:
-    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
-  build:
-    shell: /bin/sh -c
-    steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends git make jq
-      - run: go install example.com/release-tool@v1.4.0
-  image:
-    env:
-      CGO_ENABLED: "0"
-      SOURCE_DATE_EPOCH: "0"
-  output:
-    type: paca
-    ref: paca://local/release-toolchain:latest
+version: v1alpha2
+name: release-toolchain
+platform:
+  os: linux
+  arch: amd64
+from: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@sha256:...
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: apt-get update && apt-get install -y --no-install-recommends git make jq
+    - run: go install example.com/release-tool@v1.4.0
+image:
+  env:
+    CGO_ENABLED: "0"
+    SOURCE_DATE_EPOCH: "0"
 ```
 
 ```yaml

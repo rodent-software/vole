@@ -586,7 +586,8 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		s.cfg.Log.Warn("ssh: cannot read a run credential", "fingerprint", fp, "err", credErr)
 	}
 	if cred != nil && !(len(argv) >= 1 && argv[0] == "vole-whoami" && len(argv) <= 2) &&
-		!(len(argv) == 2 && (argv[0] == "git-upload-pack" || argv[0] == "git-receive-pack")) {
+		!(len(argv) == 2 && (argv[0] == "git-upload-pack" || argv[0] == "git-receive-pack")) &&
+		!(len(argv) == 3 && argv[0] == "git-lfs-transfer") {
 		refuse("a job credential may only push, fetch, and ask who it is")
 		return
 	}
@@ -694,6 +695,17 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// `git-lfs-transfer <repo> upload|download` on the same connection family as
 	// the push. No token changes hands; the key is the identity.
 	if len(argv) == 3 && argv[0] == "git-lfs-transfer" {
+		if cred != nil {
+			name, ok := repoName(argv[1])
+			if !ok {
+				refuse("invalid repository path")
+				return
+			}
+			if cred.Repo != name {
+				refuse("this job's credential is for %q, not %q", cred.Repo, name)
+				return
+			}
+		}
 		s.serveLFS(ch, argv[1], argv[2], user)
 		return
 	}

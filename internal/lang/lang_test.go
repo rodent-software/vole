@@ -20,6 +20,28 @@ func TestTopCountsFilesNotBytes(t *testing.T) {
 	}
 }
 
+func TestGameEngineFilesHaveLanguages(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string][2]string{
+		"player.gd":       {"GDScript", "lang-gd"},
+		"water.gdshader":  {"Shader", "lang-shader"},
+		"shadow.hlsl":     {"Shader", "lang-shader"},
+		"lighting.usf":    {"Shader", "lang-shader"},
+		"level.tscn":      {"Godot", "lang-gd"},
+		"boss.tres":       {"Godot", "lang-gd"},
+		"project.godot":   {"Godot", "lang-gd"},
+		"MyGame.uproject": {"JSON", "lang-config"},
+		"Plugin.uplugin":  {"JSON", "lang-config"},
+	} {
+		if got := For(name); got != want[0] {
+			t.Errorf("For(%q) = %q, want %q", name, got, want[0])
+		}
+		if got := Class(name); got != want[1] {
+			t.Errorf("Class(%q) = %q, want %q", name, got, want[1])
+		}
+	}
+}
+
 func TestTopIgnoresUnknownWhenAnythingIsKnown(t *testing.T) {
 	tree := []git.Entry{
 		{Type: "blob", Name: "a.bin"},

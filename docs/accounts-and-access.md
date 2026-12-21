@@ -82,7 +82,7 @@ repositories; an instance admin administers every repository.
 |---|---|
 | `none` | No repository access |
 | `reader` | Clone, fetch, and browse |
-| `contributor` | Read, discuss, push the account's own contributor branches, and open requests from them |
+| `contributor` | Read, discuss, push the account's own contributor branches and their LFS objects and locks, and open requests from them |
 | `runner` | Contributor, plus run jobs, report checks that count, publish sites and artifacts, and publish the repository's `paca` image branch |
 | `maintainer` | Runner, plus push shared branches, triage, approve requests, and manage repository secrets |
 | `admin` | Maintainer, plus manage access, push protected branches, override locks, and repair metadata |

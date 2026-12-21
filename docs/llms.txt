@@ -15,6 +15,13 @@ in with passkeys.
 - [Quickstart](https://vole.rodent.software/quickstart/): run an instance, create an account and a repository, push a first commit.
 - [Install](https://vole.rodent.software/install/): packages, a prebuilt binary, the release key, and upgrades.
 
+## Use cases
+
+- [Private teams](https://vole.rodent.software/guides/private-teams/): private repositories, passkeys and SSH keys, repository roles, review policy, CI, deployment secrets, internal releases, backups, and access retirement.
+- [Open source projects](https://vole.rodent.software/guides/open-source/): public registration, contributor branches, review, CI, releases, and a docs site.
+- [Game development](https://vole.rodent.software/guides/game-development/): Git LFS, locks, Godot, Unity, and Unreal builds, previews, and release channels.
+- [Software factory](https://vole.rodent.software/guides/software-factory/): bot accounts, per-run credentials, event-driven agent workflows, gates, and release stages.
+
 ## Work in a repository
 
 - [Issues](https://vole.rodent.software/issues/): file, label, assign, comment, close, and the on-disk format.

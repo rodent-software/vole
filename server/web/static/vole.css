@@ -3799,6 +3799,8 @@ textarea:focus-visible {
 
 /* Language hints for file rows. Active tree rows still win through specificity. */
 .tree-icon.lang-go, .dirlist a.file.lang-go .icon { color: #00add8; }
+.tree-icon.lang-gd, .dirlist a.file.lang-gd .icon { color: #478cbf; }
+.tree-icon.lang-shader, .dirlist a.file.lang-shader .icon { color: #f34b7d; }
 .tree-icon.lang-rust, .dirlist a.file.lang-rust .icon { color: #dea584; }
 .tree-icon.lang-js, .dirlist a.file.lang-js .icon { color: #f1e05a; }
 .tree-icon.lang-ts, .dirlist a.file.lang-ts .icon { color: #3178c6; }
@@ -3822,6 +3824,8 @@ textarea:focus-visible {
 
 /* The same palette marks a repository's top language on the landing page. */
 .lang-dot.lang-go { background: #00add8; }
+.lang-dot.lang-gd { background: #478cbf; }
+.lang-dot.lang-shader { background: #f34b7d; }
 .lang-dot.lang-rust { background: #dea584; }
 .lang-dot.lang-js { background: #f1e05a; }
 .lang-dot.lang-ts { background: #3178c6; }

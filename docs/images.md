@@ -80,9 +80,10 @@ Pushing the branch is narrower than reading it:
 - a **job credential** (`acts-as`) is a run of the same account, so it inherits
   the runner rule, but it is not required for image publication.
 
-Git LFS upload already needs the runner role, so a contributor or reader cannot
-upload blobs for the store either. Upload and push are decided by the same role:
-whoever can put the bytes in the store is also who can name them in an image.
+Git LFS upload needs contributor access or higher, the same write rule a branch
+push uses, while pushing the `paca` branch needs the runner role. A contributor
+can therefore upload blobs for a branch it may push, but cannot name them in the
+image store.
 
 The runner role does not gain any other source-branch write from this: it still
 cannot push `main`, a tag, or another account's contributor branch.

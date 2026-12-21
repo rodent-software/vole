@@ -214,7 +214,10 @@ unprivileged runner account.
 Guest paths:
 
 - `/workspace` is the checkout, copied in before the first step and copied back
-  before artifacts are read;
+  before artifacts are read. A Git LFS repository arrives with pointer files; a step
+  that needs the asset bytes runs `git lfs pull` with `git-lfs` installed in the job
+  image and, for a private repository, a job `acts-as:` credential that may read the
+  repository's LFS objects;
 - `/cache` is the reusable job cache;
 - `/run/vole` contains the event and the run credential; when a job declares
   secrets, `/run/vole/secrets.env` is a read-only mount of the file each step
