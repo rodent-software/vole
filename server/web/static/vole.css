@@ -775,6 +775,25 @@ img { max-width: 100%; }
 .image-pull-line code { min-width: 0; overflow-wrap: anywhere; }
 .image-pull-line button { flex: 0 0 auto; padding: 3px 6px; }
 
+/* The shared confirmation dialog replaces the browser's native prompt. The
+   cancel action is focused first so Enter does not confirm a destructive
+   action by accident. */
+.confirm-dialog {
+  width: min(28rem, calc(100vw - 2 * var(--page-gutter)));
+  margin: 20vh auto auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--shape-lg);
+  background: var(--bg-raised);
+  color: var(--fg);
+  box-shadow: var(--bevel-plate), var(--shadow-lg);
+}
+.confirm-dialog::backdrop { background: var(--scrim); }
+.confirm-dialog form { margin: 0; padding: var(--space-4); }
+.confirm-dialog h2 { margin: 0 0 8px; font-size: calc(var(--text-lg) * var(--font-scale)); }
+.confirm-dialog p { margin: 0 0 16px; color: var(--fg-muted); line-height: 1.55; }
+.confirm-dialog .form-actions { margin-top: 0; }
+
 /* ---------- panels and tables ---------- */
 
 .panel {

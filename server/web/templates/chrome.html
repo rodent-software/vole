@@ -84,6 +84,16 @@
     <span><kbd>Esc</kbd> close</span>
   </div>
 </dialog>
+<dialog class="confirm-dialog" data-confirm-dialog aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+  <form method="dialog">
+    <h2 id="confirm-dialog-title">Confirm action</h2>
+    <p id="confirm-dialog-message" data-confirm-message></p>
+    <div class="form-actions">
+      <button type="submit" class="secondary" value="cancel" data-confirm-cancel>Cancel</button>
+      <button type="submit" class="danger" value="confirm" data-confirm-accept>Confirm</button>
+    </div>
+  </form>
+</dialog>
 <a class="skip-link" href="#main">Skip to content</a>
 <main class="page" id="main">
 {{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
