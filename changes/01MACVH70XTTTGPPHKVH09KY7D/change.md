@@ -9,15 +9,14 @@ closes:
   - 01MACV9KJE2THC5E4WMRJEJ8JP
 created: 2026-12-21T17:49:02Z
 ---
-Makes the repository cards on the home page full-width rows and uses the extra room to show richer information without putting the latest commit on the card.
+Makes the repository cards on the home page full-width rows and gives their information a clearer hierarchy.
 
-Each card now shows:
-- a linked default-branch chip
-- the existing language, visibility, and last-activity markers
-- the existing open issues, open changes, and latest release chips
-- a **Site** link in the metadata line when the repository has a deployed pages branch; the link opens in a new tab
+Card layout:
+- **Header**: visibility and repository name, with a compact **Site** button as the only action at the right when the repository has a deployed pages branch. It opens in a new tab.
+- **Body**: the repository description.
+- **Footer**: branch, open issues, open changes, and latest release chips on the left; language and last-updated metadata on the right.
 
-The repository title link stretches across the card, so the whole card opens the repository and there is no separate "Open repository" action in the footer. The repository header's **Site** button also opens in a new tab. Search results reuse the same card template; profile repository grids stay compact.
+The repository title link stretches across the card, so the whole card opens the repository without a separate "Open repository" action. The repository header's **Site** button also opens in a new tab. Search results reuse the same card template; profile repository grids stay compact.
 
 Testing:
 - `CGO_ENABLED=0 go test ./...`
@@ -25,6 +24,6 @@ Testing:
 
 Screenshots from a local demo instance with sample repositories:
 
-![Home repository cards](attachments/home-repository-cards-v3.png)
+![Home repository cards](attachments/home-repository-cards-v5.png)
 
 ![Repository Site button](attachments/repo-site-button.png)
