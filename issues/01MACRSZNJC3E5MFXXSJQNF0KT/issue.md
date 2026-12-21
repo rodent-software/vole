@@ -1,6 +1,6 @@
 ---
 title: "Lay out account details beside the profile bio"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T17:01:24Z
 labels:

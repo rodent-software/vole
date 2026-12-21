@@ -1,6 +1,6 @@
 ---
 title: "Lay out account details beside the profile bio"
-state: open
+state: merged
 author: keenan
 base: main
 head: 09f92262e798cad955a799cab133f290815ec9b1
@@ -8,6 +8,10 @@ head_ref: account-profile-layout
 closes:
   - 01MACRSZNJC3E5MFXXSJQNF0KT
 created: 2026-12-21T17:01:48Z
+merged_base: 2505f8fd67a5eb9c59e551095ad7effe5437c4b5
+merged_head: 2c2c3eccc6f8dd4e54bf2eca771e70b6134206f6
+merged_by: keenan
+merged_at: 2026-12-21T17:16:18Z
 ---
 Reworks the Account → Profile tab so the fixed account facts and the editable bio each have a clear place.
 
