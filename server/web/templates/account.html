@@ -20,11 +20,11 @@
 {{if .Notice}}<div class="flash good" role="status">{{.Notice}}</div>{{end}}
 
 {{if eq .Tab "profile"}}
-<h2 id="profile">Profile</h2>
-<p class="muted">Your public profile and account details. Only the bio is editable.</p>
-<form method="post" action="/-/account/bio" class="form-block">
-  <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <div class="card form-card">
+<div class="profile-layout">
+  <section class="card profile-details-card" aria-labelledby="account-details-title">
+    <div class="profile-card-head">
+      <h2 id="account-details-title">Account details</h2>
+    </div>
     <div class="profile-form-grid">
       <label>Username
         <input type="text" value="{{.Account.Name}}" disabled readonly aria-describedby="username-note" title="Account names are permanent">
@@ -40,10 +40,22 @@
       </label>
     </div>
     <p class="muted profile-field-note" id="username-note">Your account name is permanent and identifies your work across repositories.</p>
-    {{template "markdown_editor" .BioEditor}}
-  </div>
-  <div class="form-actions"><button type="submit">{{icon "check"}}Save bio</button></div>
-</form>
+  </section>
+  <form id="bio" method="post" action="/-/account/bio" class="form-block profile-bio-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="card form-card profile-bio-card">
+      <div class="profile-card-head">
+        <div>
+          <h2>Profile bio</h2>
+          <p class="muted">Shown on your public profile. Markdown and @mentions are supported.</p>
+        </div>
+        <a class="more" href="/-/u/{{.Account.Name}}">{{icon "external-link"}}View public profile</a>
+      </div>
+      {{template "markdown_editor" .BioEditor}}
+    </div>
+    <div class="form-actions"><button type="submit">{{icon "check"}}Save bio</button></div>
+  </form>
+</div>
 {{end}}
 
 {{if eq .Tab "security"}}

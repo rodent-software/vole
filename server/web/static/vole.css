@@ -4150,13 +4150,63 @@ textarea:focus-visible {
 
 .profile-joined { margin: 4px 0 0; font-size: var(--text-sm); }
 .profile-scope { margin: 8px 0 0; font-size: var(--text-sm); }
+/* The profile tab keeps the bio as the main writing surface and gives the
+   account's fixed facts their own narrow column, so four fields read as
+   details instead of one long strip of inputs. */
+.profile-layout {
+  display: grid;
+  grid-template-columns: minmax(15rem, 19rem) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  margin: var(--space-3) 0;
+}
+.profile-layout .card { margin: 0; }
+.profile-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+.profile-card-head h2 { margin: 0; color: var(--fg); font-size: var(--text-lg); }
+.profile-card-head p { margin: 4px 0 0; font-size: var(--text-sm); }
+.profile-card-head .more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.profile-card-head .more .icon { width: 13px; height: 13px; }
+.profile-card-head .more:hover { color: var(--accent); }
 .profile-form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: 0 16px;
+  grid-template-columns: 1fr;
+  gap: 4px;
 }
-.profile-form-grid input[type="text"] { max-width: none; }
-.profile-field-note { margin: 0 0 4px; font-size: var(--text-sm); }
+.profile-form-grid label { margin: 4px 0; }
+.profile-form-grid input[type="text"] {
+  max-width: none;
+  background: var(--bg);
+}
+.profile-form-grid input:disabled {
+  opacity: 1;
+  cursor: default;
+  color: var(--fg);
+}
+.profile-field-note { margin: 8px 0 0; font-size: var(--text-sm); }
+.profile-bio-form { margin: 0; }
+.profile-bio-card .md-editor { margin: 0; }
+.profile-bio-form .form-actions { margin-top: 10px; }
+
+@media (max-width: 820px) {
+  .profile-layout { grid-template-columns: 1fr; }
+  .profile-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
+}
+@media (max-width: 560px) {
+  .profile-form-grid { grid-template-columns: 1fr; }
+}
 
 
 /* The four numbers a profile leads with. Each one is a link to the feed it
