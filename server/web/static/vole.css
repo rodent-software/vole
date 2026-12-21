@@ -775,6 +775,26 @@ img { max-width: 100%; }
 .image-pull-line code { min-width: 0; overflow-wrap: anywhere; }
 .image-pull-line button { flex: 0 0 auto; padding: 3px 6px; }
 
+.htmx-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.htmx-error[hidden] { display: none; }
+.htmx-error-actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ---------- panels and tables ---------- */
 
 .panel {

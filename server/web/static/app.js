@@ -570,6 +570,95 @@ const fitTextarea = (area) => {
   });
 })();
 
+// Fragment requests can fail on the network or answer an error status. Show one
+// accessible banner with a retry action instead of leaving stale content on the
+// page, restore submit buttons disabled by the failed request, and keep focus
+// and announcements useful after a successful swap.
+(() => {
+  const banner = document.querySelector('[data-htmx-error]');
+  const message = banner && banner.querySelector('[data-htmx-error-text]');
+  const retry = banner && banner.querySelector('[data-htmx-retry]');
+  const dismiss = banner && banner.querySelector('[data-htmx-dismiss]');
+  const status = document.querySelector('[data-htmx-status]');
+  const enabledBefore = new WeakMap();
+  let lastTrigger = null;
+
+  const hide = () => { if (banner) banner.hidden = true; };
+  const announce = (text) => { if (status) status.textContent = text; };
+  const show = (text, elt) => {
+    if (!banner) return;
+    if (message) message.textContent = text;
+    if (elt) lastTrigger = elt;
+    if (retry) retry.hidden = !(lastTrigger && lastTrigger.isConnected);
+    banner.hidden = false;
+    announce(text);
+  };
+  const retryRequest = () => {
+    const elt = lastTrigger;
+    if (!elt || !elt.isConnected) return;
+    hide();
+    if (elt.tagName === 'FORM' && typeof elt.requestSubmit === 'function') {
+      elt.requestSubmit();
+    } else if (['INPUT', 'SELECT', 'TEXTAREA'].includes(elt.tagName)) {
+      elt.dispatchEvent(new Event('change', { bubbles: true }));
+      elt.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (typeof elt.click === 'function') {
+      elt.click();
+    }
+  };
+  if (retry) retry.addEventListener('click', retryRequest);
+  if (dismiss) {
+    dismiss.addEventListener('click', () => {
+      hide();
+      if (lastTrigger && lastTrigger.isConnected && typeof lastTrigger.focus === 'function') {
+        lastTrigger.focus();
+      }
+    });
+  }
+
+  document.body.addEventListener('htmx:beforeRequest', (event) => {
+    const elt = event.detail && event.detail.elt;
+    const form = elt && elt.closest && elt.closest('form');
+    if (!form) return;
+    enabledBefore.set(form, Array.from(form.querySelectorAll('button')).filter((button) => !button.disabled));
+  });
+  document.body.addEventListener('htmx:afterRequest', (event) => {
+    const elt = event.detail && event.detail.elt;
+    const form = elt && elt.closest && elt.closest('form');
+    const successful = !event.detail || event.detail.successful;
+    if (successful) hide();
+    if (!form) return;
+    const buttons = enabledBefore.get(form);
+    enabledBefore.delete(form);
+    if (successful || !buttons) return;
+    buttons.forEach((button) => {
+      if (button.disabled) button.disabled = false;
+      button.removeAttribute('aria-busy');
+    });
+  });
+  document.body.addEventListener('htmx:responseError', (event) => {
+    const code = event.detail && event.detail.xhr ? event.detail.xhr.status : 0;
+    show(`Could not load the updated content${code ? ` (HTTP ${code})` : ''}. Try again.`, event.detail && event.detail.elt);
+  });
+  document.body.addEventListener('htmx:sendError', (event) => {
+    show('Could not reach the server. Check your connection and try again.', event.detail && event.detail.elt);
+  });
+  document.body.addEventListener('htmx:timeout', (event) => {
+    show('The request took too long. Try again.', event.detail && event.detail.elt);
+  });
+  document.body.addEventListener('htmx:targetError', (event) => {
+    show('The page changed before the request completed. Reload and try again.', event.detail && event.detail.elt);
+  });
+  document.body.addEventListener('htmx:afterSwap', (event) => {
+    const target = event.detail && event.detail.target ? event.detail.target : event.target;
+    if (!(target instanceof Element)) return;
+    const focusable = target.matches('[autofocus]') ? target : target.querySelector('[autofocus], [data-swap-focus]');
+    if (focusable) focusable.focus({ preventScroll: true });
+    const label = target.getAttribute('aria-label') || target.id || 'Content';
+    announce(`Updated ${label}.`);
+  });
+})();
+
 // A form post is a server round trip that can take a while: landing a change
 // request writes the merge, a repository rename moves the store. The submit
 // button doubles as the progress indicator. It is disabled before the request

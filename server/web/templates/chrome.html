@@ -86,7 +86,15 @@
 </dialog>
 <a class="skip-link" href="#main">Skip to content</a>
 <main class="page" id="main">
-{{if .Error}}<div class="flash bad">{{.Error}}</div>{{end}}
+{{if .Error}}<div class="flash bad" role="alert">{{.Error}}</div>{{end}}
+<div class="flash bad htmx-error" data-htmx-error role="alert" hidden>
+  <span data-htmx-error-text>Could not load the updated content. Try again.</span>
+  <span class="htmx-error-actions">
+    <button type="button" class="secondary compact" data-htmx-retry>Retry</button>
+    <button type="button" class="ghost compact" data-htmx-dismiss>Dismiss</button>
+  </span>
+</div>
+<div class="sr-only" aria-live="polite" data-htmx-status></div>
 {{end}}
 
 {{define "footer"}}
