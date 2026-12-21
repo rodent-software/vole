@@ -138,7 +138,7 @@
     <div class="repo-title-row">
       <div class="repo-name"><span class="repo-vis" title="{{if .Private}}Private repository{{else}}Public repository{{end}}">{{if .Private}}{{icon "lock"}}{{else}}{{icon "globe"}}{{end}}</span>{{.Name}}</div>
       <div class="repo-title-actions">
-        {{if .Site}}<a class="button secondary" href="{{.Site}}">{{icon "external-link"}}Site</a>{{end}}
+        {{if .Site}}<a class="button secondary" href="{{.Site}}" target="_blank" rel="noopener noreferrer">{{icon "external-link"}}Site</a>{{end}}
         <details class="clone">
           <summary>{{icon "copy"}}Clone</summary>
           <div class="clone-pop">

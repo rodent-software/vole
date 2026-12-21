@@ -96,18 +96,6 @@
     </div>
   </div>
   {{if .Description}}<p class="repo-desc">{{.Description}}</p>{{end}}
-  {{if .Commit}}
-  <a class="repo-commit" href="/{{.Name}}/commit/{{.Commit.SHA}}">
-    <span class="repo-commit-icon">{{icon "git-commit-horizontal"}}</span>
-    <span class="repo-commit-subject">{{.Commit.Subject}}</span>
-    <span class="repo-commit-meta">{{if .Commit.Author}}<span>{{.Commit.Author}}</span>{{end}}<span class="sha">{{short .Commit.SHA}}</span><span>{{since .Commit.When}}</span></span>
-  </a>
-  {{else}}
-  <div class="repo-commit empty">
-    <span class="repo-commit-icon">{{icon "git-commit-horizontal"}}</span>
-    <span class="repo-commit-subject">No commits yet</span>
-  </div>
-  {{end}}
   <div class="repo-card-foot">
     <div class="repo-chips">
       {{if .Branch}}<a class="chip repo-branch" href="/{{.Name}}/tree/{{esc .Branch}}" title="Default branch">{{icon "git-branch"}}{{.Branch}}</a>{{end}}
@@ -115,7 +103,10 @@
       {{if .OpenChanges}}<a class="chip" href="/{{.Name}}/changes">{{icon "git-pull-request"}}{{.OpenChanges}} change{{if ne .OpenChanges 1}}s{{end}}</a>{{end}}
       {{if .LastTag}}<a class="chip" href="/{{.Name}}/releases/{{.LastTag.Name}}">{{icon "tag"}}{{.LastTag.Name}}</a>{{end}}
     </div>
-    <a class="repo-open" href="/{{.Name}}">{{icon "folder-open"}}Open repository</a>
+    <div class="repo-card-actions">
+      {{if .Site}}<a class="repo-site" href="{{.Site}}" target="_blank" rel="noopener noreferrer" title="Open deployed site in a new tab">{{icon "external-link"}}Site</a>{{end}}
+      <a class="repo-open" href="/{{.Name}}">{{icon "folder-open"}}Open repository</a>
+    </div>
   </div>
 </article>
 {{end}}

@@ -41,7 +41,7 @@ type repoCard struct {
 	Description string
 	Branch      string
 	Private     bool
-	Commit      *git.Commit
+	Site        string
 	LastTag     *git.Tag
 	OpenIssues  int
 	OpenChanges int
@@ -115,12 +115,12 @@ func (w *Web) homeView(r *http.Request, query string) (homeData, error) {
 	var events []activityEvent
 	memo := memoOf(r)
 	if w.Index != nil {
-		data.Cards = w.repoCards(memo, entries)
+		data.Cards = w.repoCards(memo, entries, r)
 		events = w.homeEvents(memo, entries)
 	} else {
 		// A Web without an index (a test, or a CLI-shaped Web) builds the cards
 		// and the rail from git, as every page used to.
-		data.Cards, events = w.repoCardsFromGit(memo, entries)
+		data.Cards, events = w.repoCardsFromGit(memo, entries, r)
 	}
 	if query != "" {
 		sort.SliceStable(data.Cards, func(i, j int) bool { return data.Cards[i].Name < data.Cards[j].Name })
@@ -214,11 +214,12 @@ func (w *Web) visibleRepos(r *http.Request, query string) ([]index.Entry, error)
 // language were recorded when the push landed, the counts and the newest event
 // time are index reads, and the ACL is the instance's rules. Nothing here starts
 // a git process.
-func (w *Web) repoCards(memo *requestMemo, entries []index.Entry) []repoCard {
+func (w *Web) repoCards(memo *requestMemo, entries []index.Entry, r *http.Request) []repoCard {
 	type item struct {
 		entry           index.Entry
 		issues, changes int
 		acl             *access.ACL
+		site            string
 	}
 	items := make([]item, 0, len(entries))
 	ids := make([]string, 0, len(entries))
@@ -233,6 +234,9 @@ func (w *Web) repoCards(memo *requestMemo, entries []index.Entry) []repoCard {
 			it.changes, _ = w.Index.RequestCount(e.ID, "open")
 		}
 		it.acl, _ = m.ACL()
+		if it.acl != nil && w.siteDeployed(m, it.acl) {
+			it.site = w.siteURL(r, e.Name)
+		}
 		items = append(items, it)
 		ids = append(ids, e.ID)
 	}
@@ -244,12 +248,9 @@ func (w *Web) repoCards(memo *requestMemo, entries []index.Entry) []repoCard {
 		e := it.entry
 		card := repoCard{
 			Name: e.Name, Description: e.Description, Branch: e.DefaultBranch,
-			Private: true, OpenIssues: it.issues, OpenChanges: it.changes,
+			Private: true, Site: it.site, OpenIssues: it.issues, OpenChanges: it.changes,
 		}
 		if e.HeadSHA != "" {
-			card.Commit = &git.Commit{
-				SHA: e.HeadSHA, Subject: e.HeadSubject, Author: e.HeadAuthor, When: e.HeadWhen,
-			}
 			card.Language, card.LangClass = e.Language, e.LangClass
 		}
 		if it.acl != nil {
@@ -297,7 +298,7 @@ func (w *Web) homeEvents(memo *requestMemo, entries []index.Entry) []activityEve
 
 // repoCardsFromGit is the fallback for a Web without an index: one pass per
 // repository builds the card and its events from git.
-func (w *Web) repoCardsFromGit(memo *requestMemo, entries []index.Entry) ([]repoCard, []activityEvent) {
+func (w *Web) repoCardsFromGit(memo *requestMemo, entries []index.Entry, r *http.Request) ([]repoCard, []activityEvent) {
 	cards := make([]repoCard, 0, len(entries))
 	var events []activityEvent
 	for _, e := range entries {
@@ -308,7 +309,7 @@ func (w *Web) repoCardsFromGit(memo *requestMemo, entries []index.Entry) ([]repo
 		feed := w.repoActivity(memo, m, "", "", "", homeEventLimit)
 		card := repoCard{
 			Name: e.Name, Description: e.Description, Branch: m.DefaultBranch,
-			Private: true, Commit: feed.LastCommit, LastTag: feed.LastTag,
+			Private: true, LastTag: feed.LastTag,
 			OpenIssues: feed.OpenIssues, OpenChanges: feed.OpenChanges,
 		}
 		if feed.LastCommit != nil {
@@ -318,6 +319,9 @@ func (w *Web) repoCardsFromGit(memo *requestMemo, entries []index.Entry) ([]repo
 		}
 		if acl, err := m.ACL(); err == nil {
 			card.Private = !acl.Can("", access.Read)
+			if w.siteDeployed(m, acl) {
+				card.Site = w.siteURL(r, m.Name)
+			}
 		}
 		if len(feed.Events) > 0 {
 			card.Updated = feed.Events[0].Time

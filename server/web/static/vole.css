@@ -4287,32 +4287,13 @@ textarea:focus-visible {
   line-height: 1.5;
   -webkit-line-clamp: 3;
 }
-.repo-commit {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 8px 12px;
-  color: var(--fg-muted);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-size: var(--text-sm);
-}
-a.repo-commit:hover {
-  color: var(--fg);
-  background: var(--bg-raised);
-  border-color: var(--border-strong);
-  text-decoration: none;
-}
-.repo-commit-icon { display: inline-flex; flex: 0 0 auto; color: var(--fg-faint); }
-.repo-commit-icon .icon { width: 14px; height: 14px; }
-.repo-commit-subject { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--fg); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.repo-commit.empty .repo-commit-subject { color: var(--fg-faint); font-weight: 400; }
-.repo-commit-meta { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; color: var(--fg-faint); font-size: var(--text-xs); }
 .repo-card-foot { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; }
 .repo-card-foot .repo-chips { margin-top: 0; }
 .repo-branch { color: var(--fg-muted); }
+.repo-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.repo-site { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: var(--text-sm); }
+.repo-site:hover { text-decoration: underline; }
+.repo-site .icon { width: 13px; height: 13px; }
 .repo-open { display: inline-flex; align-items: center; gap: 5px; color: var(--fg-muted); font-size: var(--text-sm); }
 .repo-open:hover { color: var(--accent); text-decoration: none; }
 .repo-open .icon { width: 13px; height: 13px; }
@@ -4359,9 +4340,6 @@ a.repo-commit:hover {
   .home-repo-card { padding: 16px; }
   .home-repo-card .repo-card-top { flex-wrap: wrap; }
   .repo-card-summary { justify-content: flex-start; margin-left: 0; }
-  .repo-commit { flex-wrap: wrap; }
-  .repo-commit-subject { flex-basis: calc(100% - 24px); white-space: normal; }
-  .repo-commit-meta { padding-left: 22px; }
 }
 
 /* ---------- status page ---------- */
