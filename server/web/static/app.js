@@ -570,6 +570,55 @@ const fitTextarea = (area) => {
   });
 })();
 
+// Long-form prose and settings forms can be lost by closing the tab or
+// navigating away. Track post forms with editable controls and warn only while
+// they contain unsaved input. A successful submit clears the warning; cancelling
+// an inline edit resets the form and its dirty state.
+(() => {
+  const dirtyForms = new Set();
+  const editable = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), textarea, select';
+  const clearDirty = (form) => {
+    dirtyForms.delete(form);
+    form.removeAttribute('data-dirty');
+  };
+  const track = (target) => {
+    const field = target && target.closest ? target.closest(editable) : null;
+    if (!field || field.disabled || field.readOnly) return;
+    const form = field.form;
+    if (!form || form.hasAttribute('data-no-dirty') || form.method.toLowerCase() !== 'post') return;
+    dirtyForms.add(form);
+    form.setAttribute('data-dirty', '1');
+  };
+  document.addEventListener('input', (event) => track(event.target));
+  document.addEventListener('change', (event) => track(event.target));
+  document.addEventListener('reset', (event) => {
+    if (event.target instanceof HTMLFormElement) clearDirty(event.target);
+  });
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (form.hasAttribute('hx-post') || form.hasAttribute('hx-put') ||
+        form.hasAttribute('hx-patch') || form.hasAttribute('hx-delete')) return;
+    // The browser is leaving this page; a native validation failure never fires
+    // submit, so reaching here means the form is actually being submitted.
+    clearDirty(form);
+  });
+  document.addEventListener('htmx:afterRequest', (event) => {
+    if (!event.detail || !event.detail.successful) return;
+    const elt = event.detail.elt;
+    const form = elt && elt.closest && elt.closest('form');
+    if (form) clearDirty(form);
+  });
+  window.addEventListener('beforeunload', (event) => {
+    for (const form of Array.from(dirtyForms)) {
+      if (!form.isConnected) dirtyForms.delete(form);
+    }
+    if (!dirtyForms.size) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
+})();
+
 // A form post is a server round trip that can take a while: landing a change
 // request writes the merge, a repository rename moves the store. The submit
 // button doubles as the progress indicator. It is disabled before the request
@@ -941,6 +990,7 @@ const fitTextarea = (area) => {
       if (article && form) {
         article.classList.remove('editing');
         form.hidden = true;
+        form.reset();
       }
     }
   });
@@ -948,7 +998,16 @@ const fitTextarea = (area) => {
     if (event.target.closest('[data-comment-menu]')) closeMenus();
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeMenus();
+    if (event.key !== 'Escape') return;
+    const form = event.target.closest && event.target.closest('[data-comment-edit-form]');
+    if (form && !form.hidden) {
+      const article = form.closest('.comment');
+      if (article) article.classList.remove('editing');
+      form.hidden = true;
+      form.reset();
+      return;
+    }
+    closeMenus();
   });
 })();
 
@@ -978,13 +1037,18 @@ const fitTextarea = (area) => {
     }
     if (event.target.closest('[data-title-edit-cancel]')) {
       event.preventDefault();
+      const p = parts();
+      if (p.form) p.form.reset();
       set(false);
     }
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     const p = parts();
-    if (p.form && !p.form.hidden) set(false);
+    if (p.form && !p.form.hidden) {
+      p.form.reset();
+      set(false);
+    }
   });
 })();
 
