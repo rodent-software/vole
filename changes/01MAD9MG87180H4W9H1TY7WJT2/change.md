@@ -1,11 +1,15 @@
 ---
 title: "Drop instance customization repository feature"
-state: open
+state: merged
 author: keenan
 base: main
 head: 76e260d3e835b7e5f2d516364938cc3aa5402830
 head_ref: drop-instance-customization
 created: 2026-12-21T21:55:30Z
+merged_base: d9836fc71edb5e1df9fdaa22f826ec6b7d942daa
+merged_head: 76e260d3e835b7e5f2d516364938cc3aa5402830
+merged_by: keenan
+merged_at: 2026-12-21T21:58:49Z
 ---
 Remove the instance repository customization mechanism completely.
 
