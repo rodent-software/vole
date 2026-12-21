@@ -1,6 +1,6 @@
 ---
 title: "Add profile and account tabs, editable bios, and session controls"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T07:10:18Z
 labels:
