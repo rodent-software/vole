@@ -1671,8 +1671,9 @@ says, at push time rather than halfway through a job:
   Vole does not import an OCI or local image, and a floating tag would make a
   later build a different image. The runner names the built image by definition
   digest and never publishes one; publishing a base image is Paca's own pipeline.
-- **A shell.** Paca requires `build.shell` (or a step's `shell`) for a `run` step.
-  `/bin/sh -c` is the usual choice.
+- **A shell.** `build.shell` (or a step's `shell`) names the command prefix for a
+  `run` step. Vole defaults to `/bin/sh -c` on POSIX guests and `cmd /c` on
+  Windows guests.
 - **Run steps only.** `copy` and `reboot` are refused: the image is built before
   the job tree is mounted, and a job image is not rebooted while it is built.
 
@@ -1682,17 +1683,18 @@ says, at push time rather than halfway through a job:
 |---|---|
 | `platform.os`, `platform.arch` | The guest, checked against the job |
 | `from` | The pinned base |
-| `build.shell`, `build.user`, `build.workdir` | Defaults for the build steps |
+| `build.shell`, `build.user`, `build.workdir` | Defaults for the build steps; `build.user` is not supported on Windows |
 | `build.env` | Environment for the build steps only |
-| `build.steps[].run` | A command, run in order, as root by default |
-| `build.steps[].env`, `workdir`, `user`, `shell` | Per-step overrides |
+| `build.steps[].run` | A command, run in order, as root by default on POSIX guests |
+| `build.steps[].env`, `workdir`, `user`, `shell` | Per-step overrides; `user` is not supported on Windows |
 | `image.env` | Environment recorded in the image and used by the job |
 
 Every other field is refused rather than silently ignored: `resources` (the runner
 sets the VM's limits), `context` (there is no build context), `build.timeout` (the
-job's timeout bounds the run), `build.cache`, `build.secrets`, `build.caches`,
-`build.network: none`, the step-level equivalents, and `image.entrypoint`, `cmd`,
-`workdir` and `user` (the runner supplies the command and its user).
+job's timeout bounds the run), `build.vtpm`, `build.cache`, `build.secrets`,
+`build.caches`, `build.network: none`, the step-level equivalents, and
+`image.entrypoint`, `cmd`, `workdir` and `user` (the runner supplies the command
+and its user).
 
 ### Environment
 
@@ -1721,15 +1723,16 @@ a passwd entry for the uid the job runs as — see
 
 ### Execution and caching
 
-The runner boots the `from:` image in a small Linux guest, runs the steps as root,
-and commits the live guest rootfs under the SHA-256 of the exact definition file.
+The runner boots the `from:` image in a small Linux guest on Linux/macOS, or in a
+Windows guest on a Windows host, runs the steps, and commits the result under the
+SHA-256 of the exact definition file.
 A later job with the same definition reuses that image; a changed definition is a
 different digest and a new build. A package manager can chown files during the
 build because the overlay belongs to the guest, not to the unprivileged runner.
 
-The resulting job image must contain `/bin/sh` (or whatever the build's `shell`
-names), because Vole runs each step through it. If the definition has a `run`
-step, its base must provide that shell too.
+The resulting job image must contain the job's step shell: `/bin/sh` on POSIX
+guests or PowerShell on Windows guests. A Pacafile build step needs whatever
+`build.shell` names; Windows defaults to `cmd /c`.
 
 The image build uses Paca's NAT device when the runner can provide one, because a
 package manager fetches packages. The job's `network:` does not constrain the

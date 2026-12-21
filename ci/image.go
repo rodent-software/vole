@@ -271,6 +271,15 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 		bad("a .vole/images file is a Pacafile: add name, from and build (see docs/workflows.md#image-reference)")
 		return nil, problems
 	}
+	var raw struct {
+		Build map[string]any `yaml:"build"`
+	}
+	if err := yaml.Unmarshal([]byte(content), &raw); err == nil {
+		if _, ok := raw.Build["vtpm"]; ok {
+			bad("build.vtpm is not supported: Vole's image-file builder does not boot Windows builds with a vTPM")
+			return nil, problems
+		}
+	}
 	doc, err := pacafile.Parse([]byte(content))
 	if err != nil {
 		bad("%s", tidyPacafileError(err))
@@ -289,6 +298,13 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 		Shell:    strings.TrimSpace(doc.Build.Shell),
 		User:     strings.TrimSpace(doc.Build.User),
 		Workdir:  strings.TrimSpace(doc.Build.Workdir),
+	}
+	if def.Shell == "" {
+		if platform.OS == "windows" {
+			def.Shell = "cmd /c"
+		} else {
+			def.Shell = "/bin/sh -c"
+		}
 	}
 	if doc.Name != name {
 		bad("name %q must match the definition name %q", doc.Name, name)
@@ -316,6 +332,9 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 	}
 	if doc.Build.Network == "none" {
 		bad("build.network: none is not supported: a package manager needs the build network")
+	}
+	if platform.OS == "windows" && def.User != "" {
+		bad("build.user: guest user selection is not supported on Windows")
 	}
 	if len(doc.Build.Secrets) > 0 {
 		bad("build.secrets is not supported: a Vole image build has no secrets")
@@ -352,6 +371,9 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 			continue
 		case step.Run == nil:
 			continue
+		}
+		if platform.OS == "windows" && strings.TrimSpace(step.User) != "" {
+			bad("%s: guest user selection is not supported on Windows", where)
 		}
 		switch {
 		case step.Timeout != "":

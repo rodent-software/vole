@@ -365,12 +365,14 @@ func (e *Executor) prepareDefinition(
 		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, createArgs...), out); code != 0 {
 			return "", nil, prepareError("create image build "+name, code, lost, canceled)
 		}
-		if err := e.runImageSteps(ctx, build, def, out, run); err != nil {
+		if err := e.runImageSteps(ctx, build, def, baseFacts.OS, out, run); err != nil {
 			return "", nil, err
 		}
-		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-			"exec", build, "--", "/bin/sync"), out); code != 0 {
-			return "", nil, prepareError("sync image build", code, lost, canceled)
+		if baseFacts.OS != "windows" {
+			if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+				"exec", build, "--", "/bin/sync"), out); code != 0 {
+				return "", nil, prepareError("sync image build", code, lost, canceled)
+			}
 		}
 		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
 			"image", "commit", build, name, "--force"), out); code != 0 {
@@ -407,7 +409,7 @@ func (e *Executor) buildLinuxImage(
 		return prepareError("create image build "+name, code, lost, canceled)
 	}
 	defer e.remove(build)
-	if err := e.runImageSteps(ctx, build, def, out, run); err != nil {
+	if err := e.runImageSteps(ctx, build, def, "linux", out, run); err != nil {
 		return err
 	}
 	// Paca exports the live guest rootfs through the agent, imports it with the
@@ -427,7 +429,7 @@ func (e *Executor) buildLinuxImage(
 // per step. A step's own env, cwd, user and shell override the build's, which is
 // the same precedence Paca's builder applies.
 func (e *Executor) runImageSteps(
-	ctx context.Context, build string, def *ci.ImageDef, out io.Writer, run execute.Runner,
+	ctx context.Context, build string, def *ci.ImageDef, guestOS string, out io.Writer, run execute.Runner,
 ) error {
 	for index, step := range def.Steps {
 		env := make(map[string]string, len(def.BuildEnv)+len(step.Env))
@@ -442,15 +444,28 @@ func (e *Executor) runImageSteps(
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
-		args := []string{"exec", build,
-			"--user", firstNonEmpty(step.User, def.User, "root"),
-			"--cwd", firstNonEmpty(step.Cwd, def.Workdir, "/"),
+		args := []string{"exec", build}
+		if guestOS != "windows" {
+			args = append(args, "--user", firstNonEmpty(step.User, def.User, "root"))
 		}
+		defaultWorkdir := "/"
+		if guestOS == "windows" {
+			defaultWorkdir = `C:\`
+		}
+		args = append(args, "--cwd", firstNonEmpty(step.Cwd, def.Workdir, defaultWorkdir))
 		for _, key := range keys {
 			args = append(args, "--env", key+"="+env[key])
 		}
 		args = append(args, "--")
-		args = append(args, shellCommand(firstNonEmpty(step.Shell, def.Shell), step.Run)...)
+		shell := firstNonEmpty(step.Shell, def.Shell)
+		if shell == "" {
+			if guestOS == "windows" {
+				shell = "cmd /c"
+			} else {
+				shell = "/bin/sh -c"
+			}
+		}
+		args = append(args, shellCommand(shell, step.Run)...)
 		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, args...), out); code != 0 {
 			return prepareError(fmt.Sprintf("image-file run[%d]", index), code, lost, canceled)
 		}

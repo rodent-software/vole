@@ -300,3 +300,42 @@ func TestCheckDirReadsImages(t *testing.T) {
 		t.Fatalf("image definition was not read: %+v", wfs[0].Jobs[0])
 	}
 }
+
+func TestWindowsImageDefinition(t *testing.T) {
+	t.Parallel()
+	content := "version: v1alpha2\n" +
+		"name: win\n" +
+		"platform:\n  os: windows\n  arch: amd64\n" +
+		"from: paca://forge.example.com/paca/images/win-base@" + digest + "\n" +
+		"build:\n" +
+		"  steps:\n" +
+		"    - run: echo built\n"
+	def, problems := ParseImage(".vole/images/win.yaml", content)
+	if len(problems) > 0 {
+		t.Fatalf("valid Windows definition refused: %v", problems)
+	}
+	if def.Shell != "cmd /c" || def.Platform.OS != "windows" {
+		t.Fatalf("definition = %+v", def)
+	}
+	vtpm := strings.Replace(content, "build:\n", "build:\n  vtpm: true\n", 1)
+	if _, problems := ParseImage(".vole/images/win.yaml", vtpm); !strings.Contains(strings.Join(problems, " "), "build.vtpm is not supported") {
+		t.Fatalf("build.vtpm problems = %v", problems)
+	}
+
+	for _, tc := range []struct {
+		name, extra, want string
+	}{
+		{"build user", "  user: admin\n", "guest user selection is not supported on Windows"},
+		{"step user", "", "guest user selection is not supported on Windows"},
+	} {
+		body := content
+		if tc.name == "build user" {
+			body = strings.Replace(body, "build:\n", "build:\n"+tc.extra, 1)
+		} else {
+			body = strings.Replace(body, "    - run: echo built\n", "    - run: echo built\n      user: admin\n", 1)
+		}
+		if _, problems := ParseImage(".vole/images/win.yaml", body); !strings.Contains(strings.Join(problems, " "), tc.want) {
+			t.Fatalf("%s problems = %v, want %q", tc.name, problems, tc.want)
+		}
+	}
+}

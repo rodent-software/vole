@@ -161,6 +161,13 @@ installer or a local disk image, and its Xcode and licensing state belong to the
 host that runs it. Build one with Paca and keep it on that host; a macOS job can
 still pull a prepared image from the `paca` branch of any repository.
 
+Windows base images are prepared VHDX disks imported with
+`paca image import <name> --os windows --arch amd64 --disk <file>.vhdx` and
+marked with `paca image prepare <name>`. The VHDX must already have
+`paca-agent.exe` installed as the `paca-agent` service; `paca image prepare`
+records where that service lives. They run only on a Windows amd64 host with
+Hyper-V, and can be pulled from a `paca` branch like other prepared images.
+
 ### Rebuild and publish
 
 The build pipeline is `scripts/build-base-images.sh` in the Paca repository. It

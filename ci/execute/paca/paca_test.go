@@ -103,6 +103,20 @@ case "$1" in
   create)
     if [ -n "$PACA_TEST_CREATE_STDERR" ]; then printf '%s\n' "$PACA_TEST_CREATE_STDERR" >&2; fi
     if [ -n "$PACA_TEST_CREATE_EXIT" ] && [ "$PACA_TEST_CREATE_EXIT" != "0" ]; then exit "$PACA_TEST_CREATE_EXIT"; fi
+    shift
+    base="$1"; shift
+    build=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --name) build="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ -n "$build" ]; then
+      mkdir -p "$PACA_HOME/vms/$build"
+      [ -f "$PACA_HOME/vms/$base/config.json" ] && cp "$PACA_HOME/vms/$base/config.json" "$PACA_HOME/vms/$build/config.json"
+      [ -f "$PACA_HOME/vms/$base/agent.json" ] && cp "$PACA_HOME/vms/$base/agent.json" "$PACA_HOME/vms/$build/agent.json"
+    fi
     ;;
 esac
 exit 0
@@ -1004,5 +1018,63 @@ func TestStartWindowsGuestValidatesSecretsPath(t *testing.T) {
 		if calls := readCalls(t, log); strings.Contains(calls, "create ") {
 			t.Fatalf("invalid Windows secrets path started a VM:\n%s", calls)
 		}
+	}
+}
+
+func TestPrepareBuildsAWindowsImageFileRecipe(t *testing.T) {
+	exec, log := fakePaca(t)
+	ref := pacaRef(t, "paca://forge.example.com/paca/images/win-base@sha256:"+strings.Repeat("d", 64))
+	base := imageNameForPacaRef(ref)
+	windowsImage(t, exec, base)
+	definition := `version: v1alpha2
+name: win-build
+platform:
+  os: windows
+  arch: amd64
+from: ` + ref.String() + `
+build:
+  steps:
+    - run: echo built
+image:
+  env:
+    WINDOWS_TEST: "1"
+`
+	name, release, err := exec.Prepare(context.Background(), execute.Image{
+		File: "win-build", Definition: definition, Digest: "windows-recipe-digest",
+		Platform: ci.PlatformWindows, Architecture: ci.ArchAMD64,
+	}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	wantName := imageNameForDigest("windows-recipe-digest", definition)
+	if name != wantName {
+		t.Fatalf("name = %q, want %q", name, wantName)
+	}
+	calls := readCalls(t, log)
+	for _, want := range []string{
+		"create " + base + " --name " + wantName + "-build",
+		"--network nat",
+		"exec " + wantName + "-build --cwd C:\\ -- cmd /c echo built",
+		"image commit " + wantName + "-build " + wantName + " --force",
+	} {
+		if !strings.Contains(calls, want) {
+			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+		}
+	}
+	for _, unwanted := range []string{
+		"--user",
+		"exec " + wantName + "-build -- /bin/sync",
+	} {
+		if strings.Contains(calls, unwanted) {
+			t.Fatalf("calls:\n%s\nunexpected %q", calls, unwanted)
+		}
+	}
+	config, err := os.ReadFile(filepath.Join(exec.home, "vms", name, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(config), `"os": "windows"`) || !strings.Contains(string(config), "WINDOWS_TEST=1") {
+		t.Fatalf("Windows image config:\n%s", config)
 	}
 }
