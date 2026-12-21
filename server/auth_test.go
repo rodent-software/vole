@@ -729,14 +729,18 @@ func TestOpenRegistrationPagesAndBegin(t *testing.T) {
 	f := newFixtureWith(t, func(c *config.Config) {
 		c.PublicURL = "https://forge.test"
 		c.OpenRegistration = true
+		c.OpenRegistrationRole = "contributor"
 	})
 
 	resp, body := f.browserGet(t, "/-/login", "")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Create one") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Create an account") || !strings.Contains(body, "Sign in with a passkey") {
 		t.Fatalf("login page: status=%d body=%s", resp.StatusCode, body)
 	}
 	resp, body = f.browserGet(t, "/-/register", "")
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Create account and passkey") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Step 1 of 2") ||
+		!strings.Contains(body, "Step 2 of 2") || !strings.Contains(body, "Create passkey") ||
+		!strings.Contains(body, "push your own branches") || !strings.Contains(body, "Already have an account?") ||
+		!strings.Contains(body, `data-role="contributor"`) {
 		t.Fatalf("register page: status=%d body=%s", resp.StatusCode, body)
 	}
 	resp, out := f.browserJSON(t, "/-/auth/register/begin", "", "", map[string]string{"username": "newbie"})
@@ -758,11 +762,53 @@ func TestOpenRegistrationPagesAndBegin(t *testing.T) {
 	}
 }
 
+func TestLoginPageAllowsDiscoverableSignIn(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	resp, body := f.browserGet(t, "/-/login", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login page status = %d", resp.StatusCode)
+	}
+	at := strings.Index(body, `name="username"`)
+	if at < 0 || !strings.Contains(body, "Sign in with a passkey") {
+		t.Fatalf("login page has no passkey form:\n%s", body)
+	}
+	input := body[strings.LastIndex(body[:at], "<input"):]
+	input = input[:strings.Index(input, ">")+1]
+	if strings.Contains(input, "required") {
+		t.Fatalf("login username is required, so discoverable passkeys cannot start empty: %s", input)
+	}
+}
+
+func TestWelcomePageRequiresSignInAndPromptsForSSHKey(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	resp, _ := f.browserGet(t, "/-/welcome", "")
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/-/login?next=") {
+		t.Fatalf("anonymous welcome status=%d location=%q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	acct, _, err := f.srv.Identity.CreateWithInvite("newbie", "test", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, cookie := f.browserSession(t, acct.Name)
+	resp, body := f.browserGet(t, "/-/welcome", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Welcome, newbie") ||
+		!strings.Contains(body, "Add an SSH key") || !strings.Contains(body, `href="/-/account#ssh-keys"`) {
+		t.Fatalf("welcome page: status=%d body=%s", resp.StatusCode, body)
+	}
+	_, cookie = f.browserSession(t, f.ownerID)
+	resp, body = f.browserGet(t, "/-/welcome", cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "SSH key added") {
+		t.Fatalf("welcome page for an account with a key: status=%d body=%s", resp.StatusCode, body)
+	}
+}
+
 func TestOpenRegistrationIsOffByDefault(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
 	resp, body := f.browserGet(t, "/-/login", "")
-	if resp.StatusCode != http.StatusOK || strings.Contains(body, "Create one") {
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "Create an account") {
 		t.Fatalf("login page offered registration while disabled: status=%d body=%s", resp.StatusCode, body)
 	}
 	resp, _ = f.browserGet(t, "/-/register", "")

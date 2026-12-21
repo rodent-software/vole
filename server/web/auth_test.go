@@ -1,8 +1,10 @@
 package web
 
 import (
+	"strings"
 	"testing"
 
+	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/config"
 )
 
@@ -32,6 +34,23 @@ func TestNewAuthRequiresHTTPS(t *testing.T) {
 	}
 	if a.RPID != "forge.example.com" || a.Origin != "https://Forge.Example.com:8443" {
 		t.Fatalf("RPID/Origin = %q/%q", a.RPID, a.Origin)
+	}
+}
+
+func TestRegistrationRoleCopyMatchesTheGrantedRole(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		role access.Role
+		want string
+	}{
+		{access.Contribute, "push your own branches under contrib/<name>/"},
+		{access.Read, "read code, issues, and change requests"},
+		{access.None, "no instance-wide role"},
+	}
+	for _, c := range cases {
+		if got := registrationRoleCopy(c.role); !strings.Contains(got, c.want) {
+			t.Errorf("registrationRoleCopy(%s) = %q, want it to mention %q", c.role, got, c.want)
+		}
 	}
 }
 

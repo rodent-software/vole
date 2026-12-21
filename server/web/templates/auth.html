@@ -11,17 +11,17 @@
 <form class="auth" data-auth="login" data-next="{{.Next}}">
   <div class="card form-card">
     <h1>Sign in</h1>
-    <label>Account name
-      <input type="text" name="username" autocomplete="username webauthn" required autofocus>
+    <p class="muted">Use a passkey saved on this device. Leave the account name blank to choose a passkey from your browser, or enter your name if your passkey was registered for one account.</p>
+    <label>Account name <span class="muted">(optional)</span>
+      <input type="text" name="username" autocomplete="username webauthn" autofocus>
     </label>
-    <p class="muted">Your browser can offer a saved passkey in this field; otherwise type your account name and continue.</p>
-    <p class="error" data-auth-error></p>
+    <p class="error" data-auth-error role="alert" aria-live="polite"></p>
+    <div class="form-actions"><button type="submit">Sign in with a passkey</button></div>
     {{if .Registration}}
-    <p class="muted">No account yet? <a href="/-/register">Create one</a>.</p>
+    <p class="muted auth-alt">New to {{.InstanceName}}? <a href="/-/register">Create an account</a>.</p>
     {{else}}
-    <p class="muted">No account yet? Ask an instance admin for a one-time enrollment link.</p>
+    <p class="muted auth-alt">No account yet? Ask an instance admin for a one-time enrollment link.</p>
     {{end}}
-    <div class="form-actions"><button type="submit">Use a passkey</button></div>
   </div>
 </form>
 {{end}}
@@ -30,20 +30,74 @@
 
 {{define "register"}}
 {{template "header" .}}
-<form class="auth" data-auth="register">
+<form class="auth" data-auth="register" data-role="{{.Role}}">
   <div class="card form-card">
-    <h1>Create an account</h1>
-    <p class="muted">Pick a name and register a passkey. You can add an SSH key after signing in.</p>
-    <label>Account name
-      <input type="text" name="username" pattern="[a-z0-9][a-z0-9_-]{1,31}" maxlength="32" autocomplete="username webauthn" required autofocus>
-    </label>
-    <p class="error" data-auth-error></p>
-    <p class="muted">Names are 2–32 characters: lowercase letters, digits, <code>-</code> and <code>_</code>.
-    The account name is permanent — it is the folder your branches live under and cannot be
-    changed later.</p>
-    <div class="form-actions"><button type="submit">Create account and passkey</button></div>
+    <div class="auth-step" data-auth-step="name">
+      <p class="auth-step-label">Step 1 of 2</p>
+      <h1>Create an account</h1>
+      <p class="muted">Pick the name people will see on {{.InstanceName}}. You will create your passkey in the next step.</p>
+      <div class="auth-role">
+        <strong>What this account can do</strong>
+        <p class="muted">{{.Capability}}</p>
+      </div>
+      <label>Account name
+        <input type="text" name="username" pattern="[a-z0-9][a-z0-9_-]{1,31}" maxlength="32" autocomplete="username webauthn" required autofocus>
+        <span class="field-hint">2–32 characters: lowercase letters, digits, <code>-</code> and <code>_</code>. This name is permanent and cannot be changed later.</span>
+      </label>
+      {{if .ShowBranchNamespace}}
+      <p class="auth-name-preview" data-register-preview hidden>Your branches will live under <code>contrib/<span data-register-name></span>/</code>.</p>
+      {{end}}
+      <p class="error" data-auth-error role="alert" aria-live="polite"></p>
+      <div class="form-actions"><button type="submit">Continue</button></div>
+      <p class="muted auth-alt">Already have an account? <a href="/-/login">Sign in</a>.</p>
+    </div>
+    <div class="auth-step" data-auth-step="passkey" hidden>
+      <p class="auth-step-label">Step 2 of 2</p>
+      <h1>Create a passkey</h1>
+      <p class="muted">You chose <strong data-register-chosen></strong>.</p>
+      <p>Your device will ask you to create a passkey with Touch ID, Windows Hello, a phone, or a security key.</p>
+      <p class="muted">Your fingerprint, face, or PIN stays on your device; {{.InstanceName}} stores only the passkey's public key. This passkey is how you sign in, and you can add another device later.</p>
+      <p class="error" data-auth-error role="alert" aria-live="polite"></p>
+      <div class="form-actions auth-step-actions">
+        <button type="button" class="secondary" data-auth-back>Change name</button>
+        <button type="submit">Create passkey</button>
+      </div>
+    </div>
   </div>
 </form>
+{{template "footer" .}}
+{{end}}
+
+{{define "welcome"}}
+{{template "header" .}}
+<div class="auth welcome">
+  <div class="card form-card">
+    <p class="auth-step-label">Account ready</p>
+    <h1>Welcome, {{.User}}</h1>
+    <p class="muted">Your account and first passkey are ready. You can use the passkey to sign in to {{.InstanceName}}.</p>
+    <ol class="welcome-steps">
+      {{if .HasKey}}
+      <li class="welcome-step">
+        <strong>SSH key added</strong>
+        <p class="muted">You can push and clone over SSH. Manage your keys from <a href="/-/account#ssh-keys">Account</a>.</p>
+      </li>
+      {{else}}
+      <li class="welcome-step">
+        <strong>Add an SSH key to push over Git</strong>
+        <p class="muted">Issues, comments, reviews, and approvals use your browser session. Pushing and cloning over SSH use an SSH key.</p>
+        <a class="button" href="/-/account#ssh-keys">Add an SSH key</a>
+      </li>
+      {{end}}
+      <li class="welcome-step">
+        <strong>Browse repositories</strong>
+        <p class="muted">Public repositories can be read and cloned over HTTPS without an account.</p>
+        <a href="/">Browse repositories</a>
+      </li>
+    </ol>
+    <p class="muted">You can add a key later from <a href="/-/account">Account</a>.</p>
+    <div class="form-actions"><a class="button secondary" href="/">Continue to {{.InstanceName}}</a></div>
+  </div>
+</div>
 {{template "footer" .}}
 {{end}}
 

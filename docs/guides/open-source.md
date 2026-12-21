@@ -187,14 +187,15 @@ never run workflows.
 ### A contributor registers and adds a key
 
 With open registration enabled, a new contributor opens
-`https://forge.example.com/-/register`, chooses an account name, and registers a
-passkey. If registration is closed, an admin creates the account and sends the
-enrollment link.
+`https://forge.example.com/-/register`, chooses an account name, and sees what
+the configured registration role allows before creating a passkey. If
+registration is closed, an admin creates the account and sends the enrollment
+link.
 
-They then open **Account → SSH keys** and paste the public half of the key they
-will push with (`~/.ssh/id_ed25519.pub`). The browser session authenticates
-issues, comments, reviews, and approvals; the SSH key authenticates Git and the
-CLI.
+After registration, the welcome page prompts them to add an SSH key. They open
+**Account → SSH keys** and paste the public half of the key they will push with
+(`~/.ssh/id_ed25519.pub`). The browser session authenticates issues, comments,
+reviews, and approvals; the SSH key authenticates Git and the CLI.
 
 ### A contributor proposes a change
 

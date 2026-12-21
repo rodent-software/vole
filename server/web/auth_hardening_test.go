@@ -78,7 +78,7 @@ func TestHSTSFollowsTheTransportNotPasskeys(t *testing.T) {
 func TestAuthPagesAreNotCached(t *testing.T) {
 	t.Parallel()
 	w := newTestWeb(t)
-	for _, path := range []string{"/-/login", "/-/register", "/-/invite"} {
+	for _, path := range []string{"/-/login", "/-/register", "/-/invite", "/-/welcome"} {
 		rw := httptest.NewRecorder()
 		switch path {
 		case "/-/login":
@@ -87,6 +87,8 @@ func TestAuthPagesAreNotCached(t *testing.T) {
 			w.RegisterPage(rw, httptest.NewRequest("GET", path, nil))
 		case "/-/invite":
 			w.InvitePage(rw, httptest.NewRequest("GET", path, nil))
+		case "/-/welcome":
+			w.WelcomePage(rw, httptest.NewRequest("GET", path, nil))
 		}
 		if got := rw.Header().Get("Cache-Control"); got != "no-store" {
 			t.Fatalf("%s: Cache-Control = %q, want no-store", path, got)

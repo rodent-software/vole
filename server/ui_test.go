@@ -283,10 +283,11 @@ func TestAccountTablesUseThePanelSurface(t *testing.T) {
 		t.Fatalf("/-/account = %d", resp.StatusCode)
 	}
 	for _, heading := range []string{"SSH keys", "Sessions"} {
-		at := strings.Index(body, "<h2>"+heading+"</h2>")
+		at := strings.Index(body, ">"+heading+"</h2>")
 		if at < 0 {
 			t.Fatalf("account page has no %s section", heading)
 		}
+		at = strings.LastIndex(body[:at], "<h2")
 		section := body[at:]
 		panel, table := strings.Index(section, `<div class="panel">`), strings.Index(section, "<table")
 		if panel < 0 || table < 0 || panel > table {

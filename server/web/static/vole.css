@@ -1118,6 +1118,45 @@ a.label:hover { color: var(--accent); border-color: var(--accent); text-decorati
    phone gets. */
 .auth { max-width: 34rem; margin: 8vh auto 0; }
 .auth h1 { margin-bottom: 6px; }
+.auth-step[hidden], .auth-name-preview[hidden] { display: none; }
+.auth-step-label {
+  margin: 0 0 4px;
+  color: var(--fg-faint);
+  font-family: var(--mono);
+  font-size: calc(var(--text-xs) * var(--font-scale));
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.auth-role {
+  margin: 14px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+.auth-role strong { display: block; margin-bottom: 3px; font-size: calc(var(--text-ui) * var(--font-scale)); }
+.auth-role p { margin: 0; }
+.auth-name-preview { margin: 0 0 10px; color: var(--fg-muted); font-size: calc(var(--text-sm) * var(--font-scale)); }
+.auth-name-preview code { color: var(--fg); }
+.auth-alt { margin: 12px 0 0; }
+.auth .auth-step-actions { justify-content: space-between; }
+.welcome-steps {
+  display: grid;
+  gap: var(--space-3);
+  margin: 18px 0;
+  padding: 0;
+  list-style: none;
+}
+.welcome-step {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+.welcome-step strong { display: block; margin-bottom: 3px; }
+.welcome-step p { margin: 0 0 8px; }
 
 /* ---------- repository home ---------- */
 

@@ -56,10 +56,16 @@ To enroll and sign in:
 
 1. An instance admin creates the account and sends its enrollment link, or the
    instance enables [open registration](configuration.md#open-registration).
+   Registration shows what the configured registration role allows before the
+   passkey is created.
 2. The account owner opens the link and registers a passkey such as Touch ID,
    Windows Hello, a phone, or a security key.
 3. The owner signs in with that passkey. Vole creates an HttpOnly, Secure session
    cookie and stores only the session token's hash.
+
+After self-registration, the welcome page prompts the new account to add an SSH
+key for Git pushes and clones. The browser session and the SSH key are separate
+credentials; adding a key can also be done later from **Account**.
 
 From **Account**, a signed-in person can add, rename, or remove passkeys; add or
 remove SSH keys; and review sessions. Removing the last passkey is refused when

@@ -354,12 +354,23 @@ func (w *Web) RegisterPage(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
+	role, err := w.registrationRole()
+	if err != nil {
+		w.serverError(rw, r, "open registration role: "+err.Error())
+		return
+	}
 	w.render(rw, "register", struct {
 		Page
-		Reason string
+		Reason              string
+		Role                string
+		Capability          string
+		ShowBranchNamespace bool
 	}{
-		Page:   w.page(r, "Create an account"),
-		Reason: authReason(w.Auth),
+		Page:                w.page(r, "Create an account"),
+		Reason:              authReason(w.Auth),
+		Role:                role.String(),
+		Capability:          registrationRoleCopy(role),
+		ShowBranchNamespace: role == access.Contribute,
 	}, 0)
 }
 
@@ -372,6 +383,20 @@ func (w *Web) registrationRole() (access.Role, error) {
 		return access.None, fmt.Errorf("open_registration_role cannot grant runner access")
 	}
 	return role, nil
+}
+
+// registrationRoleCopy tells a new account what its configured instance-wide
+// role actually grants. The role applies to public repositories only, so the
+// copy must not promise private access or shared-branch writes.
+func registrationRoleCopy(role access.Role) string {
+	switch role {
+	case access.Contribute:
+		return "You can discuss issues, push your own branches under contrib/<name>/, and open change requests in public repositories. Private repositories still need access from a maintainer."
+	case access.Read:
+		return "You can read code, issues, and change requests in public repositories. Ask a maintainer if you want to contribute code."
+	default:
+		return "Your account has no instance-wide role yet. You can read public repositories, and an instance or repository administrator can grant more access."
+	}
 }
 
 func (w *Web) RegisterBegin(rw http.ResponseWriter, r *http.Request) {
@@ -459,7 +484,7 @@ func (w *Web) RegisterFinish(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.audit("web.register", acct.Name, acct.Name, "registered")
 	w.setSessionCookie(rw, sess)
-	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "redirect": "/"})
+	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "redirect": "/-/welcome"})
 }
 
 func (w *Web) Logout(rw http.ResponseWriter, r *http.Request) {
@@ -525,6 +550,24 @@ func (w *Web) AccountPage(rw http.ResponseWriter, r *http.Request) {
 		Sessions:    sessions,
 		Enabled:     w.enabled(),
 		Reason:      authReason(w.Auth),
+	}, 0)
+}
+
+// WelcomePage is the short first-run stop after self-registration. A browser
+// passkey signs in to the forge, but Git pushes use an SSH key, so the page
+// points at the key form before sending the new account on its way.
+func (w *Web) WelcomePage(rw http.ResponseWriter, r *http.Request) {
+	w.noStore(rw)
+	pr, ok := w.requireHTMLUser(rw, r)
+	if !ok {
+		return
+	}
+	w.render(rw, "welcome", struct {
+		Page
+		HasKey bool
+	}{
+		Page:   w.page(r, "Welcome"),
+		HasKey: len(pr.account.Keys) > 0,
 	}, 0)
 }
 

@@ -14,18 +14,65 @@
   function prepGet(o){o.publicKey.challenge=b64(o.publicKey.challenge);(o.publicKey.allowCredentials||[]).forEach(c=>c.id=b64(c.id));return o.publicKey}
   function resp(c){const r=c.response;const out={id:c.id,rawId:enc(c.rawId),type:c.type,clientExtensionResults:c.getClientExtensionResults()};if(r.attestationObject){out.response={clientDataJSON:enc(r.clientDataJSON),attestationObject:enc(r.attestationObject)};if(r.getTransports)out.response.transports=r.getTransports()}else{out.response={clientDataJSON:enc(r.clientDataJSON),authenticatorData:enc(r.authenticatorData),signature:enc(r.signature)};if(r.userHandle)out.response.userHandle=enc(r.userHandle)}if(c.authenticatorAttachment)out.authenticatorAttachment=c.authenticatorAttachment;return out}
   async function post(url,body,withCSRF){const h={'Content-Type':'application/json'};if(withCSRF)h['X-Vole-CSRF']=csrf;const r=await fetch(url,{method:'POST',headers:h,body:JSON.stringify(body),credentials:'same-origin'});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||r.statusText);return d}
-  function fail(form,err){const e=form.querySelector('[data-auth-error]')||document.querySelector('[data-auth-error]');if(e)e.textContent=err.message||String(err);else alert(err.message||String(err))}
+  function passkeySupport(){
+    if(!window.PublicKeyCredential||!navigator.credentials)throw new Error('This browser cannot use passkeys. Try a current version of Chrome, Safari, Edge, or Firefox.');
+  }
+  function message(err){
+    if(err&&err.name==='NotAllowedError')return 'The passkey prompt was cancelled or timed out. Try again when you are ready.';
+    if(err&&err.name==='InvalidStateError')return 'A passkey for this account may already exist on this device. Try signing in instead, or use another device.';
+    if(err&&err.name==='NotSupportedError')return 'This device cannot create or use this kind of passkey. Try another browser or device.';
+    const text=(err&&err.message)||String(err);
+    if(text==='that account name is already taken')return 'That account name is already taken. Choose another, or sign in if it is yours.';
+    return text;
+  }
+  function clearError(form){form.querySelectorAll('[data-auth-error]').forEach(function(e){e.textContent=''})}
+  function fail(form,err){
+    const nodes=form.querySelectorAll('[data-auth-error]');
+    let e=null;
+    for(const n of nodes){if(!n.closest('[hidden]')){e=n;break}}
+    if(!e)e=nodes[0];
+    const text=message(err);
+    if(e)e.textContent=text;else alert(text);
+  }
+  function setBusy(form,busy){form.querySelectorAll('button').forEach(function(b){b.disabled=busy})}
+  function showStep(form,step){
+    form.dataset.step=step;
+    form.querySelectorAll('[data-auth-step]').forEach(function(el){el.hidden=el.dataset.authStep!==step});
+    clearError(form);
+    const target=form.querySelector('[data-auth-step="'+step+'"] h1')||form.querySelector('[data-auth-step="'+step+'"] button');
+    if(target){target.setAttribute('tabindex','-1');target.focus()}
+  }
   async function signInWithPasskey(form,username,mediation){
+    passkeySupport();
     const b=await post('/-/auth/login/begin',username?{username:username}:{});
     const opts={publicKey:prepGet(b)};
     if(mediation)opts.mediation=mediation;
     const c=await navigator.credentials.get(opts);
-    await post('/-/auth/login/finish',resp(c));
-    location.href=form.dataset.next||'/';
+    const done=await post('/-/auth/login/finish',resp(c));
+    location.href=form.dataset.next||done.redirect||'/';
+  }
+  async function beginRegistration(form){
+    const username=form.username.value.trim();
+    const b=await post('/-/auth/register/begin',{username:username});
+    form._registration=b;
+    form._registrationName=username;
+    const chosen=form.querySelector('[data-register-chosen]');
+    if(chosen)chosen.textContent=username;
+    showStep(form,'passkey');
+  }
+  async function finishRegistration(form){
+    if(!form._registration)throw new Error('Your registration expired. Go back and try again.');
+    passkeySupport();
+    const c=await navigator.credentials.create({publicKey:prepCreate(form._registration)});
+    const done=await post('/-/auth/register/finish',resp(c));
+    location.href=done.redirect||'/-/welcome';
   }
   document.querySelectorAll('form[data-auth]').forEach(function(form){
+    form.addEventListener('input',function(){clearError(form)});
     form.addEventListener('submit',async function(ev){
-      ev.preventDefault();const btn=form.querySelector('button[type=submit]');if(btn)btn.disabled=true;
+      ev.preventDefault();
+      if(form.dataset.busy==='1')return;
+      form.dataset.busy='1';clearError(form);setBusy(form,true);
       try{
         if(form.dataset.auth==='login'){
           await signInWithPasskey(form,form.username.value.trim());
@@ -34,24 +81,49 @@
           // server in a request line or a Referer. It is read here and posted.
           const token=location.hash.replace(/^#/,'');
           if(!token)throw new Error('This enrollment link is incomplete. Ask an instance admin for a new one.');
+          passkeySupport();
           const b=await post('/-/auth/invite/begin',{token:token});
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
-          await post('/-/auth/invite/finish',resp(c));
-          location.href='/';
+          const done=await post('/-/auth/invite/finish',resp(c));
+          location.href=done.redirect||'/';
         }else if(form.dataset.auth==='register'){
-          const b=await post('/-/auth/register/begin',{username:form.username.value.trim()});
-          const c=await navigator.credentials.create({publicKey:prepCreate(b)});
-          await post('/-/auth/register/finish',resp(c));
-          location.href='/';
+          if(form.dataset.step==='passkey'){
+            await finishRegistration(form);
+          }else{
+            await beginRegistration(form);
+          }
         }else if(form.dataset.auth==='passkey'){
+          passkeySupport();
           const b=await post('/-/account/passkeys/begin',{label:form.label.value.trim()},true);
           const c=await navigator.credentials.create({publicKey:prepCreate(b)});
           await post('/-/account/passkeys/finish',resp(c),true);
           location.reload();
         }
-      }catch(err){fail(form,err);if(btn)btn.disabled=false}
+      }catch(err){fail(form,err)}finally{form.dataset.busy='';setBusy(form,false)}
     })
   })
+
+  const registerForm=document.querySelector('form[data-auth="register"]');
+  if(registerForm){
+    const preview=registerForm.querySelector('[data-register-preview]');
+    const nameSpan=registerForm.querySelector('[data-register-name]');
+    const nameInput=registerForm.querySelector('input[name="username"]');
+    if(preview&&nameSpan&&nameInput){
+      const update=function(){
+        const name=nameInput.value.trim();
+        nameSpan.textContent=name||'your-name';
+        preview.hidden=!name;
+      };
+      nameInput.addEventListener('input',update);
+      update();
+    }
+    const back=registerForm.querySelector('[data-auth-back]');
+    if(back)back.addEventListener('click',function(){
+      registerForm._registration=null;
+      showStep(registerForm,'name');
+      if(nameInput)nameInput.focus();
+    });
+  }
 
   // Conditional UI puts a saved passkey in the account field's autofill menu.
   // The request starts only where the browser advertises support; the form below
