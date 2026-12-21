@@ -1,6 +1,6 @@
 ---
 title: "Make home repository cards larger and richer"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T17:44:53Z
 labels:

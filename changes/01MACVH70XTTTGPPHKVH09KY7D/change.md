@@ -1,6 +1,6 @@
 ---
 title: "Make home repository cards larger and richer"
-state: open
+state: merged
 author: keenan
 base: main
 head: 5bfe5a125aafd8891bb7d64a21013c95d1cc6cae
@@ -8,6 +8,10 @@ head_ref: home-repo-cards
 closes:
   - 01MACV9KJE2THC5E4WMRJEJ8JP
 created: 2026-12-21T17:49:02Z
+merged_base: f136313e6b6ad972f98d83a08b6fa9fca4d3e709
+merged_head: 5bfe5a125aafd8891bb7d64a21013c95d1cc6cae
+merged_by: keenan
+merged_at: 2026-12-21T18:12:03Z
 ---
 Makes the repository cards on the home page full-width rows and gives their information a clearer hierarchy.
 
