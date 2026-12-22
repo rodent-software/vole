@@ -3,7 +3,7 @@ title: "Map forge importers in a design spike"
 state: open
 author: keenan
 base: main
-head: 3082104b2b966e76e119e5bab8e4de151092aafa
+head: dcfd42bcd5a74fed37b23b2840cb494ac8e1fb50
 head_ref: import-spike
 closes:
   - 01MADEMHC4CN210Y0R71R503QW
