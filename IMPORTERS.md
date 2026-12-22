@@ -146,6 +146,47 @@ attributed to an unmapped source user should use the import bot plus provenance
 (or a mapped account when the operator confirmed it), and imported approvals
 must not be created at all.
 
+#### Per-item provenance in frontmatter {#provenance}
+
+If imported attribution should be structured and visible in the CLI/web UI, add
+one optional top-level `import` map to the frontmatter of issues, change
+requests, and their comments:
+
+```yaml
+import:
+  provider: github
+  url: "https://github.com/owner/repo/issues/12"
+  author: alice
+```
+
+A single map is cleaner than scattering top-level keys: it groups descriptive
+metadata, leaves room for later fields, and preserves the flat top-level format
+for native Vole content. `provider` names the source forge (including
+self-hosted instances), `url` is the canonical source link, and `author` is the
+upstream login or display name. The original creation time already fits in the
+`created` field, and commit dates carry import timing. The map is omitted
+entirely on native items; approvals never carry one.
+
+The top-level `author` stays the actual Vole principal (a mapped account or the
+import bot). The `import` map is display-only and must never participate in
+ownership, mentions, ACLs, approvals, or landing checks. Edit paths must
+preserve it when changing titles/bodies/comments.
+
+This is a real public-format change, not just an extra key:
+
+- `metadata.Decode` uses `KnownFields(true)`, so old binaries/servers reject a
+  whole issue or change tree containing `import`. Ship format support before
+  any importer writes these fields, or keep using a body provenance blockquote
+  as the fallback.
+- The typed readers/writers (`issueMeta`, `requestMeta`, and the shared comment
+  struct) need a nested `Import` field, and the `Doc` writer needs nested-map
+  emission with the same quoting rules as scalar fields.
+- The round-trip and free-text checks currently inspect top-level keys
+  (`bareValue`/`Text`); nested values need equivalent checks and limits
+  (provider token, http/https URL length, single-line author text).
+- The push boundary and web/CLI renderers need to validate and display the map;
+  optional index fields can follow if provenance appears in lists/search.
+
 #### 2. Numbers, IDs, and cross-references {#numbers}
 
 Vole issues and change requests share one number sequence derived from creation
@@ -161,7 +202,8 @@ Consequences:
   links between issues and PRs all need a source-to-target rewrite table.
 - The mapping contains ULIDs, which are generated locally at import time. A
   resumable import needs to persist this mapping outside Vole metadata, because
-  Vole's frontmatter format is strict and has no `external_id` or `origin` field.
+  the optional `import` map records source provenance, not the full
+  source-to-Vole ID table used for reference rewriting and resume.
 - Vole numbers can be renumbered if metadata history is ever rewritten; durable
   links use ULIDs. An importer should write ULID links internally and leave the
   human-number form for prose where possible.
@@ -170,9 +212,8 @@ Consequences:
 
 Decision needed: where the mapping journal lives (operator-local file or
 SQLite database is the simplest), and the rewrite policy for unresolved or
-cross-repo references. Adding an origin field to Vole frontmatter is possible
-but expands the public format; it is not required for a first migration if
-provenance goes in the body and the journal stays beside the importer.
+cross-repo references. The journal stays operator-local either way; the
+optional `import` map above is the proposed user-visible provenance layer.
 
 #### 3. History and event timeline {#history}
 
@@ -494,9 +535,13 @@ recorded fixtures before relying on them.
   in the bio.) If per-user historical accounts are wanted later, that is a
   separate identity feature with an unclaimed status, structured origin fields,
   and a claim flow.
-- **Provenance storage:** local mapping journal + body provenance line, or add an
-  optional origin/external-ID field to Vole's metadata format? (Recommendation:
-  journal first so the core format does not change for a migration tool.)
+- **Provenance storage:** propose one optional `import` map
+  (`provider`/`url`/`author`) on issues, change requests, and comments rather
+  than top-level keys or a user-editable bio; the local journal still holds the
+  source-to-ULID mapping and resume state. Exact field names, nested-value
+  validation, and the rollout before older binaries can read `import` remain to
+  be settled. If the format change is deferred, a body blockquote is the
+  fallback.
 - **Bulk write path:** build the whole metadata tree and push it in one or a few
   commits via the `metadata` packages/formats (fast, legal for maintainers), or
   emit one commit per entity through the CLI (slow, huge history, more faithful
