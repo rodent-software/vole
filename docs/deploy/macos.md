@@ -18,7 +18,9 @@ bind a privileged port without running as root.
 
 ## Install with Homebrew
 
-The tap is hosted on GitHub. Add it with its short name:
+The tap is hosted on GitHub at
+[`rodent-software/homebrew-vole`](https://github.com/rodent-software/homebrew-vole).
+Add it with its short name:
 
 ```sh
 brew tap rodent-software/vole
