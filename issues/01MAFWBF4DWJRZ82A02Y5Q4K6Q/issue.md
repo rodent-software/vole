@@ -1,6 +1,6 @@
 ---
 title: "Show complete runner capabilities and network on Admin → Runners"
-state: open
+state: closed
 author: keenan
 created: 2026-12-22T22:01:05Z
 labels:
