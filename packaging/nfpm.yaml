@@ -46,6 +46,14 @@ contents:
     dst: /usr/lib/systemd/system/vole.service
     file_info:
       mode: 0644
+  # The root oneshot vole.service pulls in before it starts. It resolves
+  # ssh_listen = "auto" for this boot (sshd on 22, else direct 22 or 2222) and
+  # writes the decision beside ssh_socket; it leaves an explicit ssh_listen or
+  # ssh_addr alone.
+  - src: packaging/systemd/vole-ssh-setup.service
+    dst: /usr/lib/systemd/system/vole-ssh-setup.service
+    file_info:
+      mode: 0644
   # The CI runner is the same binary in another mode, so its unit ships here too.
   # It is not enabled by the package, and it refuses to start until an operator
   # fills in /etc/vole/runner.env: who runs builds on a machine is that machine

@@ -39,11 +39,12 @@ render() {
   printf '%s\n' "$rendered"
 }
 
-# ssh_port is the port the instance's SSH answers on. 22 means the system sshd is
-# the front door, and then nothing rendered here may name a port: a clone URL with
-# :22 works but is not what the mode is for, and anything still pointing at :2222
-# points at a listener that does not exist.
-: "${SSH_PORT:=2222}"
+# ssh_port is the port the instance's SSH answers on. The default, 22, means the
+# system sshd is the front door, and then nothing rendered here may name a port: a
+# clone URL with :22 works but is not what the mode is for, and anything still
+# pointing at :2222 points at a listener that does not exist. Set 2222 (or another
+# port) to use Vole's own listener instead.
+: "${SSH_PORT:=22}"
 case "$SSH_PORT" in
 "" | *[!0-9]*)
   echo "SSH_PORT must be a port number, got $SSH_PORT" >&2

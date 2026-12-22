@@ -25,15 +25,14 @@ HOSTNAME=forge.example.com \
 ADMIN_ACCOUNT=admin \
 ADMIN_EMAIL=you@example.com \
 ADMIN_SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)" \
-SSH_PORT=2222 \
 VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
   ./render.sh > user-data.yaml
 ```
 
-This example uses Vole's own listener on 2222, matching the verification commands
-below. Set `SSH_PORT=22` instead to put the system sshd in front of Vole and make
-clone URLs portless;
-[Put sshd in front of Vole](#put-sshd-in-front-of-vole) explains that choice.
+This example leaves `SSH_PORT` at its default, 22, which puts the system sshd in
+front of Vole and makes clone URLs portless;
+[Put sshd in front of Vole](#put-sshd-in-front-of-vole) explains that choice. Set
+`SSH_PORT=2222` to use Vole's own listener on 2222 instead.
 
 Inspect `user-data.yaml` before giving it to a provider. It contains the public
 SSH key, package URL, and complete first-boot configuration.
@@ -47,7 +46,7 @@ SSH key, package URL, and complete first-boot configuration.
 | `ADMIN_EMAIL` | empty | Contact address for the certificate authority |
 | `INSTANCE_NAME` | `Vole` | Display name for this forge |
 | `TLS_MODE` | `acme` | `acme` manages certificates; `proxy` serves loopback HTTP for your TLS proxy |
-| `SSH_PORT` | `2222` | `22` lets the system sshd authenticate and drops the port from clone URLs; anything else is Vole's own listener |
+| `SSH_PORT` | `22` | `22` lets the system sshd authenticate and drops the port from clone URLs; anything else is Vole's own listener |
 
 For `TLS_MODE=proxy`, configure the proxy and client-IP header as described in
 [Running behind a proxy](../configuration.md#running-behind-a-proxy).
@@ -81,9 +80,9 @@ user data.
 | Inbound | 443 | Anywhere | Forge over HTTPS |
 | Outbound | any | Package and certificate providers | Installation and renewal |
 
-With `SSH_PORT=22` there is no inbound 2222 to open: sshd already answers on 22,
-and Vole is reached only through it and over the local socket. Keep 2222 closed
-unless you also run the built-in listener.
+With the default `SSH_PORT=22` there is no inbound 2222 to open: sshd already
+answers on 22, and Vole is reached only through it and over the local socket.
+Keep 2222 closed unless you set `SSH_PORT=2222` and run the built-in listener.
 
 Use the provider firewall or AWS security group. Hetzner and DigitalOcean servers
 can be open until a firewall is attached; AWS instances normally require inbound
@@ -115,38 +114,38 @@ Vole obtains its certificate.
 From your computer, issue the admin's one-time passkey enrollment link:
 
 ```sh
-vole admin --remote ssh://git@forge.example.com:2222 account invite admin
+vole admin --remote ssh://git@forge.example.com account invite admin
 ```
 
-With `SSH_PORT=22` the remote is `ssh://git@forge.example.com` — no port. The
-commands below use `:2222` for the built-in listener shown in step 1; drop it for
-the front door.
+The default front door has no port in the remote. If you chose `SSH_PORT=2222`,
+keep `:2222` in the remote and clone commands below.
 
 Open the link in a private browser window and register a passkey. Then create and
 clone a repository:
 
 ```sh
-vole admin --remote ssh://git@forge.example.com:2222 \
+vole admin --remote ssh://git@forge.example.com \
   repo create demo
-vole admin --remote ssh://git@forge.example.com:2222 \
+vole admin --remote ssh://git@forge.example.com \
   acl set-default-role demo reader
-git clone ssh://git@forge.example.com:2222/demo.git
+git clone ssh://git@forge.example.com/demo.git
 ```
 
 Omit `set-default-role` if `demo` should remain private.
 
 ## Put sshd in front of Vole (optional) {: #put-sshd-in-front-of-vole }
 
-Choosing `SSH_PORT=22` in step 1 puts the system sshd on port 22 and configures
-Vole to answer over a local socket. Clone URLs lose `:2222`, sshd owns the host
-key that clients verify, and runners must pin that key instead of Vole's.
+The default `SSH_PORT=22` puts the system sshd on port 22 and configures Vole to
+answer over a local socket. Clone URLs lose the port, sshd owns the host key that
+clients verify, and runners must pin that key instead of Vole's.
 
 ### A fresh cloud-init instance
 
-Set `SSH_PORT=22` in the complete render command from step 1. The rendered file
-adds `ssh_listen = "socket"`, appends the sshd include on first boot, and removes
-the port from generated clone URLs. Runners must use `ssh://git@forge.example.com`
-and pin sshd's host key rather than Vole's.
+No extra flag is needed: the default render uses `ssh_listen = "socket"` and
+appends the sshd include on first boot. Runners must use
+`ssh://git@forge.example.com` and pin sshd's host key rather than Vole's. To keep
+Vole's own listener instead, render with `SSH_PORT=2222`; the port stays in clone
+URLs and the runner remote.
 
 ## Set up a runner with cloud-init
 
@@ -157,16 +156,15 @@ From a Vole source checkout on your computer:
 ```sh
 cd deploy/cloud-init
 FORGE_HOST=forge.example.com \
-SSH_PORT=2222 \
 VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
 PACA_PACKAGE_URL=https://rodent.software/paca/releases/v0.2.0/artifacts/paca_0.2.0-1_amd64.deb \
 PACA_ASSETS_URL=https://rodent.software/paca/releases/v0.2.0/artifacts/paca-linux-assets-amd64.tar.gz \
   ./render.sh runner > runner-user-data.yaml
 ```
 
-Use the same `SSH_PORT` as the forge: `22` for its sshd front door, `2222` for
-Vole's own listener. The rendered runner takes its remote and its `ssh-keyscan`
-from it, so a mismatch fails the first lease.
+Use the same `SSH_PORT` as the forge: the default `22` for its sshd front door,
+`2222` for Vole's own listener. The rendered runner takes its remote and its
+`ssh-keyscan` from it, so a mismatch fails the first lease.
 
 `render.sh` requires `envsubst`, provided by `gettext-base` on Debian and Ubuntu
 or `gettext` on other distributions. Inspect the rendered file before using it.
@@ -199,7 +197,7 @@ fingerprint through a trusted channel. Replace the file if it does not match.
 | Variable | Default | Purpose |
 |---|---|---|
 | `FORGE_HOST` | required | Forge DNS name; `SSH_PORT` decides what SSH means |
-| `SSH_PORT` | `2222` | `22` reaches the instance through its sshd, with no port in the remote |
+| `SSH_PORT` | `22` | `22` reaches the instance through its sshd, with no port in the remote; `2222` uses Vole's own listener |
 | `VOLE_PACKAGE_URL` | required | Debian package URL from the [current stable release](https://rodent.software/vole/channels/stable) |
 | `RUNNER_HOSTNAME` | `vole-runner` | Machine host name |
 | `PACA_PACKAGE_URL` | required | Paca `.deb` for this machine's architecture |

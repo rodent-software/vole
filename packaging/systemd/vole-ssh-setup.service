@@ -1,0 +1,15 @@
+[Unit]
+Description=Resolve Vole's automatic SSH endpoint
+Documentation=https://rodent.software/vole
+# Order after the system SSH units when they are present so the helper can see
+# whether sshd owns port 22, and before Vole so the resolved mode is in place
+# when vole.service starts. Wants= from vole.service pulls this oneshot in on
+# every start, including boot; it does not need its own enablement.
+After=local-fs.target ssh.service sshd.service ssh.socket
+Before=vole.service
+ConditionPathExists=/etc/vole/vole.toml
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/vole ssh-setup --config /etc/vole/vole.toml
+TimeoutStartSec=30s

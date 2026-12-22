@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -142,5 +143,147 @@ func TestLoadRecordsTheSource(t *testing.T) {
 	}
 	if missing.Loaded {
 		t.Fatal("a missing config file was reported as loaded")
+	}
+}
+
+// The packaged config asks for ssh_listen = "auto". Without a boot helper
+// overlay the service must still start, on the conventional fallback.
+func TestAutoSSHFallsBackWhenTheHelperDidNotRun(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "vole.toml")
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("ssh_socket = %q\nssh_listen = \"auto\"\n", filepath.Join(dir, "ssh.sock"))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SSHListen != SSHListenTCP || c.SSHAddr != "0.0.0.0:2222" {
+		t.Fatalf("auto fallback = %q on %q, want tcp on 0.0.0.0:2222", c.SSHListen, c.SSHAddr)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("the fallback does not validate: %v", err)
+	}
+}
+
+// The helper's runtime overlay chooses the mode without rewriting vole.toml.
+func TestAutoSSHUsesTheHelperOverlay(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "ssh.sock")
+	path := filepath.Join(dir, "vole.toml")
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("data_dir = %q\nssh_socket = %q\nssh_listen = \"auto\"\n", filepath.Join(dir, "data"), socket)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	overlay := `ssh_listen = "socket"
+ssh_addr = "0.0.0.0:22"
+ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
+`
+	if err := os.WriteFile(filepath.Join(dir, "ssh-auto.toml"), []byte(overlay), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SSHListen != SSHListenSocket || c.SSHAddr != "0.0.0.0:22" ||
+		c.SSHPublicHostKeyFile != "/etc/ssh/ssh_host_ed25519_key.pub" {
+		t.Fatalf("resolved config = listen %q addr %q key %q", c.SSHListen, c.SSHAddr, c.SSHPublicHostKeyFile)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("the overlay does not validate: %v", err)
+	}
+	raw, err := LoadRaw(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw.SSHListen != SSHListenAuto {
+		t.Fatalf("LoadRaw resolved auto to %q; the helper needs the raw value", raw.SSHListen)
+	}
+}
+
+// Windows has no boot helper or sshd front door, so serve resolves auto in
+// memory: port 22 when free, else the conventional 2222 fallback.
+func TestDirectAutoSSHChooses22Or2222(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	free := &Config{
+		SSHListen:            SSHListenAuto,
+		SSHSocket:            filepath.Join(dir, "ssh.sock"),
+		SSHPublicHostKeyFile: "/stale/host_key.pub",
+	}
+	probed := ""
+	if err := free.resolveDirectAutoSSH(func(addr string) bool {
+		probed = addr
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if probed != "0.0.0.0:22" {
+		t.Fatalf("probed %q, want port 22", probed)
+	}
+	if free.SSHListen != SSHListenTCP || free.SSHAddr != "0.0.0.0:22" || free.SSHPublicHostKeyFile != "" {
+		t.Fatalf("free direct auto = listen %q addr %q key %q", free.SSHListen, free.SSHAddr, free.SSHPublicHostKeyFile)
+	}
+
+	busy := &Config{SSHListen: SSHListenAuto, SSHSocket: filepath.Join(dir, "ssh.sock")}
+	if err := busy.resolveDirectAutoSSH(func(string) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if busy.SSHListen != SSHListenTCP || busy.SSHAddr != "0.0.0.0:2222" {
+		t.Fatalf("busy direct auto = listen %q addr %q", busy.SSHListen, busy.SSHAddr)
+	}
+
+	explicit := &Config{
+		SSHListen:  SSHListenAuto,
+		SSHAddr:    "127.0.0.1:2200",
+		SSHAddrSet: true,
+		SSHSocket:  filepath.Join(dir, "ssh.sock"),
+	}
+	if err := explicit.resolveDirectAutoSSH(func(string) bool {
+		t.Fatal("an explicit ssh_addr must not probe port 22")
+		return false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if explicit.SSHListen != SSHListenTCP || explicit.SSHAddr != "127.0.0.1:2200" {
+		t.Fatalf("explicit direct auto = listen %q addr %q", explicit.SSHListen, explicit.SSHAddr)
+	}
+
+	overlay := filepath.Join(dir, "ssh-auto.toml")
+	if err := os.WriteFile(overlay, []byte("ssh_listen = \"tcp\"\nssh_addr = \"0.0.0.0:2200\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withOverlay := &Config{SSHListen: SSHListenAuto, SSHSocket: filepath.Join(dir, "ssh.sock")}
+	if err := withOverlay.resolveDirectAutoSSH(func(string) bool {
+		t.Fatal("an existing overlay must win over probing port 22")
+		return false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if withOverlay.SSHListen != SSHListenTCP || withOverlay.SSHAddr != "0.0.0.0:2200" {
+		t.Fatalf("overlay direct auto = listen %q addr %q", withOverlay.SSHListen, withOverlay.SSHAddr)
+	}
+}
+
+// An explicit ssh_addr is the operator saying "do not choose for me", even when
+// ssh_listen is auto and an old overlay is still on disk.
+func TestAutoSSHLeavesAnExplicitAddressAlone(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "vole.toml")
+	if err := os.WriteFile(path, []byte(fmt.Sprintf("ssh_socket = %q\nssh_listen = \"auto\"\nssh_addr = \"127.0.0.1:2200\"\n", filepath.Join(dir, "ssh.sock"))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ssh-auto.toml"), []byte("ssh_listen = \"socket\"\nssh_addr = \"0.0.0.0:22\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SSHListen != SSHListenTCP || c.SSHAddr != "127.0.0.1:2200" {
+		t.Fatalf("explicit address was overridden: %q on %q", c.SSHListen, c.SSHAddr)
 	}
 }

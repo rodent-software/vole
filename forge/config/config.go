@@ -13,10 +13,12 @@ import (
 
 // The ways an instance may serve SSH. SSHListenTCP is the built-in listener;
 // SSHListenSocket is the system sshd in front, with this process reached over a
-// local socket; SSHListenNone serves no SSH surface at all.
+// local socket; SSHListenAuto asks the boot helper (Linux) or serve startup
+// (Windows) to choose on each boot; SSHListenNone serves no SSH surface at all.
 const (
 	SSHListenTCP    = "tcp"
 	SSHListenSocket = "socket"
+	SSHListenAuto   = "auto"
 	SSHListenNone   = "none"
 )
 
@@ -55,8 +57,15 @@ type Config struct {
 	SSHHandshakeTimeoutSeconds int `toml:"ssh_handshake_timeout_seconds"`
 	// SSHListen is how the SSH surface is served: "tcp" (this process accepts
 	// SSH connections, the default), "socket" (the system sshd authenticates and
-	// the forced command reaches this process over ssh_socket), or "none".
+	// the forced command reaches this process over ssh_socket), "auto" (the
+	// packaged boot helper puts sshd on 22 if it can, otherwise this process binds
+	// 22 or falls back to 2222; on Windows serve resolves it directly at startup),
+	// or "none".
 	SSHListen string `toml:"ssh_listen"`
+	// SSHAddrSet reports whether ssh_addr was present in the config file. In auto
+	// mode an explicit ssh_addr is the operator's choice and is left alone; an
+	// absent one lets the boot helper choose port 22 or its fallback.
+	SSHAddrSet bool `toml:"-"`
 	// SSHUser is the account name in generated clone URLs and, in the front
 	// door's mode, the account sshd runs the forced command as. Changing it is how
 	// a host that already has a `git` account for another forge keeps both.
@@ -219,22 +228,148 @@ func defaults() *Config {
 	}
 }
 
-// Load reads path, filling in defaults for anything absent. A missing file is
-// not an error: `vole serve` works out of the box.
+// Load reads path, filling in defaults for anything absent, and resolves
+// ssh_listen = "auto" from the boot helper's runtime overlay when one is
+// present. A missing file is not an error: `vole serve` works out of the box.
 func Load(path string) (*Config, error) {
+	c, err := LoadRaw(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.resolveAutoSSH(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// LoadForServe is Load for a process about to bind the listeners. On Windows,
+// where there is no boot helper and no sshd front door, it resolves
+// ssh_listen = "auto" in memory: direct on port 22 when free, else 2222.
+func LoadForServe(path string) (*Config, error) {
+	c, err := LoadRaw(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.resolveServeAutoSSH(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// LoadRaw reads the file without resolving ssh_listen = "auto". The boot helper
+// uses it because it is the process that decides what the overlay should say.
+func LoadRaw(path string) (*Config, error) {
 	c := defaults()
 	c.Path = path
 	if path != "" {
 		if st, err := os.Stat(path); err == nil && st.Size() > 0 {
-			if _, err := toml.DecodeFile(path, c); err != nil {
+			md, err := toml.DecodeFile(path, c)
+			if err != nil {
 				return nil, fmt.Errorf("config %s: %w", path, err)
 			}
+			c.SSHAddrSet = md.IsDefined("ssh_addr")
 			c.Loaded = true
 		} else if err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}
 	}
 	return c, nil
+}
+
+// AutoSSHFile is where the boot helper writes the resolved SSH mode for an
+// instance. It lives beside the front-door socket so it is in a directory both
+// the helper and the service already own, and it is never part of the operator's
+// config file.
+func (c *Config) AutoSSHFile() string {
+	dir := filepath.Dir(strings.TrimSpace(c.SSHSocket))
+	if dir == "" || dir == "." || dir == string(filepath.Separator) {
+		return ""
+	}
+	return filepath.Join(dir, "ssh-auto.toml")
+}
+
+// sshAutoConfig is the subset the boot helper resolves. All three fields are
+// written together so a stale socket key file cannot leak into direct mode.
+type sshAutoConfig struct {
+	SSHListen            string `toml:"ssh_listen"`
+	SSHAddr              string `toml:"ssh_addr"`
+	SSHPublicHostKeyFile string `toml:"ssh_public_host_key_file"`
+}
+
+// applyAutoOverlay reads the boot helper's runtime decision when it is present
+// and applies it, reporting whether it did. An explicit ssh_listen or ssh_addr
+// is handled by the callers before this.
+func (c *Config) applyAutoOverlay() (bool, error) {
+	if path := c.AutoSSHFile(); path != "" {
+		st, err := os.Stat(path)
+		switch {
+		case err == nil && st.Size() > 0:
+			var auto sshAutoConfig
+			if _, err := toml.DecodeFile(path, &auto); err != nil {
+				return false, fmt.Errorf("resolved SSH mode %s: %w", path, err)
+			}
+			if auto.SSHListen == "" {
+				return false, fmt.Errorf("resolved SSH mode %s: ssh_listen is empty", path)
+			}
+			// Never let the overlay recurse back into auto.
+			if auto.SSHListen == SSHListenAuto {
+				return false, fmt.Errorf("resolved SSH mode %s: ssh_listen cannot be %q", path, SSHListenAuto)
+			}
+			c.SSHListen = auto.SSHListen
+			c.SSHAddr = auto.SSHAddr
+			c.SSHPublicHostKeyFile = auto.SSHPublicHostKeyFile
+			return true, nil
+		case err != nil && !os.IsNotExist(err):
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// resolveAutoSSH turns the "auto" switch into a concrete mode. An explicit
+// ssh_addr is the operator saying "do not choose for me", so it always wins.
+// Otherwise the boot helper's overlay is used; if the helper never ran, the
+// service still starts on the conventional fallback instead of refusing to boot.
+func (c *Config) resolveAutoSSH() error {
+	if c.SSHListen != SSHListenAuto {
+		return nil
+	}
+	if c.SSHAddrSet {
+		c.SSHListen = SSHListenTCP
+		return nil
+	}
+	if ok, err := c.applyAutoOverlay(); err != nil || ok {
+		return err
+	}
+	c.SSHListen = SSHListenTCP
+	c.SSHAddr = "0.0.0.0:2222"
+	c.SSHPublicHostKeyFile = ""
+	return nil
+}
+
+// resolveDirectAutoSSH chooses Vole's own listener without a system sshd: port
+// 22 when it is free, otherwise the conventional 2222 fallback. Windows has
+// neither a boot helper nor an sshd front door, so serve calls it at startup;
+// portFree is a parameter so the decision can be tested without the network.
+func (c *Config) resolveDirectAutoSSH(portFree func(addr string) bool) error {
+	if c.SSHListen != SSHListenAuto {
+		return nil
+	}
+	if c.SSHAddrSet {
+		c.SSHListen = SSHListenTCP
+		return nil
+	}
+	if ok, err := c.applyAutoOverlay(); err != nil || ok {
+		return err
+	}
+	c.SSHListen = SSHListenTCP
+	c.SSHPublicHostKeyFile = ""
+	if portFree("0.0.0.0:22") {
+		c.SSHAddr = "0.0.0.0:22"
+	} else {
+		c.SSHAddr = "0.0.0.0:2222"
+	}
+	return nil
 }
 
 // DefaultPath returns the config file to use when the operator did not name
