@@ -69,10 +69,10 @@ support Apple Silicon and Intel Macs running macOS 13 or later.
 
 ### Install with Homebrew
 
-The tap is hosted on the Rodent Software forge, so give Homebrew its clone URL:
+The tap is hosted on GitHub. Add it with its short name:
 
 ```sh
-brew tap rodent-software/homebrew-tap https://rodent.software/homebrew-tap.git
+brew tap rodent-software/vole
 brew install vole
 vole version
 ```

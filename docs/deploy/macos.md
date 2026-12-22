@@ -18,11 +18,10 @@ bind a privileged port without running as root.
 
 ## Install with Homebrew
 
-The tap is hosted on the Rodent Software forge, not GitHub, so Homebrew has to be
-told the clone URL rather than guessing GitHub:
+The tap is hosted on GitHub. Add it with its short name:
 
 ```sh
-brew tap rodent-software/homebrew-tap https://rodent.software/homebrew-tap.git
+brew tap rodent-software/vole
 brew install vole
 vole version
 ```
