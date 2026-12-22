@@ -3,7 +3,7 @@ title: "Automate SSH setup on port 22 by default"
 state: open
 author: keenan
 base: main
-head: 13f228d00f70d32a43b4522938bc8cc4d199b004
+head: 8bccde610b0239b83c2b03078e01f4bffeaeeacd
 head_ref: auto-ssh-port-22
 created: 2026-12-22T21:31:00Z
 ---
