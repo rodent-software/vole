@@ -1,6 +1,6 @@
 ---
 title: "Allow rerunning runs that could not run (status error)"
-state: open
+state: closed
 author: keenan
 created: 2026-12-22T21:42:15Z
 labels:
