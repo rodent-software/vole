@@ -244,7 +244,7 @@ the connection:
   --network bridge `
   --memory 4G --cpus 2 `
   --known-hosts C:\ProgramData\Vole\runner_known_hosts `
-  --guest linux/amd64
+  --guest windows/amd64 --guest linux/amd64
 ```
 
 Without `--guest`, a Windows amd64 runner advertises `windows/amd64` and, when
@@ -270,7 +270,7 @@ $cred.GetNetworkCredential().Password | & "C:\Program Files\Vole\vole.exe" `
   --network bridge `
   --memory 4G --cpus 2 `
   --known-hosts C:\ProgramData\Vole\runner_known_hosts `
-  --guest linux/amd64
+  --guest windows/amd64 --guest linux/amd64
 ```
 
 `--dir` defaults to `C:\ProgramData\Vole\runner` and `--log-file` to
@@ -300,7 +300,7 @@ key, for example in an elevated PowerShell:
 
 ```powershell
 $cred = Get-Credential -UserName 'FORGE\ci-runner' -Message 'Vole runner account'
-$args = 'runner --remote ssh://git@forge.example.com --dir C:\ProgramData\Vole\runner --repos demo --network bridge --memory 4G --cpus 2 --known-hosts C:\ProgramData\Vole\runner_known_hosts --guest linux/amd64'
+$args = 'runner --remote ssh://git@forge.example.com --dir C:\ProgramData\Vole\runner --repos demo --network bridge --memory 4G --cpus 2 --known-hosts C:\ProgramData\Vole\runner_known_hosts --guest windows/amd64 --guest linux/amd64'
 $action = New-ScheduledTaskAction -Execute 'C:\Program Files\Vole\vole.exe' -Argument $args
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)

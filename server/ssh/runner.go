@@ -287,7 +287,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 		_ = enc.Encode(runnerReply{Op: "error", Error: err.Error()})
 		return
 	}
-	if err := cfg.Runs.TouchSession(sessionID, user, nil, nil, time.Now().UTC()); err != nil {
+	if err := cfg.Runs.TouchSession(sessionID, user, nil, nil, "", time.Now().UTC()); err != nil {
 		cfg.Log.Warn("runner: cannot record the session", "user", user, "err", err)
 	}
 	defer cfg.Runs.DropSession(sessionID)
@@ -319,6 +319,14 @@ func (s *Server) serveRunner(ch Session, user string) {
 				_ = enc.Encode(runnerReply{Op: "lease", Error: fmt.Sprintf("guests: %v", err)})
 				continue
 			}
+			guestStrings := ci.GuestStrings(guests)
+			// Record what this session can take before it leases or parks. A runner
+			// that gets work immediately would otherwise keep the empty row created at
+			// connect for the whole job, and the page would call it "any guest" with no
+			// network instead of showing why it can or cannot take a job.
+			if err := cfg.Runs.TouchSession(sessionID, user, req.Labels, guestStrings, req.Network, now); err != nil {
+				cfg.Log.Warn("runner: cannot record capabilities", "user", user, "err", err)
+			}
 			// A runner may only run jobs for repositories where its account holds the
 			// runner role: running a job executes that repository's code, which is a
 			// bigger power than writing to it.
@@ -339,7 +347,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 			// loses exactly that race.
 			wake := cfg.Runs.Work()
 			lease := runs.LeaseRequest{
-				Owner: owner, Repos: want, Labels: req.Labels, Guests: ci.GuestStrings(guests),
+				Owner: owner, Repos: want, Labels: req.Labels, Guests: guestStrings,
 				Network: req.Network,
 				TTL:     cfg.Lease, MaxPerRepo: cfg.MaxJobsPerRepo,
 			}
@@ -369,9 +377,9 @@ func (s *Server) serveRunner(ch Session, user string) {
 			if run == nil {
 				// An idle runner is still connected: refresh its presence so the page can
 				// say "waiting for work" instead of showing a runner that vanished. The
-				// labels ride along, because a runner waiting for the wrong kind of work
-				// is exactly what this row is for.
-				_ = cfg.Runs.TouchSession(sessionID, user, req.Labels, req.Guests, time.Now().UTC())
+				// capabilities were recorded before the wait, so this only refreshes the
+				// timestamp.
+				_ = cfg.Runs.TouchSession(sessionID, user, nil, nil, "", time.Now().UTC())
 				_ = enc.Encode(runnerReply{Op: "lease", OK: true})
 				continue
 			}
@@ -525,7 +533,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 			// rides the same reply rather than a new message: the runner already asks this
 			// question every few seconds, and a runner that does not know the field keeps
 			// working exactly as before.
-			_ = cfg.Runs.TouchSession(sessionID, user, nil, nil, time.Now().UTC())
+			_ = cfg.Runs.TouchSession(sessionID, user, nil, nil, "", time.Now().UTC())
 			held, cancelBy, err := cfg.Runs.Heartbeat(req.Run, owner, cfg.Lease, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "heartbeat", Error: err.Error()})
@@ -619,6 +627,19 @@ func (s *Server) serveRunner(ch Session, user string) {
 			_ = enc.Encode(runnerReply{Op: "finish", OK: ok})
 
 		case "ping":
+			// A runner may also announce its capabilities with the identity query,
+			// so the page is right from the first connection rather than the first
+			// idle lease. An older runner sends none and leaves the row as it was.
+			if len(req.Guests) > 0 || len(req.Labels) > 0 || req.Network != "" {
+				guests, err := ci.ParseGuests(req.Guests)
+				if err != nil {
+					_ = enc.Encode(runnerReply{Op: "ping", Error: fmt.Sprintf("guests: %v", err)})
+					continue
+				}
+				if err := cfg.Runs.TouchSession(sessionID, user, req.Labels, ci.GuestStrings(guests), req.Network, time.Now().UTC()); err != nil {
+					cfg.Log.Warn("runner: cannot record capabilities", "user", user, "err", err)
+				}
+			}
 			reply := runnerReply{Op: "ping", OK: true, Name: user}
 			// What this account may run, so a runner started with --repos can say at
 			// startup that its filter matches nothing rather than idling in silence.

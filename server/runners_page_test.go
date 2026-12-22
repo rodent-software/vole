@@ -40,7 +40,7 @@ func TestAdminRunnersTabShowsAHeldJobAndTheQueueDepth(t *testing.T) {
 	}
 	// A runner connected as the owner, holding the second job — the state the page
 	// exists to show.
-	if err := f.srv.Runs.TouchSession("session-1", f.ownerID, nil, nil, now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-1", f.ownerID, nil, nil, "", now); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.srv.Runs.SessionWorking("session-1", f.repo, building.ID, now); err != nil {
@@ -124,10 +124,11 @@ func TestAdminRunnersTabShowsWhatEachRunnerTakes(t *testing.T) {
 	f.publish(f.repo)
 	now := time.Now().UTC()
 
-	if err := f.srv.Runs.TouchSession("session-linux", f.ownerID, []string{"gpu", "fast"}, []string{"linux/amd64"}, now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-linux", f.ownerID,
+		[]string{"gpu", "fast"}, []string{"windows/amd64", "linux/amd64"}, "bridge", now); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.srv.Runs.TouchSession("session-plain", f.ownerID, nil, nil, now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-plain", f.ownerID, nil, nil, "none", now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -135,13 +136,15 @@ func TestAdminRunnersTabShowsWhatEachRunnerTakes(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("GET /admin?tab=runners = %d\n%s", code, body)
 	}
-	if !strings.Contains(body, "linux/amd64") {
-		t.Fatalf("the page does not show the guest a runner offers:\n%s", body)
-	}
-	if !strings.Contains(body, "gpu, fast") {
-		t.Fatalf("the page does not show the labels a runner carries:\n%s", body)
-	}
-	if !strings.Contains(body, "any guest") {
-		t.Fatalf("the page does not say a runner with no guest set takes any guest:\n%s", body)
+	for _, want := range []string{
+		"windows/amd64, linux/amd64", // every guest pair the runner advertises
+		"gpu, fast",                  // the labels it carries
+		`data-label="Network">bridge</td>`,
+		`data-label="Network">none</td>`,
+		"any guest", // an older runner with no guest set
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("the page does not mention %q:\n%s", want, body)
+		}
 	}
 }

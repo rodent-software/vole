@@ -76,6 +76,72 @@ func TestARunnerSessionIsVisibleWhileItIsConnected(t *testing.T) {
 	}
 }
 
+// A runner announces its capabilities with ping as well, so the admin page is right
+// from the first connection rather than waiting for the first idle lease timeout.
+func TestRunnerCapabilitiesAreRecordedWithPing(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	c := h.runner(t, h.keyPath)
+	rep := c.call(runnerRequest{
+		Op: "ping", Labels: []string{"gpu"},
+		Guests: []string{"windows/amd64"}, Network: "bridge",
+	})
+	if rep.Error != "" {
+		t.Fatal(rep.Error)
+	}
+	sessions, err := h.runs.Sessions(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("%d session(s) recorded, want 1", len(sessions))
+	}
+	s := sessions[0]
+	if got := strings.Join(s.Guests, ", "); got != "windows/amd64" {
+		t.Fatalf("session guests = %q, want windows/amd64", got)
+	}
+	if got := strings.Join(s.Labels, ", "); got != "gpu" {
+		t.Fatalf("session labels = %q, want gpu", got)
+	}
+	if s.Network != "bridge" {
+		t.Fatalf("session network = %q, want bridge", s.Network)
+	}
+}
+
+// A runner that takes a job immediately never pauses on an idle lease, so recording
+// its capabilities only on the idle path left the page showing "any guest" and no
+// network for the whole job. The lease request itself has to record them first.
+func TestRunnerCapabilitiesAreRecordedWhenItLeasesImmediately(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.enqueueJob(t, "windows-or-linux")
+	c := h.runner(t, h.keyPath)
+	lease := c.call(runnerRequest{
+		Op: "lease", Labels: []string{"gpu"},
+		Guests: []string{"windows/amd64", "linux/amd64"}, Network: "bridge",
+	})
+	if lease.Run == nil {
+		t.Fatalf("no job was leased: %+v", lease)
+	}
+	sessions, err := h.runs.Sessions(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("%d session(s) recorded, want 1", len(sessions))
+	}
+	s := sessions[0]
+	if got := strings.Join(s.Guests, ", "); got != "windows/amd64, linux/amd64" {
+		t.Fatalf("session guests = %q, want both advertised pairs", got)
+	}
+	if got := strings.Join(s.Labels, ", "); got != "gpu" {
+		t.Fatalf("session labels = %q, want gpu", got)
+	}
+	if s.Network != "bridge" {
+		t.Fatalf("session network = %q, want bridge", s.Network)
+	}
+}
+
 // The reply to a parked lease arrives because a job was queued, not because the wait
 // ran out: the wait is 30 seconds and the assertion is five, so a poll would fail it.
 func TestALeaseWaitsForWorkInsteadOfPolling(t *testing.T) {

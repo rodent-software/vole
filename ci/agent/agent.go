@@ -518,7 +518,13 @@ func (sl *slot) connect() error {
 	if err != nil {
 		return err
 	}
-	who, err := sess.call(runnerRequest{Op: "ping"})
+	guests, network := ci.GuestStrings(sl.box.guests), sl.box.cfg.Network
+	// Announce what this slot can take with the identity query, so the admin page
+	// shows the real guest and network capabilities from the moment it connects,
+	// even if the first thing it does is take a job and stay busy.
+	who, err := sess.call(runnerRequest{
+		Op: "ping", Labels: sl.opts.Labels, Guests: guests, Network: network,
+	})
 	if err != nil {
 		sess.close()
 		return err
@@ -529,8 +535,7 @@ func (sl *slot) connect() error {
 	}
 	sess.name = who.Name
 	sess.repos, sess.labels = sl.opts.Repos, sl.opts.Labels
-	sess.guests = ci.GuestStrings(sl.box.guests)
-	sess.network = sl.box.cfg.Network
+	sess.guests, sess.network = guests, network
 	sess.cacheRoot, sess.cacheReuse = sl.cacheRoot, !sl.opts.NoCache
 	sess.diskRoot, sess.diskReserve = sl.cache, sl.opts.DiskReserve
 	sl.sess, sl.who = sess, who

@@ -36,6 +36,11 @@ type runnerView struct {
 	// answer the same question for a job that waits for a guest no connected runner
 	// can boot.
 	Guests string
+	// Network is the networking this runner offers a job: bridge or none. A job
+	// that declares network: bridge is only leased to a bridge runner, so a runner
+	// with none sitting idle beside a waiting bridge job is a misconfiguration the
+	// page should make obvious.
+	Network string
 }
 
 type queueView struct {
@@ -63,11 +68,16 @@ func (w *Web) runnerStatus() (sessions []runnerView, queue []queueView, problems
 		problems = append(problems, "sessions: "+err.Error())
 	} else {
 		for _, s := range rows {
+			network := s.Network
+			if network == "" || network == "none" {
+				network = "none"
+			}
 			v := runnerView{
 				Account: s.Name, Repo: s.Repo, RunID: s.RunID, Seen: s.LastSeen,
-				Idle:   s.RunID == "",
-				Labels: strings.Join(s.Labels, ", "),
-				Guests: strings.Join(s.Guests, ", "),
+				Idle:    s.RunID == "",
+				Labels:  strings.Join(s.Labels, ", "),
+				Guests:  strings.Join(s.Guests, ", "),
+				Network: network,
 			}
 			if s.Repo != "" {
 				if w.Repos == nil {

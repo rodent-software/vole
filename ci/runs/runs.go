@@ -390,7 +390,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 4
+const queueSchemaVersion = 5
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -465,6 +465,7 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runs ADD COLUMN subject TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE runner_sessions ADD COLUMN guests TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE runner_sessions ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
@@ -794,6 +795,7 @@ CREATE TABLE IF NOT EXISTS runner_sessions (
   run_id    TEXT NOT NULL DEFAULT '',
   labels    TEXT NOT NULL DEFAULT '[]',
   guests    TEXT NOT NULL DEFAULT '[]',
+  network   TEXT NOT NULL DEFAULT '',
   connected INTEGER NOT NULL,
   last_seen INTEGER NOT NULL
 );
@@ -1169,6 +1171,11 @@ type Session struct {
 	// the executor's own set), so the same page can say that no connected runner
 	// offers the pair a queued job asks for.
 	Guests []string
+	// Network is the networking this runner can give a job: bridge when started
+	// able to provide one, otherwise none (including older runners that do not
+	// report the field). It is what makes a runner that cannot take a network:
+	// bridge job visible on the page instead of looking idle for no reason.
+	Network string
 }
 
 // TouchSession records that a runner is connected and alive. One row per channel, so
@@ -1177,8 +1184,10 @@ type Session struct {
 // labels and guests are the sets the runner reports; nil leaves whatever the row
 // already says, so the paths that have no opinion (a heartbeat, the row created at
 // connect) do not erase what a lease request recorded. An empty but non-nil list
-// clears them, which is a runner that reported itself as carrying nothing.
-func (s *Store) TouchSession(session, name string, labels, guests []string, now time.Time) error {
+// clears them, which is a runner that reported itself as carrying nothing. network
+// is the same shape: empty leaves the recorded value alone, while "none" or
+// "bridge" records the capability the runner actually offers.
+func (s *Store) TouchSession(session, name string, labels, guests []string, network string, now time.Time) error {
 	encode := func(list []string) (any, error) {
 		if list == nil {
 			return nil, nil
@@ -1197,12 +1206,14 @@ func (s *Store) TouchSession(session, name string, labels, guests []string, now 
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO runner_sessions(session, account, labels, guests, connected, last_seen)
-		VALUES (?,?,COALESCE(?, '[]'),COALESCE(?, '[]'),?,?)
+	_, err = s.db.Exec(`INSERT INTO runner_sessions(session, account, labels, guests, network, connected, last_seen)
+		VALUES (?,?,COALESCE(?, '[]'),COALESCE(?, '[]'),?,?,?)
 		ON CONFLICT(session) DO UPDATE SET account = excluded.account, last_seen = excluded.last_seen,
 		  labels = COALESCE(?, runner_sessions.labels),
-		  guests = COALESCE(?, runner_sessions.guests)`,
-		session, name, encodedLabels, encodedGuests, now.Unix(), now.Unix(), encodedLabels, encodedGuests)
+		  guests = COALESCE(?, runner_sessions.guests),
+		  network = CASE WHEN ? <> '' THEN ? ELSE runner_sessions.network END`,
+		session, name, encodedLabels, encodedGuests, network, now.Unix(), now.Unix(),
+		encodedLabels, encodedGuests, network, network)
 	return err
 }
 
@@ -1231,7 +1242,7 @@ func (s *Store) DropSession(session string) error {
 // Sessions lists the runners last heard from since the given time, busiest first —
 // somebody looking for "what is my CI doing" wants the working runners at the top.
 func (s *Store) Sessions(since time.Time) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT session, account, repo, run_id, labels, guests, connected, last_seen
+	rows, err := s.db.Query(`SELECT session, account, repo, run_id, labels, guests, network, connected, last_seen
 		FROM runner_sessions WHERE last_seen >= ?
 		ORDER BY (run_id = '') , last_seen DESC`, since.Unix())
 	if err != nil {
@@ -1243,7 +1254,7 @@ func (s *Store) Sessions(since time.Time) ([]Session, error) {
 		var ses Session
 		var labels, guests string
 		var connected, seen int64
-		if err := rows.Scan(&ses.ID, &ses.Name, &ses.Repo, &ses.RunID, &labels, &guests, &connected, &seen); err != nil {
+		if err := rows.Scan(&ses.ID, &ses.Name, &ses.Repo, &ses.RunID, &labels, &guests, &ses.Network, &connected, &seen); err != nil {
 			return nil, err
 		}
 		if labels != "" {
