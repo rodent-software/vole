@@ -1223,7 +1223,9 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		_ = os.RemoveAll(secretsDir)
 		secretsDir = ""
 	}
-	jobBox = started
+	if started != nil {
+		jobBox = started
+	}
 	if err != nil {
 		fail("%s", err)
 		return
@@ -1961,6 +1963,9 @@ func (r jobRunner) Beat(out io.Writer) (bool, bool) {
 // stopSandbox ends the job and then the environment. It is idempotent, because
 // the failure paths call it early and a deferred call follows.
 func stopSandbox(sandbox execute.Sandbox) {
+	if sandbox == nil {
+		return
+	}
 	sandbox.StopJob()
 	sandbox.Stop()
 }
