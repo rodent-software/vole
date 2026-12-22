@@ -1,6 +1,6 @@
 ---
 title: "Add one-command runner-install.sh bootstrap for runner machines"
-state: open
+state: closed
 author: keenan
 created: 2026-12-22T20:29:36Z
 assignees:
