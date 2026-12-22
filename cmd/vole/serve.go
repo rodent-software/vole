@@ -111,7 +111,7 @@ func openServe(f *flags) (*serveSession, error) {
 	log := slog.New(slog.NewTextHandler(sink, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(log)
 
-	cfg, err := config.Load(config.ResolvePath(f.cfgPath))
+	cfg, err := config.LoadForServe(config.ResolvePath(f.cfgPath))
 	if err != nil {
 		closeAll(closers)
 		return nil, err

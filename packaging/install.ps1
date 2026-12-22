@@ -172,7 +172,7 @@ try {
     $config = Join-Path $env:ProgramData 'Vole\vole.toml'
     Write-Output ('  edit "' + $config + '" to set public_url and HTTPS')
     Write-Output ('  & "C:\Program Files\Vole\vole.exe" admin --config "' + $config + '" account invite <name>')
-    Write-Output '  open 80, 443, and 2222 in Windows Firewall as needed; see docs/deploy/windows.md'
+    Write-Output '  open 22, 80, and 443 in Windows Firewall as needed (and 2222 if port 22 is in use); see docs/deploy/windows.md'
 }
 finally {
     if (-not $keepWork -and -not $LogPath) {

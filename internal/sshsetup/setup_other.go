@@ -11,7 +11,8 @@ type Options struct {
 }
 
 // Run is Linux-only: the automatic front door edits OpenSSH's config and uses
-// systemd to reload it.
+// systemd to reload it. On Windows serve resolves ssh_listen = "auto" itself at
+// startup, without editing OpenSSH.
 func Run(Options) (Result, error) {
-	return Result{}, errors.New("ssh-setup is only supported on Linux")
+	return Result{}, errors.New("ssh-setup is only supported on Linux (on Windows, vole serve resolves ssh_listen = \"auto\" at startup)")
 }

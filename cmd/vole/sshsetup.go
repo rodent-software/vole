@@ -27,8 +27,10 @@ var sshSetupGroup = &group{
 				"Vole on port 22 if sshd is available, otherwise lets Vole bind port 22\n" +
 				"directly if it is free, and falls back to 2222. It writes the decision\n" +
 				"to the runtime file beside ssh_socket; your vole.toml is not rewritten.",
-			"An explicit ssh_listen or ssh_addr is left alone. On Linux only: the\n" +
-				"front door edits OpenSSH's configuration and reloads it with systemd.",
+			"An explicit ssh_listen or ssh_addr is left alone. On Linux the front door\n" +
+				"edits OpenSSH's configuration and reloads it with systemd. On Windows this\n" +
+				"command is not used: vole serve resolves auto at startup by binding port 22\n" +
+				"when it is free and otherwise falling back to 2222, without changing OpenSSH.",
 		},
 	}},
 	See: []seeAlso{{"Configuration", "configuration.md"}, {"Deploy on Linux", "deploy/linux.md"}},

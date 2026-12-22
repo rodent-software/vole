@@ -53,18 +53,31 @@ func TestEnsureServiceConfigWritesAUsableDefault(t *testing.T) {
 	if !created {
 		t.Fatal("a missing configuration was reported as already present")
 	}
-	cfg, err := config.Load(path)
+	raw, err := config.LoadRaw(path)
 	if err != nil {
 		t.Fatalf("the written configuration does not load: %v", err)
 	}
-	if !filepath.IsAbs(cfg.DataDir) {
-		t.Fatalf("data_dir = %q, want an absolute path", cfg.DataDir)
+	if !filepath.IsAbs(raw.DataDir) {
+		t.Fatalf("data_dir = %q, want an absolute path", raw.DataDir)
 	}
-	if cfg.DataDir != filepath.Join(filepath.Dir(path), "data") {
-		t.Fatalf("data_dir = %q, want it beside the configuration", cfg.DataDir)
+	if raw.DataDir != filepath.Join(filepath.Dir(path), "data") {
+		t.Fatalf("data_dir = %q, want it beside the configuration", raw.DataDir)
 	}
-	if cfg.SSHListen != config.SSHListenTCP {
-		t.Fatalf("ssh_listen = %q, want the built-in listener", cfg.SSHListen)
+	if raw.SSHListen != config.SSHListenAuto {
+		t.Fatalf("ssh_listen = %q, want auto", raw.SSHListen)
+	}
+	if raw.SSHAddrSet {
+		t.Fatal("the default configuration pins ssh_addr and disables auto")
+	}
+
+	// The same file without a resolved auto mode still loads for commands that
+	// only need the validated settings; the fallback must stay usable.
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatalf("the fallback configuration does not load: %v", err)
+	}
+	if cfg.SSHListen != config.SSHListenTCP || cfg.SSHAddr != "0.0.0.0:2222" {
+		t.Fatalf("fallback ssh = %q on %q, want tcp on 0.0.0.0:2222", cfg.SSHListen, cfg.SSHAddr)
 	}
 
 	// An existing file is never overwritten: an operator's configuration is not

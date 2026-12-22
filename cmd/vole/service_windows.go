@@ -69,7 +69,12 @@ http_addr = "127.0.0.1:8080"
 # public_url = "https://forge.example.com"
 
 # The only write transport. Identity is the SSH key presented at handshake.
-ssh_addr = "0.0.0.0:2222"
+#
+# "auto" binds Vole's own listener on port 22 when it is free, and falls back
+# to 2222 when another service (such as Windows OpenSSH) already uses 22.
+# Windows OpenSSH cannot front Vole, so auto never edits its configuration.
+# Set ssh_listen = "tcp" and ssh_addr to pin a port, or "none" to disable SSH.
+ssh_listen = "auto"
 `, dataDir)
 	if err := secure.WriteFile(path, []byte(content)); err != nil {
 		return false, err
@@ -165,7 +170,7 @@ func serviceInstall(f *flags, target serviceTarget) error {
 		return fmt.Errorf("data_dir %q must be an absolute path for a service: it starts in %%SystemRoot%%\\System32, not in the directory it was installed from", cfg.DataDir)
 	}
 	if cfg.SSHListen == config.SSHListenSocket {
-		return fmt.Errorf("ssh_listen = %q is not supported on Windows yet: the front door uses a unix-domain socket and exec; use the built-in listener (ssh_listen = \"tcp\") and see docs/deploy/windows.md", cfg.SSHListen)
+		return fmt.Errorf("ssh_listen = %q is not supported on Windows: the sshd front door needs AuthorizedKeysCommand and a Unix login shell; use ssh_listen = \"auto\" (direct on 22 when free, else 2222) or \"tcp\" and see docs/deploy/windows.md", cfg.SSHListen)
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -307,7 +312,7 @@ func serviceInstall(f *flags, target serviceTarget) error {
 	fmt.Println("next:")
 	fmt.Printf("  vole service start\n")
 	fmt.Printf("  vole admin --config \"%s\" account invite <name>\n", cfgPath)
-	fmt.Println("  open the firewall for 80, 443, and 2222 as needed; see docs/deploy/windows.md")
+	fmt.Println("  open 22, 80, and 443 in the firewall as needed (2222 if port 22 is in use); see docs/deploy/windows.md")
 	return nil
 }
 

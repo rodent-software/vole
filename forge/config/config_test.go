@@ -203,6 +203,70 @@ ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
 	}
 }
 
+// Windows has no boot helper or sshd front door, so serve resolves auto in
+// memory: port 22 when free, else the conventional 2222 fallback.
+func TestDirectAutoSSHChooses22Or2222(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	free := &Config{
+		SSHListen:            SSHListenAuto,
+		SSHSocket:            filepath.Join(dir, "ssh.sock"),
+		SSHPublicHostKeyFile: "/stale/host_key.pub",
+	}
+	probed := ""
+	if err := free.resolveDirectAutoSSH(func(addr string) bool {
+		probed = addr
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if probed != "0.0.0.0:22" {
+		t.Fatalf("probed %q, want port 22", probed)
+	}
+	if free.SSHListen != SSHListenTCP || free.SSHAddr != "0.0.0.0:22" || free.SSHPublicHostKeyFile != "" {
+		t.Fatalf("free direct auto = listen %q addr %q key %q", free.SSHListen, free.SSHAddr, free.SSHPublicHostKeyFile)
+	}
+
+	busy := &Config{SSHListen: SSHListenAuto, SSHSocket: filepath.Join(dir, "ssh.sock")}
+	if err := busy.resolveDirectAutoSSH(func(string) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if busy.SSHListen != SSHListenTCP || busy.SSHAddr != "0.0.0.0:2222" {
+		t.Fatalf("busy direct auto = listen %q addr %q", busy.SSHListen, busy.SSHAddr)
+	}
+
+	explicit := &Config{
+		SSHListen:  SSHListenAuto,
+		SSHAddr:    "127.0.0.1:2200",
+		SSHAddrSet: true,
+		SSHSocket:  filepath.Join(dir, "ssh.sock"),
+	}
+	if err := explicit.resolveDirectAutoSSH(func(string) bool {
+		t.Fatal("an explicit ssh_addr must not probe port 22")
+		return false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if explicit.SSHListen != SSHListenTCP || explicit.SSHAddr != "127.0.0.1:2200" {
+		t.Fatalf("explicit direct auto = listen %q addr %q", explicit.SSHListen, explicit.SSHAddr)
+	}
+
+	overlay := filepath.Join(dir, "ssh-auto.toml")
+	if err := os.WriteFile(overlay, []byte("ssh_listen = \"tcp\"\nssh_addr = \"0.0.0.0:2200\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withOverlay := &Config{SSHListen: SSHListenAuto, SSHSocket: filepath.Join(dir, "ssh.sock")}
+	if err := withOverlay.resolveDirectAutoSSH(func(string) bool {
+		t.Fatal("an existing overlay must win over probing port 22")
+		return false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if withOverlay.SSHListen != SSHListenTCP || withOverlay.SSHAddr != "0.0.0.0:2200" {
+		t.Fatalf("overlay direct auto = listen %q addr %q", withOverlay.SSHListen, withOverlay.SSHAddr)
+	}
+}
+
 // An explicit ssh_addr is the operator saying "do not choose for me", even when
 // ssh_listen is auto and an old overlay is still on disk.
 func TestAutoSSHLeavesAnExplicitAddressAlone(t *testing.T) {

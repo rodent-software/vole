@@ -56,12 +56,17 @@ listeners on loopback until you have chosen how to expose the service.
 
 `ssh_listen` decides what serves SSH.
 
-- `"auto"` is the packaged configuration's default. Before Vole starts, the
-  root `vole ssh-setup` helper resolves it for that boot: if the system sshd is
-  available it becomes the front door on port 22 (so clone URLs carry no port),
-  otherwise Vole binds port 22 itself if it is free, and finally falls back to
-  Vole's own listener on 2222. The decision is written to a runtime file beside
-  `ssh_socket`, not to `vole.toml`. An explicit `ssh_addr` disables this choice.
+- `"auto"` is the packaged configuration's default. On Linux, before Vole
+  starts, the root `vole ssh-setup` helper resolves it for that boot: if the
+  system sshd is available it becomes the front door on port 22 (so clone URLs
+  carry no port), otherwise Vole binds port 22 itself if it is free, and finally
+  falls back to Vole's own listener on 2222. The decision is written to a runtime
+  file beside `ssh_socket`, not to `vole.toml`. On Windows there is no sshd
+  front door: `vole serve` resolves `auto` at startup by binding Vole's own
+  listener on port 22 when it is free and otherwise falling back to 2222 (for
+  example when Windows OpenSSH already owns 22). It does not edit OpenSSH or
+  write an overlay. An explicit `ssh_addr` disables this choice on every
+  platform.
 - `"tcp"` (the built-in default when no config file exists) is Vole's own
   listener on `ssh_addr`, and `ssh_addr` is also where generated clone URLs
   point.
@@ -70,7 +75,8 @@ listeners on loopback until you have chosen how to expose the service.
   binds no TCP port. `ssh_addr` then only names the host and port clone URLs
   carry (sshd on 22 makes the port disappear), `ssh_user` names the account sshd
   runs, and `ssh_public_host_key_file` is sshd's public key, which a CI job
-  verifies instead of Vole's own.
+  verifies instead of Vole's own. Windows OpenSSH does not support the hooks this
+  mode needs, so `"socket"` is unavailable there; use `"auto"` or `"tcp"`.
 - `"none"` serves no SSH at all; pushes would have nowhere to go, but the web and
   anonymous clone over HTTP keep working.
 
@@ -243,7 +249,7 @@ explains the HTTP transport controls.
 | `http_addr` | `"127.0.0.1:8080"` | Web and anonymous Git listener; with `https_addr`, ACME challenges and HTTPS redirects |
 | `https_addr` | empty | Automatic HTTPS listener; setting it enables ACME |
 | `ssh_addr` | `"127.0.0.1:2222"` | SSH listener in `tcp` mode, and the host and port clone URLs carry; setting it explicitly disables `auto` |
-| `ssh_listen` | `"tcp"` (packaged config: `"auto"`) | How SSH is served: `"tcp"` by this process, `"socket"` through the system sshd, `"auto"` to pick port 22 or fall back to 2222 on boot, `"none"` |
+| `ssh_listen` | `"tcp"` (packaged config: `"auto"`) | How SSH is served: `"tcp"` by this process, `"socket"` through the system sshd, `"auto"` to pick port 22 or fall back to 2222 at startup, `"none"` |
 | `ssh_user` | `"git"` | Account in clone URLs; with `ssh_listen = "socket"`, the account sshd runs the forced command as |
 | `ssh_public_host_key_file` | empty | sshd's public host key, which a CI job verifies when sshd is the front door |
 | `ssh_max_connections` | `64` | Simultaneous SSH connections; excess connections close before handshake |

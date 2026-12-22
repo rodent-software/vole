@@ -60,8 +60,11 @@ notepad "$env:ProgramData\Vole\vole.toml"
 & "C:\Program Files\Vole\vole.exe" service start
 ```
 
-The default serves `http://127.0.0.1:8080` and SSH on `0.0.0.0:2222`. To serve
-the forge itself, set `public_url` and `https_addr`:
+The default serves `http://127.0.0.1:8080` and chooses SSH automatically on each
+start: if port 22 is free, Vole binds `0.0.0.0:22` itself and clone URLs carry
+no port; if another service such as Windows OpenSSH already uses 22, Vole falls
+back to `0.0.0.0:2222` and clone URLs carry `:2222`. To serve the forge itself,
+set `public_url` and `https_addr`:
 
 ```toml
 data_dir = 'C:\ProgramData\Vole\data'
@@ -69,13 +72,15 @@ http_addr  = ":80"
 https_addr = ":443"
 public_url = "https://forge.example.com"
 acme_email = "you@example.com"
-ssh_addr = "0.0.0.0:2222"
+ssh_listen = "auto"
 ```
 
-Windows has no privileged ports, so binding 80 and 443 needs no capability
+Windows has no privileged ports, so binding 80, 443, and 22 needs no capability
 change. ACME needs the DNS name to resolve to this machine and port 80 reachable
-from the internet. Leave `ssh_listen` at its default `"tcp"`: the sshd front door
-is unix-only for now, and clone URLs therefore carry `:2222`.
+from the internet. `ssh_listen = "auto"` resolves at `vole serve` startup without
+editing OpenSSH; set `ssh_listen = "tcp"` with an explicit `ssh_addr` to pin a
+port, or `"none"` to disable SSH. Windows OpenSSH cannot front Vole, so if it
+owns port 22 the automatic choice is 2222.
 
 ## 3. Create the first administrator
 
@@ -93,9 +98,12 @@ Further administration can run from your own machine over the instance's SSH
 listener:
 
 ```sh
-vole admin --remote ssh://git@forge.example.com:2222 account invite admin
-vole admin --remote ssh://git@forge.example.com:2222 repo create demo
+vole admin --remote ssh://git@forge.example.com account invite admin
+vole admin --remote ssh://git@forge.example.com repo create demo
 ```
+
+When Vole owns port 22 the remote has no port; if it fell back to 2222, add
+`:2222` to each remote (`ssh://git@forge.example.com:2222`).
 
 ## 4. Open the firewall
 
@@ -103,14 +111,17 @@ The installer does not change firewall rules, the same way the Linux package
 leaves your sshd alone.
 
 ```powershell
-foreach ($p in 80, 443, 2222) {
+foreach ($p in 22, 80, 443) {
     New-NetFirewallRule -Name "vole-$p" -DisplayName "Vole $p" `
         -Direction Inbound -Protocol TCP -LocalPort $p -Action Allow
 }
+# only if port 22 is already in use and Vole falls back to 2222:
+# New-NetFirewallRule -Name "vole-2222" -DisplayName "Vole 2222" `
+#     -Direction Inbound -Protocol TCP -LocalPort 2222 -Action Allow
 ```
 
-Keep port 80 open for HTTP-01 certificate renewal. Vole's built-in SSH listener
-uses 2222; the sshd front door is not supported on Windows.
+Keep port 80 open for HTTP-01 certificate renewal. Open 22 for Vole's direct SSH
+listener, or 2222 when port 22 is occupied and Vole uses the fallback.
 
 ## 5. Verify
 
@@ -126,8 +137,11 @@ The HTTP check should print `200`, and the service should report `Running`.
 Then clone something from your own machine:
 
 ```sh
-git clone ssh://git@forge.example.com:2222/demo.git
+git clone ssh://git@forge.example.com/demo.git
 ```
+
+Use `:2222` in the URL when the startup log shows the fallback listener:
+`Get-Content "$env:ProgramData\Vole\data\logs\serve.log" | Select-String listening`.
 
 ## MSI behavior
 
@@ -190,8 +204,13 @@ what the MSI runs.
 
 ## Put sshd in front of Vole
 
-Not supported on Windows: the front door needs a Unix-domain socket, `exec`, and
-file modes. Keep `ssh_listen = "tcp"` and the built-in listener on 2222.
+The automatic sshd front door is not supported on Windows: Microsoft's OpenSSH
+does not implement `AuthorizedKeysCommand`/`AuthorizedKeysCommandUser`, which
+Vole uses to map keys to accounts and mint per-session tokens, and it has no
+per-account login shell or POSIX `exec` handoff. Use the default
+`ssh_listen = "auto"`: Vole binds port 22 itself when it is free, and otherwise
+falls back to 2222. If Windows OpenSSH already listens on 22, Vole cannot share
+that port and uses 2222.
 
 ## CI runners on Windows
 
@@ -213,11 +232,13 @@ instance. See
 [Set up a runner](../runner.md#start-a-runner) and
 [Register and authorize the runner](../runner.md#register-and-authorize-the-runner).
 
-Start it inline to verify the connection:
+Use `ssh://git@forge.example.com` when the forge owns port 22, or
+`ssh://git@forge.example.com:2222` when it fell back. Start it inline to verify
+the connection:
 
 ```powershell
 & "C:\Program Files\Vole\vole.exe" runner `
-  --remote ssh://git@forge.example.com:2222 `
+  --remote ssh://git@forge.example.com `
   --dir C:\ProgramData\Vole\runner `
   --repos demo `
   --network bridge `
@@ -244,7 +265,7 @@ $cred = Get-Credential -UserName 'FORGE\ci-runner' -Message 'Vole runner account
 $cred.GetNetworkCredential().Password | & "C:\Program Files\Vole\vole.exe" `
   service install --role runner `
   --account $cred.UserName --password-stdin `
-  --remote ssh://git@forge.example.com:2222 `
+  --remote ssh://git@forge.example.com `
   --repos demo `
   --network bridge `
   --memory 4G --cpus 2 `
@@ -279,7 +300,7 @@ key, for example in an elevated PowerShell:
 
 ```powershell
 $cred = Get-Credential -UserName 'FORGE\ci-runner' -Message 'Vole runner account'
-$args = 'runner --remote ssh://git@forge.example.com:2222 --dir C:\ProgramData\Vole\runner --repos demo --network bridge --memory 4G --cpus 2 --known-hosts C:\ProgramData\Vole\runner_known_hosts --guest linux/amd64'
+$args = 'runner --remote ssh://git@forge.example.com --dir C:\ProgramData\Vole\runner --repos demo --network bridge --memory 4G --cpus 2 --known-hosts C:\ProgramData\Vole\runner_known_hosts --guest linux/amd64'
 $action = New-ScheduledTaskAction -Execute 'C:\Program Files\Vole\vole.exe' -Argument $args
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
@@ -309,6 +330,9 @@ scheduler should own the retry loop.
   compare with `Get-Acl`.
 - **Git operations fail.** `git.exe` is not on the machine `PATH`. Services read
   the machine environment, not a user's.
+- **SSH clones use the wrong port.** The startup log's `listening` line reports
+  the chosen `ssh` address (`0.0.0.0:22` or `0.0.0.0:2222`); use that port in
+  remotes. When Windows OpenSSH already listens on 22, Vole falls back to 2222.
 
 ## Next
 
