@@ -1,0 +1,9 @@
+# The build needs the Go source and the files under deploy/. It does not need the
+# instance this repository is developed on, a previous build, or the release
+# packages: they are large, and none of them change what is compiled.
+.git
+data
+dist
+*.deb
+*.rpm
+*.sbom.cdx.json

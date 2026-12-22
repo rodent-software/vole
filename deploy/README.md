@@ -9,15 +9,19 @@ the box.
 | `cloud-init/vole.yaml` | The forge's first-boot file. Installs the package, writes the configuration, creates the instance admin, starts the service |
 | `cloud-init/runner.yaml` | The CI runner's first-boot file. Paca and its guest assets, an unprivileged account in `kvm`, a pinned host key, and the unit enabled |
 | `cloud-init/render.sh` | Fills either file in from the environment, for pasting into a provider's user-data field |
+| `docker/Dockerfile` | The server image definition. Build it from the repository root with `docker build -f deploy/docker/Dockerfile .`; the GitHub mirror publishes it as `ghcr.io/rodent-software/vole` |
+| `docker/vole.toml` | The configuration the image starts with |
+| `docker/entrypoint.sh` | Runs `vole admin init` once, then the command you asked for |
 
-Cloud-init is the whole deployment story, and it is deliberately the only one. A
-Vole instance is one package, one configuration file, and one directory on local
-disk, so a first-boot file that installs the package and writes the configuration
-is everything that happens *inside* the machine. What a provider configuration
-would do outside it — a firewall, an address, a DNS record — is three fields in a
-console the operator already has open, and a container would add a layer without
-removing one: it loses the unit's hardening, and it cannot run the CI half, which
-needs a hypervisor and Paca's guest assets of its own.
+Cloud-init is the deployment story for a machine you run yourself. A Vole
+instance is one package, one configuration file, and one directory on local disk,
+so a first-boot file that installs the package and writes the configuration is
+everything that happens *inside* the machine. What a provider configuration would
+do outside it — a firewall, an address, a DNS record — is three fields in a
+console the operator already has open. The image under `docker/` is the same
+single process and one data directory for hosts that deploy containers; it is
+not a CI runner image, because a runner needs a hypervisor and Paca's guest
+assets of its own.
 
 Three things are deliberate:
 
@@ -40,6 +44,7 @@ units.
 
 `scripts/check-deploy.py` and the `deployment files` step in
 `.vole/workflows/verify.yaml` check these files on every push: the YAML parses,
-each template renders with no placeholder left behind, the boot scripts are valid
-`sh`, and the runner's template, unit, and packaged example agree. It needs no
-cloud credentials and no network.
+each template renders with no placeholder left behind, the boot and container
+scripts are valid `sh`, every Dockerfile `COPY` source exists in the build
+context, and the runner's template, unit, and packaged example agree. It needs no
+container runtime, cloud credentials, or network.
