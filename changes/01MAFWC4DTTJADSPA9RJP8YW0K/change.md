@@ -1,0 +1,21 @@
+---
+title: "Show runner network and full guest capabilities on Admin → Runners"
+state: open
+author: keenan
+base: main
+head: fd7c80e9df5b586c805532dd2a321d8d0d1aadfa
+head_ref: runner-admin-capabilities
+closes:
+  - 01MAFWBF4DWJRZ82A02Y5Q4K6Q
+created: 2026-12-22T22:01:27Z
+---
+The Admin → Runners table only recorded labels and guests after an idle lease, so a runner that took work immediately stayed as "any guest", and the runner's network setup was not recorded or shown at all. That made a Windows runner or a runner without --network bridge look healthy while waiting for jobs it could never take. The Windows deployment examples also passed --guest linux/amd64, restricting a Windows runner to Linux jobs.
+
+This change:
+- adds the network mode to runner presence (schema v5), session reads, and the Admin → Runners table;
+- records labels, guests, and network on every lease request before leasing or parking, and with the runner's initial ping;
+- sends capabilities in the runner's ping and keeps older runners compatible by preserving previously recorded values when fields are absent;
+- shows all advertised guest pairs and the bridge/none network mode in the table, with a note that network: bridge jobs require bridge;
+- corrects the Windows deployment examples to advertise both windows/amd64 and linux/amd64.
+
+Verification: vole workflow check and go test ./... pass. vole workflow run verify was not run locally.
