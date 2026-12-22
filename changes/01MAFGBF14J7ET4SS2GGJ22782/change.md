@@ -3,7 +3,7 @@ title: "Use the GitHub Homebrew tap name in install docs"
 state: open
 author: keenan
 base: main
-head: 4e61827562ebe7c36ff3b6a873f735f45b2aa8f6
+head: 6ad9797f6397336e14e965f7bcee00b66d13da39
 head_ref: docs/homebrew-github-tap
 closes:
   - 01MAFGAWEP9HJ8D890Y76CEWWJ
