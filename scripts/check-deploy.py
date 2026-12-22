@@ -42,7 +42,7 @@ SAMPLE = {
     "vole_package_url": "https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb",
     "runner_hostname": "vole-runner",
     "forge_host": "forge.example.com",
-    "paca_package_url": "https://rodent.software/paca/releases/v0.1.0-rc1/artifacts/paca_0.1.0~rc1-1_amd64.deb",
+    "paca_package_url": "https://rodent.software/paca/releases/v0.2.0/artifacts/paca_0.2.0-1_amd64.deb",
     "paca_assets_url": "https://example.invalid/paca-linux-assets.tar.gz",
     "runner_network": "bridge",
     "runner_dir": "/var/lib/vole-runner",
