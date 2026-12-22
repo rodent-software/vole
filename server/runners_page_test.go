@@ -118,7 +118,7 @@ func TestRunnersRedirectsToAdmin(t *testing.T) {
 // the depth says one is waiting, and nothing says why nobody took it. The guest pairs
 // and labels a runner advertises are the missing half, so the page shows them next to
 // the agent.
-func TestAdminRunnersTabShowsWhatEachRunnerTakes(t *testing.T) {
+func TestAdminRunnersTabShowsRunnerPlatformLabelsAndNetwork(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -140,8 +140,9 @@ func TestAdminRunnersTabShowsWhatEachRunnerTakes(t *testing.T) {
 		t.Fatalf("GET /admin?tab=runners = %d\n%s", code, body)
 	}
 	for _, want := range []string{
-		"windows/amd64, linux/amd64", // every guest pair the runner advertises
-		"gpu, fast",                  // the labels it carries
+		`data-label="Platform">windows/amd64, linux/amd64</td>`, // every guest pair the runner advertises
+		`data-label="Labels">gpu, fast</td>`,                    // the labels it carries
+		`data-label="Labels">none</td>`,
 		`data-label="Network">bridge</td>`,
 		`data-label="Network">none</td>`,
 		`data-label="Repos">paca, vole</td>`,
