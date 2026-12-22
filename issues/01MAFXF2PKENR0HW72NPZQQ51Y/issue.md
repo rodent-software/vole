@@ -1,6 +1,6 @@
 ---
 title: "Move the container image definition into the Vole repository"
-state: open
+state: closed
 author: keenan
 created: 2026-12-22T22:20:32Z
 assignees:
