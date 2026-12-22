@@ -3,7 +3,7 @@ title: "Add runner-install.sh bootstrap and document prebuilt guest assets"
 state: open
 author: keenan
 base: main
-head: ab9f1cb1699e636f5a0b4b69b1d73a796f8acc42
+head: 0df7a00444ed4c87c6e31f81857db88a040bd90d
 head_ref: runner-install
 closes:
   - 01MAFQ3Y9R1MS1FZVQ2ND6RGNE
