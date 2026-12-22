@@ -1,6 +1,6 @@
 ---
 title: "Add admin repo settings commands for description, visibility, and default branch"
-state: open
+state: closed
 author: keenan
 created: 2026-12-22T00:29:04Z
 assignees:
