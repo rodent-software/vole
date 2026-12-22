@@ -75,6 +75,7 @@ func TestOpenMigratesAnOlderQueueSchema(t *testing.T) {
 		`ALTER TABLE runs DROP COLUMN architecture`,
 		`ALTER TABLE runner_sessions DROP COLUMN guests`,
 		`ALTER TABLE runner_sessions DROP COLUMN network`,
+		`ALTER TABLE runner_sessions DROP COLUMN repo_filter`,
 		`UPDATE schema_versions SET version = 1 WHERE component = 'runs'`,
 	} {
 		if _, err := s.db.Exec(stmt); err != nil {
@@ -94,8 +95,8 @@ func TestOpenMigratesAnOlderQueueSchema(t *testing.T) {
 	if _, err := s.db.Exec(`SELECT platform, architecture FROM runs LIMIT 0`); err != nil {
 		t.Fatalf("runs columns were not added: %v", err)
 	}
-	if _, err := s.db.Exec(`SELECT guests, network FROM runner_sessions LIMIT 0`); err != nil {
-		t.Fatalf("runner_sessions guest and network columns were not added: %v", err)
+	if _, err := s.db.Exec(`SELECT guests, network, repo_filter FROM runner_sessions LIMIT 0`); err != nil {
+		t.Fatalf("runner_sessions guest, network, and repo_filter columns were not added: %v", err)
 	}
 	var version int
 	if err := s.db.QueryRow(`SELECT version FROM schema_versions WHERE component = 'runs'`).Scan(&version); err != nil {

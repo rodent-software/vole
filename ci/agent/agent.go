@@ -523,7 +523,7 @@ func (sl *slot) connect() error {
 	// shows the real guest and network capabilities from the moment it connects,
 	// even if the first thing it does is take a job and stay busy.
 	who, err := sess.call(runnerRequest{
-		Op: "ping", Labels: sl.opts.Labels, Guests: guests, Network: network,
+		Op: "ping", Repos: sl.opts.Repos, Labels: sl.opts.Labels, Guests: guests, Network: network,
 	})
 	if err != nil {
 		sess.close()

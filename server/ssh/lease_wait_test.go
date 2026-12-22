@@ -83,7 +83,7 @@ func TestRunnerCapabilitiesAreRecordedWithPing(t *testing.T) {
 	h := newHarness(t)
 	c := h.runner(t, h.keyPath)
 	rep := c.call(runnerRequest{
-		Op: "ping", Labels: []string{"gpu"},
+		Op: "ping", Repos: []string{"paca", "vole"}, Labels: []string{"gpu"},
 		Guests: []string{"windows/amd64"}, Network: "bridge",
 	})
 	if rep.Error != "" {
@@ -103,6 +103,9 @@ func TestRunnerCapabilitiesAreRecordedWithPing(t *testing.T) {
 	if got := strings.Join(s.Labels, ", "); got != "gpu" {
 		t.Fatalf("session labels = %q, want gpu", got)
 	}
+	if got := strings.Join(s.RepoFilter, ", "); got != "paca, vole" {
+		t.Fatalf("session repo filter = %q, want paca, vole", got)
+	}
 	if s.Network != "bridge" {
 		t.Fatalf("session network = %q, want bridge", s.Network)
 	}
@@ -117,7 +120,7 @@ func TestRunnerCapabilitiesAreRecordedWhenItLeasesImmediately(t *testing.T) {
 	h.enqueueJob(t, "windows-or-linux")
 	c := h.runner(t, h.keyPath)
 	lease := c.call(runnerRequest{
-		Op: "lease", Labels: []string{"gpu"},
+		Op: "lease", Repos: []string{h.repoName}, Labels: []string{"gpu"},
 		Guests: []string{"windows/amd64", "linux/amd64"}, Network: "bridge",
 	})
 	if lease.Run == nil {
@@ -136,6 +139,9 @@ func TestRunnerCapabilitiesAreRecordedWhenItLeasesImmediately(t *testing.T) {
 	}
 	if got := strings.Join(s.Labels, ", "); got != "gpu" {
 		t.Fatalf("session labels = %q, want gpu", got)
+	}
+	if got := strings.Join(s.RepoFilter, ", "); got != h.repoName {
+		t.Fatalf("session repo filter = %q, want %s", got, h.repoName)
 	}
 	if s.Network != "bridge" {
 		t.Fatalf("session network = %q, want bridge", s.Network)

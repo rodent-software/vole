@@ -111,13 +111,14 @@
 {{if .RunnerSessions}}
 <div class="panel">
 <table class="mobile-cards">
-  <thead><tr><th>Runner</th><th>Takes</th><th>Network</th><th>State</th><th>Last seen</th></tr></thead>
+  <thead><tr><th>Runner</th><th>Takes</th><th>Network</th><th>Repos</th><th>State</th><th>Last seen</th></tr></thead>
   <tbody>
   {{range .RunnerSessions}}
   <tr>
     <td data-label="Runner">{{.Account}}</td>
     <td class="muted" data-label="Takes">{{if .Guests}}{{.Guests}}{{else}}any guest{{end}}{{if .Labels}} · {{.Labels}}{{end}}</td>
     <td class="muted" data-label="Network">{{.Network}}</td>
+    <td class="muted" data-label="Repos">{{.Repos}}</td>
     <td data-label="State">{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
     <td class="muted" data-label="Last seen">{{since .Seen.Unix}}</td>
   </tr>
@@ -125,7 +126,7 @@
   </tbody>
 </table>
 </div>
-<p class="muted">A job with <code>network: bridge</code> is only leased to a runner offering <strong>bridge</strong> networking.</p>
+<p class="muted">A job with <code>network: bridge</code> is only leased to a runner offering <strong>bridge</strong> networking, and a runner started with <code>--repos</code> only takes work for those repositories.</p>
 {{else}}
 <div class="empty-state">
   <p>No runner is connected: none has been seen in the last {{.RunnerWindow}}. Start one with <code>vole runner --remote ssh://git@&lt;host&gt;</code>. A job waits for a runner that offers its <code>platform</code>/<code>architecture</code> pair; one that also asks with <code>runs-on</code> needs a runner carrying that label with <code>--label</code>.</p>

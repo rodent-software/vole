@@ -390,7 +390,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 5
+const queueSchemaVersion = 6
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -466,6 +466,7 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE runner_sessions ADD COLUMN guests TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE runner_sessions ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runner_sessions ADD COLUMN repo_filter TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
@@ -796,6 +797,7 @@ CREATE TABLE IF NOT EXISTS runner_sessions (
   labels    TEXT NOT NULL DEFAULT '[]',
   guests    TEXT NOT NULL DEFAULT '[]',
   network   TEXT NOT NULL DEFAULT '',
+  repo_filter TEXT NOT NULL DEFAULT '[]',
   connected INTEGER NOT NULL,
   last_seen INTEGER NOT NULL
 );
@@ -1176,18 +1178,22 @@ type Session struct {
 	// report the field). It is what makes a runner that cannot take a network:
 	// bridge job visible on the page instead of looking idle for no reason.
 	Network string
+	// RepoFilter is the --repos narrowing this runner was started with. Empty means
+	// the runner accepts every repository its account may run; a non-empty list is
+	// what makes a runner waiting for paca jobs look idle beside a vole queue.
+	RepoFilter []string
 }
 
 // TouchSession records that a runner is connected and alive. One row per channel, so
 // a pool of three runners on one account shows as three rows rather than one.
 //
-// labels and guests are the sets the runner reports; nil leaves whatever the row
-// already says, so the paths that have no opinion (a heartbeat, the row created at
-// connect) do not erase what a lease request recorded. An empty but non-nil list
-// clears them, which is a runner that reported itself as carrying nothing. network
-// is the same shape: empty leaves the recorded value alone, while "none" or
-// "bridge" records the capability the runner actually offers.
-func (s *Store) TouchSession(session, name string, labels, guests []string, network string, now time.Time) error {
+// labels, guests, and repoFilter are the sets the runner reports; nil leaves
+// whatever the row already says, so the paths that have no opinion (a heartbeat,
+// the row created at connect) do not erase what a lease request recorded. An empty
+// but non-nil list clears them, which is a runner that reported itself as carrying
+// nothing. network is the same shape: empty leaves the recorded value alone, while
+// "none" or "bridge" records the capability the runner actually offers.
+func (s *Store) TouchSession(session, name string, labels, guests, repoFilter []string, network string, now time.Time) error {
 	encode := func(list []string) (any, error) {
 		if list == nil {
 			return nil, nil
@@ -1206,14 +1212,19 @@ func (s *Store) TouchSession(session, name string, labels, guests []string, netw
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO runner_sessions(session, account, labels, guests, network, connected, last_seen)
-		VALUES (?,?,COALESCE(?, '[]'),COALESCE(?, '[]'),?,?,?)
+	encodedRepos, err := encode(repoFilter)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO runner_sessions(session, account, labels, guests, repo_filter, network, connected, last_seen)
+		VALUES (?,?,COALESCE(?, '[]'),COALESCE(?, '[]'),COALESCE(?, '[]'),?,?,?)
 		ON CONFLICT(session) DO UPDATE SET account = excluded.account, last_seen = excluded.last_seen,
 		  labels = COALESCE(?, runner_sessions.labels),
 		  guests = COALESCE(?, runner_sessions.guests),
+		  repo_filter = COALESCE(?, runner_sessions.repo_filter),
 		  network = CASE WHEN ? <> '' THEN ? ELSE runner_sessions.network END`,
-		session, name, encodedLabels, encodedGuests, network, now.Unix(), now.Unix(),
-		encodedLabels, encodedGuests, network, network)
+		session, name, encodedLabels, encodedGuests, encodedRepos, network, now.Unix(), now.Unix(),
+		encodedLabels, encodedGuests, encodedRepos, network, network)
 	return err
 }
 
@@ -1242,7 +1253,7 @@ func (s *Store) DropSession(session string) error {
 // Sessions lists the runners last heard from since the given time, busiest first —
 // somebody looking for "what is my CI doing" wants the working runners at the top.
 func (s *Store) Sessions(since time.Time) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT session, account, repo, run_id, labels, guests, network, connected, last_seen
+	rows, err := s.db.Query(`SELECT session, account, repo, run_id, labels, guests, repo_filter, network, connected, last_seen
 		FROM runner_sessions WHERE last_seen >= ?
 		ORDER BY (run_id = '') , last_seen DESC`, since.Unix())
 	if err != nil {
@@ -1252,9 +1263,9 @@ func (s *Store) Sessions(since time.Time) ([]Session, error) {
 	var out []Session
 	for rows.Next() {
 		var ses Session
-		var labels, guests string
+		var labels, guests, repoFilter string
 		var connected, seen int64
-		if err := rows.Scan(&ses.ID, &ses.Name, &ses.Repo, &ses.RunID, &labels, &guests, &ses.Network, &connected, &seen); err != nil {
+		if err := rows.Scan(&ses.ID, &ses.Name, &ses.Repo, &ses.RunID, &labels, &guests, &repoFilter, &ses.Network, &connected, &seen); err != nil {
 			return nil, err
 		}
 		if labels != "" {
@@ -1265,6 +1276,11 @@ func (s *Store) Sessions(since time.Time) ([]Session, error) {
 		if guests != "" {
 			if err := json.Unmarshal([]byte(guests), &ses.Guests); err != nil {
 				return nil, fmt.Errorf("runs: session %s: bad guest list: %w", ses.ID, err)
+			}
+		}
+		if repoFilter != "" {
+			if err := json.Unmarshal([]byte(repoFilter), &ses.RepoFilter); err != nil {
+				return nil, fmt.Errorf("runs: session %s: bad repo filter: %w", ses.ID, err)
 			}
 		}
 		ses.Connected = unix(connected)

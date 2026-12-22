@@ -41,6 +41,10 @@ type runnerView struct {
 	// with none sitting idle beside a waiting bridge job is a misconfiguration the
 	// page should make obvious.
 	Network string
+	// Repos is the --repos filter this runner was started with, or "all allowed"
+	// when it has none. A runner restricted to paca cannot take a vole job however
+	// idle it looks, so the page shows the narrowing next to the guest and network.
+	Repos string
 }
 
 type queueView struct {
@@ -72,12 +76,17 @@ func (w *Web) runnerStatus() (sessions []runnerView, queue []queueView, problems
 			if network == "" || network == "none" {
 				network = "none"
 			}
+			repos := "all allowed"
+			if len(s.RepoFilter) > 0 {
+				repos = strings.Join(s.RepoFilter, ", ")
+			}
 			v := runnerView{
 				Account: s.Name, Repo: s.Repo, RunID: s.RunID, Seen: s.LastSeen,
 				Idle:    s.RunID == "",
 				Labels:  strings.Join(s.Labels, ", "),
 				Guests:  strings.Join(s.Guests, ", "),
 				Network: network,
+				Repos:   repos,
 			}
 			if s.Repo != "" {
 				if w.Repos == nil {
