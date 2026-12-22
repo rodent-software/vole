@@ -1044,8 +1044,8 @@ func (s *Store) CancelRunning(id, repo, actor string, now time.Time) (bool, erro
 func (s *Store) Requeue(id, repo string, now time.Time) (bool, error) {
 	res, err := s.db.Exec(`UPDATE runs SET status = ?, created = ?, started = 0, finished = 0,
 		exit_code = -1, lease_owner = '', lease_until = 0, cancel_requested = 0, cancel_actor = ''
-		WHERE id = ? AND repo = ? AND status IN (?, ?, ?)`,
-		StatusQueued, now.Unix(), id, repo, StatusSuccess, StatusFailed, StatusCanceled)
+		WHERE id = ? AND repo = ? AND status IN (?, ?, ?, ?)`,
+		StatusQueued, now.Unix(), id, repo, StatusSuccess, StatusFailed, StatusCanceled, StatusError)
 	if err != nil {
 		return false, fmt.Errorf("runs: requeue %s: %w", id, err)
 	}

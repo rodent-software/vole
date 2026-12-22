@@ -1495,6 +1495,39 @@ func TestRequeueRestartsAFinishedRunWithoutANewRow(t *testing.T) {
 	}
 }
 
+// A job that stopped before its first step ended as StatusError, not a failure of
+// the commit. It is finished, so rerunning it queues the same pinned job again.
+func TestRequeueRestartsARunThatCouldNotRun(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	leased := leasedRun(t, s, "demo", "runner")
+
+	rec := recordFor(leased, "runner", 1, now)
+	rec.Steps = nil
+	rec.Failure = FailureSetup
+	rec.FailureMessage = "building the image failed"
+	ok, err := s.RecordAttempt(leased.ID, "runner", rec, now)
+	if err != nil || !ok {
+		t.Fatalf("RecordAttempt = %t, %v", ok, err)
+	}
+	if got, err := s.Get(leased.ID); err != nil || got.Status != StatusError {
+		t.Fatalf("run after a setup failure = %+v, %v", got, err)
+	}
+
+	ok, err = s.Requeue(leased.ID, "demo", now.Add(time.Second))
+	if err != nil || !ok {
+		t.Fatalf("requeue = %t, %v", ok, err)
+	}
+	got, err := s.Get(leased.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != StatusQueued || got.Attempts != 1 || got.ExitCode != -1 || !got.Finished.IsZero() {
+		t.Fatalf("requeued error run = %+v", got)
+	}
+}
+
 // TestLateLogChunkSurvivesARequeue: a lease that expired during the last step does
 // not immediately end the attempt. The log may keep growing until the runner
 // reports, and it belongs to the same attempt until another runner leases the job.
