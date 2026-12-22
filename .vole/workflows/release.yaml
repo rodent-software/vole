@@ -1,7 +1,7 @@
 # Builds the release binaries, packages them as .deb and .rpm, signs the RPMs,
 # writes the apt and yum repositories their clients read, signs that metadata,
-# writes a bill of materials, attaches the one-command installer, and publishes
-# everything to the tag's release.
+# writes a bill of materials, attaches the one-command installer and runner
+# bootstrap, and publishes everything to the tag's release.
 #
 # A tag push is the trigger, so the release must be an annotated tag with notes
 # (git tag -a v0.2.0 -F notes.md). Every file below lands on that release page
@@ -178,6 +178,7 @@ jobs:
           set -eu
           install -m 0755 packaging/install.sh dist/install.sh
           install -m 0644 packaging/install.ps1 dist/install.ps1
+          install -m 0755 packaging/runner-install.sh dist/runner-install.sh
           # A Mac install is a binary and this file: there is no package to carry
           # the front-door drop-in yet, so the release publishes it beside the
           # installer and SHA256SUMS covers it.
@@ -188,6 +189,7 @@ jobs:
             cmp dist/vole-release-key.asc packaging/keys/vole-release.asc
           fi
           scripts/check-install.sh
+          scripts/check-runner-install.sh
         timeout: 5m
       # What went into the build, for whoever is matching an advisory against
       # what they downloaded. The tool is pinned for the same reason nfpm is: a

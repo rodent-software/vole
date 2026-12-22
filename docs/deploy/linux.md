@@ -263,73 +263,39 @@ service (`ssh` on Debian and Ubuntu, `sshd` on RHEL), restart Vole, and put
 
 ## Set up a runner on Linux
 
-Install Vole with the
-[Debian or Ubuntu package repository](../install.md#debian-or-ubuntu). Then
-install Paca, its Linux guest assets, and virtiofsd, and create a dedicated
-account:
+Install Vole, Paca, and the runner in one step with the bootstrap script:
 
 ```sh
-# Paca's package repository
-curl -fsSL https://rodent.software/paca/install.sh | sudo sh
-sudo apt install virtiofsd
-
-# Paca's Linux guest assets: kernel, initramfs, scratch disk, Cloud Hypervisor
-# from a Paca checkout
-scripts/build-linux-guest.sh
-scripts/install-linux-assets.sh
-
-sudo useradd --create-home --home-dir /var/lib/vole-runner \
-  --shell /usr/sbin/nologin ci-runner
-sudo usermod -aG kvm ci-runner
-sudo install -d -o ci-runner -g ci-runner -m 0700 \
-  /var/lib/vole-runner/.ssh
-sudo -u ci-runner ssh-keygen -q -t ed25519 -N '' \
-  -f /var/lib/vole-runner/.ssh/id_ed25519
+curl -fsSL https://rodent.software/vole/channels/stable/runner-install.sh \
+  | sudo sh -s -- \
+      --remote ssh://git@forge.example.com:2222 \
+      --repo vole --repo paca \
+      --jobs 2 --network bridge --memory 4G --cpus 2
 ```
 
-The guest assets live under `$PACA_HOME` for the runner account. If the assets
-are installed elsewhere, set `PACA_LINUX_KERNEL`, `PACA_LINUX_INITRAMFS`, and
-`PACA_CLOUD_HYPERVISOR` in `/etc/vole/runner.env`. If virtiofsd is not on
-`PATH`, set `PACA_VIRTIOFSD=/usr/libexec/virtiofsd`.
+With the sshd front door, drop the port from `--remote`:
+`--remote ssh://git@forge.example.com`. Add `--guest linux/amd64` to restrict the
+guests the machine advertises, `--label gpu` for a pool label, or `--version
+v0.2.0` to pin both packages and guest assets. The script installs Vole and
+Paca from their release channels, installs `virtiofsd` when it is missing,
+downloads Paca's Linux guest assets, creates the `ci-runner` account and its SSH
+key in `/var/lib/vole-runner`, adds the account to `kvm`, pins the forge's host
+key in `/etc/vole/runner_known_hosts`, writes `/etc/vole/runner.env`, and
+enables and starts `vole-runner.service`.
 
-Pin the forge's host key. Confirm the fingerprint through a trusted channel
-before relying on it. Without the front door Vole's own listener answers on 2222;
-with it, sshd answers on 22 and the entry is a plain host name:
+Inspect the plan first with `--dry-run`; after installation, run the script with
+`--check` to verify the binaries, assets, KVM access, key, host-key pin, and
+service state. The script prints the public key and the `vole admin` commands to
+register the bot account and grant the `runner` role on each repository.
 
-```sh
-ssh-keyscan -p 2222 forge.example.com \
-  | sudo tee /etc/vole/runner_known_hosts
-```
+The forge host key is scanned once and trusted from then on. Confirm its
+fingerprint through a trusted channel before relying on it in production. Remove
+`/etc/vole/runner_known_hosts` and rerun the script (or pass `--force-host-key`)
+to re-pin it.
 
-```sh
-ssh-keyscan forge.example.com \
-  | sudo tee /etc/vole/runner_known_hosts
-```
-
-Write `/etc/vole/runner.env`. Drop the port from `--remote` on a front-door
-instance:
-
-```sh
-sudo tee /etc/vole/runner.env >/dev/null <<'EOF'
-VOLE_RUNNER_ARGS=--remote ssh://git@forge.example.com:2222 --network bridge --memory 4G --cpus 2 --disk-reserve 2G --dir /var/lib/vole-runner --known-hosts /etc/vole/runner_known_hosts
-PACA_REMOTE=ssh://git@forge.example.com:2222/paca.git
-EOF
-sudo systemctl daemon-reload
-sudo systemctl enable --now vole-runner
-```
-
-Add `--jobs <n>` for concurrent jobs and size the machine for that many VMs. The
-file is split at spaces, so keep all arguments on one line. A runner derives the
-guest platform/architecture pairs it advertises from the host and Paca; use
-`--guest linux/amd64` to restrict them, and `--label gpu` for a machine label a
-workflow asks for with `runs-on`. `PACA_REMOTE` names
-the base-image store; a runner that leaves it unset can run a local image but
-cannot pull a `paca://` reference. Drop the port there too on a front-door
-instance.
 `systemctl status vole-runner` and `journalctl -u vole-runner` report Paca probe,
-asset, and connection failures.
-
-Register and authorize the runner under [Runners](../runner.md#register-and-authorize-the-runner).
+asset, and connection failures. Register and authorize the runner under
+[Runners](../runner.md#register-and-authorize-the-runner).
 
 ## Troubleshooting
 

@@ -43,7 +43,7 @@ SAMPLE = {
     "runner_hostname": "vole-runner",
     "forge_host": "forge.example.com",
     "paca_package_url": "https://rodent.software/paca/releases/v0.2.0/artifacts/paca_0.2.0-1_amd64.deb",
-    "paca_assets_url": "https://example.invalid/paca-linux-assets.tar.gz",
+    "paca_assets_url": "https://example.invalid/paca-linux-assets-amd64.tar.gz",
     "runner_network": "bridge",
     "runner_dir": "/var/lib/vole-runner",
     "runner_jobs": "--jobs 2",
@@ -426,6 +426,7 @@ def check_scripts():
     bad = 0
     for rel, executable in (
         ("deploy/cloud-init/render.sh", True),
+        ("packaging/runner-install.sh", True),
         ("packaging/scripts/postinstall.sh", False),
         ("packaging/sshd/ssh-shell", True),
     ):

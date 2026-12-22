@@ -101,7 +101,7 @@ runner)
   : "${VOLE_PACKAGE_URL:?set VOLE_PACKAGE_URL to the .deb for this machine's architecture}"
   : "${RUNNER_HOSTNAME:=vole-runner}"
   : "${PACA_PACKAGE_URL:?set PACA_PACKAGE_URL to the Paca .deb for this machine's architecture}"
-  : "${PACA_ASSETS_URL:?set PACA_ASSETS_URL to a tarball of Paca's Linux guest assets}"
+  : "${PACA_ASSETS_URL:?set PACA_ASSETS_URL to the prebuilt Paca Linux guest assets archive}"
   : "${RUNNER_NETWORK:=bridge}"
   : "${RUNNER_DIR:=/var/lib/vole-runner}"
   # Machine or pool labels a job's runs-on can ask for, space separated: "gpu".

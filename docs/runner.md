@@ -9,41 +9,84 @@ image store, the job caches, and trusted checkouts.
 
 ## Set up a runner {: #start-a-runner }
 
-You need:
+A runner leases jobs over SSH and executes each one in a Paca VM on its own host.
+There is no container runtime in the path: a Linux job runs in a Linux microVM,
+a macOS job runs in a prepared macOS guest, and a Windows job runs in a prepared
+Windows guest on a Windows Hyper-V/HCS host. Keep the runner separate from the
+forge server: the forge queues and records work, while the runner owns Paca, its
+image store, the job caches, and trusted checkouts.
 
-- **Linux host:** KVM (`/dev/kvm`), Paca, Paca's Linux guest assets (kernel,
-  initramfs, scratch disk, Cloud Hypervisor), and virtiofsd;
-- **Apple silicon host:** Paca, and a prepared macOS image for macOS jobs
-  (`tahoe-base` or one built from it);
+### One-command setup on Linux and macOS
+
+On a supported Linux host (Debian or Ubuntu, Fedora/RHEL/Rocky/AlmaLinux, or
+Arch), run the bootstrap as root:
+
+```sh
+curl -fsSL https://rodent.software/vole/channels/stable/runner-install.sh \
+  | sudo sh -s -- \
+      --remote ssh://git@forge.example.com:2222 \
+      --repo vole --repo paca \
+      --jobs 2
+```
+
+On macOS, run the same script as the login account that will own the runner;
+it installs a per-user LaunchAgent instead of a systemd service:
+
+```sh
+curl -fsSL https://rodent.software/vole/channels/stable/runner-install.sh \
+  | sh -s -- \
+      --remote ssh://git@forge.example.com:2222 \
+      --repo vole --repo paca
+```
+
+The script installs Vole and Paca from their release channels, installs Paca's
+Linux guest assets with `paca assets install-linux`, sets up the Linux runner
+account and KVM access or the macOS LaunchAgent, pins the forge's SSH host key,
+writes the runner configuration, and starts the service. It is safe to rerun to
+reconfigure the machine. Useful options:
+
+- `--version v0.2.0` pins both Vole and Paca to that release; `--channel`
+  selects a different release channel.
+- `--repo`, `--label`, and `--guest` are repeatable; `--jobs`, `--network`,
+  `--memory`, `--cpus`, and `--disk-reserve` size and restrict the runner.
+- `--dry-run` prints the plan without changing the machine.
+- `--check` verifies an installed runner: binaries, guest assets, KVM access,
+  SSH key, host-key pin, configuration, and service state.
+- `--account` changes the bot name printed in the registration commands.
+
+The script prints the runner's public key and the `vole admin` commands that
+create its bot account and grant the `runner` role.
+
+On Windows, install Paca and its Linux HCS assets with
+`paca assets install-linux` (they land under `%ProgramData%\Paca\assets\linux`
+as `vmlinuz` and `paca-initramfs.cpio.gz`), then follow
+[CI runners on Windows](deploy/windows.md#ci-runners-on-windows). A Windows amd64
+runner offers `windows/amd64` jobs and, when those assets are installed,
+`linux/amd64` jobs through HCS direct kernel boot. Windows jobs also need Hyper-V
+and membership in Hyper-V Administrators.
+
+### What the runner needs
+
+- **Linux host:** KVM (`/dev/kvm`), Paca, and Paca's Linux guest assets
+  (installed with `paca assets install-linux`, which downloads the signed release
+  archive for the host architecture);
+- **Apple silicon host:** Paca, Linux guest assets if it also serves Linux
+  jobs, and a prepared macOS image for macOS jobs (`tahoe-base` or one built from
+  it);
 - **Windows host:** Hyper-V, membership in Hyper-V Administrators, Paca, a
   prepared Windows VHDX image for Windows jobs, Paca's Linux HCS assets for Linux
-  jobs, and `paca.exe` on the runner account's `PATH` or `PACA_BIN`; see
-  [CI runners on Windows](deploy/windows.md#ci-runners-on-windows);
+  jobs, and `paca.exe` on the runner account's `PATH` or `PACA_BIN`;
 - network access to the instance's SSH listener;
 - the instance's `paca` repository, or another Paca store named by
   `PACA_REMOTE`;
 - an SSH key readable only by the runner's service user;
 - a bot account with the `runner` role on each repository it builds.
 
-For a Linux host, install Paca from its package repository, then install the
-guest assets. The assets are not in the package yet:
-
-```sh
-# from a Paca checkout
-scripts/build-linux-guest.sh
-scripts/install-linux-assets.sh
-```
-
-The installer puts the kernel and initramfs under `$PACA_HOME/assets/linux`.
-amd64 and arm64 use Paca's built-in direct KVM VMM; other architectures also
-need Cloud Hypervisor under `$PACA_HOME/bin`. `virtiofsd` is expected from the
-host package; set `PACA_VIRTIOFSD` when it is not on `PATH`.
-
-On Windows, install the Linux HCS assets with `paca assets install-linux`; they
-land under `%ProgramData%\Paca\assets\linux` as `vmlinuz` and
-`paca-initramfs.cpio.gz`. A Windows amd64 runner offers `windows/amd64` jobs and,
-when those assets are installed, `linux/amd64` jobs through HCS direct kernel
-boot. Windows jobs also need Hyper-V and membership in Hyper-V Administrators.
+If you prefer to install the packages yourself, install
+[Vole](install.md) and [Paca](https://rodent.software/paca/install/), then run
+`paca assets install-linux` and configure the account, host key, and service as
+described in [Deploy on Linux](deploy/linux.md#set-up-a-runner-on-linux). Ubuntu
+and Debian hosts also need `virtiofsd`; `runner-install.sh` installs it for you.
 
 ## Who can run jobs and report results {: #who-can-run-jobs-and-report-results }
 
@@ -317,8 +360,9 @@ sudo apt update && sudo apt upgrade vole paca
 sudo systemctl restart vole-runner
 ```
 
-Paca's Linux guest assets are not replaced by the package; update them from a
-Paca checkout after a Paca upgrade.
+Paca's Linux guest assets are not replaced by the package; update them with
+`sudo paca assets install-linux --force` after a Paca upgrade, or rerun
+`runner-install.sh`.
 
 ## Scheduling and the queue {: #scheduling-and-the-queue }
 

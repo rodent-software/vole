@@ -107,6 +107,9 @@ jobs:
       - name: install script
         run: scripts/check-install.sh
         timeout: 5m
+      - name: runner install script
+        run: scripts/check-runner-install.sh
+        timeout: 5m
       # The deployment files are what a new instance is built from: a template
       # with a stray placeholder, a boot script with a syntax error, or a compose
       # file naming a path that is not there all fail on somebody's first boot,

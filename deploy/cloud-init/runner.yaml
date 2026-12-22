@@ -83,9 +83,9 @@ write_files:
       fi
       usermod -aG kvm "$RUNNER_USER"
 
-      # Paca's Linux guest assets: the kernel, initramfs, scratch disk, and Cloud
-      # Hypervisor. The release package does not carry them yet. The archive
-      # contains assets/linux/ and bin/ relative to PACA_HOME.
+      # Paca's prebuilt Linux guest assets: the kernel, initramfs, network
+      # initramfs, and scratch template, archived under assets/linux/ relative to
+      # PACA_HOME.
       PACA_HOME="$RUNNER_DIR/.paca"
       install -d -o "$RUNNER_USER" -g "$RUNNER_USER" -m 0755 "$PACA_HOME"
       if [ ! -f "$PACA_HOME/assets/linux/vmlinuz" ]; then

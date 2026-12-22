@@ -159,6 +159,8 @@ cd deploy/cloud-init
 FORGE_HOST=forge.example.com \
 SSH_PORT=2222 \
 VOLE_PACKAGE_URL=https://rodent.software/vole/releases/v0.2.0/artifacts/vole_0.2.0-1_amd64.deb \
+PACA_PACKAGE_URL=https://rodent.software/paca/releases/v0.2.0/artifacts/paca_0.2.0-1_amd64.deb \
+PACA_ASSETS_URL=https://rodent.software/paca/releases/v0.2.0/artifacts/paca-linux-assets-amd64.tar.gz \
   ./render.sh runner > runner-user-data.yaml
 ```
 
@@ -201,7 +203,7 @@ fingerprint through a trusted channel. Replace the file if it does not match.
 | `VOLE_PACKAGE_URL` | required | Debian package URL from the [current stable release](https://rodent.software/vole/channels/stable) |
 | `RUNNER_HOSTNAME` | `vole-runner` | Machine host name |
 | `PACA_PACKAGE_URL` | required | Paca `.deb` for this machine's architecture |
-| `PACA_ASSETS_URL` | required | Tarball of Paca's Linux guest assets, with `assets/linux/` and `bin/` relative to `PACA_HOME` |
+| `PACA_ASSETS_URL` | required | Prebuilt Paca Linux guest asset archive, for example `https://rodent.software/paca/releases/v0.2.0/artifacts/paca-linux-assets-amd64.tar.gz` |
 | `RUNNER_NETWORK` | `bridge` | Maximum network offered to jobs |
 | `RUNNER_DIR` | `/var/lib/vole-runner` | Checkouts, caches, and runner home |
 | `RUNNER_LABEL_NAMES` | empty | Space-separated machine or pool labels matched by `runs-on` |
