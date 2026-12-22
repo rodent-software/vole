@@ -17,4 +17,6 @@ Add `vole admin repo edit <name> [--description <text>] [--default-branch <branc
 - Shares validation with the web settings page: one-line description capped at 500 characters; private/public visibility; default branch must exist and must not be the metadata, contributor, or artifacts branch.
 - Stores shared repo helpers and an instance `EditRepo` that updates the derived index and refreshes the default-branch head summary.
 - Keeps web settings on the same validation and visibility helper.
-- Regenerates `docs/cli.md` and documents the command in `docs/accounts-and-access.md`.\n\nVerification: `go vet ./...`, `CGO_ENABLED=0 go test ./...`, `CGO_ENABLED=1 go test -race -count=1 ./...`, `vole workflow check`, and `python3 scripts/check-links.py`.
+- Regenerates `docs/cli.md` and documents the command in `docs/accounts-and-access.md`.
+
+Verification: `go vet ./...`, `CGO_ENABLED=0 go test ./...`, `CGO_ENABLED=1 go test -race -count=1 ./...`, `vole workflow check`, and `python3 scripts/check-links.py`.
