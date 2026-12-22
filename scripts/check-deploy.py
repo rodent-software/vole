@@ -2,8 +2,9 @@
 """Fail when a file under deploy/ would break someone's first deployment.
 
 The deployment files are the ones nobody runs before a user does: a cloud-init
-template with a stray placeholder, or a boot script with a shell syntax error,
-fails on somebody's first boot, minutes after they spent money on a machine.
+template with a stray placeholder, a boot script with a shell syntax error, or a
+Dockerfile COPY whose source is missing fails on somebody's first boot, minutes
+after they spent money on a machine.
 
 What is checked:
 
@@ -12,6 +13,8 @@ What is checked:
   deploy/cloud-init/render.sh uses for it, and no placeholder is left behind;
 - the rendered user data is a cloud-config document with the files it promises,
   and its boot script is valid `sh`;
+- the container Dockerfile copies files that exist in the build context, and its
+  entrypoint is executable and valid `sh`;
 - the packaged runner unit, its argument file, and the template that configures
   them agree on the names, because three files agreeing by memory is how a
   runner ends up enabled but idle.
@@ -22,6 +25,7 @@ credentials, and no network.
 
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -428,17 +432,50 @@ def check_front_door_package():
     return bad
 
 
+def check_container():
+    """The image definition copies files that are present in its context.
+
+    The GitHub mirror builds the Dockerfile outside this repository's verify
+    workflow, so a renamed COPY source would only surface as a failed image
+    build there. Every COPY source is relative to the repository root, which is
+    the build context. The base images are pinned by digest so the build cannot
+    pick up a different compiler or runtime between runs.
+    """
+    bad = 0
+    where = "deploy/docker/Dockerfile"
+    dockerfile = read(where)
+    for line in dockerfile.splitlines():
+        match = re.match(r"\s*COPY\s+(.*)$", line)
+        if not match:
+            continue
+        raw = shlex.split(match.group(1))
+        if any(p.startswith("--from") for p in raw):
+            continue
+        parts = [p for p in raw if not p.startswith("--")]
+        for source in parts[:-1]:
+            if "*" in source:
+                continue
+            if not os.path.exists(os.path.join(ROOT, source)):
+                bad |= fail(f"COPY {source} is not in the build context", where)
+    if not os.path.exists(os.path.join(ROOT, ".dockerignore")):
+        bad |= fail("missing .dockerignore at the repository root", where)
+    if not os.path.exists(os.path.join(ROOT, "deploy/docker/vole.toml")):
+        bad |= fail("missing deploy/docker/vole.toml", where)
+    return bad
+
+
 def check_scripts():
     """Every shell script that runs as root or as a login shell must parse.
 
     render.sh is run by whoever deploys, postinstall.sh by the package manager as
-    root on every install and upgrade, and ssh-shell by sshd as the account it is
-    the shell of. A syntax error in any of them is discovered at the worst moment,
-    so `sh -n` here costs nothing.
+    root on every install and upgrade, ssh-shell by sshd as the account it is
+    the shell of, and entrypoint.sh on every container start. A syntax error in
+    any of them is discovered at the worst moment, so `sh -n` here costs nothing.
     """
     bad = 0
     for rel, executable in (
         ("deploy/cloud-init/render.sh", True),
+        ("deploy/docker/entrypoint.sh", True),
         ("packaging/runner-install.sh", True),
         ("packaging/scripts/postinstall.sh", False),
         ("packaging/sshd/ssh-shell", True),
@@ -473,6 +510,7 @@ def main():
     bad |= check_front_door_flavour(lists)
     bad |= check_package_config()
     bad |= check_front_door_package()
+    bad |= check_container()
     bad |= check_scripts()
     return 1 if bad else 0
 
