@@ -555,6 +555,59 @@ recorded fixtures before relying on them.
 - **Limits behavior:** preflight and refuse a project over Vole's metadata limits
   by default, with an option to import only code or a filtered subset; never
   silently truncate.
+- **Mapping journal and reference rewriting:** choose the journal location and
+  format (file or SQLite), locking for concurrent runs, rebuild/idempotency rules,
+  and the policy for unresolved, cross-repo, or non-imported references. It must
+  persist source IDs to ULIDs/number rewrites for resume without ever storing
+  tokens.
+- **Target repository state:** decide empty/new-repository-only vs importing into
+  an existing repository, rerun and duplicate-prevention semantics, branch/tag
+  collisions, and cleanup after a partial failure. A source branch named `vole`
+  collides with the metadata branch, and site/artifact refs may also be reserved.
+  Related admin gaps: setting the default branch, updating visibility/description,
+  and staging ACLs are web settings today; create private before a public import
+  if the target should not expose partial metadata.
+- **Server-enforced quotas and chunking:** configured limits (`repo_max_refs`,
+  `repo_max_metadata_entries`, `repo_max_metadata_bytes`, `repo_max_bytes`,
+  `repo_max_lfs_bytes`, `max_blob_bytes`, `receive_max_bytes`) are not visible to
+  the client through the normal metadata paths. Decide how a dry run discovers
+  or states them, how large imports chunk pushes, and what to do with a source
+  blob above `max_blob_bytes` (raising the limit vs converting to LFS, which
+  rewrites history and commit SHAs).
+- **Workflow and automation side effects:** metadata pushes and copied branches
+  can trigger `push`, `issue`, `comment`, and `change-request` workflows, and
+  rewritten mentions can satisfy `mentioned`/`replied-to` filters. Decide whether
+  imports must run before workflows are configured/targeted, or whether the
+  importer documents that these events will fire; the push boundary has no
+  suppression switch today.
+- **Confidentiality and privacy:** GitLab confidential issues and private
+  project metadata have no Vole equivalent. Decide whether to skip, redact, or
+  require a private target repository, and ensure visibility/ACL ordering cannot
+  expose imported private content mid-import.
+- **Identity edge cases:** define mappings for deleted/ghost users, provider bots
+  and apps, renamed accounts, and display names that collide after
+  normalization, plus how the operator's mapping file expresses explicit drops.
+- **Transform failure policy:** say whether an unreadable attachment, head/blob
+  fetch failure, over-limit body/title, missing commit, or unresolvable anchor
+  fails the whole import, skips one entity with a report, or writes a lossy
+  fallback. Preflight failures should be distinguishable from retryable network
+  failures.
+- **Release tag fidelity:** converting a lightweight tag to an annotated tag for
+  release notes changes the tag object SHA, and signing is not preserved. Decide
+  whether preserving exact tag objects or carrying release notes wins, and how
+  GitLab link-only assets or partial asset downloads are reported.
+- **Git object fidelity:** check submodules (and private relative URLs), missing
+  or incomplete LFS objects, signed commits/tags, notes/pseudo-refs, and SHA-256
+  repositories before copying refs; decide what is refused vs copied inertly.
+- **Provider APIs and transport:** verify exact versions/endpoints/queries,
+  token types and scopes, self-hosted base URLs, custom CAs/proxies, Git/LFS
+  fetch credentials, and rate-limit/backoff behavior for GitHub Enterprise,
+  GitLab self-managed, Forgejo/Gitea version variants, and Bitbucket Cloud/Data
+  Center. Keep tokens out of argv, remotes, journals, logs, and commits.
+- **Operator permissions:** clarify whether one invocation can perform both the
+  instance-admin parts (create repo, visibility, ACLs, default branch) and the
+  maintainer content push, or whether those are separate operator steps with
+  different credentials.
 
 Prototype validation after the spike: add a small mapping package per provider
 with golden fixture tests (no network), then run a dry-run against one real
