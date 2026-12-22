@@ -3,7 +3,7 @@ title: "Show runner network and full guest capabilities on Admin → Runners"
 state: open
 author: keenan
 base: main
-head: 9cdef2534ed2b1265cb1d0030102c7ca6a96fcfc
+head: ba5c41d2fe0bcc90450ab494eeaca833d16c2b7b
 head_ref: runner-admin-capabilities
 closes:
   - 01MAFWBF4DWJRZ82A02Y5Q4K6Q
