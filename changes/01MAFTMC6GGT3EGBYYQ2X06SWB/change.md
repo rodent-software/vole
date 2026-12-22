@@ -1,11 +1,15 @@
 ---
 title: "Automate SSH setup on port 22 by default"
-state: open
+state: merged
 author: keenan
 base: main
 head: 8bccde610b0239b83c2b03078e01f4bffeaeeacd
 head_ref: auto-ssh-port-22
 created: 2026-12-22T21:31:00Z
+merged_base: 93d4f3b06a010ac689a9cdb5761a4f88e0a57ec6
+merged_head: 9ac6b979c0caab3729415f6178b3bda9d14bc6dc
+merged_by: keenan
+merged_at: 2026-12-22T22:16:25Z
 ---
 Fresh installs currently need several manual steps to put SSH on port 22. This adds a packaged ssh_listen = "auto" mode resolved before vole.service starts by vole-ssh-setup.service: use the system sshd front door on 22 when available, bind Vole directly to 22 if sshd is absent and the port is free, otherwise fall back to 2222.
 
