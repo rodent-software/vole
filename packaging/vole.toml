@@ -11,8 +11,8 @@ http_addr = "127.0.0.1:8080"
 # Or let Vole obtain and renew its own certificates with ACME. Setting https_addr
 # enables it; http_addr then answers ACME challenges and redirects to HTTPS, so it
 # must be reachable on port 80. public_url below (or acme_domains) must name a
-# host that resolves to this server. Ports 80 and 443 need the service unit to
-# grant CAP_NET_BIND_SERVICE.
+# host that resolves to this server. The service unit grants CAP_NET_BIND_SERVICE
+# for ports 80 and 443.
 # https_addr = ":443"
 # http_addr = ":80"
 # acme_email = "admin@example.com"
@@ -21,12 +21,20 @@ http_addr = "127.0.0.1:8080"
 # acme_directory_url = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
 # The only write transport. Identity is the SSH key presented at handshake.
-# 2222 keeps this listener off sshd's port; open it in the firewall.
-ssh_addr = "0.0.0.0:2222"
+#
+# "auto" resolves on every boot before vole.service starts. If the system sshd
+# is available it becomes the front door on port 22, so clone URLs carry no
+# port; if sshd is absent and port 22 is free, Vole binds 22 itself; if 22 is
+# unavailable, Vole falls back to 2222. Set ssh_listen to "tcp", "socket", or
+# "none" to choose explicitly, or set ssh_addr to pin an address and skip auto.
+ssh_listen = "auto"
 
-# Or let the system sshd be the front door, and drop the port from every clone
-# URL. The package creates the `git` account and ships the sshd drop-in but does
-# not install it; /usr/share/vole/sshd/vole.conf has the four steps. Then:
+# In auto mode this is optional: absent means try 22 (via sshd or directly) and
+# fall back to 2222. Setting it pins the direct listener and disables auto.
+# ssh_addr = "0.0.0.0:2222"
+
+# To configure the sshd front door by hand instead, render the drop-in with
+# `vole ssh-config`, include it at the END of /etc/ssh/sshd_config, and set:
 #
 #   ssh_listen = "socket"
 #   ssh_addr = "0.0.0.0:22"

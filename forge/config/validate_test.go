@@ -48,7 +48,7 @@ func TestValidationRefusesUnsafeCombinations(t *testing.T) {
 		{
 			name:  "an unknown ssh mode",
 			tweak: func(c *Config) { c.SSHListen = "ftp" },
-			want:  `ssh_listen must be "tcp", "socket", or "none"`,
+			want:  `ssh_listen must be "tcp", "socket", "auto", or "none"`,
 		},
 		{
 			name: "a front door with nothing for a job to verify",

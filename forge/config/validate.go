@@ -71,11 +71,11 @@ func (c *Config) Validate() error {
 	// socket, so it needs the account sshd runs, the key a job will verify, and a
 	// clone URL with no port.
 	switch c.SSHListen {
-	case SSHListenTCP, SSHListenSocket, SSHListenNone:
+	case SSHListenTCP, SSHListenSocket, SSHListenNone, SSHListenAuto:
 	case "":
-		add(`ssh_listen must be "tcp", "socket", or "none", got an empty value`)
+		add(`ssh_listen must be "tcp", "socket", "auto", or "none", got an empty value`)
 	default:
-		add(`ssh_listen must be "tcp", "socket", or "none", got %q`, c.SSHListen)
+		add(`ssh_listen must be "tcp", "socket", "auto", or "none", got %q`, c.SSHListen)
 	}
 	if c.SSHUser == "vole" {
 		add("ssh_user cannot be %q: that is the service account, and the front door must not run as it", c.SSHUser)

@@ -121,8 +121,8 @@ func Render(o Options) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `# The system sshd as Vole's front door.
 #
-# This file is rendered, not installed: Vole never edits /etc/ssh. To enable the
-# front door:
+# This file is rendered by 'vole ssh-config', or installed by 'vole ssh-setup'
+# for the packaged ssh_listen = "auto" mode. To enable the front door by hand:
 #
 #   1. Append this line at the END of /etc/ssh/sshd_config. It must be last: a
 #      Match block applies to everything after it, so an Include placed above

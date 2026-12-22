@@ -114,7 +114,7 @@ var cliSections = []section{
 				"`ssh://git@forge.example.com:2222`; `--json` prints the server's JSON response\n" +
 				"instead of text.",
 		},
-		Groups: []*group{adminGroup, initGroup, serviceGroup, accountGroup, repoGroup, aclGroup, gcGroup, indexGroup, dbGroup, whoamiGroup},
+		Groups: []*group{adminGroup, initGroup, serviceGroup, sshSetupGroup, accountGroup, repoGroup, aclGroup, gcGroup, indexGroup, dbGroup, whoamiGroup},
 	},
 	{
 		Title:  "Issues",

@@ -66,3 +66,11 @@ fi
 # alone. Running it as the service account keeps the data it creates writable by
 # the service, and a failed upgrade never leaves root-owned state behind.
 su -s /bin/sh vole -c 'umask 0027; /usr/bin/vole admin init --config /etc/vole/vole.toml' </dev/null
+
+# The package ships a new unit (vole-ssh-setup.service) that vole.service pulls
+# in before it starts. Reload systemd so an enabled forge sees it on the next
+# start without waiting for a reboot. Unit files are the only thing this touches;
+# no service is started or enabled here.
+if command -v systemctl >/dev/null 2>&1; then
+	systemctl daemon-reload >/dev/null 2>&1 || true
+fi

@@ -353,17 +353,19 @@ def check_package_config():
     )
     if not entry or "mode: 0644" not in entry.group(1):
         return fail("/etc/vole/vole.toml must have file_info mode 0644", where)
+    if 'ssh_listen = "auto"' not in read("packaging/vole.toml"):
+        return fail("the packaged config does not default to ssh_listen = \"auto\"",
+                    "packaging/vole.toml")
     return 0
 
 
 def check_front_door_package():
-    """The package ships the front door and does not install it.
+    """The package and the automatic front-door helper agree on every path.
 
     Three files have to agree across a package boundary: the account postinstall
-    creates, the shell it is given, and the Match block the drop-in carries. A
-    machine with any two of them is a forge nobody can push to, and the failure
-    shows up as an authentication error in sshd's log rather than as a package
-    problem.
+    creates, the shell it is given, and the Match block the drop-in carries. The
+    root setup unit resolves ssh_listen = "auto" before vole.service, so the
+    package still does not write /etc/ssh itself.
     """
     bad = 0
     where = "packaging/nfpm.yaml"
@@ -372,6 +374,7 @@ def check_front_door_package():
         ("packaging/sshd/vole-linux.conf", "/usr/share/vole/sshd/vole.conf"),
         ("packaging/sshd/ssh-shell", "/usr/lib/vole/ssh-shell"),
         ("packaging/systemd/vole.tmpfiles", "/usr/lib/tmpfiles.d/vole.conf"),
+        ("packaging/systemd/vole-ssh-setup.service", "/usr/lib/systemd/system/vole-ssh-setup.service"),
     ):
         if not os.path.exists(os.path.join(ROOT, src)):
             bad |= fail("missing", src)
@@ -402,9 +405,19 @@ def check_front_door_package():
                     "packaging/systemd/vole.tmpfiles")
 
     unit = read("packaging/systemd/vole.service")
-    for needed in (f"SupplementaryGroups={account}", "ReadWritePaths=/run/vole"):
+    for needed in (f"SupplementaryGroups={account}", "ReadWritePaths=/run/vole",
+                   "Wants=network-online.target vole-ssh-setup.service",
+                   "After=network-online.target vole-ssh-setup.service",
+                   "CapabilityBoundingSet=CAP_NET_BIND_SERVICE"):
         if needed not in unit:
             bad |= fail(f"the unit does not set {needed}", "packaging/systemd/vole.service")
+
+    setup = read("packaging/systemd/vole-ssh-setup.service")
+    for needed in ("ExecStart=/usr/bin/vole ssh-setup --config /etc/vole/vole.toml",
+                   "Before=vole.service"):
+        if needed not in setup:
+            bad |= fail(f"the SSH setup unit does not set {needed}",
+                        "packaging/systemd/vole-ssh-setup.service")
 
     dropin = read("packaging/sshd/vole-linux.conf")
     if f"Match User {account}" not in dropin:
