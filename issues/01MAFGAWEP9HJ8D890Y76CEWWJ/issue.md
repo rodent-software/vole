@@ -1,6 +1,6 @@
 ---
 title: "Update Homebrew tap instructions for GitHub"
-state: open
+state: closed
 author: keenan
 created: 2026-12-22T18:31:03Z
 assignees:
