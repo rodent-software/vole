@@ -19,6 +19,10 @@ The short version:
 - **CI workflows, run history, ACLs/teams, secrets, wikis, packages, snippets,
   milestones, and project boards do not map.** They should be explicitly out of
   scope rather than half-imported.
+- **Importers only populate new, empty repositories.** Any repository that
+  already has refs or metadata is refused before writing; importers do not merge
+  into or update existing work. That trades in-place resumption for much simpler
+  collision and renumbering rules.
 - **First providers: GitHub, then GitLab, then Forgejo/Gitea.** Bitbucket Cloud
   is a later, thinner case; SourceHut is a different patch-by-email workflow and
   should wait for demand.
@@ -50,7 +54,7 @@ Use these labels throughout:
 | LFS objects | Standard Git LFS store | **Direct** if fetched (`git lfs fetch --all`). Vole refuses a push with a pointer whose object is missing, so LFS must be complete before or with the matching commits. |
 | Repository description | One line | **Direct/transform**; trim to Vole's one-line description. Topics, website URL, and language stats are dropped. |
 | Visibility | Private or public | **Transform.** `internal` maps to `private`. Source collaborators/teams are not imported. |
-| Default branch | Branch name | **Transform.** Copy the branch, then set Vole's default branch. There is currently no `vole admin repo` CLI or SSH admin verb to set the default branch; the web settings page or a new command is needed. |
+| Default branch | Branch name | **Transform.** Copy the branch, then set Vole's default branch. The pending `vole admin repo edit` command adds this alongside description and visibility; until it lands, use the web settings page. |
 | Issue title/body/state | `issue.md` title/state/body | **Transform.** Title is capped at 200 bytes in Vole; state is only `open`/`closed` (no close reason). Provider Markdown may need link and mention rewriting. |
 | Issue author/created/labels/assignees/comments | Issue and comment frontmatter | **Transform/lossy.** See identity, label, and numbering mismatches below. |
 | Annotated tag with release notes | Tag object message | **Direct/transform.** GitHub/GitLab/Forgejo release body becomes the annotated tag message; GitLab/Gitea/GitHub may create lightweight tags, so an annotated tag may need to be created or rewritten. |
@@ -200,10 +204,10 @@ Consequences:
   Vole, or at nothing yet.
 - Cross-repository references, closing keywords, commit message references, and
   links between issues and PRs all need a source-to-target rewrite table.
-- The mapping contains ULIDs, which are generated locally at import time. A
-  resumable import needs to persist this mapping outside Vole metadata, because
-  the optional `import` map records source provenance, not the full
-  source-to-Vole ID table used for reference rewriting and resume.
+- The mapping contains ULIDs, which are generated locally at import time. The
+  importer needs to persist this mapping outside Vole metadata for the run,
+  because the optional `import` map records source provenance, not the full
+  source-to-Vole ID table used for reference rewriting.
 - Vole numbers can be renumbered if metadata history is ever rewritten; durable
   links use ULIDs. An importer should write ULID links internally and leave the
   human-number form for prose where possible.
@@ -213,7 +217,10 @@ Consequences:
 Decision needed: where the mapping journal lives (operator-local file or
 SQLite database is the simplest), and the rewrite policy for unresolved or
 cross-repo references. The journal stays operator-local either way; the
-optional `import` map above is the proposed user-visible provenance layer.
+optional `import` map above is the proposed user-visible provenance layer. Since
+the target is a new repository, the journal does not need to reconcile with
+pre-existing issues or change requests, and a failed import starts over with a
+new repository and journal.
 
 #### 3. History and event timeline {#history}
 
@@ -504,17 +511,50 @@ recorded fixtures before relying on them.
   from email threads, which is a different project. Support code mirror only if
   asked; defer metadata.
 
+## Target repository policy {#target-repo}
+
+**Decision: importers only populate a new, empty repository.** A migration is
+not a sync. The importer can create the target repository itself, or an admin can
+pre-create an empty one; either way it refuses any target that already has refs
+or metadata. It never merges source refs, metadata, or ACLs into an existing
+repository.
+
+This removes decisions that otherwise need to be made per migration:
+
+- Source branches and tags cannot collide with existing Vole refs, because the
+  target has none. The source branch names `vole` (Vole's metadata branch) and
+  `paca` (the artifacts branch) still collide with reserved refs, so preflight
+  refuses or explicitly renames them; v1 prefers refusing rather than silently
+  renaming. A non-empty target-name collision is also a preflight error: choose
+  another flattened name or delete the old repository deliberately.
+- There is no existing issue/change sequence to renumber around, and no existing
+  metadata or comments to reconcile, attribute, or avoid duplicating.
+- There are no existing repository ACLs or settings to preserve. The importer
+  creates the repository with its description and visibility (private while
+  metadata is imported if the source is private), and sets the default branch
+  and final visibility after the pushes succeed.
+- Rerunning against a populated target is refused. If an import fails after
+  creating the repository, inspect the dry-run/error, delete the partial
+  repository with `vole admin repo delete`, and retry. The local mapping journal
+  is for reference rewriting and audit, not idempotent resume into the same
+  repository.
+- Repository creation and final settings are admin operations, so the operator
+  either supplies an instance-admin credential for the run or creates the empty
+  repository and applies final settings around a maintainer import; see the
+  permissions question below.
+
 ## Proposed scope and sequence
 
-1. **Code mirror (all providers):** create repository with visibility and
-   description, push branches/tags and LFS, set default branch, preserve commit
-   SHAs. Preflight repo-name conflicts and metadata limits. This is usable alone
-   and covers most migrations.
+1. **Code mirror (all providers):** create a new, empty repository with
+   visibility and description (or require an operator-created empty target),
+   push branches/tags and LFS, set default branch, preserve commit SHAs. Preflight
+   a non-empty target, reserved refs, repo-name conflicts, and metadata limits.
+   This is usable alone and covers most migrations.
 2. **Issues and comments (GitHub, then GitLab, then Forgejo/Gitea):** issue
    fields, comments, attachments, labels/assignees through explicit identity and
-   label transforms, reference/mention rewriting, and a resumable mapping
-   journal. Build a dry-run report (`mapped`, `transformed`, `dropped`, limit
-   errors) before writing anything.
+   label transforms, reference/mention rewriting, and a local mapping journal.
+   Build a dry-run report (`mapped`, `transformed`, `dropped`, limit errors)
+   before writing anything.
 3. **Releases:** annotated tags/notes and downloadable assets for GitHub,
    Forgejo/Gitea, and the resolvable subset of GitLab release links. Channels are
    configured post-import.
@@ -550,23 +590,22 @@ recorded fixtures before relying on them.
 - **Historical merged requests:** support squash/rebase PRs as closed/lossy
   records, or refuse them with an explanation? (Recommendation: refuse to call
   them Vole-merged; import as closed with a note if the user opts in.)
-- **Default-branch operation:** add an admin CLI/SSH verb (or support it in
-  `vole import`) because `repo create` has no default-branch option today.
+- **Default-branch operation:** the pending `vole admin repo edit` command adds
+  this alongside description and visibility; the importer needs it (or the web
+  settings page) to finish a new repository.
 - **Limits behavior:** preflight and refuse a project over Vole's metadata limits
   by default, with an option to import only code or a filtered subset; never
   silently truncate.
 - **Mapping journal and reference rewriting:** choose the journal location and
-  format (file or SQLite), locking for concurrent runs, rebuild/idempotency rules,
-  and the policy for unresolved, cross-repo, or non-imported references. It must
-  persist source IDs to ULIDs/number rewrites for resume without ever storing
-  tokens.
-- **Target repository state:** decide empty/new-repository-only vs importing into
-  an existing repository, rerun and duplicate-prevention semantics, branch/tag
-  collisions, and cleanup after a partial failure. A source branch named `vole`
-  collides with the metadata branch, and site/artifact refs may also be reserved.
-  Related admin gaps: setting the default branch, updating visibility/description,
-  and staging ACLs are web settings today; create private before a public import
-  if the target should not expose partial metadata.
+  format (file or SQLite), locking for concurrent runs, and the policy for
+  unresolved, cross-repo, or non-imported references. It must persist source IDs
+  to ULIDs/number rewrites for the run and audit without ever storing tokens.
+  Re-running an import means a new repository and a new journal, not resuming
+  over an existing one.
+- **Reserved branch handling:** new repositories remove ordinary branch/tag
+  collisions, but source branches named `vole` and `paca` collide with Vole's
+  metadata and artifacts branches. Decide whether to refuse the source in
+  preflight (simplest) or offer an explicit rename mapping.
 - **Server-enforced quotas and chunking:** configured limits (`repo_max_refs`,
   `repo_max_metadata_entries`, `repo_max_metadata_bytes`, `repo_max_bytes`,
   `repo_max_lfs_bytes`, `max_blob_bytes`, `receive_max_bytes`) are not visible to
@@ -604,10 +643,10 @@ recorded fixtures before relying on them.
   fetch credentials, and rate-limit/backoff behavior for GitHub Enterprise,
   GitLab self-managed, Forgejo/Gitea version variants, and Bitbucket Cloud/Data
   Center. Keep tokens out of argv, remotes, journals, logs, and commits.
-- **Operator permissions:** clarify whether one invocation can perform both the
-  instance-admin parts (create repo, visibility, ACLs, default branch) and the
-  maintainer content push, or whether those are separate operator steps with
-  different credentials.
+- **Operator permissions:** new-repository-only imports need repository creation
+  and final settings plus the content push. Decide whether one invocation uses
+  an instance-admin credential for all of it, or whether an admin pre-creates an
+  empty repository and finalizes settings around a maintainer-push import.
 
 Prototype validation after the spike: add a small mapping package per provider
 with golden fixture tests (no network), then run a dry-run against one real
