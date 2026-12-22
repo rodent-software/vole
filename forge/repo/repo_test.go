@@ -7,6 +7,7 @@ package repo
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -253,5 +254,113 @@ func TestParseVisibilityAcceptsOnlyTheTwoWords(t *testing.T) {
 		if _, err := ParseVisibility(in); err == nil {
 			t.Fatalf("ParseVisibility(%q) was accepted", in)
 		}
+	}
+}
+
+func seedBranch(t *testing.T, m *Meta, name string) {
+	t.Helper()
+	g := m.Git()
+	blob, err := g.HashObject([]byte("content\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := g.MkTree([]git.Entry{{Mode: "100644", Type: "blob", SHA: blob, Name: "README"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit, err := g.CommitTree(tree, "", "seed "+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef("refs/heads/"+name, commit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDescriptionValidation(t *testing.T) {
+	t.Parallel()
+	st, _ := withACLs(t)
+	long := strings.Repeat("a", MaxDescriptionRunes+1)
+	if _, err := st.Create("long", CreateOptions{Description: long}); err == nil {
+		t.Fatal("Create accepted an overlong description")
+	}
+	if _, err := st.Create("multiline", CreateOptions{Description: "one\ntwo"}); err == nil {
+		t.Fatal("Create accepted a multiline description")
+	}
+	m, err := st.Create("demo", CreateOptions{Description: strings.Repeat("é", MaxDescriptionRunes)})
+	if err != nil {
+		t.Fatalf("Create refused a description at the character limit: %v", err)
+	}
+	if err := m.SetDescription(long); err == nil || !strings.Contains(err.Error(), "500 characters") {
+		t.Fatalf("SetDescription(long) = %v, want a 500 character refusal", err)
+	}
+	if m.Description != strings.Repeat("é", MaxDescriptionRunes) {
+		t.Fatalf("a rejected description changed the stored value: %q", m.Description)
+	}
+	if err := m.SetDescription("one\ntwo"); err == nil || !strings.Contains(err.Error(), "one line") {
+		t.Fatalf("SetDescription(multiline) = %v, want a one-line refusal", err)
+	}
+}
+
+func TestSetDefaultBranchRejectsReservedAndMissing(t *testing.T) {
+	t.Parallel()
+	st, _ := withACLs(t)
+	m, err := st.Create("demo", CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedBranch(t, m, "trunk")
+	for _, branch := range []string{"vole", "paca", "contrib/keenan/topic", "missing"} {
+		if err := m.SetDefaultBranch(branch); err == nil {
+			t.Fatalf("SetDefaultBranch(%q) succeeded", branch)
+		}
+	}
+	if m.DefaultBranch != "main" || m.Git().Symref() != "main" {
+		t.Fatalf("a refused branch moved HEAD: meta=%q HEAD=%q", m.DefaultBranch, m.Git().Symref())
+	}
+	if err := m.SetDefaultBranch("trunk"); err != nil {
+		t.Fatalf("SetDefaultBranch(trunk): %v", err)
+	}
+	if m.DefaultBranch != "trunk" || m.Git().Symref() != "trunk" {
+		t.Fatalf("default branch = %q, HEAD = %q", m.DefaultBranch, m.Git().Symref())
+	}
+}
+
+func TestSetVisibilityKeepsOtherRules(t *testing.T) {
+	t.Parallel()
+	st, _ := withACLs(t)
+	m, err := st.Create("demo", CreateOptions{Owner: "01M5OWNER0000000000000000A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 2
+	checks := false
+	if _, err := m.UpdateACL("owner", func(a *access.ACL) error {
+		a.Entries["01M5ALICE000000000000000000"] = "maintainer"
+		a.Protected = []string{"refs/heads/main"}
+		a.ApprovalsRequired = &n
+		a.ChecksRequired = &checks
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SetVisibility("owner", Public); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Public("demo") {
+		t.Fatal("SetVisibility(public) did not grant anonymous read")
+	}
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Entries["01M5ALICE000000000000000000"] != "maintainer" || len(a.Protected) != 1 || a.RequiredApprovals() != 2 || a.RequiresChecks() {
+		t.Fatalf("SetVisibility rewrote other rules: %+v", a)
+	}
+	if _, err := m.SetVisibility("owner", Private); err != nil {
+		t.Fatal(err)
+	}
+	if st.Public("demo") {
+		t.Fatal("SetVisibility(private) left the repository public")
 	}
 }

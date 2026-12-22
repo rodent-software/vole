@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"rodent.software/vole/forge"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/repo"
@@ -519,6 +520,51 @@ func (s *Server) adminRepo(action string, args []string, actor string) (any, adm
 			fmt.Fprintf(errOut, "publish for anonymous reads with: vole admin acl set-default-role %s read\n", m.Name)
 		}, nil
 
+	case "edit":
+		f, err := parseAdminFlags(args,
+			adminFlagSpec{long: "visibility"},
+			adminFlagSpec{long: "description", short: "d"},
+			adminFlagSpec{long: "default-branch"})
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(f.rest) != 1 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin repo edit <name> [--description <text>] [--default-branch <branch>] [--visibility private|public]"}
+		}
+		if !f.given("description") && !f.given("default-branch") && !f.given("visibility") {
+			return nil, nil, &adminUsageError{msg: "repo edit needs at least one of --description, --default-branch, or --visibility"}
+		}
+		if s.cfg.Instance == nil {
+			return nil, nil, errors.New("repository settings are not wired into this server")
+		}
+		var settings forge.RepoSettings
+		if f.given("description") {
+			description := f.one("description")
+			settings.Description = &description
+		}
+		if f.given("default-branch") {
+			branch := f.one("default-branch")
+			settings.DefaultBranch = &branch
+		}
+		if f.given("visibility") {
+			visibility, err := repo.ParseVisibility(f.one("visibility"))
+			if err != nil {
+				return nil, nil, &adminUsageError{msg: err.Error()}
+			}
+			settings.Visibility = &visibility
+		}
+		m, err := s.cfg.Instance.EditRepo(f.rest[0], actor, settings)
+		if err != nil {
+			return nil, nil, err
+		}
+		data, _, err := s.repoData(m)
+		if err != nil {
+			return nil, nil, err
+		}
+		return data, func(out, _ io.Writer) {
+			fmt.Fprintf(out, "updated %s\n", m.Name)
+		}, nil
+
 	case "rename":
 		if len(args) != 2 {
 			return nil, nil, &adminUsageError{msg: "usage: vole-admin repo rename <old> <new>"}
@@ -968,3 +1014,7 @@ func (f *adminFlags) one(name string) string {
 }
 
 func (f *adminFlags) has(name string) bool { return f.bools[name] }
+
+// given reports whether a value flag appeared at all, distinguishing "leave
+// this field alone" from "set it to empty".
+func (f *adminFlags) given(name string) bool { _, ok := f.vals[name]; return ok }

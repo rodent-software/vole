@@ -171,11 +171,19 @@ vole admin account role alice maintainer
 vole admin account role bob none
 ```
 
-Repository admins can use **Settings → General** for repository fields and
-visibility. Instance admins use **Settings → Access** for role entries, branch
-protection, required issues, and runner roles. Maintainers use **Settings →
-Secrets** for repository secret names and versions; values are never displayed
-there.
+Repository admins can use **Settings → General** or the admin CLI for repository
+fields and visibility:
+
+```sh
+vole admin repo edit demo --description "A small example project" \
+  --default-branch trunk --visibility public
+```
+
+`repo edit` changes only the flags given; an empty `--description` clears it.
+The default branch must already exist and must be a shared branch. Instance
+admins use **Settings → Access** for role entries, branch protection, required
+issues, and runner roles. Maintainers use **Settings → Secrets** for repository
+secret names and versions; values are never displayed there.
 
 ## Contributors and their branches
 
@@ -213,6 +221,7 @@ That account can then administer the instance over SSH:
 ```sh
 vole admin --remote ssh://git@forge.example.com:2222 account create bob --key bob.pub
 vole admin --remote origin repo create demo
+vole admin --remote origin repo edit demo --default-branch trunk --visibility public
 vole admin --remote origin acl set-role demo bob admin
 vole admin --remote origin acl set-default-role demo reader
 vole admin --remote origin --json account list

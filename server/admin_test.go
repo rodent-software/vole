@@ -257,6 +257,94 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 	}
 }
 
+func TestRemoteAdminEditsRepoSettings(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if _, err := f.srv.Identity.SetAdmin("keenan", true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	work := workRepo(t, map[string]string{"readme.md": "hello\n"})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main", "main:refs/heads/trunk"); err != nil {
+		t.Fatalf("seed push: %v\n%s", err, errs)
+	}
+
+	out, errOut, err := f.adminSSH(f.keyPath, nil,
+		"repo", "edit", "demo", "--description=remote-edited", "--default-branch=trunk", "--visibility=public")
+	if err != nil {
+		t.Fatalf("repo edit: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	if !strings.Contains(out, "updated demo") {
+		t.Fatalf("repo edit output = %q", out)
+	}
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Description != "remote-edited" || m.DefaultBranch != "trunk" || m.Git().Symref() != "trunk" || !acl.Can("", access.Read) {
+		t.Fatalf("edit did not land: desc=%q branch=%q HEAD=%q default=%q", m.Description, m.DefaultBranch, m.Git().Symref(), acl.Default)
+	}
+	entry, err := f.srv.Index.Get(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.Description != "remote-edited" || entry.DefaultBranch != "trunk" || entry.ACLDefault != "reader" {
+		t.Fatalf("index entry = %+v", entry)
+	}
+
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "--json", "repo", "edit", "demo", "--description=json-edited")
+	if err != nil {
+		t.Fatalf("json repo edit: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	var edited struct {
+		OK   bool `json:"ok"`
+		Data struct {
+			Description   string `json:"description"`
+			DefaultBranch string `json:"default_branch"`
+			Visibility    string `json:"visibility"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &edited); err != nil || !edited.OK {
+		t.Fatalf("json repo edit response = %q, %v", out, err)
+	}
+	if edited.Data.Description != "json-edited" || edited.Data.DefaultBranch != "trunk" || edited.Data.Visibility != "public" {
+		t.Fatalf("json repo edit data = %+v", edited.Data)
+	}
+
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "repo", "edit", "demo", "--description=")
+	if err != nil {
+		t.Fatalf("clear description: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	m, err = f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Description != "" || m.DefaultBranch != "trunk" {
+		t.Fatalf("clear description changed other fields: desc=%q branch=%q", m.Description, m.DefaultBranch)
+	}
+
+	for _, args := range [][]string{
+		{"repo", "edit", "demo"},
+		{"repo", "edit", "demo", "--visibility", "internal"},
+		{"repo", "edit", "demo", "--default-branch", "vole"},
+		{"repo", "edit", "demo", "--description", strings.Repeat("a", 501)},
+	} {
+		if out, errOut, err := f.adminSSH(f.keyPath, nil, args...); err == nil {
+			t.Fatalf("%v succeeded: %s%s", args, out, errOut)
+		}
+	}
+	m, err = f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Description != "" || m.DefaultBranch != "trunk" {
+		t.Fatalf("refused edits changed the repository: desc=%q branch=%q", m.Description, m.DefaultBranch)
+	}
+}
+
 // A runner's account is a bot. The admin API creates one the same way the local
 // CLI does: --bot with a public key. The keyless form is refused because the
 // enrollment link a keyless account would get is a secret a bot cannot use.
@@ -369,6 +457,49 @@ func TestAdminCLIForwardsToRemote(t *testing.T) {
 	}
 	if a, err := f.srv.Identity.Find("ci-runner"); err != nil || !a.Bot() || len(a.Keys) != 1 {
 		t.Fatalf("the remotely created bot = %+v, %v", a, err)
+	}
+
+	// The ordinary admin forwarding path must preserve spaces and an explicit
+	// empty value for repo settings.
+	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "repo", "edit", f.repo,
+		"--description", "edited from cli", "--visibility", "public")
+	cmd.Env = append(cmd.Environ(),
+		"VOLE_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+	)
+	var editOut, editErr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &editOut, &editErr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("remote repo edit: %v\nstdout: %s\nstderr: %s", err, editOut.String(), editErr.String())
+	}
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Description != "edited from cli" {
+		t.Fatalf("remote CLI description = %q", m.Description)
+	}
+	acl, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !acl.Can("", access.Read) {
+		t.Fatal("remote CLI visibility did not make the repo public")
+	}
+
+	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "repo", "edit", f.repo, "--description", "")
+	cmd.Env = append(cmd.Environ(),
+		"VOLE_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+	)
+	editOut.Reset()
+	editErr.Reset()
+	cmd.Stdout, cmd.Stderr = &editOut, &editErr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("remote repo edit clear description: %v\nstdout: %s\nstderr: %s", err, editOut.String(), editErr.String())
+	}
+	if m, err = f.srv.Repos.Open(f.repo); err != nil || m.Description != "" {
+		t.Fatalf("remote CLI clear description: %+v, %v", m, err)
 	}
 }
 

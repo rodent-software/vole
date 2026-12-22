@@ -16,7 +16,9 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge"
+	"rodent.software/vole/forge/access"
 )
 
 // newInstance initialises an instance in its own directory with one account and
@@ -260,5 +262,103 @@ func TestAccountCreateCanMakeABot(t *testing.T) {
 	}
 	if !strings.Contains(noKeyErr.Error(), "--key") {
 		t.Fatalf("error = %v, want it to name --key", noKeyErr)
+	}
+}
+
+func seedRepoBranch(t *testing.T, m interface {
+	Git() *git.Repo
+}, name string) {
+	t.Helper()
+	g := m.Git()
+	blob, err := g.HashObject([]byte("content\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := g.MkTree([]git.Entry{{Mode: "100644", Type: "blob", SHA: blob, Name: "README"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit, err := g.CommitTree(tree, "", "seed "+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.UpdateRef("refs/heads/"+name, commit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRepoEditChangesSettings(t *testing.T) {
+	cfg := newInstance(t, "alice")
+	captureStdout(t, func() error {
+		return cmdRepo([]string{"create", "demo", "--config", cfg})
+	})
+	st, err := forge.OpenPath(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m, err := st.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedRepoBranch(t, m, "trunk")
+
+	out := captureStdout(t, func() error {
+		return cmdRepo([]string{"edit", "demo",
+			"--description", "new description",
+			"--default-branch", "refs/heads/trunk",
+			"--visibility", "public",
+			"--config", cfg})
+	})
+	if !strings.Contains(out, "updated demo") {
+		t.Fatalf("edit output = %q", out)
+	}
+	m, err = st.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Description != "new description" || m.DefaultBranch != "trunk" || m.Git().Symref() != "trunk" || !acl.Can("", access.Read) {
+		t.Fatalf("edit did not land: desc=%q branch=%q HEAD=%q default=%q", m.Description, m.DefaultBranch, m.Git().Symref(), acl.Default)
+	}
+	entry, err := st.Index.Get("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.Description != "new description" || entry.DefaultBranch != "trunk" || entry.ACLDefault != "reader" {
+		t.Fatalf("index entry = %+v", entry)
+	}
+
+	// Only the field named changes; an empty description clears it without
+	// disturbing the branch or visibility.
+	captureStdout(t, func() error {
+		return cmdRepo([]string{"edit", "demo", "--description", "", "--config", cfg})
+	})
+	m, err = st.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, err = m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Description != "" || m.DefaultBranch != "trunk" || !acl.Can("", access.Read) {
+		t.Fatalf("clearing description changed other fields: desc=%q branch=%q default=%q", m.Description, m.DefaultBranch, acl.Default)
+	}
+
+	if err := cmdRepo([]string{"edit", "demo", "--config", cfg}); err == nil || !isUsageErr(err) {
+		t.Fatalf("edit with no fields = %v, want a usage error", err)
+	}
+	if err := cmdRepo([]string{"edit", "demo", "--visibility", "internal", "--config", cfg}); err == nil || !isUsageErr(err) {
+		t.Fatalf("edit with bad visibility = %v, want a usage error", err)
+	}
+	if err := cmdRepo([]string{"edit", "demo", "--default-branch", "vole", "--config", cfg}); err == nil {
+		t.Fatal("edit accepted the metadata branch as the default")
+	}
+	if err := cmdRepo([]string{"edit", "demo", "--description", strings.Repeat("a", 501), "--config", cfg}); err == nil {
+		t.Fatal("edit accepted an overlong description")
 	}
 }

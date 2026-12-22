@@ -394,6 +394,91 @@ func InitAt(cfgPath string) (string, error) {
 	return abs, nil
 }
 
+// RepoSettings is a partial update to the repository facts the web settings
+// page and the admin CLI share. A nil field is left unchanged.
+type RepoSettings struct {
+	Description   *string
+	DefaultBranch *string
+	Visibility    *repo.Visibility
+}
+
+// EditRepo applies a partial update to a repository's description, default
+// branch, and visibility, then refreshes the derived index. Validation happens
+// before any field is written, so a bad request leaves the repository alone.
+func (i *Instance) EditRepo(name, actor string, settings RepoSettings) (*repo.Meta, error) {
+	if settings.Description == nil && settings.DefaultBranch == nil && settings.Visibility == nil {
+		return nil, errors.New("no repository settings given")
+	}
+	m, err := i.Repos.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("repository %q not found", name)
+	}
+	var (
+		description string
+		branch      string
+		visibility  repo.Visibility
+	)
+	if settings.Description != nil {
+		description = strings.TrimSpace(*settings.Description)
+		if err := repo.ValidateDescription(description); err != nil {
+			return nil, err
+		}
+	}
+	if settings.DefaultBranch != nil {
+		branch = strings.TrimPrefix(strings.TrimSpace(*settings.DefaultBranch), "refs/heads/")
+		if branch == "" {
+			return nil, errors.New("default branch is required")
+		}
+	}
+	if settings.Visibility != nil {
+		visibility = *settings.Visibility
+		switch visibility {
+		case repo.Private, repo.Public:
+		default:
+			return nil, fmt.Errorf("unknown repository visibility %q", visibility)
+		}
+	}
+
+	changed := false
+	oldBranch := m.DefaultBranch
+	if settings.DefaultBranch != nil && branch != oldBranch {
+		if err := m.SetDefaultBranch(branch); err != nil {
+			return nil, err
+		}
+		changed = true
+	}
+	if settings.Description != nil && description != m.Description {
+		if err := m.SetDescription(description); err != nil {
+			return nil, err
+		}
+		changed = true
+	}
+	if settings.Visibility != nil {
+		acl, err := m.ACL()
+		if err != nil {
+			return nil, err
+		}
+		if acl.Can("", access.Read) != (visibility == repo.Public) {
+			if _, err := m.SetVisibility(actor, visibility); err != nil {
+				return nil, err
+			}
+			changed = true
+		}
+	}
+	if changed {
+		if err := i.Index.Upsert(m); err != nil {
+			return nil, err
+		}
+		if branch != oldBranch {
+			// The card's head and language belong to the default branch. The
+			// setting itself already landed, so a refresh failure is left to the
+			// next push or explicit index rebuild, matching the web settings page.
+			_, _ = i.Index.RefreshHead(m)
+		}
+	}
+	return m, nil
+}
+
 // RenameRepo moves a repository and everything keyed by its old name: the
 // derived index rows, the CI queue's rows and cursors, and the object store's
 // per-repository namespace.

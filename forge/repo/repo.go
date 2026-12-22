@@ -13,10 +13,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"rodent.software/vole/core/git"
+	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/secret"
+	"rodent.software/vole/metadata"
 )
 
 const (
@@ -24,6 +27,11 @@ const (
 	ACLPath  = "access.json"
 	idFile   = "vole-id"
 	descFile = "description"
+
+	// MaxDescriptionRunes bounds the one-line description shown beside a
+	// repository. It is counted in characters, not bytes, and the web and CLI
+	// share this limit.
+	MaxDescriptionRunes = 500
 )
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
@@ -54,6 +62,21 @@ func ValidateName(name string) error {
 	}
 	if why, ok := reservedNames[name]; ok {
 		return fmt.Errorf("invalid repo name %q: %s; choose another name", name, why)
+	}
+	return nil
+}
+
+// ValidateDescription checks the repository's one-line summary. The limit is
+// counted in characters so it matches the settings form's maxlength.
+func ValidateDescription(description string) error {
+	description = strings.TrimSpace(description)
+	if utf8.RuneCountInString(description) > MaxDescriptionRunes {
+		return fmt.Errorf("The description is limited to %d characters.", MaxDescriptionRunes)
+	}
+	if strings.ContainsFunc(description, func(r rune) bool {
+		return r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029'
+	}) {
+		return fmt.Errorf("The description must be one line of text.")
 	}
 	return nil
 }
@@ -138,6 +161,10 @@ func (s *Store) Create(name string, opt CreateOptions) (*Meta, error) {
 	if err := ValidateName(name); err != nil {
 		return nil, err
 	}
+	description := strings.TrimSpace(opt.Description)
+	if err := ValidateDescription(description); err != nil {
+		return nil, err
+	}
 	visibility := opt.Visibility
 	if visibility == "" {
 		visibility = Private
@@ -172,12 +199,12 @@ func (s *Store) Create(name string, opt CreateOptions) (*Meta, error) {
 	if err := os.WriteFile(filepath.Join(dir, idFile), []byte(id+"\n"), 0o644); err != nil {
 		return nil, err
 	}
-	if opt.Description != "" {
-		if err := os.WriteFile(filepath.Join(dir, descFile), []byte(opt.Description+"\n"), 0o644); err != nil {
+	if description != "" {
+		if err := os.WriteFile(filepath.Join(dir, descFile), []byte(description+"\n"), 0o644); err != nil {
 			return nil, err
 		}
 	}
-	m := &Meta{ID: id, Name: name, Dir: dir, Created: time.Now().UTC(), Description: opt.Description,
+	m := &Meta{ID: id, Name: name, Dir: dir, Created: time.Now().UTC(), Description: description,
 		DefaultBranch: "main", ACLs: s.ACLs}
 	a := access.Empty(opt.Owner)
 	if visibility == Public {
@@ -257,6 +284,9 @@ func (s *Store) Meta(name string) (*Meta, error) {
 // the operator cleared.
 func (m *Meta) SetDescription(description string) error {
 	description = strings.TrimSpace(description)
+	if err := ValidateDescription(description); err != nil {
+		return err
+	}
 	path := filepath.Join(m.Dir, descFile)
 	if description == "" {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
@@ -275,6 +305,10 @@ func (m *Meta) SetDefaultBranch(branch string) error {
 	branch = strings.TrimSpace(branch)
 	if branch == "" {
 		return fmt.Errorf("default branch is required")
+	}
+	internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
+	if branch == internal || images.IsBranch(branch) || strings.HasPrefix(branch, "contrib/") {
+		return fmt.Errorf("Choose a shared branch, not an internal branch, a contributor branch, or the artifacts branch.")
 	}
 	g := m.Git()
 	if !g.ValidBranch(branch) {
@@ -405,6 +439,25 @@ func (m *Meta) UpdateACL(actor string, fn func(*access.ACL) error) (*access.ACL,
 		return nil, fmt.Errorf("repo %q has no access store wired, so its rules cannot be written", m.Name)
 	}
 	return m.ACLs.Update(m.ID, actor, fn)
+}
+
+// SetVisibility changes only the repository's anonymous read rule, keeping
+// every explicit ACL entry and the rest of the policy untouched. Public means
+// the default role is read; private means it is none.
+func (m *Meta) SetVisibility(actor string, visibility Visibility) (*access.ACL, error) {
+	var want access.Role
+	switch visibility {
+	case Private:
+		want = access.None
+	case Public:
+		want = access.Read
+	default:
+		return nil, fmt.Errorf("unknown repository visibility %q", visibility)
+	}
+	return m.UpdateACL(actor, func(cur *access.ACL) error {
+		cur.Default = want.String()
+		return nil
+	})
 }
 
 // ImportACLs reads rules from refs/vole/acl in every repository that has them and no

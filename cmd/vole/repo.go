@@ -14,14 +14,16 @@ import (
 var repoGroup = &group{
 	Name:    "repo",
 	Parent:  "admin",
-	Summary: "create, inspect, rename, and delete repositories",
+	Summary: "create, edit, inspect, rename, and delete repositories",
 	Flags: []flagSpec{
 		configFlag(),
-		{long: "visibility", arg: "<private|public>", desc: "who may read the new repository; private unless this is public"},
+		{long: "visibility", arg: "<private|public>", desc: "who may read the repository; private unless --visibility public is given on create"},
 		{long: "description", short: "d", arg: "<text>", desc: "one line shown beside the repository"},
+		{long: "default-branch", arg: "<branch>", desc: "the branch the repository opens on; it must already exist"},
 	},
 	Subs: []subcommand{
 		{Name: "create", Synopsis: "admin repo create <name> [--description <text>] [--visibility private|public]", Flags: []string{"config", "visibility", "description"}},
+		{Name: "edit", Synopsis: "admin repo edit <name> [--description <text>] [--default-branch <branch>] [--visibility private|public]", Flags: []string{"config", "visibility", "description", "default-branch"}, Notes: []string{"Changes only the fields named. An empty `--description` clears it. The default branch must be an existing shared branch; internal, contributor, and artifacts branches are refused."}},
 		{Name: "list", Synopsis: "admin repo list", Flags: []string{"config"}},
 		{Name: "show", Synopsis: "admin repo show <name>", Flags: []string{"config"}},
 		{Name: "rename", Synopsis: "admin repo rename <old> <new>", Flags: []string{"config"}},
@@ -100,6 +102,36 @@ func cmdRepo(args []string) error {
 			fmt.Printf("  grant access with: vole admin acl set-role %s <account> admin\n", m.Name)
 			fmt.Printf("  publish for anonymous reads with: vole admin acl set-default-role %s reader\n", m.Name)
 		}
+		return nil
+
+	case "edit":
+		if len(f.rest) != 1 {
+			return usageErr{msg: "usage: vole admin repo edit <name> [--description <text>] [--default-branch <branch>] [--visibility private|public]"}
+		}
+		if !f.given("description") && !f.given("default-branch") && !f.given("visibility") {
+			return usageErr{msg: "repo edit needs at least one of --description, --default-branch, or --visibility"}
+		}
+		var settings forge.RepoSettings
+		if f.given("description") {
+			description := f.one("description")
+			settings.Description = &description
+		}
+		if f.given("default-branch") {
+			branch := f.one("default-branch")
+			settings.DefaultBranch = &branch
+		}
+		if f.given("visibility") {
+			visibility, err := repo.ParseVisibility(f.one("visibility"))
+			if err != nil {
+				return usageErr{msg: err.Error()}
+			}
+			settings.Visibility = &visibility
+		}
+		m, err := st.EditRepo(f.rest[0], os.Getenv("USER"), settings)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("updated %s\n", m.Name)
 		return nil
 
 	case "list":

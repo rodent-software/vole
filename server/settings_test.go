@@ -161,6 +161,10 @@ func TestRepositorySettingsRequiresAdminAndValidInput(t *testing.T) {
 	if resp, body := f.browserPost(t, "/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 400 || !strings.Contains(body, "500 characters") {
 		t.Fatalf("long description = %d:\n%s", resp.StatusCode, body)
 	}
+	bad.Set("description", "one\ntwo")
+	if resp, body := f.browserPost(t, "/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 400 || !strings.Contains(body, "one line") {
+		t.Fatalf("multiline description = %d:\n%s", resp.StatusCode, body)
+	}
 	bad.Set("description", "ok")
 	bad.Del("csrf")
 	if resp, _ := f.browserPost(t, "/"+f.repo+"/settings", cookie, bad); resp.StatusCode != 403 {

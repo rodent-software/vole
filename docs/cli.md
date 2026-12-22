@@ -170,6 +170,7 @@ See [Accounts and access](accounts-and-access.md).
 
 ```sh
 vole admin repo create <name> [--description <text>] [--visibility private|public]
+vole admin repo edit <name> [--description <text>] [--default-branch <branch>] [--visibility private|public]
 vole admin repo list
 vole admin repo show <name>
 vole admin repo rename <old> <new>
@@ -178,13 +179,16 @@ vole admin repo delete <name>
 
 New repositories are private unless --visibility public is given. Access is granted afterwards with the acl commands; an instance admin can administer any repository.
 
+`edit` — Changes only the fields named. An empty `--description` clears it. The default branch must be an existing shared branch; internal, contributor, and artifacts branches are refused.
+
 `delete` — Deleting a repository removes its refs, its metadata branch, its LFS objects and its CI history. It is audited, and there is no undo.
 
 | Option | Used by | Meaning |
 |---|---|---|
 | `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
-| `--visibility <private\|public>` | create | who may read the new repository; private unless this is public |
-| `-d, --description <text>` | create | one line shown beside the repository |
+| `--visibility <private\|public>` | create, edit | who may read the repository; private unless --visibility public is given on create |
+| `-d, --description <text>` | create, edit | one line shown beside the repository |
+| `--default-branch <branch>` | edit | the branch the repository opens on; it must already exist |
 
 See [Accounts and access](accounts-and-access.md).
 

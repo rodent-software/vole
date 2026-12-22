@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
@@ -253,8 +252,8 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 		w.render(rw, "settings", view, http.StatusBadRequest)
 	}
 
-	if utf8.RuneCountInString(description) > 500 {
-		fail("The description is limited to 500 characters.")
+	if err := repo.ValidateDescription(description); err != nil {
+		fail(err.Error())
 		return
 	}
 	switch visibility {
@@ -264,11 +263,6 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 		view.Public = false
 	default:
 		fail("Choose private or public visibility.")
-		return
-	}
-	internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
-	if branch == internal || images.IsBranch(branch) || strings.HasPrefix(branch, "contrib/") {
-		fail("Choose a shared branch, not an internal branch, a contributor branch, or the artifacts branch.")
 		return
 	}
 
@@ -290,18 +284,15 @@ func (w *Web) SaveSettings(rw http.ResponseWriter, r *http.Request) {
 	}
 	wasPublic := acl.Can("", access.Read)
 	if view.Public != wasPublic {
-		want := access.None
-		if view.Public {
-			want = access.Read
-		}
 		// Visibility is the one field this half of the page owns. Writing the whole
 		// rule set back from a page that was loaded before an instance admin's change
 		// would undo it — including restoring a role that was just revoked — so the
 		// update is applied to the row as it is now.
-		if _, err := m.UpdateACL(pr.account.Name, func(cur *access.ACL) error {
-			cur.Default = want.String()
-			return nil
-		}); err != nil {
+		vis := repo.Private
+		if view.Public {
+			vis = repo.Public
+		}
+		if _, err := m.SetVisibility(pr.account.Name, vis); err != nil {
 			w.serverError(rw, r, "cannot save access rules: "+err.Error())
 			return
 		}
