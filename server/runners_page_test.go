@@ -40,7 +40,7 @@ func TestAdminRunnersTabShowsAHeldJobAndTheQueueDepth(t *testing.T) {
 	}
 	// A runner connected as the owner, holding the second job — the state the page
 	// exists to show.
-	if err := f.srv.Runs.TouchSession("session-1", f.ownerID, nil, nil, nil, "", now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-1", f.ownerID, runs.SessionCapabilities{}, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.srv.Runs.SessionWorking("session-1", f.repo, building.ID, now); err != nil {
@@ -124,11 +124,14 @@ func TestAdminRunnersTabShowsWhatEachRunnerTakes(t *testing.T) {
 	f.publish(f.repo)
 	now := time.Now().UTC()
 
-	if err := f.srv.Runs.TouchSession("session-linux", f.ownerID,
-		[]string{"gpu", "fast"}, []string{"windows/amd64", "linux/amd64"}, []string{"paca", "vole"}, "bridge", now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-linux", f.ownerID, runs.SessionCapabilities{
+		Labels: []string{"gpu", "fast"}, Guests: []string{"windows/amd64", "linux/amd64"},
+		RepoFilter: []string{"paca", "vole"}, Network: "bridge",
+		Version: "0.2.0", Host: "rodent-2", HostPlatform: "windows/amd64",
+	}, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.srv.Runs.TouchSession("session-plain", f.ownerID, nil, nil, nil, "none", now); err != nil {
+	if err := f.srv.Runs.TouchSession("session-plain", f.ownerID, runs.SessionCapabilities{Network: "none"}, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -143,6 +146,9 @@ func TestAdminRunnersTabShowsWhatEachRunnerTakes(t *testing.T) {
 		`data-label="Network">none</td>`,
 		`data-label="Repos">paca, vole</td>`,
 		`data-label="Repos">all allowed</td>`,
+		`data-label="Host">rodent-2 (windows/amd64)</td>`,
+		`data-label="Version">0.2.0</td>`,
+		`data-label="Version">unknown</td>`,
 		"any guest", // an older runner with no guest set
 	} {
 		if !strings.Contains(body, want) {

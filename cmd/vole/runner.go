@@ -266,6 +266,7 @@ func runnerOptionsFromFlags(f *flags) (agent.Options, error) {
 		Jobs:             jobs,
 		Executor:         f.one("executor"),
 		Network:          network,
+		Version:          buildVersion(),
 		Memory:           memory,
 		CPUs:             cpus,
 		DiskReserve:      diskReserve,

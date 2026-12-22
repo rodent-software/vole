@@ -229,6 +229,12 @@ type runnerRequest struct {
 	// server can match it against a job's `network:`. A runner started without
 	// --network bridge says none, which is the truth: it cannot provide one.
 	Network string `json:"network,omitempty"`
+	// Version is the binary version, and Host/HostPlatform name the machine, sent
+	// with ping and leases so the admin page can tell sessions apart and spot an
+	// old runner.
+	Version      string `json:"version,omitempty"`
+	Host         string `json:"host,omitempty"`
+	HostPlatform string `json:"host_platform,omitempty"`
 	// Wait is how many seconds an idle lease may park before answering "nothing to
 	// do"; the server caps it. It is what makes an idle runner cost a parked channel
 	// rather than a query every couple of seconds.
@@ -285,6 +291,10 @@ type Options struct {
 	// Network is the default a job gets when its workflow does not name one:
 	// none (the default) or bridge.
 	Network string
+	// Version is the binary version this runner reports to the instance. The CLI
+	// fills it from `vole version`; an empty value leaves the instance saying it
+	// does not know rather than claiming a version.
+	Version string
 	// Memory and CPUs are optional VM limits. Empty leaves Paca's image defaults.
 	Memory string
 	CPUs   string
@@ -519,11 +529,14 @@ func (sl *slot) connect() error {
 		return err
 	}
 	guests, network := ci.GuestStrings(sl.box.guests), sl.box.cfg.Network
+	host, _ := os.Hostname()
+	hostPlatform := runtime.GOOS + "/" + runtime.GOARCH
 	// Announce what this slot can take with the identity query, so the admin page
-	// shows the real guest and network capabilities from the moment it connects,
-	// even if the first thing it does is take a job and stay busy.
+	// shows the real capabilities and build from the moment it connects, even if
+	// the first thing it does is take a job and stay busy.
 	who, err := sess.call(runnerRequest{
 		Op: "ping", Repos: sl.opts.Repos, Labels: sl.opts.Labels, Guests: guests, Network: network,
+		Version: sl.opts.Version, Host: host, HostPlatform: hostPlatform,
 	})
 	if err != nil {
 		sess.close()
@@ -536,6 +549,7 @@ func (sl *slot) connect() error {
 	sess.name = who.Name
 	sess.repos, sess.labels = sl.opts.Repos, sl.opts.Labels
 	sess.guests, sess.network = guests, network
+	sess.version, sess.host, sess.hostPlatform = sl.opts.Version, host, hostPlatform
 	sess.cacheRoot, sess.cacheReuse = sl.cacheRoot, !sl.opts.NoCache
 	sess.diskRoot, sess.diskReserve = sl.cache, sl.opts.DiskReserve
 	sl.sess, sl.who = sess, who
@@ -622,7 +636,10 @@ func (sl *slot) serve(ctx context.Context) error {
 		// is queued, not on a fixed beat, so an idle slot costs one open channel
 		// instead of a query every couple of seconds. A one-shot runner asks once and
 		// leaves.
-		req := runnerRequest{Op: "lease", Repos: s.repos, Labels: s.labels, Guests: s.guests, Network: s.network}
+		req := runnerRequest{
+			Op: "lease", Repos: s.repos, Labels: s.labels, Guests: s.guests, Network: s.network,
+			Version: s.version, Host: s.host, HostPlatform: s.hostPlatform,
+		}
 		if !sl.opts.Once {
 			req.Wait = int(leaseWait.Seconds())
 		}
@@ -762,6 +779,9 @@ type runnerSession struct {
 	// network is the network this runner can give, sent with every lease so the server
 	// only hands it a job whose `network:` it can satisfy.
 	network string
+	// version, host, and hostPlatform are what the admin page uses to tell this
+	// runner apart from the others sharing its account.
+	version, host, hostPlatform string
 	// diskRoot is the filesystem a job's tree is written to, and diskReserve is how
 	// much of it must stay free. Together they are the only bound on a job tree: it is
 	// a host bind mount, so the runtime cannot quota it.

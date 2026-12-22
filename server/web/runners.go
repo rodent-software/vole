@@ -45,6 +45,13 @@ type runnerView struct {
 	// when it has none. A runner restricted to paca cannot take a vole job however
 	// idle it looks, so the page shows the narrowing next to the guest and network.
 	Repos string
+	// Host is the runner machine and its OS/architecture, so several rows sharing
+	// an account can be told apart. Version is the runner binary it reported.
+	Host    string
+	Version string
+	// Up is how long this session has been connected, so a runner that keeps
+	// reconnecting is visible even when its last seen still says just now.
+	Up time.Duration
 }
 
 type queueView struct {
@@ -80,6 +87,28 @@ func (w *Web) runnerStatus() (sessions []runnerView, queue []queueView, problems
 			if len(s.RepoFilter) > 0 {
 				repos = strings.Join(s.RepoFilter, ", ")
 			}
+			host := s.Host
+			if s.HostPlatform != "" {
+				if host != "" {
+					host += " (" + s.HostPlatform + ")"
+				} else {
+					host = s.HostPlatform
+				}
+			}
+			if host == "" {
+				host = "unknown"
+			}
+			version := s.Version
+			if version == "" {
+				version = "unknown"
+			}
+			var up time.Duration
+			if !s.Connected.IsZero() {
+				up = now.Sub(s.Connected)
+				if up < 0 {
+					up = 0
+				}
+			}
 			v := runnerView{
 				Account: s.Name, Repo: s.Repo, RunID: s.RunID, Seen: s.LastSeen,
 				Idle:    s.RunID == "",
@@ -87,6 +116,9 @@ func (w *Web) runnerStatus() (sessions []runnerView, queue []queueView, problems
 				Guests:  strings.Join(s.Guests, ", "),
 				Network: network,
 				Repos:   repos,
+				Host:    host,
+				Version: version,
+				Up:      up,
 			}
 			if s.Repo != "" {
 				if w.Repos == nil {

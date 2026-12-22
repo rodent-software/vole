@@ -111,16 +111,18 @@
 {{if .RunnerSessions}}
 <div class="panel">
 <table class="mobile-cards">
-  <thead><tr><th>Runner</th><th>Takes</th><th>Network</th><th>Repos</th><th>State</th><th>Last seen</th></tr></thead>
+  <thead><tr><th>Runner</th><th>Host</th><th>Takes</th><th>Network</th><th>Repos</th><th>Version</th><th>State</th><th>Last seen</th></tr></thead>
   <tbody>
   {{range .RunnerSessions}}
   <tr>
     <td data-label="Runner">{{.Account}}</td>
+    <td class="muted" data-label="Host">{{.Host}}</td>
     <td class="muted" data-label="Takes">{{if .Guests}}{{.Guests}}{{else}}any guest{{end}}{{if .Labels}} · {{.Labels}}{{end}}</td>
     <td class="muted" data-label="Network">{{.Network}}</td>
     <td class="muted" data-label="Repos">{{.Repos}}</td>
+    <td class="muted" data-label="Version">{{.Version}}</td>
     <td data-label="State">{{if .Idle}}<span class="muted">waiting for work</span>{{else if .RunID}}<a href="/{{.Repo}}/runs/{{.RunID}}">{{.Job}}</a> on <a href="/{{.Repo}}">{{.Repo}}</a>{{else}}<span class="muted">busy</span>{{end}}</td>
-    <td class="muted" data-label="Last seen">{{since .Seen.Unix}}</td>
+    <td class="muted" data-label="Last seen">{{since .Seen.Unix}}{{if .Up}} · up {{duration .Up}}{{end}}</td>
   </tr>
   {{end}}
   </tbody>

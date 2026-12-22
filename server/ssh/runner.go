@@ -111,6 +111,13 @@ type runnerRequest struct {
 	// the network it asked for. A runner that claims more than it can give only fails
 	// its own jobs, which is the same trade as a label.
 	Network string `json:"network,omitempty"`
+	// Version is the runner binary's version, reported with ping and every lease so
+	// the admin page can tell an old agent from a current one.
+	Version string `json:"version,omitempty"`
+	// Host is the runner's machine name and HostPlatform its OS/architecture, so
+	// sessions sharing an account can be told apart.
+	Host         string `json:"host,omitempty"`
+	HostPlatform string `json:"host_platform,omitempty"`
 	// Wait is how many seconds an idle lease may park before answering "nothing to
 	// do". Zero answers at once, which is what a one-shot runner wants: it is here to
 	// run the job it was started for, not to wait for the next one.
@@ -287,7 +294,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 		_ = enc.Encode(runnerReply{Op: "error", Error: err.Error()})
 		return
 	}
-	if err := cfg.Runs.TouchSession(sessionID, user, nil, nil, nil, "", time.Now().UTC()); err != nil {
+	if err := cfg.Runs.TouchSession(sessionID, user, runs.SessionCapabilities{}, time.Now().UTC()); err != nil {
 		cfg.Log.Warn("runner: cannot record the session", "user", user, "err", err)
 	}
 	defer cfg.Runs.DropSession(sessionID)
@@ -319,12 +326,18 @@ func (s *Server) serveRunner(ch Session, user string) {
 				_ = enc.Encode(runnerReply{Op: "lease", Error: fmt.Sprintf("guests: %v", err)})
 				continue
 			}
-			guestStrings := ci.GuestStrings(guests)
+			var guestStrings []string
+			if req.Guests != nil {
+				guestStrings = ci.GuestStrings(guests)
+			}
 			// Record what this session can take before it leases or parks. A runner
 			// that gets work immediately would otherwise keep the empty row created at
 			// connect for the whole job, and the page would call it "any guest" with no
 			// network instead of showing why it can or cannot take a job.
-			if err := cfg.Runs.TouchSession(sessionID, user, req.Labels, guestStrings, req.Repos, req.Network, now); err != nil {
+			if err := cfg.Runs.TouchSession(sessionID, user, runs.SessionCapabilities{
+				Labels: req.Labels, Guests: guestStrings, RepoFilter: req.Repos,
+				Network: req.Network, Version: req.Version, Host: req.Host, HostPlatform: req.HostPlatform,
+			}, now); err != nil {
 				cfg.Log.Warn("runner: cannot record capabilities", "user", user, "err", err)
 			}
 			// A runner may only run jobs for repositories where its account holds the
@@ -379,7 +392,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 				// say "waiting for work" instead of showing a runner that vanished. The
 				// capabilities were recorded before the wait, so this only refreshes the
 				// timestamp.
-				_ = cfg.Runs.TouchSession(sessionID, user, nil, nil, nil, "", time.Now().UTC())
+				_ = cfg.Runs.TouchSession(sessionID, user, runs.SessionCapabilities{}, time.Now().UTC())
 				_ = enc.Encode(runnerReply{Op: "lease", OK: true})
 				continue
 			}
@@ -533,7 +546,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 			// rides the same reply rather than a new message: the runner already asks this
 			// question every few seconds, and a runner that does not know the field keeps
 			// working exactly as before.
-			_ = cfg.Runs.TouchSession(sessionID, user, nil, nil, nil, "", time.Now().UTC())
+			_ = cfg.Runs.TouchSession(sessionID, user, runs.SessionCapabilities{}, time.Now().UTC())
 			held, cancelBy, err := cfg.Runs.Heartbeat(req.Run, owner, cfg.Lease, time.Now().UTC())
 			if err != nil {
 				_ = enc.Encode(runnerReply{Op: "heartbeat", Error: err.Error()})
@@ -630,13 +643,21 @@ func (s *Server) serveRunner(ch Session, user string) {
 			// A runner may also announce its capabilities with the identity query,
 			// so the page is right from the first connection rather than the first
 			// idle lease. An older runner sends none and leaves the row as it was.
-			if len(req.Guests) > 0 || len(req.Labels) > 0 || len(req.Repos) > 0 || req.Network != "" {
-				guests, err := ci.ParseGuests(req.Guests)
-				if err != nil {
-					_ = enc.Encode(runnerReply{Op: "ping", Error: fmt.Sprintf("guests: %v", err)})
-					continue
+			if len(req.Guests) > 0 || len(req.Labels) > 0 || len(req.Repos) > 0 || req.Network != "" ||
+				req.Version != "" || req.Host != "" || req.HostPlatform != "" {
+				var guestStrings []string
+				if req.Guests != nil {
+					guests, err := ci.ParseGuests(req.Guests)
+					if err != nil {
+						_ = enc.Encode(runnerReply{Op: "ping", Error: fmt.Sprintf("guests: %v", err)})
+						continue
+					}
+					guestStrings = ci.GuestStrings(guests)
 				}
-				if err := cfg.Runs.TouchSession(sessionID, user, req.Labels, ci.GuestStrings(guests), req.Repos, req.Network, time.Now().UTC()); err != nil {
+				if err := cfg.Runs.TouchSession(sessionID, user, runs.SessionCapabilities{
+					Labels: req.Labels, Guests: guestStrings, RepoFilter: req.Repos,
+					Network: req.Network, Version: req.Version, Host: req.Host, HostPlatform: req.HostPlatform,
+				}, time.Now().UTC()); err != nil {
 					cfg.Log.Warn("runner: cannot record capabilities", "user", user, "err", err)
 				}
 			}

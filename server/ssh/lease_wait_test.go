@@ -85,6 +85,7 @@ func TestRunnerCapabilitiesAreRecordedWithPing(t *testing.T) {
 	rep := c.call(runnerRequest{
 		Op: "ping", Repos: []string{"paca", "vole"}, Labels: []string{"gpu"},
 		Guests: []string{"windows/amd64"}, Network: "bridge",
+		Version: "0.2.0", Host: "rodent-2", HostPlatform: "windows/amd64",
 	})
 	if rep.Error != "" {
 		t.Fatal(rep.Error)
@@ -109,6 +110,9 @@ func TestRunnerCapabilitiesAreRecordedWithPing(t *testing.T) {
 	if s.Network != "bridge" {
 		t.Fatalf("session network = %q, want bridge", s.Network)
 	}
+	if s.Version != "0.2.0" || s.Host != "rodent-2" || s.HostPlatform != "windows/amd64" {
+		t.Fatalf("session identity = %q on %q (%q)", s.Version, s.Host, s.HostPlatform)
+	}
 }
 
 // A runner that takes a job immediately never pauses on an idle lease, so recording
@@ -122,6 +126,7 @@ func TestRunnerCapabilitiesAreRecordedWhenItLeasesImmediately(t *testing.T) {
 	lease := c.call(runnerRequest{
 		Op: "lease", Repos: []string{h.repoName}, Labels: []string{"gpu"},
 		Guests: []string{"windows/amd64", "linux/amd64"}, Network: "bridge",
+		Version: "0.2.0", Host: "rodent-2", HostPlatform: "windows/amd64",
 	})
 	if lease.Run == nil {
 		t.Fatalf("no job was leased: %+v", lease)
@@ -145,6 +150,9 @@ func TestRunnerCapabilitiesAreRecordedWhenItLeasesImmediately(t *testing.T) {
 	}
 	if s.Network != "bridge" {
 		t.Fatalf("session network = %q, want bridge", s.Network)
+	}
+	if s.Version != "0.2.0" || s.Host != "rodent-2" || s.HostPlatform != "windows/amd64" {
+		t.Fatalf("session identity = %q on %q (%q)", s.Version, s.Host, s.HostPlatform)
 	}
 }
 

@@ -390,7 +390,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 6
+const queueSchemaVersion = 7
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -467,6 +467,9 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runner_sessions ADD COLUMN guests TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE runner_sessions ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runner_sessions ADD COLUMN repo_filter TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE runner_sessions ADD COLUMN version TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runner_sessions ADD COLUMN host TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runner_sessions ADD COLUMN host_platform TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE run_attestations ADD COLUMN commit_id TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN failure TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
@@ -798,6 +801,9 @@ CREATE TABLE IF NOT EXISTS runner_sessions (
   guests    TEXT NOT NULL DEFAULT '[]',
   network   TEXT NOT NULL DEFAULT '',
   repo_filter TEXT NOT NULL DEFAULT '[]',
+  version   TEXT NOT NULL DEFAULT '',
+  host      TEXT NOT NULL DEFAULT '',
+  host_platform TEXT NOT NULL DEFAULT '',
   connected INTEGER NOT NULL,
   last_seen INTEGER NOT NULL
 );
@@ -1182,18 +1188,38 @@ type Session struct {
 	// the runner accepts every repository its account may run; a non-empty list is
 	// what makes a runner waiting for paca jobs look idle beside a vole queue.
 	RepoFilter []string
+	// Version is the vole binary version the runner reported, so an instance can
+	// tell an old agent from a current one when diagnosing protocol differences.
+	Version string
+	// Host is the machine name the runner runs on, and HostPlatform its OS/arch.
+	// They tell apart the several sessions a shared account or pool has, and show
+	// why a Windows host offers different guests from a Linux host.
+	Host         string
+	HostPlatform string
+}
+
+// SessionCapabilities is what a runner reports about itself. Nil slices and
+// empty strings leave the recorded value alone, so a heartbeat with no opinion
+// does not erase what the last ping or lease recorded; empty non-nil slices clear
+// them.
+type SessionCapabilities struct {
+	Labels       []string
+	Guests       []string
+	RepoFilter   []string
+	Network      string
+	Version      string
+	Host         string
+	HostPlatform string
 }
 
 // TouchSession records that a runner is connected and alive. One row per channel, so
 // a pool of three runners on one account shows as three rows rather than one.
 //
-// labels, guests, and repoFilter are the sets the runner reports; nil leaves
-// whatever the row already says, so the paths that have no opinion (a heartbeat,
-// the row created at connect) do not erase what a lease request recorded. An empty
-// but non-nil list clears them, which is a runner that reported itself as carrying
-// nothing. network is the same shape: empty leaves the recorded value alone, while
-// "none" or "bridge" records the capability the runner actually offers.
-func (s *Store) TouchSession(session, name string, labels, guests, repoFilter []string, network string, now time.Time) error {
+// The capability fields follow the same rule as the rest of the presence row: an
+// omitted value leaves what the last ping or lease recorded intact, while an empty
+// non-nil list clears it. That keeps older runners and heartbeats from erasing the
+// guest, network, repo, version, or host fields the page needs.
+func (s *Store) TouchSession(session, name string, caps SessionCapabilities, now time.Time) error {
 	encode := func(list []string) (any, error) {
 		if list == nil {
 			return nil, nil
@@ -1204,27 +1230,36 @@ func (s *Store) TouchSession(session, name string, labels, guests, repoFilter []
 		}
 		return string(b), nil
 	}
-	encodedLabels, err := encode(labels)
+	encodedLabels, err := encode(caps.Labels)
 	if err != nil {
 		return err
 	}
-	encodedGuests, err := encode(guests)
+	encodedGuests, err := encode(caps.Guests)
 	if err != nil {
 		return err
 	}
-	encodedRepos, err := encode(repoFilter)
+	encodedRepos, err := encode(caps.RepoFilter)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO runner_sessions(session, account, labels, guests, repo_filter, network, connected, last_seen)
-		VALUES (?,?,COALESCE(?, '[]'),COALESCE(?, '[]'),COALESCE(?, '[]'),?,?,?)
+	_, err = s.db.Exec(`INSERT INTO runner_sessions
+		(session, account, labels, guests, repo_filter, network, version, host, host_platform, connected, last_seen)
+		VALUES (?,?,COALESCE(?, '[]'),COALESCE(?, '[]'),COALESCE(?, '[]'),?,?,?,?,?,?)
 		ON CONFLICT(session) DO UPDATE SET account = excluded.account, last_seen = excluded.last_seen,
 		  labels = COALESCE(?, runner_sessions.labels),
 		  guests = COALESCE(?, runner_sessions.guests),
 		  repo_filter = COALESCE(?, runner_sessions.repo_filter),
-		  network = CASE WHEN ? <> '' THEN ? ELSE runner_sessions.network END`,
-		session, name, encodedLabels, encodedGuests, encodedRepos, network, now.Unix(), now.Unix(),
-		encodedLabels, encodedGuests, encodedRepos, network, network)
+		  network = CASE WHEN ? <> '' THEN ? ELSE runner_sessions.network END,
+		  version = CASE WHEN ? <> '' THEN ? ELSE runner_sessions.version END,
+		  host = CASE WHEN ? <> '' THEN ? ELSE runner_sessions.host END,
+		  host_platform = CASE WHEN ? <> '' THEN ? ELSE runner_sessions.host_platform END`,
+		session, name, encodedLabels, encodedGuests, encodedRepos,
+		caps.Network, caps.Version, caps.Host, caps.HostPlatform, now.Unix(), now.Unix(),
+		encodedLabels, encodedGuests, encodedRepos,
+		caps.Network, caps.Network,
+		caps.Version, caps.Version,
+		caps.Host, caps.Host,
+		caps.HostPlatform, caps.HostPlatform)
 	return err
 }
 
@@ -1253,7 +1288,7 @@ func (s *Store) DropSession(session string) error {
 // Sessions lists the runners last heard from since the given time, busiest first —
 // somebody looking for "what is my CI doing" wants the working runners at the top.
 func (s *Store) Sessions(since time.Time) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT session, account, repo, run_id, labels, guests, repo_filter, network, connected, last_seen
+	rows, err := s.db.Query(`SELECT session, account, repo, run_id, labels, guests, repo_filter, network, version, host, host_platform, connected, last_seen
 		FROM runner_sessions WHERE last_seen >= ?
 		ORDER BY (run_id = '') , last_seen DESC`, since.Unix())
 	if err != nil {
@@ -1265,7 +1300,8 @@ func (s *Store) Sessions(since time.Time) ([]Session, error) {
 		var ses Session
 		var labels, guests, repoFilter string
 		var connected, seen int64
-		if err := rows.Scan(&ses.ID, &ses.Name, &ses.Repo, &ses.RunID, &labels, &guests, &repoFilter, &ses.Network, &connected, &seen); err != nil {
+		if err := rows.Scan(&ses.ID, &ses.Name, &ses.Repo, &ses.RunID, &labels, &guests, &repoFilter,
+			&ses.Network, &ses.Version, &ses.Host, &ses.HostPlatform, &connected, &seen); err != nil {
 			return nil, err
 		}
 		if labels != "" {
