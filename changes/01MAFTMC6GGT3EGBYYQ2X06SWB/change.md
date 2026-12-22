@@ -11,4 +11,6 @@ Fresh installs currently need several manual steps to put SSH on port 22. This a
 
 The resolved mode is written to /run/vole/ssh-auto.toml and re-evaluated on each boot; vole.toml is not rewritten, and an explicit ssh_listen or ssh_addr is left alone. Cloud-init now defaults SSH_PORT to 22, and the package grants CAP_NET_BIND_SERVICE for direct binding on 22/80/443.
 
-Verification: go test ./..., go vet ./..., go build ./... (including darwin and windows cross-builds), scripts/check-deploy.py, scripts/check-links.py, check-install.sh, check-runner-install.sh, and vole workflow check. The full vole workflow run verify was not run because Paca/guest assets were not used here.
+On Windows, where there is no boot helper and Microsoft's OpenSSH lacks the AuthorizedKeysCommand hooks the front door needs, vole serve resolves ssh_listen = "auto" at startup to Vole's own direct listener: port 22 when free, otherwise 2222 (for example when Windows OpenSSH already owns 22). It does not edit OpenSSH or write an overlay; explicit ssh_listen or ssh_addr still wins. The generated Windows config now defaults to auto and the docs/installer messages describe the 22-or-2222 choice.
+
+Verification: go test ./... on Linux (CR run), targeted forge/config, cmd/vole, and internal/sshsetup tests on Windows, windows/linux/darwin cross-builds, go vet ./..., scripts/check-deploy.py, scripts/check-links.py, and vole workflow check. The full vole workflow run verify was not run locally because Paca/guest assets were not used here.
