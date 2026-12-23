@@ -185,8 +185,10 @@ or OCI registry is used; `debugfs` extracts the Debian cloud root partition
 without mounting it, so an arm64 base can be assembled on an amd64 host. The Go
 images are also Pacafiles under Paca's `images/` directory.
 
-A runner pulls base images with its normal SSH identity. Set `PACA_REMOTE` to
-the same repository, or list it in `~/.paca/remotes.json`:
+A runner pulls base images with its normal SSH identity. For the instance named
+by its `--remote`, it uses that instance's `paca` repository automatically when
+no Paca remote is configured. Set `PACA_REMOTE` or list another store in
+`<PACA_HOME>/remotes.json` to override that or pull from another repository:
 
 ```sh
 PACA_REMOTE=ssh://git@forge.example.com/paca.git

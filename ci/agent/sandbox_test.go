@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +48,50 @@ func TestNewRunnerBoxIsPacaOnly(t *testing.T) {
 	}
 	if box.cfg.Network != ci.NetworkBridge || box.cfg.Memory != "4G" || box.cfg.CPUs != "2" {
 		t.Fatalf("config = %+v", box.cfg)
+	}
+}
+
+// A runner knows the instance it leases from, so a stock runner can pull the
+// instance's paca repository images without PACA_REMOTE being set in its
+// environment. Explicit Paca remote configuration still wins.
+func TestRunnerBoxUsesRemoteForPacaImagePull(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "paca-home")
+	log := filepath.Join(dir, "calls")
+	t.Setenv("PACA_HOME", home)
+	t.Setenv("PACA_TEST_LOG", log)
+	t.Setenv("PACA_REMOTE", "")
+	fakePaca(t, `#!/bin/sh
+printf '%s\n' "$*" >> "$PACA_TEST_LOG"
+if [ "$1" = image ] && [ "$2" = pull ]; then
+  shift 2
+  name=""
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --name ]; then name="$2"; shift 2; else shift; fi
+  done
+  mkdir -p "$PACA_HOME/vms/$name"
+  : > "$PACA_HOME/vms/$name/agent.json"
+fi
+exit 0
+`)
+	box, err := newRunnerBox(Options{Remote: "ssh://git@forge.example.com:2222"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := "sha256:" + strings.Repeat("b", 64)
+	ref := "paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@" + digest
+	_, release, err := box.exec.Prepare(context.Background(), execute.Image{Ref: ref}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "image pull ssh://git@forge.example.com:2222/paca.git/images/golang:1.27.4-bookworm-amd64@" + digest + " --name"
+	if !strings.Contains(string(calls), want) {
+		t.Fatalf("calls:\n%s\nmissing %q", calls, want)
 	}
 }
 

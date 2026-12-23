@@ -62,7 +62,7 @@ func newRunnerBox(opts Options, cache string) (runnerBox, error) {
 	default:
 		return runnerBox{}, fmt.Errorf("--network %q is not supported; use none or bridge", network)
 	}
-	exec, err := paca.New("")
+	exec, err := paca.NewWithRemote("", opts.Remote)
 	if err != nil {
 		return runnerBox{}, err
 	}

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +40,10 @@ const (
 type Executor struct {
 	binary string
 	home   string
+	// instanceRemote is the runner's --remote SSH URL. It is the fallback
+	// remote for paca:// references into the instance's paca repository when
+	// Paca has no remote configuration of its own.
+	instanceRemote string
 	// locks serializes preparation of one image across job slots. Two jobs that
 	// name the same new definition must not build, pull, or import it twice into
 	// the same directory.
@@ -50,6 +55,14 @@ type Executor struct {
 // Paca home from PACA_HOME (empty means the platform default Paca uses:
 // ~/.paca, or %ProgramData%\Paca on Windows).
 func New(binary string) (*Executor, error) {
+	return NewWithRemote(binary, "")
+}
+
+// NewWithRemote returns an executor for a runner whose --remote is remote. A
+// paca:// reference into that instance's paca repository is pulled with a
+// self-contained locator when Paca has no remote configured, so a stock runner
+// does not fail an image pull just because PACA_REMOTE was not exported.
+func NewWithRemote(binary, remote string) (*Executor, error) {
 	if binary == "" {
 		binary = os.Getenv("PACA_BIN")
 	}
@@ -64,7 +77,10 @@ func New(binary string) (*Executor, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Executor{binary: path, home: home, locks: map[string]*sync.Mutex{}}, nil
+	return &Executor{
+		binary: path, home: home, instanceRemote: strings.TrimSpace(remote),
+		locks: map[string]*sync.Mutex{},
+	}, nil
 }
 
 // defaultPacaHome matches Paca's own home resolution so the executor and the
@@ -302,6 +318,7 @@ func (e *Executor) prepareRemote(
 	ctx context.Context, ref ci.PacaImageRef, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
 	reference := ref.String()
+	pullRef := e.pullReference(ref)
 	name := imageNameForPacaRef(ref)
 	if prepared(e.home, name) {
 		if out != nil {
@@ -313,7 +330,7 @@ func (e *Executor) prepareRemote(
 		fmt.Fprintf(out, "pulling paca image %s as %s\n", reference, name)
 	}
 	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-		"image", "pull", reference, "--name", name), out); code != 0 {
+		"image", "pull", pullRef, "--name", name), out); code != 0 {
 		return "", nil, prepareError("pull "+reference, code, lost, canceled)
 	}
 	if !prepared(e.home, name) {
@@ -325,6 +342,60 @@ func (e *Executor) prepareRemote(
 		fmt.Fprintf(out, "using prepared paca image %s\n", name)
 	}
 	return name, func() {}, nil
+}
+
+// pacaRemoteConfigured reports whether Paca has remote configuration of its own.
+// Paca prefers PACA_REMOTE over remotes.json, so the fallback must not shadow
+// either.
+func (e *Executor) pacaRemoteConfigured() bool {
+	if strings.TrimSpace(os.Getenv("PACA_REMOTE")) != "" {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(e.home, "remotes.json"))
+	return err == nil
+}
+
+// pullReference returns the argument for `paca image pull`. Paca's logical
+// paca:// references need a configured remote. A runner already knows the
+// instance it leases from (--remote), so when Paca has no remote configuration
+// and the reference names the instance's paca repository, Vole hands Paca a
+// direct locator instead. Explicit Paca configuration always wins.
+func (e *Executor) pullReference(ref ci.PacaImageRef) string {
+	logical := ref.String()
+	if e.instanceRemote == "" || e.pacaRemoteConfigured() {
+		return logical
+	}
+	remote, err := url.Parse(e.instanceRemote)
+	if err != nil || !strings.EqualFold(remote.Scheme, "ssh") || remote.Hostname() == "" {
+		return logical
+	}
+	host, rest, ok := strings.Cut(ref.Name, "/")
+	if !ok || !strings.EqualFold(host, remote.Hostname()) {
+		return logical
+	}
+	key, ok := strings.CutPrefix(rest, "paca/")
+	if !ok || key == "" {
+		return logical
+	}
+	repo := *remote
+	repo.Scheme = "ssh"
+	repo.Path = "/paca.git"
+	repo.RawPath = ""
+	repo.RawQuery = ""
+	repo.Fragment = ""
+	var b strings.Builder
+	b.WriteString(repo.String())
+	b.WriteString("/")
+	b.WriteString(key)
+	if ref.Tag != "" {
+		b.WriteString(":")
+		b.WriteString(ref.Tag)
+	}
+	if ref.Digest != "" {
+		b.WriteString("@")
+		b.WriteString(strings.ToLower(ref.Digest))
+	}
+	return b.String()
 }
 
 func (e *Executor) prepareDefinition(

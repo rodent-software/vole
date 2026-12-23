@@ -216,6 +216,63 @@ func TestPreparePrefersDigestPinnedPacaReference(t *testing.T) {
 	}
 }
 
+func TestPrepareUsesRunnerRemoteWhenPacaHasNoRemote(t *testing.T) {
+	exec, log := fakePaca(t)
+	t.Setenv("PACA_REMOTE", "")
+	exec.instanceRemote = "ssh://git@forge.example.com:2222"
+	digest := "sha256:" + strings.Repeat("a", 64)
+	ref := pacaRef(t, "paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@"+digest)
+	name, release, err := exec.Prepare(context.Background(), execute.Image{Ref: ref.String()}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	want := "image pull ssh://git@forge.example.com:2222/paca.git/images/golang:1.27.4-bookworm-amd64@" + digest + " --name " + name
+	if calls := readCalls(t, log); !strings.Contains(calls, want) {
+		t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+	}
+}
+
+func TestPullReferenceHonorsPacaConfiguration(t *testing.T) {
+	const logical = "paca://forge.example.com/paca/images/tahoe:latest"
+	ref := pacaRef(t, logical)
+	home := t.TempDir()
+	exec := &Executor{home: home, instanceRemote: "ssh://git@forge.example.com"}
+
+	t.Setenv("PACA_REMOTE", "")
+	if got := exec.pullReference(ref); got != "ssh://git@forge.example.com/paca.git/images/tahoe:latest" {
+		t.Fatalf("fallback pull reference = %q", got)
+	}
+
+	t.Setenv("PACA_REMOTE", "ssh://git@mirror.example.com/paca.git")
+	if got := exec.pullReference(ref); got != logical {
+		t.Fatalf("explicit remote pull reference = %q, want %q", got, logical)
+	}
+
+	t.Setenv("PACA_REMOTE", "")
+	if err := os.WriteFile(filepath.Join(home, "remotes.json"), []byte(`{"remotes":{"forge.example.com/paca":"ssh://git@forge.example.com/paca.git"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := exec.pullReference(ref); got != logical {
+		t.Fatalf("remotes.json pull reference = %q, want %q", got, logical)
+	}
+}
+
+func TestPullReferenceLeavesOtherRemotesToPaca(t *testing.T) {
+	t.Setenv("PACA_REMOTE", "")
+	exec := &Executor{home: t.TempDir(), instanceRemote: "ssh://git@forge.example.com"}
+	for _, logical := range []string{
+		"paca://other.example.com/paca/images/tahoe:latest",
+		"paca://forge.example.com/acme/images/tahoe:latest",
+		"paca://forge.example.com/paca:latest",
+	} {
+		ref := pacaRef(t, logical)
+		if got := exec.pullReference(ref); got != logical {
+			t.Fatalf("pullReference(%q) = %q, want the logical reference", logical, got)
+		}
+	}
+}
+
 func TestPrepareFailsClosedWhenPacaPullFails(t *testing.T) {
 	exec, log := fakePaca(t)
 	t.Setenv("PACA_TEST_PULL_EXIT", "1")

@@ -228,7 +228,10 @@ that account for Linux jobs (`paca assets install-linux`, which writes `vmlinuz`
 and `paca-initramfs.cpio.gz` under `%ProgramData%\Paca\assets\linux`). The
 runner also needs `git.exe` and `ssh.exe` on `PATH`, an SSH key for an account
 with the `runner` role on each repository, and a `known_hosts` file for the
-instance. See
+instance. Images in the instance's `paca` repository are pulled from the
+`--remote` instance automatically; set `PACA_REMOTE` for the account or list
+other stores in `<PACA_HOME>/remotes.json` when a workflow pulls from another
+repository. See
 [Set up a runner](../runner.md#start-a-runner) and
 [Register and authorize the runner](../runner.md#register-and-authorize-the-runner).
 

@@ -77,8 +77,8 @@ and membership in Hyper-V Administrators.
   prepared Windows VHDX image for Windows jobs, Paca's Linux HCS assets for Linux
   jobs, and `paca.exe` on the runner account's `PATH` or `PACA_BIN`;
 - network access to the instance's SSH listener;
-- the instance's `paca` repository, or another Paca store named by
-  `PACA_REMOTE`;
+- the instance's `paca` repository (a runner derives it from `--remote`), or
+  another Paca store named by `PACA_REMOTE` or `<PACA_HOME>/remotes.json`;
 - an SSH key readable only by the runner's service user;
 - a bot account with the `runner` role on each repository it builds.
 
@@ -235,7 +235,7 @@ networking gives a Linux guest its NAT device and a macOS guest its NAT device.
 | `PACA_LINUX_KERNEL` | Override the kernel path for Linux guests. |
 | `PACA_LINUX_INITRAMFS` | Override the base initramfs path for Linux guests. |
 | `PACA_CLOUD_HYPERVISOR` | Override the Cloud Hypervisor binary. |
-| `PACA_REMOTE` | The Paca Git LFS remote for `paca://` images, usually the instance's `paca` repository. |
+| `PACA_REMOTE` | The Paca Git LFS remote for `paca://` images, usually the instance's `paca` repository. A runner uses `<--remote>/paca.git` for the instance's `paca` repository when neither this nor `<PACA_HOME>/remotes.json` is set. |
 | `PACA_PREFIX` | Optional reference prefix for `PACA_REMOTE`. |
 | `PACA_KNOWN_HOSTS` | Paca's SSH known-hosts file. |
 | `PACA_SSH_COMMAND` | Paca's SSH command override. |
@@ -476,8 +476,11 @@ age that no VM uses are removed. A prune pass that races a job resolving or
 starting an image gives way to the job.
 
 Paca pulls with the runner's SSH identity and its own remote configuration
-(`PACA_REMOTE`, `PACA_PREFIX`, or `<PACA_HOME>/remotes.json`). Vole passes no
-credential of its own, and neither Docker nor Podman is needed on the host.
+(`PACA_REMOTE`, `PACA_PREFIX`, or `<PACA_HOME>/remotes.json`). When no Paca
+remote is configured, the runner supplies a direct locator for images in the
+`--remote` instance's `paca` repository, so those images work without exporting
+`PACA_REMOTE`. Vole passes no credential of its own, and neither Docker nor
+Podman is needed on the host.
 
 Image definitions execute code on the runner. Pin base images by digest and
 review contributor changes to `.vole/images/` before allowing CI. The base set
