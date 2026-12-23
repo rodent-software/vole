@@ -26,11 +26,12 @@ on one server.
   that passed.
 
 **Get started:** [Install Vole](https://vole.rodent.software/install/) on Linux,
-macOS, or Windows, then follow the
-[Quickstart](https://vole.rodent.software/quickstart/) from an empty directory to
-a pushed commit and an issue. Ready for a server?
+macOS, or Windows or pull the server image `ghcr.io/rodent-software/vole`, then
+follow the [Quickstart](https://vole.rodent.software/quickstart/) from an empty
+directory to a pushed commit and an issue. Ready for a server?
 [Deploy on Linux](https://vole.rodent.software/deploy/linux/) covers signed
-packages, systemd, and HTTPS.
+packages, systemd, and HTTPS; [Deploy in Docker](https://vole.rodent.software/deploy/docker/)
+covers the container image.
 
 ## Your work stays with your repository
 
@@ -100,6 +101,7 @@ scaling.
 | Install Vole on Linux, macOS, or Windows | [Install Vole](https://vole.rodent.software/install/) |
 | Create a first repository locally | [Quickstart](https://vole.rodent.software/quickstart/) |
 | Deploy Vole on a server | [Deploy on Linux](https://vole.rodent.software/deploy/linux/) |
+| Run the server in Docker | [Deploy in Docker](https://vole.rodent.software/deploy/docker/) |
 | Use issues, reviews, CI, releases, images, LFS, or sites | [User documentation](https://vole.rodent.software/) |
 | Look up a command or option | [CLI reference](https://vole.rodent.software/cli/) |
 | Set up a development checkout | [Developing Vole](DEVELOPMENT.md) |

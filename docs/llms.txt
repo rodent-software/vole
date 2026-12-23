@@ -43,6 +43,7 @@ in with passkeys.
 ## Administer
 
 - [Deploy on Linux](https://vole.rodent.software/deploy/linux/): install the packaged service, configure it, and set up a runner.
+- [Deploy in Docker](https://vole.rodent.software/deploy/docker/): run the server image, manage accounts and data, and configure it for production.
 - [Cloud-init](https://vole.rodent.software/deploy/cloud-init/): bootstrap a VPS or cloud instance on first boot, with an optional runner.
 - [Deploy on macOS](https://vole.rodent.software/deploy/macos/): Homebrew, launchd, and a laptop forge.
 - [Deploy on Windows](https://vole.rodent.software/deploy/windows/): the MSI, the Windows service, and the sshd limits.

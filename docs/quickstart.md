@@ -188,3 +188,4 @@ vole serve
 - [Workflows](workflows.md) — test every push in a container.
 - [Deploy on Linux](deploy/linux.md) — run a shared forge with HTTPS and browser
   sign-in.
+- [Deploy in Docker](deploy/docker.md) — run the forge server in a container.
