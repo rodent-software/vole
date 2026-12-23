@@ -1,6 +1,6 @@
 ---
 title: "Use direct Git+LFS image locators without a Paca remote"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1ab5d9c32b1c211a9cdf1e33dc2e0f1da64b21b2
@@ -8,6 +8,10 @@ head_ref: fix-runner-paca-remote
 closes:
   - 01MAHTW50FDTFCR21A9M9GP148
 created: 2026-12-23T16:14:06Z
+merged_base: 756ea55eb46c667ee06664afd18e0a6e00f050cb
+merged_head: 1ab5d9c32b1c211a9cdf1e33dc2e0f1da64b21b2
+merged_by: keenan
+merged_at: 2026-12-23T16:23:51Z
 ---
 A runner failed to pull the hosted Go base image with "no Git LFS remote configured". Logical paca:// references need Paca to map a prefix to a Git remote, but the runner's --remote already identifies the instance.
 

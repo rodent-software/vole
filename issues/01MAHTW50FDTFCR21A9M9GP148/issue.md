@@ -1,6 +1,6 @@
 ---
 title: "Derive Paca remote from runner --remote for instance images"
-state: open
+state: closed
 author: keenan
 created: 2026-12-23T16:13:44Z
 labels:
