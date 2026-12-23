@@ -1,5 +1,5 @@
 ---
-title: "Default runner image pulls to the --remote instance's Paca store"
+title: "Use direct Git+LFS image locators without a Paca remote"
 state: open
 author: keenan
 base: main
@@ -9,6 +9,8 @@ closes:
   - 01MAHTW50FDTFCR21A9M9GP148
 created: 2026-12-23T16:14:06Z
 ---
-A runner failed to pull the hosted Go base image with "no Git LFS remote configured". The runner's --remote already identifies the instance, but Vole passed only the logical paca:// reference to Paca, which needs PACA_REMOTE or remotes.json to resolve it. Installer templates set PACA_REMOTE; hand-configured runners and Windows service installs do not.
+A runner failed to pull the hosted Go base image with "no Git LFS remote configured". Logical paca:// references need Paca to map a prefix to a Git remote, but the runner's --remote already identifies the instance.
 
-The Paca executor now receives --remote and, when Paca has no remote configuration (no PACA_REMOTE and no remotes.json), passes a direct locator for references into that instance's paca repository. Explicit Paca configuration still takes precedence, and other hosts or repositories are left to Paca's configured remotes. Tests cover the fallback, explicit PACA_REMOTE, remotes.json, and runner wiring; docs and packaging comments describe the default.
+Vole now accepts self-contained Git+LFS image locators in workflow image: fields and Pacafile from: bases, such as ssh://git@host/repo.git/images/name:tag. The locator carries the repository endpoint, so Paca pulls it without PACA_REMOTE or remotes.json. The executor also keeps the fallback that derives a direct locator for logical paca:// references into the --remote instance's paca repository when Paca has no remote configured. Paca's current Pacafile parser only accepts logical bases, so Vole masks a direct from value for validation and restores the original text.
+
+The Images tab now displays and copies direct locators, runner bootstrap/cloud-init templates no longer write PACA_REMOTE, and docs and CLI help use direct locators for examples while documenting paca:// as compatibility. Tests cover direct locators across parsing, Pacafile validation, Paca pulls, runner wiring, and the Images page.
