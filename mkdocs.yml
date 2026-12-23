@@ -66,6 +66,7 @@ nav:
       - Linux: deploy/linux.md
       - macOS: deploy/macos.md
       - Windows: deploy/windows.md
+      - Docker: deploy/docker.md
       - Cloud-init: deploy/cloud-init.md
   - Administer an instance:
       - Accounts and access: accounts-and-access.md

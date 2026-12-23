@@ -125,11 +125,12 @@ privileged changes in `data/audit.log`.
 
 ## Start
 
-Install a signed package for Linux, macOS, or Windows, then follow the
-[Quickstart](quickstart.md) to create a local instance, push a repository, and
-open an issue. Use [Deploy on Linux](deploy/linux.md) when you are ready to run a
-team server, or browse the [CLI reference](cli.md) to see the complete command
-surface.
+Install a signed package for Linux, macOS, or Windows, or pull the server image
+`ghcr.io/rodent-software/vole`, then follow the [Quickstart](quickstart.md) to
+create a local instance, push a repository, and open an issue. Use
+[Deploy on Linux](deploy/linux.md) or [Deploy in Docker](deploy/docker.md) when
+you are ready to run a team server, or browse the [CLI reference](cli.md) to see
+the complete command surface.
 
 For a complete configuration walkthrough matched to how you work, see the use
 case guides:

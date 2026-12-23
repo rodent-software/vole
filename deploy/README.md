@@ -9,7 +9,7 @@ the box.
 | `cloud-init/vole.yaml` | The forge's first-boot file. Installs the package, writes the configuration, creates the instance admin, starts the service |
 | `cloud-init/runner.yaml` | The CI runner's first-boot file. Paca and its guest assets, an unprivileged account in `kvm`, a pinned host key, and the unit enabled |
 | `cloud-init/render.sh` | Fills either file in from the environment, for pasting into a provider's user-data field |
-| `docker/Dockerfile` | The server image definition. Build it from the repository root with `docker build -f deploy/docker/Dockerfile .`; the GitHub mirror publishes it as `ghcr.io/rodent-software/vole` |
+| `docker/Dockerfile` | The server image definition. Build it from the repository root with `docker build -f deploy/docker/Dockerfile .`; the GitHub mirror publishes it as `ghcr.io/rodent-software/vole` (`latest` follows `main`, while `vX.Y.Z` and `X.Y.Z` are release tags). See [Deploy in Docker](../docs/deploy/docker.md) |
 | `docker/vole.toml` | The configuration the image starts with |
 | `docker/entrypoint.sh` | Runs `vole admin init` once, then the command you asked for |
 

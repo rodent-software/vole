@@ -9,6 +9,7 @@ binary. After installing, `vole version` confirms that the command is ready.
 | Another Linux distribution | [Standalone binary](#install-a-release-binary) | [Build from source](#build-from-source) |
 | macOS | [Homebrew](#install-with-homebrew) for a service, or the [install script](#use-the-install-script) for your account | Build from source |
 | Windows | [PowerShell installer](#install-on-windows) | Download the MSI directly |
+| Run the server in Docker | [Container image](#run-the-server-in-docker) | `ghcr.io/rodent-software/vole` |
 | Develop Vole | [Build from source](#build-from-source) | — |
 
 Releases provide Linux and macOS binaries for `amd64` and `arm64`. Windows
@@ -141,6 +142,24 @@ the first administrator, and open the firewall. The Windows package installs
 the forge server, CLI, and runner command, but does not install Paca or
 configure a CI runner; [CI runners on Windows](deploy/windows.md#ci-runners-on-windows)
 covers adding one, or use a Linux host.
+
+## Run the server in Docker
+
+The server image is published to GitHub Container Registry for `linux/amd64`
+and `linux/arm64`:
+
+```sh
+docker run -d --name vole \
+  -p 127.0.0.1:2222:2222 \
+  -p 127.0.0.1:8080:8080 \
+  -v vole-data:/var/lib/vole \
+  ghcr.io/rodent-software/vole:v0.3.0
+```
+
+Release images are tagged both `vX.Y.Z` and `X.Y.Z`; `latest` tracks `main`. The
+image runs the forge server only: it is not a CLI install or a CI runner image.
+See [Deploy in Docker](deploy/docker.md) for accounts, repositories, custom
+configuration, and backups.
 
 ## Build from source
 
