@@ -3,7 +3,7 @@ title: "Default runner image pulls to the --remote instance's Paca store"
 state: open
 author: keenan
 base: main
-head: c9ed4ae889845f758559ad4b6476b2e84ca1050a
+head: 1ab5d9c32b1c211a9cdf1e33dc2e0f1da64b21b2
 head_ref: fix-runner-paca-remote
 closes:
   - 01MAHTW50FDTFCR21A9M9GP148
