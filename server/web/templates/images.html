@@ -57,13 +57,13 @@
 <div class="empty-state">
   <p>No images yet.</p>
   <p class="muted">Paca publishes an image to this repository's <code>paca</code> branch. An account with the repository's runner role can push it; the same branch then lists the tags here.</p>
-  <pre class="image-command">paca image push &lt;image&gt; --to paca://{{.Host}}/{{.Name}}/images/example:latest</pre>
+  <pre class="image-command">paca image push &lt;image&gt; --to {{.Remote}}/images/example:latest</pre>
 </div>
 {{end}}{{else}}
 <div class="empty-state">
   <p>No images yet.</p>
   <p class="muted">Paca creates the <code>paca</code> branch on the first image push. Until then there is no store to read.</p>
-  <pre class="image-command">paca image push &lt;image&gt; --to paca://{{.Host}}/{{.Name}}/images/example:latest</pre>
+  <pre class="image-command">paca image push &lt;image&gt; --to {{.Remote}}/images/example:latest</pre>
 </div>
 {{end}}
 

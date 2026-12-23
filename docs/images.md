@@ -11,9 +11,9 @@ image with Paca over SSH and Git LFS.
 ## What the branch holds
 
 Every repository may have one branch named exactly `paca`, at
-`refs/heads/paca`. There is no setting for the name: a `paca://` reference names
-a repository, so a different branch name per repository would need a lookup
-beside every reference.
+`refs/heads/paca`. There is no setting for the name: a direct Git + LFS image
+locator or a `paca://` reference names the repository, and Paca looks for this
+fixed branch in it.
 
 Paca creates the branch lazily on the first image push. Before that there is no
 store, and the Images tab shows an empty state rather than an error. Vole does
@@ -34,7 +34,7 @@ the instance's LFS quota and backup rules apply to them unchanged.
 
 `/<repository>/images` lists every image on the branch with its tags, digest,
 platform, size, and the time its manifest last changed. Each tag shows the exact
-`paca://` reference and a copyable `paca image pull` command.
+Git + LFS locator and a copyable `paca image pull` command.
 
 <figure class="doc-figure">
   <a href="../assets/screenshots/images.webp" target="_blank" rel="noopener"><img src="../assets/screenshots/images.webp" alt="The Images tab on the Paca repository listing alpine, debian, and golang images with their tags, digests, platforms, sizes, update times, and pull references."></a>
@@ -46,20 +46,18 @@ the manifest it names is listed as **unverified** with the reason, and the rest
 of the store still renders. A malformed `index.json` affects only the Images tab,
 never the repository's other pages.
 
-The reference is built from the instance's SSH name — `public_url` when it is
-configured, otherwise the SSH listener's address — plus the repository and image
-name:
+The reference is the repository's SSH URL — the configured SSH account, name,
+and port — plus the image key and tag:
 
 ```text
-paca://forge.example.com/acme/images/macos:latest
+ssh://git@forge.example.com/acme.git/images/macos:latest
 ```
 
-That is the prefix Paca derives from `ssh://git@forge.example.com/acme.git`, so
-the reference a page shows is the reference a client can use without extra
-configuration:
+Because the locator carries the Git endpoint itself, the reference a page shows
+is the reference a client can use without configuring a Paca remote:
 
 ```sh
-paca image pull paca://forge.example.com/acme/images/macos:latest
+paca image pull ssh://git@forge.example.com/acme.git/images/macos:latest
 ```
 
 ## Who may read and write it
@@ -139,12 +137,12 @@ reference and digest its pipeline printed.
 
 | Reference | Platform | Digest |
 |---|---|---|
-| `paca://rodent.software/paca/images/golang:1.27.4-bookworm-amd64` | linux/amd64 | `sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a` |
-| `paca://rodent.software/paca/images/debian:bookworm-amd64` | linux/amd64 | `sha256:5e6535980b526b89e58e1bcb82207cface551d5b324904989303e8ecffdadf0c` |
-| `paca://rodent.software/paca/images/alpine:3.22.8-amd64` | linux/amd64 | `sha256:c359e92c5b31e759d4cf5a6183fb4eba5ae1624eeedc07289b94ece2971d06b2` |
-| `paca://rodent.software/paca/images/golang:1.27.4-bookworm-arm64` | linux/arm64 | `sha256:8e7e81aeef2e4a6c1301bac39dbef8d79b38da9f54d9bfc3fe0d31c28de3f5c6` |
-| `paca://rodent.software/paca/images/debian:bookworm-arm64` | linux/arm64 | `sha256:b603320fce748ba06040b5844e81bff63b57f03611a1d696413c8d791384d670` |
-| `paca://rodent.software/paca/images/alpine:3.22.8-arm64` | linux/arm64 | `sha256:f0c6d977af9ed641b272c4750fc2818665c5bff3b6f4d2e14d8a78dae2d69406` |
+| `ssh://git@rodent.software/paca.git/images/golang:1.27.4-bookworm-amd64` | linux/amd64 | `sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a` |
+| `ssh://git@rodent.software/paca.git/images/debian:bookworm-amd64` | linux/amd64 | `sha256:5e6535980b526b89e58e1bcb82207cface551d5b324904989303e8ecffdadf0c` |
+| `ssh://git@rodent.software/paca.git/images/alpine:3.22.8-amd64` | linux/amd64 | `sha256:c359e92c5b31e759d4cf5a6183fb4eba5ae1624eeedc07289b94ece2971d06b2` |
+| `ssh://git@rodent.software/paca.git/images/golang:1.27.4-bookworm-arm64` | linux/arm64 | `sha256:8e7e81aeef2e4a6c1301bac39dbef8d79b38da9f54d9bfc3fe0d31c28de3f5c6` |
+| `ssh://git@rodent.software/paca.git/images/debian:bookworm-arm64` | linux/arm64 | `sha256:b603320fce748ba06040b5844e81bff63b57f03611a1d696413c8d791384d670` |
+| `ssh://git@rodent.software/paca.git/images/alpine:3.22.8-arm64` | linux/arm64 | `sha256:f0c6d977af9ed641b272c4750fc2818665c5bff3b6f4d2e14d8a78dae2d69406` |
 
 `rodent.software` is the instance's SSH name. The digest is the image; a tag is
 only an alias, and a rebuild publishes a new digest. Workflows that need a
@@ -179,20 +177,17 @@ PACA_REMOTE=ssh://git@forge.example.com/paca.git \
   paca/scripts/build-base-images.sh amd64 arm64
 ```
 
-The script prints one `paca://` reference per image with its manifest digest.
-`PACA_PREFIX` overrides the prefix derived from `PACA_REMOTE`. No Docker, Podman,
-or OCI registry is used; `debugfs` extracts the Debian cloud root partition
-without mounting it, so an arm64 base can be assembled on an amd64 host. The Go
-images are also Pacafiles under Paca's `images/` directory.
+The script prints one reference per image with its manifest digest. `PACA_PREFIX`
+overrides the prefix derived from `PACA_REMOTE`. No Docker, Podman, or OCI
+registry is used; `debugfs` extracts the Debian cloud root partition without
+mounting it, so an arm64 base can be assembled on an amd64 host. The Go images
+are also Pacafiles under Paca's `images/` directory.
 
-A runner pulls base images with its normal SSH identity. For the instance named
-by its `--remote`, it uses that instance's `paca` repository automatically when
-no Paca remote is configured. Set `PACA_REMOTE` or list another store in
-`<PACA_HOME>/remotes.json` to override that or pull from another repository:
-
-```sh
-PACA_REMOTE=ssh://git@forge.example.com/paca.git
-```
+A runner pulls base images with its normal SSH identity. A direct Git + LFS
+locator names its repository, so it needs no Paca remote. A logical `paca://`
+reference still uses `PACA_REMOTE` or `<PACA_HOME>/remotes.json`; a runner also
+falls back to `<--remote>/paca.git` for references into its instance's `paca`
+repository when neither is configured.
 
 ## Migrating from OCI references {: #migrating-from-oci-references }
 
@@ -203,10 +198,10 @@ image for a job.
 
 | Old reference | Replace with |
 |---|---|
-| `golang:1.27-bookworm`, `golang:1.27-bookworm@sha256:...` | `paca://<instance>/paca/images/golang:1.27.4-bookworm-amd64@sha256:<digest>` |
+| `golang:1.27-bookworm`, `golang:1.27-bookworm@sha256:...` | `ssh://git@<instance>/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:<digest>` |
 | `golang:1.27.4-bookworm@sha256:4fa7c968...` | the same pinned Go base reference |
-| `alpine:3.22` | `paca://<instance>/paca/images/alpine:3.22.8-amd64@sha256:<digest>` |
-| `debian:bookworm` | `paca://<instance>/paca/images/debian:bookworm-amd64@sha256:<digest>` |
+| `alpine:3.22` | `ssh://git@<instance>/paca.git/images/alpine:3.22.8-amd64@sha256:<digest>` |
+| `debian:bookworm` | `ssh://git@<instance>/paca.git/images/debian:bookworm-amd64@sha256:<digest>` |
 | any other OCI image | Build a Paca image for it and publish it to a `paca` branch |
 
 For a toolchain the hosted set does not cover, build a base with Paca and push
@@ -216,8 +211,7 @@ it to a repository's `paca` branch:
 paca image import my-toolchain --rootfs ./rootfs --os linux --arch amd64
 paca image prepare my-toolchain
 paca image push my-toolchain \
-  --to paca://forge.example.com/acme/images/my-toolchain:1 \
-  --remote ssh://git@forge.example.com/acme.git
+  --to ssh://git@forge.example.com/acme.git/images/my-toolchain:1
 ```
 
 Then pin the digest it prints in the workflow; the base-image table above has the
@@ -232,6 +226,6 @@ a workflow that a runner leases.
 
 ## Related
 
-- [Workflows](workflows.md) — the `paca://` image a job runs in.
+- [Workflows](workflows.md) — the image locator a job runs in.
 - [Runners](runner.md) — the Paca store environment a runner uses.
 - [LFS and file locking](lfs.md) — the object store behind the pointers.

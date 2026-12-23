@@ -76,9 +76,8 @@ and membership in Hyper-V Administrators.
 - **Windows host:** Hyper-V, membership in Hyper-V Administrators, Paca, a
   prepared Windows VHDX image for Windows jobs, Paca's Linux HCS assets for Linux
   jobs, and `paca.exe` on the runner account's `PATH` or `PACA_BIN`;
-- network access to the instance's SSH listener;
-- the instance's `paca` repository (a runner derives it from `--remote`), or
-  another Paca store named by `PACA_REMOTE` or `<PACA_HOME>/remotes.json`;
+- network access to the instance's SSH listener and to any Git + LFS endpoint
+  named by an image locator;
 - an SSH key readable only by the runner's service user;
 - a bot account with the `runner` role on each repository it builds.
 
@@ -235,16 +234,16 @@ networking gives a Linux guest its NAT device and a macOS guest its NAT device.
 | `PACA_LINUX_KERNEL` | Override the kernel path for Linux guests. |
 | `PACA_LINUX_INITRAMFS` | Override the base initramfs path for Linux guests. |
 | `PACA_CLOUD_HYPERVISOR` | Override the Cloud Hypervisor binary. |
-| `PACA_REMOTE` | The Paca Git LFS remote for `paca://` images, usually the instance's `paca` repository. A runner uses `<--remote>/paca.git` for the instance's `paca` repository when neither this nor `<PACA_HOME>/remotes.json` is set. |
+| `PACA_REMOTE` | Maps logical `paca://` images to a Paca Git LFS remote. Direct Git + LFS image locators need no remote. A runner also falls back to `<--remote>/paca.git` for `paca://` references into its instance's `paca` repository when neither this nor `<PACA_HOME>/remotes.json` is set. |
 | `PACA_PREFIX` | Optional reference prefix for `PACA_REMOTE`. |
 | `PACA_KNOWN_HOSTS` | Paca's SSH known-hosts file. |
 | `PACA_SSH_COMMAND` | Paca's SSH command override. |
 
 ## Linux jobs
 
-A workflow's `image:` is a `paca://` reference to a prepared Paca image, or a
-local prepared image name. On first use the runner pulls a remote image through
-Paca and reuses it by digest. There is no OCI registry in the path: an OCI
+A workflow's `image:` is a direct Git + LFS locator to a prepared Paca image, a
+`paca://` reference, or a local prepared image name. On first use the runner
+pulls a remote image through Paca and reuses it by digest. There is no OCI registry in the path: an OCI
 reference is refused before a VM starts. The image's `PATH` and other process
 environment become the job's default environment. Steps run as root inside the
 disposable guest; the rootfs itself is never written, and the VM is discarded
@@ -287,16 +286,16 @@ A macOS job names an `image:` that is a prepared Paca macOS image, or an
 jobs:
   test:
     guest: macos-arm64
-    image: paca://forge.example.com/acme/images/macos:latest
+    image: ssh://git@forge.example.com/acme.git/images/macos:latest
     steps:
       - run: xcodebuild -version
 ```
 
 The image must already contain the guest agent and `/bin/sh`. Paca pulls a
-`paca://` reference with the runner's SSH identity and Paca's own remote
-configuration; Vole adds no second credential. A local prepared image name is
-used as-is. A digest-pinned reference is the image's identity, so two tags for one
-digest share the local copy.
+direct Git + LFS locator or `paca://` reference with the runner's SSH identity;
+Vole adds no second credential. A local prepared image name is used as-is. A
+digest-pinned reference is the image's identity, so two tags for one digest share
+the local copy.
 
 Each job starts a fresh VM and cold boots the prepared image. `/cache` and
 `/run/vole` are live shares attached when the VM starts, and `/workspace` is
@@ -460,8 +459,8 @@ network, but it can still publish declared artifacts or sites.
 
 ## Images and image builds
 
-A `paca://` `image:` is pulled from Paca's Git + LFS store on first use. A local
-prepared image name is used as-is. For `image-file:`, the runner receives the
+A direct Git + LFS or `paca://` `image:` is pulled from Paca's Git + LFS store on
+first use. A local prepared image name is used as-is. For `image-file:`, the runner receives the
 pinned Pacafile text and its digest, builds it in a Paca guest from the `from:`
 image, commits the live rootfs, and names it by digest. Later jobs reuse that
 image.
@@ -475,12 +474,13 @@ image) runs Paca's prune at startup and every five minutes. Images older than th
 age that no VM uses are removed. A prune pass that races a job resolving or
 starting an image gives way to the job.
 
-Paca pulls with the runner's SSH identity and its own remote configuration
-(`PACA_REMOTE`, `PACA_PREFIX`, or `<PACA_HOME>/remotes.json`). When no Paca
-remote is configured, the runner supplies a direct locator for images in the
-`--remote` instance's `paca` repository, so those images work without exporting
-`PACA_REMOTE`. Vole passes no credential of its own, and neither Docker nor
-Podman is needed on the host.
+A direct Git + LFS locator carries its repository endpoint, so Paca pulls it with
+the runner's SSH identity without any Paca remote configuration. A logical
+`paca://` reference uses Paca's remote configuration (`PACA_REMOTE`,
+`PACA_PREFIX`, or `<PACA_HOME>/remotes.json`); when none is configured, the
+runner supplies a direct locator for images in the `--remote` instance's `paca`
+repository. Vole passes no credential of its own, and neither Docker nor Podman
+is needed on the host.
 
 Image definitions execute code on the runner. Pin base images by digest and
 review contributor changes to `.vole/images/` before allowing CI. The base set
@@ -523,7 +523,7 @@ Opt in through the image or job environment:
 jobs:
   test:
     guest: linux-amd64
-    image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64
+    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64
     env:
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod

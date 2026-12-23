@@ -83,7 +83,7 @@ func TestReadListsImagesAndTags(t *testing.T) {
 		},
 	})
 
-	v, ok, err := Read(g, "forge.example.com", "demo")
+	v, ok, err := Read(g, "ssh://git@forge.example.com/demo.git")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestReadListsImagesAndTags(t *testing.T) {
 	if latest.Size != 120+4096+64 {
 		t.Fatalf("size = %d, want the manifest's declared total", latest.Size)
 	}
-	if latest.Reference != "paca://forge.example.com/demo/images/alpha:latest" {
+	if latest.Reference != "ssh://git@forge.example.com/demo.git/images/alpha:latest" {
 		t.Fatalf("reference = %q", latest.Reference)
 	}
 	if latest.Updated.IsZero() {
@@ -147,7 +147,7 @@ func TestReadReportsBrokenEntriesWithoutFailingThePage(t *testing.T) {
 			"manifests/sha256/" + badHex + ".json":  badRaw,
 		},
 	})
-	v, ok, err := Read(g, "host", "demo")
+	v, ok, err := Read(g, "ssh://git@host/demo.git")
 	if err != nil || !ok {
 		t.Fatalf("Read = %v, %v", ok, err)
 	}
@@ -176,7 +176,7 @@ func TestReadTreatsAMissingBranchAsAnEmptyStore(t *testing.T) {
 	g := pacaRepo(t, map[string]map[string][]byte{
 		"refs/heads/main": {"readme.md": []byte("hello\n")},
 	})
-	v, ok, err := Read(g, "host", "demo")
+	v, ok, err := Read(g, "ssh://git@host/demo.git")
 	if err != nil || ok || v != nil {
 		t.Fatalf("Read = %v, %v, %v; want no store and no error", v, ok, err)
 	}
@@ -187,7 +187,7 @@ func TestReadTreatsAnIndexLessBranchAsAnEmptyStore(t *testing.T) {
 	g := pacaRepo(t, map[string]map[string][]byte{
 		Ref: {"objects/sha256/" + hex.EncodeToString([]byte{1}): []byte("pointer\n")},
 	})
-	v, ok, err := Read(g, "host", "demo")
+	v, ok, err := Read(g, "ssh://git@host/demo.git")
 	if err != nil || !ok || v == nil || len(v.Images) != 0 {
 		t.Fatalf("Read = %+v, %v, %v; want an empty store", v, ok, err)
 	}

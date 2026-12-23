@@ -273,6 +273,22 @@ func TestPullReferenceLeavesOtherRemotesToPaca(t *testing.T) {
 	}
 }
 
+func TestPreparePullsDirectGitLocator(t *testing.T) {
+	exec, log := fakePaca(t)
+	t.Setenv("PACA_REMOTE", "")
+	digest := "sha256:" + strings.Repeat("e", 64)
+	locator := "ssh://git@forge.example.com:2222/paca.git/images/golang:1.27.4-bookworm-amd64@" + digest
+	name, release, err := exec.Prepare(context.Background(), execute.Image{Ref: locator}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	want := "image pull " + locator + " --name " + name
+	if calls := readCalls(t, log); !strings.Contains(calls, want) {
+		t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+	}
+}
+
 func TestPrepareFailsClosedWhenPacaPullFails(t *testing.T) {
 	exec, log := fakePaca(t)
 	t.Setenv("PACA_TEST_PULL_EXIT", "1")

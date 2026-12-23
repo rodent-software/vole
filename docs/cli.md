@@ -641,8 +641,8 @@ unknown or changed host is refused. Populate the file with
 Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,
 a Linux or Windows HCS guest on a Windows host, or a macOS guest on Apple
 silicon.
-A workflow's image: is a paca:// reference
-pulled from Paca's own store or a local prepared image name; an image-file
+A workflow's image: is a direct Git+LFS locator or a paca:// reference
+pulled from Paca's own store, or a local prepared image name; an image-file
 definition is a Pacafile, built in a guest from another Paca image and cached
 by its digest. Network none withholds the VM
 network device; network bridge uses the VM's NAT. Memory and CPU limits become

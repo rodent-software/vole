@@ -173,7 +173,7 @@ jobs:
   test:
     name: Unit tests
     guest: linux-amd64
-    image: paca://rodent.software/paca/images/golang:1.27.4-bookworm-amd64@sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a
+    image: ssh://git@rodent.software/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a
     network: bridge
     env:
       GOCACHE: /cache/go-build

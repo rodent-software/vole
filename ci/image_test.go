@@ -158,6 +158,10 @@ func TestPacaImageReferences(t *testing.T) {
 		"paca://forge.example.com/paca/acme/images/macos:v1@" + digest,
 		"paca://images/macos",
 		"paca://forge.example.com:2222/paca/acme/images/macos",
+		"ssh://git@forge.example.com/paca.git/images/macos:latest",
+		"ssh://git@forge.example.com:2222/paca/acme.git/images/macos@" + digest,
+		"https://forge.example.com:8443/group/repo.git/images/macos:v1@" + digest,
+		"git@forge.example.com:paca.git/images/macos:latest",
 		"tahoe-base",
 		"alpine",
 	}
@@ -175,7 +179,11 @@ func TestPacaImageReferences(t *testing.T) {
 		{"paca://host/repo/images/macos@sha256:abc", "invalid digest"},
 		{"paca://host/repo/images/macos@" + strings.Repeat("a", 63), "invalid digest"},
 		{"paca://host/repo/images/macos://other", "second scheme"},
-		{"https://host/repo/image", "URL"},
+		{"https://host/repo/image", ".git/"},
+		{"ssh://git@host/repo.git/images/macos@sha256:abc", "invalid digest"},
+		{"ssh://git@host/repo.git/images/", "image key"},
+		{"ssh://git@host/repo.git/images/macos:", "empty tag"},
+		{"ftp://host/repo.git/images/macos", "URL"},
 		{"paca://host/../macos", "contains '..'"},
 		{"golang:1.27-bookworm", "OCI image reference"},
 		{"ghcr.io/example/image@sha256:" + strings.Repeat("a", 64), "OCI image reference"},
@@ -197,6 +205,16 @@ func TestPacaImageReferences(t *testing.T) {
 	if ref.String() != "paca://forge.example.com/paca/acme/images/macos:v1@"+digest {
 		t.Fatalf("canonical ref = %q", ref.String())
 	}
+	direct, ok, err := ParsePacaImageRef("ssh://git@forge.example.com:2222/paca/acme.git/images/macos:v1@" + digest)
+	if !ok || err != nil {
+		t.Fatalf("direct ParsePacaImageRef: ok=%v err=%v", ok, err)
+	}
+	if direct.Name != "forge.example.com/paca/acme/images/macos" || direct.Locator != "ssh://git@forge.example.com:2222/paca/acme.git/images/macos" || direct.Tag != "v1" || direct.Digest != digest {
+		t.Fatalf("direct ref = %+v", direct)
+	}
+	if direct.String() != "ssh://git@forge.example.com:2222/paca/acme.git/images/macos:v1@"+digest {
+		t.Fatalf("canonical direct ref = %q", direct.String())
+	}
 	if _, ok, err := ParsePacaImageRef("golang:1.27"); ok || err != nil {
 		t.Fatalf("a non-paca reference was parsed: ok=%v err=%v", ok, err)
 	}
@@ -207,6 +225,28 @@ func TestPacaImageReferences(t *testing.T) {
 	}
 	if wf.Jobs[0].Image != "paca://forge.example.com/paca/acme/images/macos:latest" {
 		t.Fatalf("job = %+v", wf.Jobs[0])
+	}
+
+	directJob := "ssh://git@forge.example.com/paca.git/images/macos:latest"
+	wf, problems = Parse("ci.yaml", "version: 1\njobs:\n  build:\n    image: "+directJob+"\n    guest: linux-amd64\n    steps:\n      - run: true\n")
+	if len(problems) > 0 {
+		t.Fatalf("direct image rejected: %v", problems)
+	}
+	if wf.Jobs[0].Image != directJob {
+		t.Fatalf("job = %+v", wf.Jobs[0])
+	}
+}
+
+func TestImageDefinitionAcceptsDirectBase(t *testing.T) {
+	t.Parallel()
+	base := "ssh://git@forge.example.com/paca.git/images/golang:1.27-bookworm@" + digest
+	content := strings.Replace(validImageFile, "paca://forge.example.com/paca/images/golang:1.27-bookworm@"+digest, base, 1)
+	def, problems := ParseImage(".vole/images/go.yaml", content)
+	if len(problems) > 0 {
+		t.Fatalf("direct base rejected: %v", problems)
+	}
+	if def.From != base {
+		t.Fatalf("from = %q, want %q", def.From, base)
 	}
 }
 

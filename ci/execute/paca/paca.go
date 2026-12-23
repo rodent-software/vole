@@ -280,7 +280,7 @@ func (e *Executor) prepare(
 	name, local := e.findImage(ctx, in.Ref)
 	if !local {
 		return "", nil, fmt.Errorf(
-			"paca executor: image %q is not a local prepared Paca image; name a paca:// reference or a local image",
+			"paca executor: image %q is not a local prepared Paca image; name a direct Git locator, a paca:// reference, or a local image",
 			in.Ref)
 	}
 	unlock := e.lockImage(name)
@@ -309,11 +309,13 @@ func (e *Executor) prepare(
 	return name, func() {}, nil
 }
 
-// prepareRemote pulls a paca:// reference from the configured Paca remote and
-// returns the prepared local image. The runner's SSH identity and Paca's own
-// remote configuration are the only auth path: Vole passes no credential of its
-// own. A digest-pinned reference is named by its digest, so two tags for one
-// image share a pull; a tag is only an alias and is not treated as identity.
+// prepareRemote pulls a paca:// reference or direct Git+LFS locator and
+// returns the prepared local image. A direct locator names its Git endpoint;
+// a logical reference uses the configured Paca remote, or the runner's
+// --remote instance for its paca repository. The runner's SSH identity is the
+// only auth path: Vole passes no credential of its own. A digest-pinned
+// reference is named by its digest, so two tags for one image share a pull; a
+// tag is only an alias and is not treated as identity.
 func (e *Executor) prepareRemote(
 	ctx context.Context, ref ci.PacaImageRef, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
@@ -355,14 +357,15 @@ func (e *Executor) pacaRemoteConfigured() bool {
 	return err == nil
 }
 
-// pullReference returns the argument for `paca image pull`. Paca's logical
-// paca:// references need a configured remote. A runner already knows the
-// instance it leases from (--remote), so when Paca has no remote configuration
-// and the reference names the instance's paca repository, Vole hands Paca a
-// direct locator instead. Explicit Paca configuration always wins.
+// pullReference returns the argument for `paca image pull`. A direct locator is
+// already self-contained and is used as written. Paca's logical paca://
+// references need a configured remote; a runner already knows the instance it
+// leases from (--remote), so when Paca has no remote configuration and the
+// reference names the instance's paca repository, Vole hands Paca a direct
+// locator instead. Explicit Paca configuration always wins.
 func (e *Executor) pullReference(ref ci.PacaImageRef) string {
 	logical := ref.String()
-	if e.instanceRemote == "" || e.pacaRemoteConfigured() {
+	if ref.Locator != "" || e.instanceRemote == "" || e.pacaRemoteConfigured() {
 		return logical
 	}
 	remote, err := url.Parse(e.instanceRemote)
@@ -648,7 +651,7 @@ func networkArg(guestOS, network string) string {
 	return network
 }
 
-// imageNameForPacaRef names the local image a paca:// reference materializes as.
+// imageNameForPacaRef names the local image a remote reference materializes as.
 // A digest pin is the identity, so tags for the same digest share one image; a
 // reference with no digest is identified by its canonical form.
 func imageNameForPacaRef(ref ci.PacaImageRef) string {

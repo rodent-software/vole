@@ -125,9 +125,9 @@ type runnerJob struct {
 	// HostKey is the instance's public host key line, so the job can verify the host
 	// it pushes to without scanning it.
 	HostKey string `json:"host_key,omitempty"`
-	// Image is a paca:// reference, a local prepared Paca image name, or
-	// "file:<name>". For the latter, ImageDefinition is the pinned recipe and
-	// ImageSHA its digest; the runner builds it locally.
+	// Image is a direct Git+LFS locator, a paca:// reference, a local prepared
+	// Paca image name, or "file:<name>". For the latter, ImageDefinition is the
+	// pinned recipe and ImageSHA its digest; the runner builds it locally.
 	Image           string `json:"image"`
 	ImageFile       string `json:"image_file,omitempty"`
 	ImageDefinition string `json:"image_definition,omitempty"`

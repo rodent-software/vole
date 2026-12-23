@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -88,8 +87,9 @@ func TestImagesPageListsTheArtifactsBranch(t *testing.T) {
 		"images/example",
 		"latest",
 		"linux/arm64 · raw",
-		"paca://127.0.0.1/" + f.repo + "/images/example:latest",
-		"paca image pull paca://",
+		"ssh://git@",
+		"/" + f.repo + ".git/images/example:latest",
+		"paca image pull ssh://git@",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("/images does not show %q:\n%s", want, body)
@@ -125,7 +125,7 @@ func TestImagesPageSaysWhenThereIsNoStore(t *testing.T) {
 		t.Fatalf("the empty state command cannot wrap on a narrow page:\n%s", body)
 	}
 	// The page names the first push rather than a command nobody can run yet.
-	if !strings.Contains(body, fmt.Sprintf("paca://127.0.0.1/%s/", f.repo)) {
+	if !strings.Contains(body, "/"+f.repo+".git/images/example:latest") {
 		t.Fatalf("the empty state has no example reference:\n%s", body)
 	}
 }

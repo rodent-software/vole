@@ -33,7 +33,6 @@ write_files:
       # Read by vole-runner.service. One line, split at spaces.
       VOLE_RUNNER_ARGS=--remote ssh://git@${forge_host}${ssh_url_port} --network ${runner_network} --dir ${runner_dir} ${runner_jobs} --known-hosts /etc/vole/runner_known_hosts ${runner_labels} ${runner_guests} --memory ${runner_memory} --cpus ${runner_cpus} --disk-reserve ${runner_disk_reserve}
       PACA_VIRTIOFSD=/usr/libexec/virtiofsd
-      PACA_REMOTE=ssh://git@${forge_host}${ssh_url_port}/paca.git
 
   - path: /usr/local/sbin/vole-runner-first-boot
     permissions: "0755"

@@ -256,9 +256,9 @@ type Job struct {
 	// key in a repository secret. The workflow carries the name only; the credential
 	// is minted when the job is leased and dies with the run.
 	Bot string
-	// Image is the image the job runs in. It is a paca:// reference, a local
-	// prepared Paca image name from `image:`, or `file:<name>` for a definition
-	// under .vole/images.
+	// Image is the image the job runs in. It is a direct Git+LFS locator, a
+	// paca:// reference, a local prepared Paca image name from `image:`, or
+	// `file:<name>` for a definition under .vole/images.
 	Image string
 	// ImageFile names the custom definition when `image-file:` was used. It is empty
 	// for a direct image reference.

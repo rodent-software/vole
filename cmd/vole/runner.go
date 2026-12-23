@@ -65,8 +65,8 @@ var runnerGroup = &group{
 		"Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,\n" +
 			"a Linux or Windows HCS guest on a Windows host, or a macOS guest on Apple\n" +
 			"silicon.\n" +
-			"A workflow's image: is a paca:// reference\n" +
-			"pulled from Paca's own store or a local prepared image name; an image-file\n" +
+			"A workflow's image: is a direct Git+LFS locator or a paca:// reference\n" +
+			"pulled from Paca's own store, or a local prepared image name; an image-file\n" +
 			"definition is a Pacafile, built in a guest from another Paca image and cached\n" +
 			"by its digest. Network none withholds the VM\n" +
 			"network device; network bridge uses the VM's NAT. Memory and CPU limits become\n" +

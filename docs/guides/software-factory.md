@@ -122,7 +122,7 @@ name: agent
 platform:
   os: linux
   arch: amd64
-from: paca://rodent.software/paca/images/debian:bookworm-amd64@sha256:5e6535980b526b89e58e1bcb82207cface551d5b324904989303e8ecffdadf0c
+from: ssh://git@rodent.software/paca.git/images/debian:bookworm-amd64@sha256:5e6535980b526b89e58e1bcb82207cface551d5b324904989303e8ecffdadf0c
 build:
   shell: /bin/sh -c
   env:

@@ -92,7 +92,7 @@ type Tag struct {
 	// Updated is the time of the newest commit that touched this manifest. The
 	// zero value means the branch's history could not be read.
 	Updated time.Time
-	// Reference is the paca:// name a client would pull.
+	// Reference is the self-contained Git+LFS locator a client would pull.
 	Reference string
 	// Problem, when set, explains why this tag cannot be trusted: a digest that is
 	// not sha256, a missing manifest, or bytes that do not hash to the digest they
@@ -137,14 +137,14 @@ type indexDocument struct {
 // Read returns the images on the artifacts branch.
 //
 // ok is false when the branch does not exist, which is the normal state before
-// the first image push rather than an error. host and repository build the
-// paca:// reference each tag is pulled by; host is the instance's SSH name, which
-// is what Paca derives its reference prefix from.
+// the first image push rather than an error. remote is the repository's SSH
+// URL, which is the Git+LFS endpoint each tag is pulled from; every reference
+// carries it directly so a client needs no configured Paca remote.
 //
 // A malformed entry is reported on the tag it belongs to; only a branch that
 // cannot be read at all, or an index past maxIndexBytes, is an error. The caller
 // renders an empty state for the first case and an error for the second.
-func Read(g *git.Repo, host, repository string) (*View, bool, error) {
+func Read(g *git.Repo, remote string) (*View, bool, error) {
 	if g == nil {
 		return nil, false, errors.New("images: no repository")
 	}
@@ -238,7 +238,7 @@ func Read(g *git.Repo, host, repository string) (*View, bool, error) {
 				continue
 			}
 			read++
-			img.Tags = append(img.Tags, readTag(tag, tags[tag], byPath, touched, host, repository, name))
+			img.Tags = append(img.Tags, readTag(tag, tags[tag], byPath, touched, remote, name))
 		}
 		if len(img.Tags) > 0 {
 			v.Images = append(v.Images, img)
@@ -250,8 +250,8 @@ func Read(g *git.Repo, host, repository string) (*View, bool, error) {
 // readTag resolves one index entry to the manifest it names. Every failure is a
 // Problem on the tag: a store with one bad entry still lists the rest.
 func readTag(name, digest string, manifests map[string][]byte,
-	touched map[string]int64, host, repository, image string) Tag {
-	tag := Tag{Name: name, Digest: digest, Reference: reference(host, repository, image, name)}
+	touched map[string]int64, remote, image string) Tag {
+	tag := Tag{Name: name, Digest: digest, Reference: reference(remote, image, name)}
 	hexPart, ok := splitDigest(digest)
 	if !ok {
 		tag.Problem = "the digest is not a sha256 digest"
@@ -315,9 +315,8 @@ func splitDigest(digest string) (string, bool) {
 	return rest, true
 }
 
-// reference is the exact pull name for a tag. Paca derives its reference prefix
-// from the repository's SSH URL, which is "host/repository", so the image name
-// inside the repository follows it.
-func reference(host, repository, image, tag string) string {
-	return "paca://" + host + "/" + repository + "/" + image + ":" + tag
+// reference is the exact pull name for a tag: the repository's Git+LFS URL
+// followed by the image key and tag.
+func reference(remote, image, tag string) string {
+	return strings.TrimRight(remote, "/") + "/" + image + ":" + tag
 }

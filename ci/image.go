@@ -2,8 +2,10 @@ package ci
 
 // Image definitions for jobs.
 //
-// A workflow can name a Paca image directly:
+// A workflow can name a Paca image directly, by a self-contained Git+LFS
+// locator or by a paca:// reference:
 //
+//	image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm@sha256:...
 //	image: paca://forge.example.com/paca/images/golang:1.27.4-bookworm@sha256:...
 //
 // or a local prepared Paca image:
@@ -19,7 +21,7 @@ package ci
 //	version: v1alpha2
 //	name: go
 //	platform: {os: linux, arch: amd64}
-//	from: paca://forge.example.com/paca/images/debian:bookworm@sha256:...
+//	from: ssh://git@forge.example.com/paca.git/images/debian:bookworm@sha256:...
 //	build:
 //	  shell: /bin/sh -c
 //	  steps:
@@ -47,6 +49,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"rodent.software/paca/artifact"
+	"rodent.software/paca/artifact/gitlfs"
 	"rodent.software/paca/pacafile"
 )
 
@@ -62,6 +65,8 @@ const (
 
 const pacaRefScheme = "paca://"
 
+const directImageExample = "ssh://git@forge.example.com/paca.git/images/alpine:latest"
+
 var (
 	imageNameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	imageRefRE   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@+~-]*$`)
@@ -69,25 +74,29 @@ var (
 	envNameRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
-// PacaImageRef is a parsed paca:// image reference:
+// PacaImageRef is a parsed image reference, either a paca:// reference or a
+// self-contained Git+LFS locator:
 //
 //	paca://forge.example.com/acme/images/macos:latest
-//	paca://forge.example.com/acme/images/macos@sha256:...
+//	ssh://git@forge.example.com/paca.git/images/macos:latest@sha256:...
 //
-// Name is everything after the scheme and before the tag and digest, including
-// the host and any repository path. Tag is empty when the reference names no tag.
-// Digest is empty when the reference is not pinned.
+// Name is the logical image name (host and repository prefix plus image path),
+// or for a direct locator the prefix derived from the repository URL. Tag is
+// empty when the reference names no tag; Digest is empty when not pinned.
+// Locator is set only for a direct locator and holds the repository URL plus
+// image key, without tag or digest.
 type PacaImageRef struct {
-	Name   string
-	Tag    string
-	Digest string
+	Name    string
+	Tag     string
+	Digest  string
+	Locator string
 }
 
-// ParsePacaImageRef parses s as a paca:// reference. ok is false when s uses a
-// different scheme or none; err reports a paca:// reference that is malformed.
+// ParsePacaImageRef parses s as a paca:// reference or a direct Git+LFS locator.
+// ok is false when s is neither form; err reports a malformed reference.
 func ParsePacaImageRef(s string) (ref PacaImageRef, ok bool, err error) {
 	if len(s) < len(pacaRefScheme) || !strings.EqualFold(s[:len(pacaRefScheme)], pacaRefScheme) {
-		return PacaImageRef{}, false, nil
+		return parseDirectPacaImageRef(s)
 	}
 	bad := func(format string, args ...any) (PacaImageRef, bool, error) {
 		return PacaImageRef{}, true, fmt.Errorf(format, args...)
@@ -135,12 +144,109 @@ func ParsePacaImageRef(s string) (ref PacaImageRef, ok bool, err error) {
 	return PacaImageRef{Name: rest, Tag: tag, Digest: digest}, true, nil
 }
 
+// parseDirectPacaImageRef parses a self-contained Git+LFS locator. The `.git/`
+// boundary separates the Git remote URL from the image key, which is what makes
+// the locator resolvable without a configured Paca remote:
+//
+//	ssh://git@forge.example.com/paca.git/images/alpine:latest
+func parseDirectPacaImageRef(s string) (PacaImageRef, bool, error) {
+	bad := func(format string, args ...any) (PacaImageRef, bool, error) {
+		return PacaImageRef{}, true, fmt.Errorf(format, args...)
+	}
+	index := strings.Index(s, "://")
+	isURL := index > 0
+	scheme := ""
+	if isURL {
+		scheme = strings.ToLower(s[:index])
+	}
+	scpLike := !isURL && looksLikeSCPLocator(s)
+	directScheme := isURL && (scheme == "ssh" || scheme == "http" || scheme == "https")
+	if !directScheme && !scpLike {
+		return PacaImageRef{}, false, nil
+	}
+	boundary := strings.Index(s, ".git/")
+	if boundary < 0 {
+		return bad("direct image URL locator %q needs an explicit .git/ boundary between the repository URL and image key, for example %s", s, directImageExample)
+	}
+	remoteURL := s[:boundary+len(".git")]
+	imageKey := s[boundary+len(".git/"):]
+	if imageKey == "" {
+		return bad("direct image locator %q has no image key after .git/", s)
+	}
+	if strings.Contains(imageKey, "://") {
+		return bad("direct image locator %q contains a second scheme", s)
+	}
+
+	var digest string
+	if at := strings.Index(imageKey, "@"); at >= 0 {
+		digest = imageKey[at+1:]
+		imageKey = imageKey[:at]
+		if !pacaDigestRE.MatchString(digest) {
+			return bad("direct image locator %q has an invalid digest; want sha256:<64 hex characters>", s)
+		}
+	}
+	var tag string
+	lastSlash := strings.LastIndex(imageKey, "/")
+	lastColon := strings.LastIndex(imageKey, ":")
+	if lastColon > lastSlash {
+		tag = imageKey[lastColon+1:]
+		imageKey = imageKey[:lastColon]
+		if tag == "" {
+			return bad("direct image locator %q has an empty tag", s)
+		}
+		if !imageRefRE.MatchString(tag) {
+			return bad("direct image locator %q has an invalid tag", s)
+		}
+	}
+	switch {
+	case imageKey == "":
+		return bad("direct image locator %q has no image key after .git/", s)
+	case strings.HasPrefix(imageKey, "/") || strings.HasSuffix(imageKey, "/"):
+		return bad("direct image locator %q image key %q must not start or end with '/'", s, imageKey)
+	case path.Clean(imageKey) != imageKey:
+		return bad("direct image locator %q image key %q has an empty, '.', or '..' segment", s, imageKey)
+	case !imageRefRE.MatchString(imageKey):
+		return bad("direct image locator %q image key %q is not a name (letters, digits, '.', '_', '/', ':', '+', '~' and '-')", s, imageKey)
+	}
+	prefix, err := gitlfs.RemotePrefix(remoteURL)
+	if err != nil {
+		return bad("direct image locator %q: %v", s, err)
+	}
+	return PacaImageRef{
+		Name: prefix + "/" + imageKey, Tag: tag, Digest: digest,
+		Locator: remoteURL + "/" + imageKey,
+	}, true, nil
+}
+
+// looksLikeSCPLocator recognizes Git's user@host:path SSH shorthand. Requiring a
+// slash after the colon keeps bare image tags with digests from matching.
+func looksLikeSCPLocator(value string) bool {
+	colon := strings.Index(value, ":")
+	if colon <= 0 || colon+1 >= len(value) {
+		return false
+	}
+	left := value[:colon]
+	right := value[colon+1:]
+	if strings.Contains(left, "/") || strings.ContainsAny(left, " \t") {
+		return false
+	}
+	at := strings.Index(left, "@")
+	if at <= 0 || at == len(left)-1 {
+		return false
+	}
+	return strings.Contains(right, "/")
+}
+
 // String returns the reference in canonical form. The scheme and digest are
 // lowercased so two spellings of one digest identify the same image.
 func (r PacaImageRef) String() string {
 	var b strings.Builder
-	b.WriteString(pacaRefScheme)
-	b.WriteString(r.Name)
+	if r.Locator != "" {
+		b.WriteString(r.Locator)
+	} else {
+		b.WriteString(pacaRefScheme)
+		b.WriteString(r.Name)
+	}
 	if r.Tag != "" {
 		b.WriteString(":")
 		b.WriteString(r.Tag)
@@ -152,12 +258,13 @@ func (r PacaImageRef) String() string {
 	return b.String()
 }
 
-// ValidImageRef reports whether s is a Paca image reference. It accepts a
-// paca:// remote reference or a local prepared Paca image name, and refuses an
-// OCI reference with a migration message: Vole runs Paca images only. It is
-// deliberately narrow: a local name has no tag, slash, or digest, so an OCI
-// spelling cannot be mistaken for one, and whitespace, shell metacharacters, and
-// a leading dash that a runtime CLI would read as an option are refused.
+// ValidImageRef reports whether s is an image reference. It accepts a direct
+// Git+LFS locator, a paca:// remote reference, or a local prepared Paca image
+// name, and refuses an OCI reference with a migration message: Vole runs Paca
+// images only. It is deliberately narrow: a local name has no tag, slash, or
+// digest, so an OCI spelling cannot be mistaken for one, and whitespace, shell
+// metacharacters, and a leading dash that a runtime CLI would read as an option
+// are refused.
 func ValidImageRef(s string) error {
 	switch {
 	case s == "":
@@ -170,15 +277,17 @@ func ValidImageRef(s string) error {
 		return fmt.Errorf("%q starts with 'file:', which is reserved for image-file definitions", s)
 	case strings.Contains(s, ".."):
 		return fmt.Errorf("%q contains '..'", s)
-	case strings.Contains(s, "://"):
-		if _, ok, err := ParsePacaImageRef(s); ok {
-			return err
-		}
-		return fmt.Errorf("%q is a URL; a workflow image is a paca:// reference or a local Paca image name", s)
+	}
+	if _, ok, err := ParsePacaImageRef(s); ok {
+		return err
+	}
+	switch {
 	case imageNameRE.MatchString(s):
 		return nil
+	case strings.Contains(s, "://"):
+		return fmt.Errorf("%q is a URL; a workflow image is a direct Git locator (with a .git/ boundary), a paca:// reference, or a local Paca image name", s)
 	default:
-		return fmt.Errorf("%q is an OCI image reference; Vole runs Paca images only. Use a paca:// reference from the base-image set or a local prepared image name (see docs/images.md#migrating-from-oci-references)", s)
+		return fmt.Errorf("%q is an OCI image reference; Vole runs Paca images only. Use a direct Git locator or paca:// reference from the base-image set, or a local prepared image name (see docs/images.md#migrating-from-oci-references)", s)
 	}
 }
 
@@ -228,6 +337,40 @@ type ImageDef struct {
 	Steps []ImageStep
 }
 
+// maskPacafileFrom replaces a direct Git+LFS base in a Pacafile's top-level
+// from field with the equivalent logical paca:// reference so Paca's parser can
+// validate the rest of the document. Vole restores the original value after.
+func maskPacafileFrom(content string, ref PacaImageRef) (string, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(content), &doc); err != nil {
+		return "", err
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		return content, nil
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return content, nil
+	}
+	logical := PacaImageRef{Name: ref.Name, Tag: ref.Tag, Digest: ref.Digest}.String()
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value != "from" {
+			continue
+		}
+		value := root.Content[i+1]
+		value.Kind = yaml.ScalarNode
+		value.Tag = "!!str"
+		value.Value = logical
+		value.Style = 0
+		out, err := yaml.Marshal(&doc)
+		if err != nil {
+			return "", err
+		}
+		return string(out), nil
+	}
+	return content, nil
+}
+
 // ImageStep is one spec.build.steps entry. Only run steps are accepted: a Vole
 // runner builds the image before the job tree is mounted, so there is no context
 // to copy from, and a job image is never rebooted while it is built.
@@ -272,6 +415,7 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 		return nil, problems
 	}
 	var raw struct {
+		From  string         `yaml:"from"`
 		Build map[string]any `yaml:"build"`
 	}
 	if err := yaml.Unmarshal([]byte(content), &raw); err == nil {
@@ -280,10 +424,34 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 			return nil, problems
 		}
 	}
-	doc, err := pacafile.Parse([]byte(content))
+	// Paca's current Pacafile parser only understands logical paca:// bases.
+	// Parse a direct Git+LFS locator with Vole's parser and hand Paca an
+	// equivalent logical reference, then restore the original text and base.
+	fromRef, fromOK, fromErr := ParsePacaImageRef(strings.TrimSpace(raw.From))
+	if fromOK && fromErr != nil {
+		bad("from: %v", fromErr)
+		return nil, problems
+	}
+	parseContent := content
+	originalFrom := ""
+	if fromOK && fromRef.Locator != "" {
+		masked, err := maskPacafileFrom(content, fromRef)
+		if err != nil {
+			bad("from: %v", err)
+			return nil, problems
+		}
+		parseContent = masked
+		originalFrom = strings.TrimSpace(raw.From)
+	}
+	doc, err := pacafile.Parse([]byte(parseContent))
 	if err != nil {
 		bad("%s", tidyPacafileError(err))
 		return nil, problems
+	}
+	if originalFrom != "" {
+		doc.From = originalFrom
+		doc.Raw = []byte(content)
+		doc.Digest = artifact.FromBytes([]byte(content))
 	}
 
 	var platform pacafile.Platform
@@ -312,10 +480,10 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 	if doc.Platform == nil || platform.OS == "" || platform.Arch == "" {
 		bad("platform.os and platform.arch are required: a job image names the guest it builds")
 	}
-	from, err := artifact.ParseReference(def.From)
+	from, ok, err := ParsePacaImageRef(def.From)
 	switch {
-	case !strings.HasPrefix(strings.ToLower(def.From), pacaRefScheme):
-		bad("from must be a paca:// reference: Vole does not import an OCI or local image (%q)", def.From)
+	case !ok:
+		bad("from must be a direct Git locator or paca:// reference: Vole does not import an OCI or local image (%q)", def.From)
 	case err != nil:
 		bad("from: %v", err)
 	case from.Digest == "":
