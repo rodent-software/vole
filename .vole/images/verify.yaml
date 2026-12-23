@@ -23,7 +23,7 @@ name: verify
 platform:
   os: linux
   arch: amd64
-from: paca://rodent.software/paca/images/golang:1.27.4-bookworm-amd64@sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a
+from: ssh://git@rodent.software/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a
 build:
   shell: /bin/sh -c
   steps:
