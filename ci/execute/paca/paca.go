@@ -823,6 +823,12 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 			e.remove(spec.Name)
 			return nil, fmt.Errorf("paca cp %s -> %s: %w", spec.Work.Host, workPath, err)
 		}
+		if shouldRestoreExecutableBits(runtime.GOOS, facts.OS) {
+			if err := e.restoreExecutableBits(ctx, sb, spec.Work.Host); err != nil {
+				e.remove(spec.Name)
+				return nil, fmt.Errorf("restore executable bits for %s: %w", spec.Work.Host, err)
+			}
+		}
 	}
 	return sb, nil
 }
