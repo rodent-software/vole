@@ -20,7 +20,7 @@ on:
   comment:
 jobs:
   notify:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: cat "$VOLE_EVENT_PATH"
@@ -64,7 +64,7 @@ on:
   change-request:
 jobs:
   describe:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: echo "$VOLE_EVENT_ACTION"
@@ -121,7 +121,7 @@ on:
   change-request:
 jobs:
   describe:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: echo "$VOLE_EVENT_ACTION"
@@ -182,7 +182,7 @@ on:
         type: boolean
 jobs:
   deploy:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: cat "$VOLE_EVENT_PATH"
@@ -228,7 +228,7 @@ on:
         options: [staging, production]
 jobs:
   deploy:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: echo deploy
@@ -282,7 +282,7 @@ on:
       role: maintainer
 jobs:
   respond:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: cat "$VOLE_EVENT_PATH"
@@ -338,7 +338,7 @@ on:
   workflow-dispatch:
 jobs:
   a:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: echo a
@@ -348,7 +348,7 @@ on:
   workflow-dispatch:
 jobs:
   b:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: echo b

@@ -11,7 +11,7 @@ import (
 func TestJobGuestIsRequiredAndValidated(t *testing.T) {
 	t.Parallel()
 	body := func(guest string) string {
-		src := "version: 1\njobs:\n  build:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n"
+		src := "version: 1\njobs:\n  build:\n    image-file: verify\n"
 		if guest != "" {
 			src += "    guest: " + guest + "\n"
 		}
@@ -55,7 +55,7 @@ func TestJobGuestIsRequiredAndValidated(t *testing.T) {
 
 	// The old pair stays accepted while existing workflow files migrate, but a job
 	// cannot mix it with guest.
-	old := "version: 1\njobs:\n  build:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n"
+	old := "version: 1\njobs:\n  build:\n    image-file: verify\n    platform: linux\n    architecture: amd64\n    steps:\n      - run: true\n"
 	legacy, problems := Parse("ci.yaml", old)
 	if len(problems) > 0 || len(legacy.Jobs) != 1 ||
 		legacy.Jobs[0].Platform != PlatformLinux || legacy.Jobs[0].Architecture != ArchAMD64 {

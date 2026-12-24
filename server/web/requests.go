@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/index"
 	"rodent.software/vole/forge/repo"
@@ -74,7 +73,7 @@ func branchNames(m *repo.Meta) []string {
 	if refs, err := m.Git().ListRefs("refs/heads/"); err == nil {
 		for ref := range refs {
 			name := strings.TrimPrefix(ref, "refs/heads/")
-			if name == "" || name == metadataBranch || images.IsBranch(name) {
+			if name == "" || name == metadataBranch {
 				continue
 			}
 			out = append(out, name)

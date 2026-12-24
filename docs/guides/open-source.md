@@ -153,7 +153,7 @@ jobs:
   test:
     name: Unit tests
     guest: linux-amd64
-    image: ssh://git@rodent.software/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a
+    image-file: go
     network: bridge
     env:
       GOCACHE: /cache/go-build
@@ -179,7 +179,7 @@ vole workflow run verify
 
 `branches: ["*"]` matches shared branches and contributor branches. The lone `*`
 is special: it also matches branch names containing `/`, so it covers
-`contrib/<account>/<branch>`. Pushes to the internal `vole` and `paca` branches
+`contrib/<account>/<branch>`. Pushes to the internal `vole` branch
 never run workflows.
 
 ## 5. Walk through the contributor loop

@@ -88,6 +88,29 @@ case "$cmd" in
 version)
 	printf 'paca 0.1.0-test\n'
 	;;
+build)
+	file=""
+	target=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		-f)
+			file="$2"
+			shift 2
+			;;
+		-t)
+			target="$2"
+			shift 2
+			;;
+		*)
+			shift
+			;;
+		esac
+	done
+	[ -n "$target" ] || exit 2
+	mkdir -p "$home/vms/$target/rootfs"
+	printf '{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}\n' > "$home/vms/$target/config.json"
+	: > "$home/vms/$target/agent.json"
+	;;
 create)
 	image="$1"
 	shift
@@ -641,9 +664,44 @@ func (f *fixture) git(dir string, args ...string) (string, string, error) {
 	return out.String(), errb.String(), err
 }
 
+const defaultVerifyImage = `version: v1alpha2
+name: verify
+platform:
+  os: linux
+  arch: amd64
+from: scratch
+bootstrap:
+  linux:
+    rootfs: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: true
+`
+
+// addDefaultTestImage gives workflow fixture repos the self-contained PacaFile
+// that image-file: verify names. Vole validates definitions at push time now
+// that it keeps no image store of its own.
+func addDefaultTestImage(files map[string]string) map[string]string {
+	if _, ok := files[".vole/images/verify.yaml"]; ok {
+		return files
+	}
+	for name := range files {
+		if strings.HasPrefix(name, ".vole/workflows/") {
+			if files == nil {
+				files = map[string]string{}
+			}
+			files[".vole/images/verify.yaml"] = defaultVerifyImage
+			break
+		}
+	}
+	return files
+}
+
 func workRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
+	files = addDefaultTestImage(files)
 	if _, errs, err := runGit(t, dir, "init", "-q", "-b", "main"); err != nil {
 		t.Fatalf("init: %v: %s", err, errs)
 	}
@@ -2587,6 +2645,7 @@ func fgit(t *testing.T, key, dir string, args ...string) (string, string, error)
 // keeps the push a fast-forward so the hook, not the client, decides.
 func (f *fixture) cloneWithChange(t *testing.T, files map[string]string, msg string) (string, string) {
 	t.Helper()
+	files = addDefaultTestImage(files)
 	dir := filepath.Join(t.TempDir(), "work")
 	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), dir); err != nil {
 		t.Fatalf("clone: %s", errs)
@@ -3233,7 +3292,7 @@ func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
 	f.publish(f.repo)
 
 	broken := workRepo(t, map[string]string{
-		".vole/workflows/ci.yaml": "version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    guest: linux-amd64\n    steps:\n      - name: forgot the command\n",
+		".vole/workflows/ci.yaml": "version: 1\njobs:\n  test:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - name: forgot the command\n",
 	})
 	_, errs, err := f.git(broken, "push", f.sshURL(f.repo), "main:refs/heads/main")
 	if err == nil {
@@ -3247,7 +3306,7 @@ func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
 
 	// The same push with a valid file is accepted.
 	good := workRepo(t, map[string]string{
-		".vole/workflows/ci.yaml": "version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    guest: linux-amd64\n    steps:\n      - run: go test ./...\n",
+		".vole/workflows/ci.yaml": "version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: go test ./...\n",
 	})
 	if _, errs, err := f.git(good, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("valid workflow rejected: %s", errs)
@@ -3343,7 +3402,7 @@ func TestPushRunsWorkflow(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: say hello
@@ -3478,7 +3537,7 @@ func TestRunLogStreamsWhileTheJobRuns(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: slow
@@ -3660,9 +3719,13 @@ name: go
 platform:
   os: linux
   arch: amd64
-from: paca://forge.example.com/paca/images/alpine:3.22@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+from: scratch
+bootstrap:
+  linux:
+    rootfs: ubuntu-24.04.5-amd64
 build:
   shell: /bin/sh -c
+  network: nat
   steps:
     - run: echo image-built
 `
@@ -3745,7 +3808,7 @@ func TestRunRecordLivesInTheDatabase(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: say hello
@@ -3814,7 +3877,7 @@ func TestKilledRunnerIsRequeued(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   slow:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: hold the lease
@@ -3880,7 +3943,7 @@ func TestQueuedRunUsesTheWorkflowItWasQueuedFrom(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: while [ ! -f `+sentinel+` ]; do sleep 0.1; done; echo first-version
@@ -3905,7 +3968,7 @@ jobs:
 
 	// Second push rewrites the workflow, while the first run is executing.
 	if err := os.WriteFile(filepath.Join(work, ".vole/workflows/ci.yaml"),
-		[]byte("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    guest: linux-amd64\n    steps:\n      - run: echo second-version\n"), 0o644); err != nil {
+		[]byte("version: 1\njobs:\n  test:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: echo second-version\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, errs, err := runGit(t, work, "add", "-A"); err != nil {
@@ -4049,7 +4112,7 @@ func TestProtectedBranchRequiresGreenChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    guest: linux-amd64\n    steps:\n      - run: echo ok\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: echo ok\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -4094,7 +4157,7 @@ func TestOnlyAllowedRunnersGreenLightABranch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    guest: linux-amd64\n    steps:\n      - run: echo ok\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: echo ok\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -4299,7 +4362,7 @@ func TestFailingCheckBlocksTheMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    guest: linux-amd64\n    steps:\n      - run: exit 3\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\njobs:\n  test:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: exit 3\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -4338,7 +4401,7 @@ func TestMissingRunBlocksWithAHint(t *testing.T) {
 	}
 
 	// This workflow filters to main, so pushing a feature branch queues nothing.
-	feature, head := f.cloneWithChange(t, workflowFile("version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    image: paca://forge.example.com/paca/images/alpine:3.22\n    guest: linux-amd64\n    steps:\n      - run: echo ok\n"), "ci")
+	feature, head := f.cloneWithChange(t, workflowFile("version: 1\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: echo ok\n"), "ci")
 	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
 		t.Fatalf("feature: %s", errs)
 	}
@@ -4398,14 +4461,30 @@ func TestAJobWaitsForARunnerThatAdvertisesItsGuest(t *testing.T) {
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 5 })
 	f.publish(f.repo)
 
-	work := workRepo(t, workflowFile(`version: 1
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": `version: 1
 jobs:
   build:
     guest: macos-arm64
-    image: paca://forge.example.com/acme/images/macos:latest
+    image-file: verify
     steps:
       - run: echo "on the right guest"
-`))
+`,
+		".vole/images/verify.yaml": `version: v1alpha2
+name: verify
+platform:
+  os: macos
+  arch: arm64
+from: scratch
+bootstrap:
+  macos:
+    restoreImage: macos-27.3.1-arm64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: true
+`,
+	})
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push: %s", errs)
 	}
@@ -4441,7 +4520,7 @@ func TestRunsOnWaitsForARunnerThatCarriesTheLabel(t *testing.T) {
 jobs:
   build:
     runs-on: [gpu, fast]
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: echo "on the right machine"

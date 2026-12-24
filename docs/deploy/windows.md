@@ -222,15 +222,13 @@ assets are installed.
 
 You need a Windows host with Hyper-V and membership in Hyper-V Administrators,
 Paca installed with `paca.exe` on the runner account's `PATH` (or `PACA_BIN`
-set), a prepared Windows base image with `paca-agent.exe` installed as the
-`paca-agent` service for Windows jobs, and Paca's Linux guest assets installed as
-that account for Linux jobs (`paca assets install-linux`, which writes `vmlinuz`
-and `paca-initramfs.cpio.gz` under `%ProgramData%\Paca\assets\linux`). The
-runner also needs `git.exe` and `ssh.exe` on `PATH`, an SSH key for an account
-with the `runner` role on each repository, and a `known_hosts` file for the
-instance. A direct Git + LFS image locator needs no Paca remote configuration;
-logical `paca://` references can use `PACA_REMOTE` for the account or
-`<PACA_HOME>/remotes.json`. See
+set), and Paca's Linux guest assets installed as that account for Linux jobs
+(`paca assets install-linux`, which writes `vmlinuz` and
+`paca-initramfs.cpio.gz` under `%ProgramData%\Paca\assets\linux`). Every job
+image is a self-contained PacaFile under `.vole/images` that the runner builds
+locally; Vole stores no images and needs no Paca remote configuration. The runner
+also needs `git.exe` and `ssh.exe` on `PATH`, an SSH key for an account with the
+`runner` role on each repository, and a `known_hosts` file for the instance. See
 [Set up a runner](../runner.md#start-a-runner) and
 [Register and authorize the runner](../runner.md#register-and-authorize-the-runner).
 

@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"rodent.software/vole/core/git"
-	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
@@ -56,7 +55,7 @@ func releaseTargetsFor(g *git.Repo) releaseTargets {
 		switch {
 		case strings.HasPrefix(e.Name, "refs/heads/"):
 			name := strings.TrimPrefix(e.Name, "refs/heads/")
-			if name == "" || name == internal || images.IsBranch(name) || seen["branch:"+name] {
+			if name == "" || name == internal || seen["branch:"+name] {
 				continue
 			}
 			seen["branch:"+name] = true

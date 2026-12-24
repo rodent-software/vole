@@ -174,7 +174,7 @@ or `gettext` on other distributions. Inspect the rendered file before using it.
 Create a machine with your provider and paste `runner-user-data.yaml` into its
 user-data or cloud-config field. Use the same Ubuntu or Debian image and package
 architecture. Allow inbound shell SSH on port 22 only from your addresses; the
-runner makes outbound connections to the forge and Paca image stores.
+runner makes outbound connections to the forge and, for first-time image builds, bootstrap media URLs.
 
 Size memory for `RUNNER_JOBS × RUNNER_MEMORY`. Leave additional room for the
 runner and host, and size disk for saved checkouts, caches, and Paca images.

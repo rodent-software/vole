@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"rodent.software/vole/ci/runs"
-	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/index"
 	"rodent.software/vole/forge/landing"
@@ -249,9 +248,9 @@ func (w *Web) CreateChangeRequest(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "a change needs a title", http.StatusBadRequest)
 		return
 	}
-	if base == "" || base == metadataBranch || images.IsBranch(base) ||
-		head == "" || head == metadataBranch || images.IsBranch(head) {
-		http.Error(rw, "choose a base and a head branch other than the artifacts branch", http.StatusBadRequest)
+	if base == "" || base == metadataBranch ||
+		head == "" || head == metadataBranch {
+		http.Error(rw, "choose a base and a head branch other than the metadata branch", http.StatusBadRequest)
 		return
 	}
 	// The head starts at the branch tip and the request follows that branch afterwards.
@@ -414,7 +413,7 @@ func (w *Web) UpdateRequestTarget(rw http.ResponseWriter, r *http.Request) {
 	base := strings.TrimPrefix(strings.TrimSpace(r.PostFormValue("base")), "refs/heads/")
 	head := strings.TrimPrefix(strings.TrimSpace(r.PostFormValue("head")), "refs/heads/")
 	metadataBranch := strings.TrimPrefix(metadata.Ref, "refs/heads/")
-	if base == "" || base == metadataBranch || images.IsBranch(base) || !m.Git().ValidBranch(base) {
+	if base == "" || base == metadataBranch || !m.Git().ValidBranch(base) {
 		http.Error(rw, "choose the branch this change should land on", http.StatusBadRequest)
 		return
 	}
@@ -437,7 +436,7 @@ func (w *Web) UpdateRequestTarget(rw http.ResponseWriter, r *http.Request) {
 			headTip = tip
 		}
 	default:
-		if head == metadataBranch || images.IsBranch(head) || !m.Git().ValidBranch(head) {
+		if head == metadataBranch || !m.Git().ValidBranch(head) {
 			http.Error(rw, "choose the branch whose tip should be reviewed", http.StatusBadRequest)
 			return
 		}

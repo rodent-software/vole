@@ -116,13 +116,6 @@ func (c *Config) Validate() error {
 	if c.PagesRef != "" && !validRefName(c.PagesRef) {
 		add("pages_ref must be a branch name, got %q", c.PagesRef)
 	}
-	// The artifacts branch is Paca's image store, not a site. Serving it as a site
-	// would expose the raw index and manifests, and would make a store push a deploy.
-	// The name is core/images.Branch; it is repeated here because config is a leaf
-	// package and this is the one place the two must agree.
-	if strings.TrimSpace(c.PagesRef) == "paca" {
-		add("pages_ref cannot be the Paca artifacts branch (paca): a site is served from a source branch")
-	}
 
 	// Development login is the one switch that hands out a session without a
 	// credential. Three things have to agree before it is allowed: the operator

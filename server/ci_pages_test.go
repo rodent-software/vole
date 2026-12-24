@@ -33,7 +33,7 @@ func siteWorkflow(headline string) map[string]string {
 	return workflowFile(`version: 1
 jobs:
   site:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: build the site
@@ -52,7 +52,7 @@ func gatedSiteWorkflow(headline, sentinel string) map[string]string {
 	return workflowFile(`version: 1
 jobs:
   site:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: build the site

@@ -129,7 +129,7 @@ func localGuests(backend execute.Executor, f *flags) ([]ci.Guest, error) {
 	return []ci.Guest{guest}, nil
 }
 
-// localGuestFor refuses a job this run cannot host before the image is pulled. A
+// localGuestFor refuses a job this run cannot host before the image is built. A
 // job for another guest is a different machine, not a slower one, and running
 // it in the wrong guest would test something the workflow never asked for.
 func localGuestFor(job ci.Job, guests []ci.Guest) error {

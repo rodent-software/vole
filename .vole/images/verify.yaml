@@ -1,40 +1,50 @@
-# The image .vole/workflows/verify.yaml runs in. It carries everything the steps call: the Go toolchain
-# (and gcc, so -race works), git and the ssh client and keygen the server tests
-# spawn, python3 for the link and deployment checks, python3-venv for the docs
-# environment, PyYAML for the deployment check, and gnupg for the installer
-# check's key fingerprint.
-# The packaging, repository and signing tools belong to the release image; verify
-# does not run those steps.
+# The image .vole/workflows/verify.yaml runs in. Every input is in this
+# PacaFile: it starts from the catalog's Debian bookworm rootfs and installs the
+# Go toolchain and everything the verify steps call. Vole stores no images, so
+# each runner builds this definition locally and reuses it by definition digest.
 #
-# The base image carries Go 1.27.4. go.mod's toolchain directive selects 1.27.5,
-# which the job fetches through GOTOOLCHAIN=auto and caches under /cache; the
-# base image is pinned by digest so the scanner and the compiler that pass a
-# push are the ones the release is built with.
+# Go 1.27.4 is installed from go.dev with its published checksum; go.mod's
+# toolchain directive selects 1.27.5, which the job fetches through
+# GOTOOLCHAIN=auto and caches under /cache.
 #
-# This is a Pacafile: Paca's authoring format, parsed and validated by Paca's own
-# package. Vole adds the policy in docs/workflows.md#image-reference, so the file
-# is still pinned by its exact bytes when a run is queued.
-#
-# Steps run as root in the Paca guest. The ci user is still present for tests that
-# spawn ssh or ssh-keygen as an unprivileged account; OpenSSH calls getpwuid() and
-# exits 255 when the running uid has no passwd entry.
+# Steps run as root in the Paca guest. The ci user is present for tests that
+# spawn ssh or ssh-keygen as an unprivileged account; OpenSSH calls getpwuid()
+# and exits 255 when the running uid has no passwd entry.
 
 name: verify
 platform:
   os: linux
   arch: amd64
-from: ssh://git@rodent.software/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a
+from: scratch
+bootstrap:
+  linux:
+    rootfs: ubuntu-24.04.5-amd64
 build:
   shell: /bin/sh -c
+  network: nat
   steps:
-    - run: apt-get update && apt-get install -y --no-install-recommends build-essential git git-lfs openssh-client python3 python3-venv python3-yaml gnupg ca-certificates wixl msitools && rm -rf /var/lib/apt/lists/*
+    - run: |
+        set -eu
+        export DEBIAN_FRONTEND=noninteractive
+        rm -f /etc/resolv.conf
+        printf 'nameserver 192.168.127.1\n' > /etc/resolv.conf
+        apt-get update
+        apt-get install -y --no-install-recommends build-essential git git-lfs openssh-client python3 python3-venv python3-yaml gnupg ca-certificates wixl msitools curl xz-utils
+        rm -rf /var/lib/apt/lists/*
+        cd /tmp
+        curl -fsSLO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+        expected=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' |
+          python3 -c 'import json,sys; print(next(f["sha256"] for r in json.load(sys.stdin) if r["version"] == "go1.27.4" for f in r["files"] if f["filename"] == "go1.27.4.linux-amd64.tar.gz"))')
+        echo "$expected  go1.27.4.linux-amd64.tar.gz" | sha256sum -c -
+        rm -rf /usr/local/go
+        tar --no-same-owner -C /usr/local -xzf go1.27.4.linux-amd64.tar.gz
+        rm -f go1.27.4.linux-amd64.tar.gz
+        ln -sf /usr/local/go/bin/go /usr/local/bin/go
+        ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+        go version
     - run: useradd --uid 1000 --create-home --shell /bin/sh ci
 image:
   env:
-    # The SQLite driver is pure Go. Building and testing with cgo off is the same
-    # configuration the release and the macOS cross-builds use.
     CGO_ENABLED: "0"
-    # Opt in to the cache the runner mounts at /cache. Nothing is cached unless the
-    # job points at it; see docs/runner.md.
     GOMODCACHE: "/cache/go-mod"
     GOCACHE: "/cache/go-build"

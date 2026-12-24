@@ -25,11 +25,10 @@ replace the image and test command in the example.
 
 !!! note "Local runs need Paca"
     A local job runs in a Paca VM: a Linux microVM on a Linux host, a Linux or
-    Windows HCS guest on a Windows host, or a macOS guest on Apple silicon. A
-    direct Git + LFS image locator (or a `paca://` reference) is pulled from
-    Paca's store and a local prepared image is used as-is; an image-file Pacafile
-    is built in a guest from another Paca image. The job tree is copied in and back out. A pushed job
-    runs on a runner; see
+    Windows HCS guest on a Windows host, or a macOS guest on Apple silicon. The
+    image comes from a repository `image-file` Pacafile, which is built on this
+    host from installation media or a local base. Vole stores no images. The
+    job tree is copied in and back out. A pushed job runs on a runner; see
     [Set up a runner](deploy/linux.md#set-up-a-runner-on-linux).
 
 ### 1. Create `.vole/workflows/verify.yaml`
@@ -43,7 +42,7 @@ on:
 jobs:
   test:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64
+    image-file: go
     network: bridge
     steps:
       - name: test
@@ -82,7 +81,7 @@ and reused by digest.
 
 Local runs skip triggers and `runs-on`, and do not publish artifacts or sites.
 A job whose `guest` this machine does not offer is refused before an image is
-pulled; `--guest linux-amd64` names one deliberately. Jobs run in declaration
+built; `--guest linux-amd64` names one deliberately. Jobs run in declaration
 order and share the working tree; pushed jobs are independent and start from
 clean checkouts. See
 [Local execution differences](#validation-and-pinning)
@@ -116,7 +115,7 @@ vole workflow run -j test
 A local run uses the same image build, job timeout, secret, and cache behavior as
 a runner. Its default network capability is `bridge`; use `--network none` to
 reproduce a runner with no network. A job for a guest this machine cannot boot is
-refused before an image is pulled; `--guest <os>-<arch>` overrides that check
+refused before an image is built; `--guest <os>-<arch>` overrides that check
 deliberately.
 
 The runner mounts a reusable cache at `/cache` but does not choose which tools
@@ -126,7 +125,7 @@ use it. Set tool-specific environment variables in the image or job:
 jobs:
   test:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64
+    image-file: go
     env:
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod
@@ -162,7 +161,7 @@ on:
 jobs:
   report:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/alpine:3.22.8-amd64
+    image-file: go
     steps:
       - run: cat "$VOLE_EVENT_PATH"
 ```
@@ -221,41 +220,13 @@ rather than first-run steps. Each section below is one worked example.
 
 ## Images
 
-Each job uses exactly one `image:` or repository `image-file:`. An `image:` is a
-direct Git + LFS locator to a prepared Paca image, a `paca://` reference, or a
-local prepared image name for a local run. A direct locator carries its Git
-endpoint, so it needs no Paca remote configuration. Paca pulls a remote image on
-first use and caches it by digest. Pin the image by digest when the build must be
-reproducible:
-
-```yaml
-jobs:
-  build:
-    guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:<digest>
-    steps:
-      - run: go test ./...
-```
-
-For a reusable toolchain, define a Pacafile at `.vole/images/go.yaml`:
-
-```yaml
-version: v1alpha2
-name: go
-platform:
-  os: linux
-  arch: amd64
-from: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:<digest>
-build:
-  shell: /bin/sh -c
-  steps:
-    - run: apt-get update && apt-get install -y --no-install-recommends jq
-image:
-  env:
-    CGO_ENABLED: "0"
-```
-
-Reference it by name:
+Every job uses `image-file:`, naming a PacaFile kept under `.vole/images/`.
+Vole stores no images and does not pull prebuilt images from a remote store.
+Each definition is complete: it starts `from: scratch` with a platform
+`bootstrap` block (a catalog rootfs archive, Apple restore image, or Windows
+installation ISO) and builds on the runner host with Paca. The first job on a
+runner builds the definition; later jobs reuse the host-local image until its
+definition changes or the runner prunes old images.
 
 ```yaml
 jobs:
@@ -266,12 +237,34 @@ jobs:
       - run: go test ./...
 ```
 
+The named PacaFile lives at `.vole/images/go.yaml`:
+
+```yaml
+version: v1alpha2
+name: go
+platform:
+  os: linux
+  arch: amd64
+from: scratch
+bootstrap:
+  linux:
+    rootfs: debian-bookworm-amd64
+build:
+  shell: /bin/sh -c
+  network: nat
+  steps:
+    - run: apt-get update && apt-get install -y --no-install-recommends golang
+image:
+  env:
+    CGO_ENABLED: "0"
+```
+
 A `.vole/images` file is a Pacafile: the schema is Paca's, and Vole adds only the
 policy in the [image reference](#image-reference). Vole pins the exact definition
-with the queued run. The runner builds it in a guest and caches the result by
-digest. Image build commands execute repository code, so review changes to
-definitions with the same care as workflow steps. See also
-[runner image builds](runner.md#images-and-image-builds).
+with the queued run. The runner builds it locally with `paca build`, and Paca's
+`source.json` records the definition digest. Image build commands execute
+repository code, so review changes to definitions with the same care as workflow
+steps. See also [runner image builds](runner.md#images-and-image-builds).
 
 ## Network
 
@@ -283,7 +276,7 @@ Paca's NAT device; on a macOS guest it is the VM's NAT device.
 jobs:
   download:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64
+    image-file: go
     network: bridge
     steps:
       - run: go mod download
@@ -315,7 +308,7 @@ it declares:
 jobs:
   deploy:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/alpine:3.22.8-amd64
+    image-file: go
     secrets: [DEPLOY_TOKEN]
     steps:
       - run: |
@@ -344,7 +337,7 @@ Declare files to upload after all steps pass:
 jobs:
   build:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64
+    image-file: go
     steps:
       - run: make dist
     artifacts:
@@ -366,7 +359,7 @@ it on the run page, and mark covered changed lines on a change request:
 jobs:
   test:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64
+    image-file: go
     steps:
       - run: go test -coverprofile=coverage.out ./...
     coverage:
@@ -393,7 +386,7 @@ on:
 jobs:
   release:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64
+    image-file: go
     steps:
       - run: make dist
     artifacts:
@@ -420,7 +413,7 @@ A job can publish a directory as the repository's site:
 jobs:
   docs:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/alpine:3.22.8-amd64
+    image-file: go
     steps:
       - run: ./build-site.sh
     pages:
@@ -923,8 +916,7 @@ local `--job` selection.
 |---|---|---|---|---|
 | `name` | string | no | the job ID | Display name on the run page. |
 | `description` | string | no | none | One-line summary of what the job does. |
-| `image` | string | one of `image` / `image-file` | — | Direct Git + LFS locator, `paca://` reference, or local prepared Paca image the job runs in. |
-| `image-file` | string | one of `image` / `image-file` | — | Name of a definition under `.vole/images/`. |
+| `image-file` | string | yes | — | Name of a self-contained PacaFile under `.vole/images/`. |
 | `guest` | string | yes | — | Guest the job runs in, as `<os>-<arch>`: `linux-amd64`, `linux-arm64`, or `macos-arm64`. |
 | `runs-on` | string or list of strings | no | any runner of the right guest | Machine or pool labels the job requires, such as `gpu`. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
@@ -937,8 +929,9 @@ local `--job` selection.
 | `coverage` | mapping | no | none | Coverage report the job publishes and Vole parses. |
 | `pages` | mapping | no | none | Directory published as the repository's website. |
 
-Exactly one of `image` and `image-file` must be present. Declaring both, or
-neither, is an error.
+`image-file` is required. The old `image:` field is removed: a workflow that
+still declares it fails validation with a message to define the image in a
+PacaFile under `.vole/images/`.
 
 #### Job `name`
 
@@ -968,52 +961,9 @@ jobs:
 
 The description is trimmed and must be one line of text, at most 500 bytes.
 
-#### `image`
-
-An image reference used exactly as written. A direct Git + LFS locator names the
-image's repository endpoint and image key, separated by `.git/`:
-
-```yaml
-jobs:
-  build:
-    guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:...
-```
-
-The locator carries everything Paca needs: the Git repository URL (`ssh://`,
-`https://`, or `http://`; Git's `user@host:path` SSH shorthand also works), the
-`.git/` boundary, the image key, and an optional tag and digest. A direct
-locator needs no `PACA_REMOTE` or `remotes.json` on the runner. A bare name
-names a prepared image on the local host, which is what `vole workflow run`
-uses; a `paca://` reference is still accepted for compatibility and needs a
-Paca remote mapping (or the runner's `--remote` instance fallback):
-
-```yaml
-jobs:
-  build:
-    guest: linux-amd64
-    image: paca://forge.example.com/acme/images/macos@sha256:...
-```
-
-Paca pulls the image on the runner the first time a job needs it. A digest names
-the exact image; a tag is only an alias. Pin it by digest when reproducibility
-matters. See [Images](images.md) for the store and [macOS jobs with
-Paca](runner.md#macos-jobs-with-paca) for authentication.
-
-A local name is 1–64 characters: lowercase letters, digits, `.`, `_` and `-`,
-starting with a letter or digit. A direct locator or a `paca://` reference is
-limited to 255 bytes and carries a name, an optional tag, and an optional
-`@sha256:` digest. A leading `-`, `..`, or a `file:` prefix is rejected, as is
-any URL scheme other than `paca://`, `ssh://`, `http://`, or `https://`.
-`file:` is reserved for `image-file:`.
-
-An OCI reference such as `golang:1.27-bookworm` is refused with a migration
-message. Use a base image from the [hosted set](images.md#base-images), which is
-already a Paca artifact, or [build and publish one](images.md#rebuild-and-publish).
-
 #### `image-file`
 
-The name of a Pacafile under `.vole/images/`:
+The name of a PacaFile under `.vole/images/`:
 
 ```yaml
 jobs:
@@ -1032,14 +982,11 @@ rejected as ambiguous.
 
 The definition is validated and pinned when the run is queued. A Pacafile
 declares its own platform and architecture, and they must match the job's
-`guest`, so a definition cannot build on a runner of the wrong guest. A
-definition may start from `from: scratch` with a platform `bootstrap` block to
-build the base from installation media on the runner (a Linux rootfs archive, a
-macOS restore image, or a Windows installation ISO). Source media is pinned by
-SHA-256 and cached by Paca under `<PACA_HOME>/cache/bootstrap/`; the first build
-for a new source downloads and installs it. See
-[Image reference](#image-reference) for Vole's policy and the
-[Images](images.md) section for the base images to build from.
+`guest`, so a definition cannot build on a runner of the wrong guest. Every
+definition starts `from: scratch` with a platform `bootstrap` block, so the
+runner builds it from installation media without any image store. Source media
+is pinned by SHA-256 and cached by Paca under `<PACA_HOME>/cache/bootstrap/`.
+See [Image reference](#image-reference) for Vole's policy.
 
 #### `guest`
 
@@ -1049,7 +996,7 @@ The guest a job runs in, as one `<os>-<arch>` slug:
 jobs:
   build:
     guest: linux-arm64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-arm64
+    image-file: go
     steps:
       - run: go build ./...
 ```
@@ -1111,7 +1058,7 @@ Whether the job's VM can reach anything outside it:
 jobs:
   fetch:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64
+    image-file: go
     network: bridge
     steps:
       - run: go mod download
@@ -1153,7 +1100,7 @@ values win, so a job can change something its image set:
 jobs:
   test:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64
+    image-file: go
     env:
       GOCACHE: /cache/go-build
       GOFLAGS: "-mod=readonly"
@@ -1191,7 +1138,7 @@ environment variable a step finds it in. One name may be written on its own:
 jobs:
   deploy:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/alpine:3.22.8-amd64
+    image-file: go
     secrets: DEPLOY_KEY
     steps:
       - run: ./deploy.sh
@@ -1306,7 +1253,7 @@ A wall-clock budget for the job's steps, instead of a cap on each step separatel
 jobs:
   test:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64
+    image-file: go
     timeout: 2h
     steps:
       - run: go test ./...
@@ -1332,7 +1279,7 @@ fails, with one line in the log saying so. The field is optional: without it eac
 is bounded by its own timeout, which is how a workflow worked before the field
 existed.
 
-The image build is not part of the budget. It has its own cap, so a slow pull cannot
+The image build is not part of the budget. It has its own cap, so a slow build cannot
 eat the time the steps were given.
 
 `timeout` is at most 4 hours, and a step whose own timeout is longer than the job's is
@@ -1502,7 +1449,7 @@ on:
 jobs:
   deploy:
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/alpine:3.22.8-amd64
+    image-file: go
     steps:
       - run: |
           environment="$(jq -r '.inputs.environment' "$VOLE_EVENT_PATH")"
@@ -1589,7 +1536,7 @@ jobs:
     name: Unit tests
     description: Runs the test suite against the pinned toolchain.
     guest: linux-amd64
-    image: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:...
+    image-file: go
     env:
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod
@@ -1627,8 +1574,12 @@ name: go
 platform:
   os: linux
   arch: amd64
-from: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:...
+from: scratch
+bootstrap:
+  linux:
+    rootfs: debian-bookworm-amd64
 build:
+  network: nat
   shell: /bin/sh -c
   env:
     DEBIAN_FRONTEND: noninteractive
@@ -1643,9 +1594,9 @@ image:
 The schema is Paca's flat v1alpha2 format. `version` is optional and defaults to
 `v1alpha2`.
 
-An image can also build its own base from installation media with `from:
-scratch`. The bootstrap must match `platform` and name a pinned source from
-Paca's built-in catalog (or give an explicit `url` and `sha256` mapping):
+Every image builds its own base from installation media with `from: scratch`.
+The bootstrap must match `platform` and name a pinned source from Paca's
+built-in catalog (or give an explicit `url` and `sha256` mapping):
 
 ```yaml
 # .vole/images/ubuntu.yaml
@@ -1707,12 +1658,11 @@ says, at push time rather than halfway through a job:
 
 - **A guest that matches the job.** `platform.os` and `platform.arch` must equal
   the job's `guest` platform and architecture.
-- **A pinned base.** `from` is a direct Git + LFS locator or `paca://` reference
-  with an `@sha256:` digest, or `scratch` with a `bootstrap` block whose source
-  media has a SHA-256 checksum matching the definition's platform.
-  Vole does not import an OCI or local image, and a floating tag would make a
-  later build a different image. The runner names the built image by definition
-  digest and never publishes one; publishing a base image is Paca's own pipeline.
+- **A self-contained recipe.** `from` must be `scratch` with a `bootstrap` block
+  whose source media has a SHA-256 checksum matching the definition's platform.
+  Vole keeps no image store and refuses a remote or local prebuilt base: every
+  input is in the PacaFile, so each capable runner can build the image. The
+  runner names the local image by definition digest and never publishes it.
 - **A shell.** `build.shell` (or a step's `shell`) names the command prefix for a
   `run` step. Vole defaults to `/bin/sh -c` on POSIX guests and `cmd /c` on
   Windows guests.
@@ -1724,7 +1674,7 @@ says, at push time rather than halfway through a job:
 | Field | Meaning |
 |---|---|
 | `platform.os`, `platform.arch` | The guest, checked against the job |
-| `from` | The pinned base |
+| `from` | `scratch`; the recipe carries its own bootstrap input |
 | `build.shell`, `build.user`, `build.workdir` | Defaults for the build steps; `build.user` is not supported on Windows |
 | `build.env` | Environment for the build steps only |
 | `build.steps[].run` | A command, run in order, as root by default on POSIX guests |
@@ -1765,9 +1715,9 @@ a passwd entry for the uid the job runs as — see
 
 ### Execution and caching
 
-The runner boots the `from:` image in a small Linux guest on Linux/macOS, or in a
-Windows guest on a Windows host, runs the steps, and commits the result under the
-SHA-256 of the exact definition file.
+The runner runs `paca build` on the pinned definition, which installs the
+bootstrap media, runs the build steps, and writes the image under the SHA-256 of
+the exact definition file.
 A later job with the same definition reuses that image; a changed definition is a
 different digest and a new build. A package manager can chown files during the
 build because the overlay belongs to the guest, not to the unprivileged runner.
@@ -1802,8 +1752,12 @@ name: release-toolchain
 platform:
   os: linux
   arch: amd64
-from: ssh://git@forge.example.com/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:...
+from: scratch
+bootstrap:
+  linux:
+    rootfs: debian-bookworm-amd64
 build:
+  network: nat
   shell: /bin/sh -c
   steps:
     - run: apt-get update && apt-get install -y --no-install-recommends git make jq

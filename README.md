@@ -7,7 +7,7 @@
 Vole is a self-hosted forge for teams that want to own their entire development
 history without operating a collection of separate services. One static binary
 provides Git hosting, issues, change requests and review, CI, releases,
-large-file storage, static sites, and VM images for Paca, Rodent Software's VM
+large-file storage, static sites, and self-contained PacaFiles for Paca, Rodent Software's VM
 runtime. Vole is the primary forge for Rodent Software and is built for one team
 on one server.
 
@@ -61,7 +61,7 @@ executes CI jobs in isolated Paca VMs on a separate host, so the forge server
 never executes repository code. That host needs Paca and its guest assets; it
 does not need a container runtime.
 
-![Diagram of one Vole binary serving Git hosting, issues, changes, CI queue, releases, images, LFS, sites, and search from one SQLite data directory, with a separate Vole runner host executing jobs in Paca VMs over SSH](docs/assets/diagrams/one-binary.webp)
+![Diagram of one Vole binary serving Git hosting, issues, changes, CI queue, releases, LFS, sites, and search from one SQLite data directory, with a separate Vole runner host executing jobs in Paca VMs over SSH](docs/assets/diagrams/one-binary.webp)
 
 *One binary serves the forge and records its state in one data directory; a
 separate runner executes repository jobs in Paca VMs and reports trusted checks
@@ -81,7 +81,6 @@ Full-resolution screenshots and walkthroughs live in the documentation:
 [Change requests](https://vole.rodent.software/change-requests/) ·
 [Workflows](https://vole.rodent.software/workflows/) ·
 [Releases](https://vole.rodent.software/releases/) ·
-[Images](https://vole.rodent.software/images/).
 
 ## Identity and scope
 
@@ -102,7 +101,7 @@ scaling.
 | Create a first repository locally | [Quickstart](https://vole.rodent.software/quickstart/) |
 | Deploy Vole on a server | [Deploy on Linux](https://vole.rodent.software/deploy/linux/) |
 | Run the server in Docker | [Deploy in Docker](https://vole.rodent.software/deploy/docker/) |
-| Use issues, reviews, CI, releases, images, LFS, or sites | [User documentation](https://vole.rodent.software/) |
+| Use issues, reviews, CI, releases, LFS, or sites | [User documentation](https://vole.rodent.software/) |
 | Look up a command or option | [CLI reference](https://vole.rodent.software/cli/) |
 | Set up a development checkout | [Developing Vole](DEVELOPMENT.md) |
 | Propose a change | [Contributing to Vole](CONTRIBUTING.md) |

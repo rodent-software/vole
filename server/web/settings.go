@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 
-	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/forge/secret"
@@ -160,7 +159,7 @@ func (w *Web) settingsView(r *http.Request, ctx *settingsContext) settingsView {
 		internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
 		for ref := range refs {
 			name := strings.TrimPrefix(ref, "refs/heads/")
-			if name == "" || name == internal || strings.HasPrefix(name, "contrib/") || images.IsBranch(name) {
+			if name == "" || name == internal || strings.HasPrefix(name, "contrib/") {
 				continue
 			}
 			v.Branches = append(v.Branches, name)

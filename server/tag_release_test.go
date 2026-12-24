@@ -21,7 +21,7 @@ on:
     tags: ['v*']
 jobs:
   release:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     env:
       RELEASE_KIND: tool

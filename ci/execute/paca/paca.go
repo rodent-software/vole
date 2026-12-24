@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,13 +39,8 @@ const (
 type Executor struct {
 	binary string
 	home   string
-	// instanceRemote is the runner's --remote SSH URL. It is the fallback
-	// remote for paca:// references into the instance's paca repository when
-	// Paca has no remote configuration of its own.
-	instanceRemote string
 	// locks serializes preparation of one image across job slots. Two jobs that
-	// name the same new definition must not build, pull, or import it twice into
-	// the same directory.
+	// name the same definition must not build it twice into the same directory.
 	locksMu sync.Mutex
 	locks   map[string]*sync.Mutex
 }
@@ -55,14 +49,6 @@ type Executor struct {
 // Paca home from PACA_HOME (empty means the platform default Paca uses:
 // ~/.paca, or %ProgramData%\Paca on Windows).
 func New(binary string) (*Executor, error) {
-	return NewWithRemote(binary, "")
-}
-
-// NewWithRemote returns an executor for a runner whose --remote is remote. A
-// paca:// reference into that instance's paca repository is pulled with a
-// self-contained locator when Paca has no remote configured, so a stock runner
-// does not fail an image pull just because PACA_REMOTE was not exported.
-func NewWithRemote(binary, remote string) (*Executor, error) {
 	if binary == "" {
 		binary = os.Getenv("PACA_BIN")
 	}
@@ -78,9 +64,15 @@ func NewWithRemote(binary, remote string) (*Executor, error) {
 		return nil, err
 	}
 	return &Executor{
-		binary: path, home: home, instanceRemote: strings.TrimSpace(remote),
+		binary: path, home: home,
 		locks: map[string]*sync.Mutex{},
 	}, nil
+}
+
+// NewWithRemote is retained for callers that still pass a runner remote. Vole
+// stores no images remotely, so the remote is ignored.
+func NewWithRemote(binary, _ string) (*Executor, error) {
+	return New(binary)
 }
 
 // defaultPacaHome matches Paca's own home resolution so the executor and the
@@ -237,14 +229,19 @@ func checkLinuxAssets(goos, home string) error {
 	return nil
 }
 
-// Prepare resolves a local prepared Paca image, pulls a paca:// reference, or
-// builds a pinned Pacafile into a new prepared image. Its base is another Paca
-// image. Vole does not pull, flatten, or import OCI images, so an OCI reference
-// is refused here even if a caller got past the workflow and runner validators.
+// Prepare builds a pinned .vole/images PacaFile into a local prepared image on
+// this host. Vole does not pull images from a remote store; every image is
+// self-contained from installation media and built where the job runs.
 func (e *Executor) Prepare(
 	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
-	ref, release, err := e.prepare(ctx, in, out, run)
+	if strings.TrimSpace(in.Definition) == "" {
+		return "", nil, fmt.Errorf("paca executor: image %q is not a PacaFile definition; Vole builds every image from .vole/images", in.Ref)
+	}
+	name := imageNameForDigest(in.Digest, in.Definition)
+	unlock := e.lockImage(name)
+	defer unlock()
+	ref, release, err := e.prepareDefinition(ctx, in, out, run)
 	if err != nil {
 		return "", nil, err
 	}
@@ -257,156 +254,9 @@ func (e *Executor) Prepare(
 	return ref, release, nil
 }
 
-// prepare does the work Prepare wraps: resolve, pull, or build the image, then
-// check that what it made is the guest the job asked for.
-func (e *Executor) prepare(
-	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
-) (string, func(), error) {
-	if in.Ref == "" {
-		unlock := e.lockImage(imageNameForDigest(in.Digest, in.Definition))
-		defer unlock()
-		return e.prepareDefinition(ctx, in, out, run)
-	}
-	if ref, ok, err := ci.ParsePacaImageRef(in.Ref); err != nil {
-		return "", nil, fmt.Errorf("paca executor: %w", err)
-	} else if ok {
-		unlock := e.lockImage(imageNameForPacaRef(ref))
-		defer unlock()
-		return e.prepareRemote(ctx, ref, out, run)
-	}
-	if err := ci.ValidImageRef(in.Ref); err != nil {
-		return "", nil, fmt.Errorf("paca executor: %w", err)
-	}
-	name, local := e.findImage(ctx, in.Ref)
-	if !local {
-		return "", nil, fmt.Errorf(
-			"paca executor: image %q is not a local prepared Paca image; name a direct Git locator, a paca:// reference, or a local image",
-			in.Ref)
-	}
-	unlock := e.lockImage(name)
-	defer unlock()
-	if prepared(e.home, name) {
-		if out != nil {
-			fmt.Fprintf(out, "using prepared paca image %s\n", name)
-		}
-		return name, func() {}, nil
-	}
-	if out != nil {
-		fmt.Fprintf(out, "preparing paca image %s\n", name)
-	}
-	if out != nil {
-		fmt.Fprintf(out, "installing the agent in paca image %s\n", name)
-	}
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-		"image", "prepare", name), out); code != 0 {
-		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
-		return "", nil, prepareError("prepare "+name, code, lost, canceled)
-	}
-	if !prepared(e.home, name) {
-		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
-		return "", nil, fmt.Errorf("paca executor: image %q is still not prepared after prepare", name)
-	}
-	return name, func() {}, nil
-}
-
-// prepareRemote pulls a paca:// reference or direct Git+LFS locator and
-// returns the prepared local image. A direct locator names its Git endpoint;
-// a logical reference uses the configured Paca remote, or the runner's
-// --remote instance for its paca repository. The runner's SSH identity is the
-// only auth path: Vole passes no credential of its own. A digest-pinned
-// reference is named by its digest, so two tags for one image share a pull; a
-// tag is only an alias and is not treated as identity.
-func (e *Executor) prepareRemote(
-	ctx context.Context, ref ci.PacaImageRef, out io.Writer, run execute.Runner,
-) (string, func(), error) {
-	reference := ref.String()
-	pullRef := e.pullReference(ref)
-	name := imageNameForPacaRef(ref)
-	if prepared(e.home, name) {
-		if out != nil {
-			fmt.Fprintf(out, "using prepared paca image %s\n", name)
-		}
-		return name, func() {}, nil
-	}
-	if out != nil {
-		fmt.Fprintf(out, "pulling paca image %s as %s\n", reference, name)
-	}
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-		"image", "pull", pullRef, "--name", name), out); code != 0 {
-		return "", nil, prepareError("pull "+reference, code, lost, canceled)
-	}
-	if !prepared(e.home, name) {
-		return "", nil, fmt.Errorf(
-			"paca executor: pulled image %q but it has no agent.json; the image must be prepared before it is published",
-			reference)
-	}
-	if out != nil {
-		fmt.Fprintf(out, "using prepared paca image %s\n", name)
-	}
-	return name, func() {}, nil
-}
-
-// pacaRemoteConfigured reports whether Paca has remote configuration of its own.
-// Paca prefers PACA_REMOTE over remotes.json, so the fallback must not shadow
-// either.
-func (e *Executor) pacaRemoteConfigured() bool {
-	if strings.TrimSpace(os.Getenv("PACA_REMOTE")) != "" {
-		return true
-	}
-	_, err := os.Stat(filepath.Join(e.home, "remotes.json"))
-	return err == nil
-}
-
-// pullReference returns the argument for `paca image pull`. A direct locator is
-// already self-contained and is used as written. Paca's logical paca://
-// references need a configured remote; a runner already knows the instance it
-// leases from (--remote), so when Paca has no remote configuration and the
-// reference names the instance's paca repository, Vole hands Paca a direct
-// locator instead. Explicit Paca configuration always wins.
-func (e *Executor) pullReference(ref ci.PacaImageRef) string {
-	logical := ref.String()
-	if ref.Locator != "" || e.instanceRemote == "" || e.pacaRemoteConfigured() {
-		return logical
-	}
-	remote, err := url.Parse(e.instanceRemote)
-	if err != nil || !strings.EqualFold(remote.Scheme, "ssh") || remote.Hostname() == "" {
-		return logical
-	}
-	host, rest, ok := strings.Cut(ref.Name, "/")
-	if !ok || !strings.EqualFold(host, remote.Hostname()) {
-		return logical
-	}
-	key, ok := strings.CutPrefix(rest, "paca/")
-	if !ok || key == "" {
-		return logical
-	}
-	repo := *remote
-	repo.Scheme = "ssh"
-	repo.Path = "/paca.git"
-	repo.RawPath = ""
-	repo.RawQuery = ""
-	repo.Fragment = ""
-	var b strings.Builder
-	b.WriteString(repo.String())
-	b.WriteString("/")
-	b.WriteString(key)
-	if ref.Tag != "" {
-		b.WriteString(":")
-		b.WriteString(ref.Tag)
-	}
-	if ref.Digest != "" {
-		b.WriteString("@")
-		b.WriteString(strings.ToLower(ref.Digest))
-	}
-	return b.String()
-}
-
 func (e *Executor) prepareDefinition(
 	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
-	if strings.TrimSpace(in.Definition) == "" {
-		return "", nil, errors.New("paca executor: image-file definition is empty")
-	}
 	def, problems := ci.ParseImage(in.File, in.Definition)
 	if len(problems) > 0 {
 		return "", nil, fmt.Errorf("paca executor: %s", strings.Join(problems, "; "))
@@ -418,67 +268,9 @@ func (e *Executor) prepareDefinition(
 		}
 		return name, func() {}, nil
 	}
-	if def.File.IsScratch() {
-		if err := e.buildScratchImage(ctx, name, in, def, out, run); err != nil {
-			return "", nil, err
-		}
-	} else {
-		base, release, err := e.Prepare(ctx, execute.Image{Ref: def.From}, out, run)
-		if err != nil {
-			return "", nil, err
-		}
-		defer release()
-
-		build := name + "-build"
-		e.remove(build)
-		defer e.remove(build)
-
-		baseFacts := e.facts(base)
-		if baseFacts.OS == "linux" {
-			if err := e.buildLinuxImage(ctx, base, name, build, def, out, run); err != nil {
-				return "", nil, err
-			}
-		} else {
-			createArgs := []string{"create", base, "--name", build,
-				"--boot-timeout", defaultBootTimeout, "--network", networkArg(baseFacts.OS, "bridge")}
-			if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, createArgs...), out); code != 0 {
-				return "", nil, prepareError("create image build "+name, code, lost, canceled)
-			}
-			if err := e.runImageSteps(ctx, build, def, baseFacts.OS, out, run); err != nil {
-				return "", nil, err
-			}
-			if baseFacts.OS != "windows" {
-				if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-					"exec", build, "--", "/bin/sync"), out); code != 0 {
-					return "", nil, prepareError("sync image build", code, lost, canceled)
-				}
-			}
-			if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-				"image", "commit", build, name, "--force"), out); code != 0 {
-				return "", nil, prepareError("commit image "+name, code, lost, canceled)
-			}
-		}
-	}
-	if err := e.mergeProcessEnv(name, def.Env); err != nil {
-		return "", nil, err
-	}
-	if !prepared(e.home, name) {
-		return "", nil, fmt.Errorf("paca executor: image-file build %q is not prepared", name)
-	}
-	return name, func() {}, nil
-}
-
-// buildScratchImage builds an image-file definition whose from is scratch.
-// Paca owns the platform-specific installation (Linux rootfs archive, macOS
-// restore image, or Windows installation ISO), so the runner hands the pinned
-// definition to `paca build` and asks for the image under Vole's digest name.
-func (e *Executor) buildScratchImage(
-	ctx context.Context, name string, in execute.Image, def *ci.ImageDef,
-	out io.Writer, run execute.Runner,
-) error {
-	dir, err := os.MkdirTemp("", "vole-image-scratch-*")
+	dir, err := os.MkdirTemp("", "vole-image-build-*")
 	if err != nil {
-		return fmt.Errorf("paca executor: scratch image temp dir: %w", err)
+		return "", nil, fmt.Errorf("paca executor: image temp dir: %w", err)
 	}
 	defer os.RemoveAll(dir)
 	file := in.File
@@ -487,122 +279,17 @@ func (e *Executor) buildScratchImage(
 	}
 	path := filepath.Join(dir, file+".yaml")
 	if err := os.WriteFile(path, []byte(in.Definition), 0o644); err != nil {
-		return fmt.Errorf("paca executor: write scratch Pacafile: %w", err)
+		return "", nil, fmt.Errorf("paca executor: write Pacafile: %w", err)
 	}
-	target := "paca://local/" + name + ":latest"
 	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-		"build", "-f", path, "-t", target), out); code != 0 {
+		"build", "-f", path, "-t", name), out); code != 0 {
 		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
-		return prepareError("scratch image build "+name, code, lost, canceled)
+		return "", nil, prepareError("image build "+name, code, lost, canceled)
 	}
 	if !prepared(e.home, name) {
-		return fmt.Errorf("paca executor: scratch image-file build %q is not prepared", name)
+		return "", nil, fmt.Errorf("paca executor: image-file build %q is not prepared", name)
 	}
-	return nil
-}
-
-// buildLinuxImage builds a Pacafile in a Linux guest. A package
-// manager chowns files, and a virtiofs copy of a host rootfs cannot satisfy that
-// as an unprivileged runner: the guest's root is not the host's root. So the
-// build runs with a disk-backed overlay, where root owns everything, and Paca
-// commits the live guest rootfs as the new image.
-func (e *Executor) buildLinuxImage(
-	ctx context.Context, base, name, build string, def *ci.ImageDef,
-	out io.Writer, run execute.Runner,
-) error {
-	create := []string{
-		"create", base, "--name", build,
-		"--boot-timeout", defaultBootTimeout,
-		"--network", networkArg("linux", "bridge"),
-		// The merged rootfs is larger than the 2 GiB default RAM, so put the
-		// writable overlay on the scratch disk rather than in guest memory.
-		"--rootfs", "disk",
-	}
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, create...), out); code != 0 {
-		return prepareError("create image build "+name, code, lost, canceled)
-	}
-	defer e.remove(build)
-	if err := e.runImageSteps(ctx, build, def, "linux", out, run); err != nil {
-		return err
-	}
-	// Paca exports the live guest rootfs through the agent, imports it with the
-	// archive's modes, and carries the run's config and agent marker forward.
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-		"image", "commit", build, name, "--force"), out); code != 0 {
-		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
-		return prepareError("commit image "+name, code, lost, canceled)
-	}
-	if !prepared(e.home, name) {
-		return fmt.Errorf("paca executor: image-file build %q is not prepared", name)
-	}
-	return nil
-}
-
-// runImageSteps runs a Pacafile's build steps in a created guest, one `paca exec`
-// per step. A step's own env, cwd, user and shell override the build's, which is
-// the same precedence Paca's builder applies.
-func (e *Executor) runImageSteps(
-	ctx context.Context, build string, def *ci.ImageDef, guestOS string, out io.Writer, run execute.Runner,
-) error {
-	for index, step := range def.Steps {
-		env := make(map[string]string, len(def.BuildEnv)+len(step.Env))
-		for key, value := range def.BuildEnv {
-			env[key] = value
-		}
-		for key, value := range step.Env {
-			env[key] = value
-		}
-		keys := make([]string, 0, len(env))
-		for key := range env {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		args := []string{"exec", build}
-		if guestOS != "windows" {
-			args = append(args, "--user", firstNonEmpty(step.User, def.User, "root"))
-		}
-		defaultWorkdir := "/"
-		if guestOS == "windows" {
-			defaultWorkdir = `C:\`
-		}
-		args = append(args, "--cwd", firstNonEmpty(step.Cwd, def.Workdir, defaultWorkdir))
-		for _, key := range keys {
-			args = append(args, "--env", key+"="+env[key])
-		}
-		args = append(args, "--")
-		shell := firstNonEmpty(step.Shell, def.Shell)
-		if shell == "" {
-			if guestOS == "windows" {
-				shell = "cmd /c"
-			} else {
-				shell = "/bin/sh -c"
-			}
-		}
-		args = append(args, shellCommand(shell, step.Run)...)
-		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, args...), out); code != 0 {
-			return prepareError(fmt.Sprintf("image-file run[%d]", index), code, lost, canceled)
-		}
-	}
-	return nil
-}
-
-// shellCommand turns a Pacafile shell prefix and a step command into the argv a
-// guest runs. The shell is a command line, like /bin/sh -euc, not a path.
-func shellCommand(shell, command string) []string {
-	fields := strings.Fields(shell)
-	if len(fields) == 0 {
-		fields = []string{"/bin/sh", "-c"}
-	}
-	return append(fields, command)
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
+	return name, func() {}, nil
 }
 
 func imageNameForDigest(digest, definition string) string {
@@ -688,45 +375,6 @@ func networkArg(guestOS, network string) string {
 		return "nat"
 	}
 	return network
-}
-
-// imageNameForPacaRef names the local image a remote reference materializes as.
-// A digest pin is the identity, so tags for the same digest share one image; a
-// reference with no digest is identified by its canonical form.
-func imageNameForPacaRef(ref ci.PacaImageRef) string {
-	key := ref.Digest
-	if key == "" {
-		key = ref.String()
-	} else {
-		key = strings.ToLower(key)
-	}
-	sum := sha256.Sum256([]byte(key))
-	return fmt.Sprintf("vole-paca-%x", sum[:16])
-}
-
-// findImage looks for a local image by name or by the reference Paca recorded
-// for it. The returned bool says whether the name came from local state; a local
-// image that is not prepared is prepared, not pulled again.
-func (e *Executor) findImage(ctx context.Context, ref string) (string, bool) {
-	if _, err := os.Stat(filepath.Join(e.home, "vms", ref, "config.json")); err == nil {
-		return ref, true
-	}
-	out, err := e.output(ctx, "image", "list")
-	if err != nil {
-		return "", false
-	}
-	for _, line := range strings.Split(out, "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) < 2 {
-			continue
-		}
-		name := strings.TrimSpace(fields[0])
-		reference := strings.Split(strings.TrimSpace(fields[1]), "@")[0]
-		if ref == name || ref == reference {
-			return name, true
-		}
-	}
-	return "", false
 }
 
 // Start creates one prepared VM, makes the job tree and shares available at the
@@ -1066,9 +714,8 @@ func (e *Executor) Reconcile(ctx context.Context) error {
 	return nil
 }
 
-// Prune reclaims unreferenced blobs and, with --images, local VM images older
-// than age that no run references. A zero age keeps everything, matching the
-// caller's policy.
+// Prune reclaims built local images older than age that no run references. A
+// zero age keeps everything, matching the caller's policy.
 func (e *Executor) Prune(ctx context.Context, age time.Duration) (int64, error) {
 	if age <= 0 {
 		return 0, nil
@@ -1117,62 +764,3 @@ func between(s, prefix, suffix string) string {
 
 var _ execute.Executor = (*Executor)(nil)
 var _ execute.Sandbox = (*sandbox)(nil)
-
-// mergeProcessEnv adds or replaces image-level environment variables after an
-// image-file build. The definition's env: is part of the environment the image
-// promises, not only of the commands that built it.
-func (e *Executor) mergeProcessEnv(name string, values map[string]string) error {
-	if len(values) == 0 {
-		return nil
-	}
-	path := filepath.Join(e.home, "vms", name, "config.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("paca executor: read %s: %w", path, err)
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return fmt.Errorf("paca executor: decode %s: %w", path, err)
-	}
-	process, _ := doc["process"].(map[string]any)
-	if process == nil {
-		process = map[string]any{}
-	}
-	existing := []string{}
-	if raw, ok := process["env"].([]any); ok {
-		for _, entry := range raw {
-			if value, ok := entry.(string); ok {
-				existing = append(existing, value)
-			}
-		}
-	}
-	merged := map[string]string{}
-	for _, entry := range existing {
-		key, value, ok := strings.Cut(entry, "=")
-		if ok {
-			merged[key] = value
-		}
-	}
-	for key, value := range values {
-		merged[key] = value
-	}
-	keys := make([]string, 0, len(merged))
-	for key := range merged {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	env := make([]string, 0, len(keys))
-	for _, key := range keys {
-		env = append(env, key+"="+merged[key])
-	}
-	process["env"] = env
-	doc["process"] = process
-	encoded, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, encoded, 0o644); err != nil {
-		return fmt.Errorf("paca executor: write %s: %w", path, err)
-	}
-	return nil
-}

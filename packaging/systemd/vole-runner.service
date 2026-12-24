@@ -40,7 +40,7 @@ TimeoutStopSec=60s
 # whole runner including every guest in flight, for the case where a guest gets
 # past its own limit. A percentage is of the machine, so the unit does not have
 # to know how big it is. Size --jobs times --memory below it, and leave the rest
-# for the kernel and Paca's image store. TasksMax is deliberately not set: VMs
+# for the kernel and Paca's host-local images. TasksMax is deliberately not set: VMs
 # are not host processes with a per-job cgroup here, and a unit-level value would
 # have to track --jobs, failing builds in a way that looks like the workflow's
 # fault when it drifts.

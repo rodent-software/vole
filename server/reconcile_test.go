@@ -79,7 +79,19 @@ func (h *reconcileHarness) commit(t *testing.T, ref, workflow string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := g.MkTree([]git.Entry{{Mode: "040000", Type: "tree", SHA: file, Name: "workflows"}})
+	workflowDir := file
+	imageBlob, err := g.HashObject([]byte(defaultVerifyImage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	imageDir, err := g.MkTree([]git.Entry{{Mode: "100644", Type: "blob", SHA: imageBlob, Name: "verify.yaml"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	voleDir, err := g.MkTree([]git.Entry{
+		{Mode: "040000", Type: "tree", SHA: workflowDir, Name: "workflows"},
+		{Mode: "040000", Type: "tree", SHA: imageDir, Name: "images"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +100,7 @@ func (h *reconcileHarness) commit(t *testing.T, ref, workflow string) string {
 		t.Fatal(err)
 	}
 	root, err := g.MkTree([]git.Entry{
-		{Mode: "040000", Type: "tree", SHA: dir, Name: ".vole"},
+		{Mode: "040000", Type: "tree", SHA: voleDir, Name: ".vole"},
 		{Mode: "100644", Type: "blob", SHA: readme, Name: "README.md"},
 	})
 	if err != nil {
@@ -117,7 +129,7 @@ func (h *reconcileHarness) queued(t *testing.T) int {
 const testWorkflow = `version: 1
 jobs:
   build:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: test
@@ -414,7 +426,7 @@ func (h *reconcileHarness) queueCombined(t *testing.T, sha, job string) {
 const pagesWorkflow = `version: 1
 jobs:
   build:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     pages:
       path: public

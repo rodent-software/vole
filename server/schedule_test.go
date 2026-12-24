@@ -32,13 +32,14 @@ on:
     - cron: "* * * * *"
 jobs:
   tick:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: echo tick
 `
 	if _, err := git.CommitFiles(m.Git(), "refs/heads/main", func(files map[string][]byte) error {
 		files[".vole/workflows/tick.yaml"] = []byte(workflow)
+		files[".vole/images/verify.yaml"] = []byte(defaultVerifyImage)
 		return nil
 	}, "add the schedule", "owner"); err != nil {
 		t.Fatal(err)

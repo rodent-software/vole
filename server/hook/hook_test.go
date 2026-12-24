@@ -11,7 +11,6 @@ import (
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/git"
-	"rodent.software/vole/core/images"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/channel"
@@ -705,109 +704,5 @@ func TestPostReceiveSyncsWithoutAnIndex(t *testing.T) {
 	}
 	if got.Head != next {
 		t.Fatalf("the request follows %s, want %s", got.Head, next)
-	}
-}
-
-// The artifacts branch is a store, not source history: a maintainer may write it,
-// and so may the credential a build job runs with, but a runner's own key may not.
-// The runner role publishes the artifacts branch with its own key, with no job
-// credential and no change request: the same account already uploads the blobs
-// and runs the code that builds the image.
-func TestArtifactsBranchIsARunnerWrite(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, "hello\n")
-	f.setACL(func(a *access.ACL) { a.Entries["runner"] = "runner" })
-
-	if code, out := f.run("runner", images.Ref, 0); code != 0 {
-		t.Fatalf("the runner role could not publish the artifacts branch: %s", out)
-	}
-	if code, out := f.run("writer", images.Ref, 0); code != 0 {
-		t.Fatalf("a maintainer could not publish the artifacts branch: %s", out)
-	}
-	for _, actor := range []string{"contributor", "reader"} {
-		if code, out := f.run(actor, images.Ref, 0); code == 0 {
-			t.Fatalf("%s published the artifacts branch: %s", actor, out)
-		}
-	}
-	if code, out := f.run("contributor", images.Ref, 0); code == 0 {
-		t.Fatalf("a contributor published the artifacts branch: %s", out)
-	} else if !strings.Contains(out, "needs the runner role or maintain access") {
-		t.Fatalf("unclear refusal: %s", out)
-	}
-
-	// Publishing images does not make the runner a shared-branch writer.
-	if code, out := f.run("runner", "refs/heads/main", 0); code == 0 {
-		t.Fatalf("the runner role pushed a source branch: %s", out)
-	}
-
-	// A rewrite of the store is still an admin act: the branch is content-addressed,
-	// and a rewind can orphan a digest a workflow still names.
-	g := f.m.Git()
-	tip, err := git.CommitFiles(g, images.Ref, func(files map[string][]byte) error {
-		files["index.json"] = []byte("{\"schemaVersion\":1}\n")
-		return nil
-	}, "paca: init", "runner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code, out := f.runUpdate(Config{Actor: "runner"}, tip, f.head, images.Ref); code == 0 {
-		t.Fatalf("the runner role rewrote the artifacts branch: %s", out)
-	} else if !strings.Contains(out, "rewriting history requires admin access") {
-		t.Fatalf("unclear refusal: %s", out)
-	}
-}
-
-// Deleting the store orphans every digest a workflow may name, so it is an admin
-// act and it is recorded.
-func TestArtifactsBranchDeletionIsAnAdminAct(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, "hello\n")
-	g := f.m.Git()
-	tip, err := git.CommitFiles(g, images.Ref, func(files map[string][]byte) error {
-		files["index.json"] = []byte("{\"schemaVersion\":1}\n")
-		return nil
-	}, "paca: init", "writer")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code, out := f.runUpdate(Config{Actor: "writer"}, tip, git.ZeroSHA, images.Ref); code == 0 {
-		t.Fatalf("a maintainer deleted the artifacts branch: %s", out)
-	} else if !strings.Contains(out, "requires admin access") {
-		t.Fatalf("unclear refusal: %s", out)
-	}
-	logPath := filepath.Join(t.TempDir(), "audit.log")
-	if code, out := f.runUpdate(Config{Actor: "owner", AuditPath: logPath}, tip, git.ZeroSHA, images.Ref); code != 0 {
-		t.Fatalf("an admin could not delete the artifacts branch: %s", out)
-	}
-	raw, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "push.delete") {
-		t.Fatalf("the deletion was not recorded: %s", raw)
-	}
-}
-
-// A change request names source branches, so neither side may be the store.
-func TestArtifactsBranchCannotBeAChangeTarget(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, "hello\n")
-	req, err := metadata.NewRequest("Store as base", "", "owner", images.Branch, f.head, time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := metadata.CreateRequest(f.m.Git(), req, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	tip, err := f.m.Git().RevParse(metadata.Ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, out := f.runUpdate(Config{Actor: "writer"}, git.ZeroSHA, tip, metadata.Ref)
-	if code == 0 {
-		t.Fatalf("a change based on the artifacts branch was accepted: %s", out)
-	}
-	if !strings.Contains(out, "cannot be a change's base") {
-		t.Fatalf("unclear refusal: %s", out)
 	}
 }

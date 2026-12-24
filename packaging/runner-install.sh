@@ -539,9 +539,6 @@ write_linux_runner_env() {
 		elif command -v virtiofsd >/dev/null 2>&1; then
 			printf 'PACA_VIRTIOFSD=%s\n' "$(command -v virtiofsd)"
 		fi
-		# Kept for logical paca:// references and older runners; direct Git+LFS
-		# image locators need no remote.
-		printf 'PACA_REMOTE=%s/paca.git\n' "${REMOTE%/}"
 	} >"$tmp/runner.env"
 	install -m 0640 "$tmp/runner.env" /etc/vole/runner.env
 }
@@ -606,7 +603,6 @@ install_darwin() {
 		args_xml="$args_xml
       <string>--guest</string><string>$guest</string>"
 	done
-	paca_remote="${REMOTE%/}/paca.git"
 	paca_dir=$(dirname "$PACA_BIN")
 	vole_dir=$(dirname "$VOLE_BIN")
 	runner_path="$HOME/.local/bin:$paca_dir:$vole_dir:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -635,7 +631,6 @@ install_darwin() {
     <key>PATH</key><string>$runner_path</string>
     <key>PACA_BIN</key><string>$PACA_BIN</string>
     <key>PACA_HOME</key><string>$PACA_HOME</string>
-    <key>PACA_REMOTE</key><string>$paca_remote</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

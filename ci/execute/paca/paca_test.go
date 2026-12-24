@@ -1,7 +1,6 @@
 package paca
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"os"
@@ -159,225 +158,16 @@ exit 0
 	return exec, log
 }
 
-func TestProbeAndPrepare(t *testing.T) {
-	exec, log := fakePaca(t)
+func TestProbe(t *testing.T) {
+	exec, _ := fakePaca(t)
 	ctx := context.Background()
 	if err := exec.Probe(ctx); err != nil {
 		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	name, release, err := exec.Prepare(ctx, execute.Image{Ref: "tahoe"}, &out, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	if name != "tahoe" {
-		t.Fatalf("name = %q", name)
-	}
-	if calls, err := os.ReadFile(log); err != nil {
-		t.Fatal(err)
-	} else if strings.Contains(string(calls), "image pull") {
-		t.Fatalf("a local image was pulled:\n%s", calls)
 	}
 	caps := exec.Capabilities()
 	if caps.Backend != "paca" || !caps.Network || !caps.Limits {
 		t.Fatalf("caps = %+v", caps)
 	}
-}
-
-func TestPreparePullsPacaReference(t *testing.T) {
-	exec, log := fakePaca(t)
-	ctx := context.Background()
-	ref := pacaRef(t, "paca://forge.example.com/paca/acme/images/tahoe:latest")
-
-	name, release, err := exec.Prepare(ctx, execute.Image{Ref: ref.String()}, io.Discard, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	if want := imageNameForPacaRef(ref); name != want {
-		t.Fatalf("name = %q, want %q", name, want)
-	}
-	calls := readCalls(t, log)
-	if want := "image pull " + ref.String() + " --name " + name; !strings.Contains(calls, want) {
-		t.Fatalf("calls:\n%s\nmissing %q", calls, want)
-	}
-	if strings.Contains(calls, "image prepare ") {
-		t.Fatalf("a published image was prepared again:\n%s", calls)
-	}
-
-	// The second job with the same reference reuses the pulled image.
-	if _, release, err := exec.Prepare(ctx, execute.Image{Ref: ref.String()}, io.Discard, execute.Direct{}); err != nil {
-		t.Fatal(err)
-	} else {
-		release()
-	}
-	if got := strings.Count(readCalls(t, log), "image pull "); got != 1 {
-		t.Fatalf("pull count = %d, want 1:\n%s", got, readCalls(t, log))
-	}
-}
-
-func TestPreparePrefersDigestPinnedPacaReference(t *testing.T) {
-	exec, log := fakePaca(t)
-	ctx := context.Background()
-	digest := "sha256:" + strings.Repeat("a", 64)
-	latest := pacaRef(t, "paca://forge.example.com/paca/acme/images/tahoe:latest@"+digest)
-	stable := pacaRef(t, "paca://forge.example.com/paca/acme/images/tahoe:stable@"+digest)
-
-	first, release, err := exec.Prepare(ctx, execute.Image{Ref: latest.String()}, io.Discard, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	second, release, err := exec.Prepare(ctx, execute.Image{Ref: stable.String()}, io.Discard, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	if first != second {
-		t.Fatalf("two tags for one digest resolved to %q and %q", first, second)
-	}
-	if got := strings.Count(readCalls(t, log), "image pull "); got != 1 {
-		t.Fatalf("pull count = %d, want 1:\n%s", got, readCalls(t, log))
-	}
-}
-
-func TestPrepareUsesRunnerRemoteWhenPacaHasNoRemote(t *testing.T) {
-	exec, log := fakePaca(t)
-	t.Setenv("PACA_REMOTE", "")
-	exec.instanceRemote = "ssh://git@forge.example.com:2222"
-	digest := "sha256:" + strings.Repeat("a", 64)
-	ref := pacaRef(t, "paca://forge.example.com/paca/images/golang:1.27.4-bookworm-amd64@"+digest)
-	name, release, err := exec.Prepare(context.Background(), execute.Image{Ref: ref.String()}, io.Discard, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	want := "image pull ssh://git@forge.example.com:2222/paca.git/images/golang:1.27.4-bookworm-amd64@" + digest + " --name " + name
-	if calls := readCalls(t, log); !strings.Contains(calls, want) {
-		t.Fatalf("calls:\n%s\nmissing %q", calls, want)
-	}
-}
-
-func TestPullReferenceHonorsPacaConfiguration(t *testing.T) {
-	const logical = "paca://forge.example.com/paca/images/tahoe:latest"
-	ref := pacaRef(t, logical)
-	home := t.TempDir()
-	exec := &Executor{home: home, instanceRemote: "ssh://git@forge.example.com"}
-
-	t.Setenv("PACA_REMOTE", "")
-	if got := exec.pullReference(ref); got != "ssh://git@forge.example.com/paca.git/images/tahoe:latest" {
-		t.Fatalf("fallback pull reference = %q", got)
-	}
-
-	t.Setenv("PACA_REMOTE", "ssh://git@mirror.example.com/paca.git")
-	if got := exec.pullReference(ref); got != logical {
-		t.Fatalf("explicit remote pull reference = %q, want %q", got, logical)
-	}
-
-	t.Setenv("PACA_REMOTE", "")
-	if err := os.WriteFile(filepath.Join(home, "remotes.json"), []byte(`{"remotes":{"forge.example.com/paca":"ssh://git@forge.example.com/paca.git"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := exec.pullReference(ref); got != logical {
-		t.Fatalf("remotes.json pull reference = %q, want %q", got, logical)
-	}
-}
-
-func TestPullReferenceLeavesOtherRemotesToPaca(t *testing.T) {
-	t.Setenv("PACA_REMOTE", "")
-	exec := &Executor{home: t.TempDir(), instanceRemote: "ssh://git@forge.example.com"}
-	for _, logical := range []string{
-		"paca://other.example.com/paca/images/tahoe:latest",
-		"paca://forge.example.com/acme/images/tahoe:latest",
-		"paca://forge.example.com/paca:latest",
-	} {
-		ref := pacaRef(t, logical)
-		if got := exec.pullReference(ref); got != logical {
-			t.Fatalf("pullReference(%q) = %q, want the logical reference", logical, got)
-		}
-	}
-}
-
-func TestPreparePullsDirectGitLocator(t *testing.T) {
-	exec, log := fakePaca(t)
-	t.Setenv("PACA_REMOTE", "")
-	digest := "sha256:" + strings.Repeat("e", 64)
-	locator := "ssh://git@forge.example.com:2222/paca.git/images/golang:1.27.4-bookworm-amd64@" + digest
-	name, release, err := exec.Prepare(context.Background(), execute.Image{Ref: locator}, io.Discard, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	want := "image pull " + locator + " --name " + name
-	if calls := readCalls(t, log); !strings.Contains(calls, want) {
-		t.Fatalf("calls:\n%s\nmissing %q", calls, want)
-	}
-}
-
-func TestPrepareFailsClosedWhenPacaPullFails(t *testing.T) {
-	exec, log := fakePaca(t)
-	t.Setenv("PACA_TEST_PULL_EXIT", "1")
-	t.Setenv("PACA_TEST_PULL_STDERR", "no Git LFS remote configured")
-	ref := pacaRef(t, "paca://forge.example.com/paca/acme/images/tahoe:latest")
-	var out bytes.Buffer
-	name, release, err := exec.Prepare(context.Background(), execute.Image{Ref: ref.String()}, &out, execute.Direct{})
-	if err == nil {
-		t.Fatal("a failed pull was reported as success")
-	}
-	if release != nil {
-		t.Fatal("a failed pull returned a release")
-	}
-	if name != "" {
-		t.Fatalf("name = %q", name)
-	}
-	if !strings.Contains(err.Error(), "pull "+ref.String()) {
-		t.Fatalf("error = %v", err)
-	}
-	if !strings.Contains(out.String(), "no Git LFS remote configured") {
-		t.Fatalf("log = %q", out.String())
-	}
-	if !strings.Contains(readCalls(t, log), "image pull "+ref.String()) {
-		t.Fatal("pull was not attempted")
-	}
-}
-
-func TestPrepareFailsClosedWhenPulledImageHasNoAgent(t *testing.T) {
-	exec, _ := fakePaca(t)
-	t.Setenv("PACA_TEST_NO_AGENT", "1")
-	ref := pacaRef(t, "paca://forge.example.com/paca/acme/images/tahoe:latest")
-	_, release, err := exec.Prepare(context.Background(), execute.Image{Ref: ref.String()}, io.Discard, execute.Direct{})
-	if err == nil || !strings.Contains(err.Error(), "no agent.json") {
-		t.Fatalf("error = %v", err)
-	}
-	if release != nil {
-		t.Fatal("a failed pull returned a release")
-	}
-}
-
-func TestPrepareRejectsMalformedPacaReference(t *testing.T) {
-	exec, log := fakePaca(t)
-	_, release, err := exec.Prepare(context.Background(),
-		execute.Image{Ref: "paca://forge.example.com/paca/acme/images/tahoe@sha256:abc"},
-		io.Discard, execute.Direct{})
-	if err == nil || !strings.Contains(err.Error(), "invalid digest") {
-		t.Fatalf("error = %v", err)
-	}
-	if release != nil {
-		t.Fatal("a malformed reference returned a release")
-	}
-	if calls, err := os.ReadFile(log); err == nil && strings.Contains(string(calls), "image pull") {
-		t.Fatalf("a malformed reference was pulled:\n%s", calls)
-	}
-}
-
-func pacaRef(t *testing.T, s string) ci.PacaImageRef {
-	t.Helper()
-	ref, ok, err := ci.ParsePacaImageRef(s)
-	if !ok || err != nil {
-		t.Fatalf("ParsePacaImageRef(%q): ok=%v err=%v", s, ok, err)
-	}
-	return ref
 }
 
 func readCalls(t *testing.T, log string) string {
@@ -491,97 +281,9 @@ func TestMemoryMiB(t *testing.T) {
 	}
 }
 
-func TestPrepareRejectsOCIReference(t *testing.T) {
-	exec, log := fakePaca(t)
-	_, release, err := exec.Prepare(context.Background(),
-		execute.Image{Ref: "golang:1.27.4-bookworm"},
-		io.Discard, execute.Direct{})
-	if err == nil || !strings.Contains(err.Error(), "OCI image reference") {
-		t.Fatalf("error = %v", err)
-	}
-	if release != nil {
-		t.Fatal("an OCI reference returned a release")
-	}
-	if calls, err := os.ReadFile(log); err == nil && strings.Contains(string(calls), "image ") {
-		t.Fatalf("an OCI reference reached Paca:\n%s", calls)
-	}
-}
 
-func TestPrepareRejectsUnknownLocalName(t *testing.T) {
-	exec, _ := fakePaca(t)
-	_, release, err := exec.Prepare(context.Background(),
-		execute.Image{Ref: "tahoe-missing"},
-		io.Discard, execute.Direct{})
-	if err == nil || !strings.Contains(err.Error(), "not a local prepared Paca image") {
-		t.Fatalf("error = %v", err)
-	}
-	if release != nil {
-		t.Fatal("an unknown local name returned a release")
-	}
-}
 
-func TestPrepareBuildsAnImageFileRecipe(t *testing.T) {
-	exec, log := fakePaca(t)
-	ctx := context.Background()
-	ref := pacaRef(t, "paca://forge.example.com/paca/images/base@sha256:"+strings.Repeat("a", 64))
-	base := preparedBase(t, exec, ref, false)
-	definition := imageFileDefinition("build", ref.String(), "echo built")
-	name, release, err := exec.Prepare(ctx, execute.Image{
-		File: "build", Definition: definition, Digest: "recipe-digest",
-	}, io.Discard, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	want := imageNameForDigest("recipe-digest", definition)
-	if name != want {
-		t.Fatalf("name = %q, want %q", name, want)
-	}
-	calls, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		"create " + base + " --name " + want + "-build",
-		"exec " + want + "-build --user root --cwd / -- /bin/sh -c echo built",
-		"image commit " + want + "-build " + want + " --force",
-	} {
-		if !strings.Contains(string(calls), want) {
-			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
-		}
-	}
-}
 
-func TestPrepareBuildsALinuxImageFileRecipe(t *testing.T) {
-	exec, log := fakePaca(t)
-	ref := pacaRef(t, "paca://forge.example.com/paca/images/linux-base@sha256:"+strings.Repeat("b", 64))
-	base := preparedBase(t, exec, ref, true)
-	definition := imageFileDefinition("build", ref.String(), "echo built")
-	name, release, err := exec.Prepare(context.Background(), execute.Image{
-		File: "build", Definition: definition, Digest: "linux-recipe-digest",
-	}, io.Discard, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	want := imageNameForDigest("linux-recipe-digest", definition)
-	if name != want {
-		t.Fatalf("name = %q, want %q", name, want)
-	}
-	calls := readCalls(t, log)
-	for _, want := range []string{
-		"create " + base + " --name " + want + "-build",
-		"exec " + want + "-build --user root --cwd / -- /bin/sh -c echo built",
-		"image commit " + want + "-build " + want + " --force",
-	} {
-		if !strings.Contains(calls, want) {
-			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
-		}
-	}
-	if strings.Contains(calls, "image import ") || strings.Contains(calls, "image prepare ") {
-		t.Fatalf("a Linux image-file build still exported and re-imported:\n%s", calls)
-	}
-}
 
 func TestPrepareBuildsAScratchImageFileRecipe(t *testing.T) {
 	exec, log := fakePaca(t)
@@ -615,99 +317,29 @@ image:
 		t.Fatalf("name = %q, want %q", name, want)
 	}
 	calls := readCalls(t, log)
-	if !strings.Contains(calls, "build -f ") || !strings.Contains(calls, "-t paca://local/"+want+":latest") {
+	if !strings.Contains(calls, "build -f ") || !strings.Contains(calls, "-t "+want) {
 		t.Fatalf("calls:\n%s\nmissing paca build command", calls)
 	}
 	if strings.Contains(calls, "create ") || strings.Contains(calls, "image commit ") {
 		t.Fatalf("scratch build used the derived-image path:\n%s", calls)
 	}
-	config, err := os.ReadFile(filepath.Join(exec.home, "vms", name, "config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(config), "SCRATCH_ENV") || !strings.Contains(string(config), "=1") {
-		t.Fatalf("image env was not merged into config: %s", config)
+}
+
+
+
+
+func TestPrepareRejectsNonDefinitionImage(t *testing.T) {
+	exec, _ := fakePaca(t)
+	if _, _, err := exec.Prepare(context.Background(), execute.Image{Ref: "tahoe"}, io.Discard, execute.Direct{}); err == nil || !strings.Contains(err.Error(), "not a PacaFile definition") {
+		t.Fatalf("error = %v", err)
 	}
 }
 
-// preparedBase makes a paca:// base already present, the way an earlier job or a
-// manual pull would leave it, and returns its local name.
-func preparedBase(t *testing.T, exec *Executor, ref ci.PacaImageRef, linux bool) string {
-	t.Helper()
-	name := imageNameForPacaRef(ref)
-	dir := filepath.Join(exec.home, "vms", name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "agent.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if linux {
-		config := `{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}`
-		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(config), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return name
-}
-
-func imageFileDefinition(name, from string, steps ...string) string {
-	var b strings.Builder
-	b.WriteString("version: v1alpha2\n")
-	b.WriteString("name: " + name + "\n")
-	b.WriteString("platform:\n  os: linux\n  arch: amd64\n")
-	b.WriteString("from: " + from + "\n")
-	b.WriteString("build:\n  shell: /bin/sh -c\n  steps:\n")
-	for _, step := range steps {
-		b.WriteString("    - run: " + step + "\n")
-	}
-	return b.String()
-}
-
-func TestPrepareImageFileSeparatesBuildAndImageEnv(t *testing.T) {
-	exec, log := fakePaca(t)
-	ref := pacaRef(t, "paca://forge.example.com/paca/images/linux-base@sha256:"+strings.Repeat("c", 64))
-	preparedBase(t, exec, ref, true)
-	definition := `version: v1alpha2
-name: build
-platform:
-  os: linux
-  arch: amd64
-from: ` + ref.String() + `
-build:
-  shell: /bin/sh -c
-  env:
-    B: "2"
-  steps:
-    - run: echo built
-      env:
-        A: "1"
-image:
-  env:
-    C: "3"
-`
-	name, release, err := exec.Prepare(context.Background(), execute.Image{
-		File: "build", Definition: definition, Digest: "env-digest",
-	}, io.Discard, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	calls := readCalls(t, log)
-	want := "exec " + name + "-build --user root --cwd / --env A=1 --env B=2 -- /bin/sh -c echo built"
-	if !strings.Contains(calls, want) {
-		t.Fatalf("calls:\n%s\nmissing %q", calls, want)
-	}
-	// image.env is recorded in the image, not passed to the build step.
-	config, err := os.ReadFile(filepath.Join(exec.home, "vms", name, "config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(config), "C=3") {
-		t.Fatalf("image config has no image env:\n%s", config)
-	}
-	if strings.Contains(calls, "C=3") {
-		t.Fatalf("the image env reached a build step:\n%s", calls)
+func TestPrepareRejectsNonScratchDefinition(t *testing.T) {
+	exec, _ := fakePaca(t)
+	definition := "version: v1alpha2\nname: build\nplatform: {os: linux, arch: amd64}\nfrom: base\nbuild:\n  steps:\n    - run: true\n"
+	if _, _, err := exec.Prepare(context.Background(), execute.Image{File: "build", Definition: definition, Digest: "d"}, io.Discard, execute.Direct{}); err == nil || !strings.Contains(err.Error(), "from must be scratch") {
+		t.Fatalf("error = %v", err)
 	}
 }
 
@@ -1164,63 +796,5 @@ func TestStartWindowsGuestValidatesSecretsPath(t *testing.T) {
 		if calls := readCalls(t, log); strings.Contains(calls, "create ") {
 			t.Fatalf("invalid Windows secrets path started a VM:\n%s", calls)
 		}
-	}
-}
-
-func TestPrepareBuildsAWindowsImageFileRecipe(t *testing.T) {
-	exec, log := fakePaca(t)
-	ref := pacaRef(t, "paca://forge.example.com/paca/images/win-base@sha256:"+strings.Repeat("d", 64))
-	base := imageNameForPacaRef(ref)
-	windowsImage(t, exec, base)
-	definition := `version: v1alpha2
-name: win-build
-platform:
-  os: windows
-  arch: amd64
-from: ` + ref.String() + `
-build:
-  steps:
-    - run: echo built
-image:
-  env:
-    WINDOWS_TEST: "1"
-`
-	name, release, err := exec.Prepare(context.Background(), execute.Image{
-		File: "win-build", Definition: definition, Digest: "windows-recipe-digest",
-		Platform: ci.PlatformWindows, Architecture: ci.ArchAMD64,
-	}, io.Discard, execute.Direct{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	wantName := imageNameForDigest("windows-recipe-digest", definition)
-	if name != wantName {
-		t.Fatalf("name = %q, want %q", name, wantName)
-	}
-	calls := readCalls(t, log)
-	for _, want := range []string{
-		"create " + base + " --name " + wantName + "-build",
-		"--network nat",
-		"exec " + wantName + "-build --cwd C:\\ -- cmd /c echo built",
-		"image commit " + wantName + "-build " + wantName + " --force",
-	} {
-		if !strings.Contains(calls, want) {
-			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
-		}
-	}
-	for _, unwanted := range []string{
-		"--user",
-		"exec " + wantName + "-build -- /bin/sync",
-	} {
-		if strings.Contains(calls, unwanted) {
-			t.Fatalf("calls:\n%s\nunexpected %q", calls, unwanted)
-		}
-	}
-	config, err := os.ReadFile(filepath.Join(exec.home, "vms", name, "config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(config), `"os": "windows"`) || !strings.Contains(string(config), "WINDOWS_TEST=1") {
-		t.Fatalf("Windows image config:\n%s", config)
 	}
 }

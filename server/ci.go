@@ -11,7 +11,6 @@ import (
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/core/id"
-	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/metadata"
@@ -73,12 +72,6 @@ func (s *Server) drainSpool() {
 func (s *Server) enqueue(ev runs.Event) {
 	if ev.Ref == metadata.Ref {
 		s.processMetadataRange(ev.Repo, ev.Old, ev.New)
-		return
-	}
-	// The artifacts branch is Paca's image store. A push to it is a store update,
-	// not a commit to build: it queues no workflow, deploys no site, and opens no
-	// change request.
-	if images.IsRef(ev.Ref) {
 		return
 	}
 	var branch, tag string
@@ -186,11 +179,6 @@ type queueSpec struct {
 // combined-result reconciler, and the event triggers; they differ in what selects a
 // workflow and in the event pinned with the run.
 func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
-	// The artifacts branch is a store, not source history. Nothing it carries is a
-	// commit to build, whatever asked: a push, a dispatch, or a reconciler.
-	if images.IsBranch(spec.branch) {
-		return 0
-	}
 	wfs, problems := ci.At(m.Git(), spec.commit)
 	s.Log.Debug("ci: examined commit", "repo", repoName, "ref", spec.ref, "commit", spec.commit, "workflows", len(wfs), "problems", len(problems))
 	if len(problems) > 0 {
@@ -424,8 +412,7 @@ func (s *Server) reconcileRefs() {
 		for ref, tip := range refs {
 			// The metadata branch carries human-authored entities and run records; the
 			// runner's own push of a record must not queue a build of the tool's data.
-			// The artifacts branch is a store, not source history.
-			if ref == metadata.Ref || images.IsRef(ref) {
+			if ref == metadata.Ref {
 				continue
 			}
 			if !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/tags/") {

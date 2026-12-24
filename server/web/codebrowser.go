@@ -22,7 +22,6 @@ import (
 	"unicode/utf8"
 
 	"rodent.software/vole/core/git"
-	"rodent.software/vole/core/images"
 	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/repo"
@@ -142,10 +141,6 @@ func (w *Web) codeShell(r *http.Request, m *repo.Meta, ref, commit, active strin
 		switch {
 		case strings.HasPrefix(rf.Name, "refs/heads/"):
 			name := strings.TrimPrefix(rf.Name, "refs/heads/")
-			// The artifacts branch is a store, not source history.
-			if images.IsBranch(name) {
-				continue
-			}
 			v.Branches = append(v.Branches, name)
 			if name == ref {
 				v.OnBranch = true

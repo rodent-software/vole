@@ -5,10 +5,8 @@ package agent
 // Everything else a runner writes is a directory Vole can measure and trim. Image
 // storage belongs to the runtime, so the runner cannot count it, quota it, or
 // choose individual layers. What it can do is ask the runtime to prune in the
-// terms the runtime owns: unused, and older than an age. Two tag families explain
-// the growth. A changed .vole/images definition builds a new digest tag and leaves
-// the old one behind, and a moved paca:// tag leaves the previous image's blobs
-// dangling.
+// terms the runtime owns: unused, and older than an age. A changed .vole/images
+// definition builds a new digest-named image and leaves the old one behind.
 //
 // The pass is conservative in three ways. It runs through the runtime's own prune,
 // so an image a container holds is never removed. It gives way to a job that is
@@ -33,7 +31,9 @@ import (
 //
 // The policy itself belongs to the executor: what "an image" is, how to measure the
 // space it takes, and whether removing one is even possible are all properties of
-// the backend. All this keeps is the beat and the once-only complaint.
+// the backend. All this keeps is the beat and the once-only complaint. Local
+// images are built from PacaFiles, so reclaiming old ones is safe: the next job
+// rebuilds from the pinned definition.
 type imageTrimmer struct {
 	exec    execute.Executor
 	age     time.Duration

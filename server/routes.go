@@ -221,10 +221,6 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{name}/changes/{id}/issues", w.UpdateRequestIssues)
 	mux.HandleFunc("POST /{name}/ci/allow", w.AllowContributorCI)
 
-	// Images: the repository's Paca artifacts branch, read as a store. One route:
-	// the page lists every image and tag, and a tag's digest is its detail.
-	mux.HandleFunc("GET /{name}/images", w.Images)
-
 	// Releases. A tag may contain "/", so the detail route takes the rest of the
 	// path; the archive routes are more specific and win for their suffixes.
 	mux.HandleFunc("GET /{name}/releases", w.Releases)

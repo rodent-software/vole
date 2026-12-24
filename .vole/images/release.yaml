@@ -1,38 +1,42 @@
-# The image a release build runs in. Pinned so a tag built twice builds the same
-# way: the base image carries Go 1.27.4, go.mod's toolchain directive selects
-# 1.27.5, and the digest pins the base image, so a rebuild cannot pick up a
-# different compiler. nfpm is not installed: the steps fetch a pinned nfpm, which
-# is also what makes `vole workflow run release` work locally. dpkg-dev and
-# createrepo-c write the apt and yum metadata; pacman-package-manager, makepkg,
-# and libarchive-tools provide repo-add/bsdtar for the per-architecture pacman
-# databases; rpm-common supplies the rpmrc librpm reads; gnupg and rpm sign the
-# packages, the repository metadata, and SHA256SUMS. python3 is here for the
-# license gate, which reads the bill of materials the release builds: a tag can
-# point at a commit that never passed a push.
-#
-# This is a Pacafile; see verify.yaml for why the format is Paca's and where
-# Vole's policy lives.
+# The image a release build runs in. Every input is in this PacaFile: it starts
+# from the catalog's Debian bookworm rootfs and installs the Go toolchain and
+# the packaging tools. Vole stores no images, so each runner builds this
+# definition locally and reuses it by definition digest.
 
 name: release
 platform:
   os: linux
   arch: amd64
-from: ssh://git@rodent.software/paca.git/images/golang:1.27.4-bookworm-amd64@sha256:fa0aafc74e89bb9effb1de459f0a1c72636b255a30d3522591643f47154ef52a
+from: scratch
+bootstrap:
+  linux:
+    rootfs: ubuntu-24.04.5-amd64
 build:
   shell: /bin/sh -c
+  network: nat
   steps:
-    - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 dpkg-dev createrepo-c pacman-package-manager makepkg libarchive-tools zstd rpm-common rpm gnupg wixl msitools && rm -rf /var/lib/apt/lists/*
-    # Steps run as root in the Paca guest. The ci account is present for tests that
-    # spawn ssh or ssh-keygen as an unprivileged user; OpenSSH calls getpwuid() and
-    # exits 255 when the running uid has no passwd entry.
+    - run: |
+        set -eu
+        export DEBIAN_FRONTEND=noninteractive
+        rm -f /etc/resolv.conf
+        printf 'nameserver 192.168.127.1\n' > /etc/resolv.conf
+        apt-get update
+        apt-get install -y --no-install-recommends git ca-certificates curl python3 dpkg-dev createrepo-c pacman-package-manager libarchive-tools zstd rpm-common rpm gnupg wixl msitools build-essential xz-utils
+        rm -rf /var/lib/apt/lists/*
+        cd /tmp
+        curl -fsSLO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+        expected=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' |
+          python3 -c 'import json,sys; print(next(f["sha256"] for r in json.load(sys.stdin) if r["version"] == "go1.27.4" for f in r["files"] if f["filename"] == "go1.27.4.linux-amd64.tar.gz"))')
+        echo "$expected  go1.27.4.linux-amd64.tar.gz" | sha256sum -c -
+        rm -rf /usr/local/go
+        tar --no-same-owner -C /usr/local -xzf go1.27.4.linux-amd64.tar.gz
+        rm -f go1.27.4.linux-amd64.tar.gz
+        ln -sf /usr/local/go/bin/go /usr/local/bin/go
+        ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+        go version
     - run: useradd --uid 1000 --create-home --shell /bin/sh ci
 image:
   env:
-    # The SQLite driver is pure Go, so nothing here links a system library. Keeping
-    # cgo off makes the binaries static and lets both architectures, and macOS,
-    # cross-compile from this one amd64 image with no cross toolchain.
     CGO_ENABLED: "0"
-    # Opt in to the runner's cache mount, so a tag build reuses what CI already
-    # downloaded and compiled.
     GOMODCACHE: "/cache/go-mod"
     GOCACHE: "/cache/go-build"

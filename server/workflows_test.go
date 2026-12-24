@@ -25,7 +25,7 @@ jobs:
   test:
     name: Unit tests
     description: Runs the test suite.
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: build

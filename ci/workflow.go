@@ -256,12 +256,9 @@ type Job struct {
 	// key in a repository secret. The workflow carries the name only; the credential
 	// is minted when the job is leased and dies with the run.
 	Bot string
-	// Image is the image the job runs in. It is a direct Git+LFS locator, a
-	// paca:// reference, a local prepared Paca image name from `image:`, or
-	// `file:<name>` for a definition under .vole/images.
+	// Image is "file:<name>" for the PacaFile under .vole/images.
 	Image string
-	// ImageFile names the custom definition when `image-file:` was used. It is empty
-	// for a direct image reference.
+	// ImageFile names the PacaFile under .vole/images.
 	ImageFile string
 	// ImageDefinition is the pinned Pacafile text for an image-file job. It is set
 	// when the workflow is validated against the tree, so a queued run keeps the
@@ -1155,23 +1152,14 @@ func Parse(file string, content string) (*Workflow, []string) {
 		} else {
 			job.Description = desc
 		}
-		// Every job names the environment it runs in. Either a Paca image reference or
-		// a definition under .vole/images; one or the other, never both and never
-		// neither. The definition content is resolved in CheckWithImages, where the
-		// rest of the tree is available.
+		// Every job names the PacaFile it runs from under .vole/images.
 		image := strings.TrimSpace(jr.Image)
 		imageFile := strings.TrimSpace(jr.ImageFile)
 		switch {
-		case image != "" && imageFile != "":
-			bad("jobs.%s: image and image-file are mutually exclusive", id)
-		case image == "" && imageFile == "":
-			bad("jobs.%s: image or image-file is required", id)
 		case image != "":
-			if err := ValidImageRef(image); err != nil {
-				bad("jobs.%s.image: %v", id, err)
-			} else {
-				job.Image = image
-			}
+			bad("jobs.%s: image was removed; define the image in a PacaFile under .vole/images and use image-file: <name>", id)
+		case imageFile == "":
+			bad("jobs.%s: image-file is required", id)
 		default:
 			name, err := ImageName(imageFile)
 			if err != nil {

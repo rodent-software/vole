@@ -30,6 +30,20 @@ func cacheRoot(t *testing.T) string {
 
 func writeWorkflowFile(t *testing.T, root, name, body string) {
 	t.Helper()
+	writeImageFile(t, root, "verify.yaml", `version: v1alpha2
+name: verify
+platform:
+  os: linux
+  arch: amd64
+from: scratch
+bootstrap:
+  linux:
+    rootfs: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: true
+`)
 	path := filepath.Join(root, ".vole", "workflows", name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -103,6 +117,21 @@ cmd="$1"; shift
 case "$cmd" in
 version)
 	printf 'paca 0.1.0\n'
+	;;
+build)
+	file=; target=
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		-f) file="$2"; shift 2 ;;
+		-t) target="$2"; shift 2 ;;
+		*) shift ;;
+		esac
+	done
+	test -n "$target"
+	mkdir -p "$home/vms/$target/rootfs"
+	printf '{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}\n' > "$home/vms/$target/config.json"
+	printf '{"protocolVersion":1,"port":1024,"user":"root","guestOS":"linux"}\n' > "$home/vms/$target/agent.json"
+	record "build $target"
 	;;
 create)
 	image="$1"; shift
@@ -346,12 +375,12 @@ func selectionFixture(t *testing.T) string {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   one:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: printf one > one.txt
   two:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: printf two > two.txt
@@ -362,7 +391,7 @@ on:
     tags: ['v*']
 jobs:
   ship:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: printf ship > ship.txt
@@ -404,7 +433,7 @@ jobs:
       - path: built.txt
     pages:
       path: site/
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: first
@@ -519,7 +548,7 @@ func TestWorkflowRunStopsWithStepStatus(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   fail:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: first
@@ -553,7 +582,7 @@ func TestWorkflowRunTimesOutAStep(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   slow:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: wait
@@ -584,7 +613,7 @@ func TestWorkflowRunSharesAJobBudget(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   slow:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     timeout: 300ms
     steps:
@@ -624,7 +653,7 @@ func TestWorkflowRunStopsWhenTheJobBudgetIsSpent(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   slow:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     timeout: 300ms
     steps:
@@ -706,18 +735,17 @@ func TestWorkflowRunRejectsAnInvalidWorkflow(t *testing.T) {
 	}
 }
 
-// TestWorkflowRunUsesTheJobImage: the steps run in the image the workflow names,
-// and the working tree is what they write to. The image is a paca:// reference,
-// so the run needs no OCI registry, Docker, or Podman: the fake runtime is the
-// only image source. This is the difference the command exists to remove: the
-// same run here and in CI.
+// TestWorkflowRunUsesTheJobImage: the steps run in the local image the workflow
+// names, and the working tree is what they write to. The image comes from a
+// self-contained PacaFile built on this host by Paca; no OCI registry, Docker,
+// or Podman is in the path.
 func TestWorkflowRunUsesTheJobImage(t *testing.T) {
 	fakeRuntime(t)
 	root := t.TempDir()
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   image:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: prove the image
@@ -732,9 +760,6 @@ jobs:
 	}
 	if got := readTestFile(t, filepath.Join(root, "inside.txt")); got != "from-image\n" {
 		t.Fatalf("inside.txt = %q; the step did not write through the working tree", got)
-	}
-	if !strings.Contains(stderr, "pulling paca image paca://forge.example.com/paca/images/alpine:3.22") {
-		t.Fatalf("output does not name the image:\n%s", stderr)
 	}
 }
 
@@ -759,7 +784,7 @@ jobs:
 	if err == nil {
 		t.Fatal("an OCI image was accepted")
 	}
-	if !strings.Contains(stderr, "OCI image reference") {
+	if !strings.Contains(stderr, "image was removed") {
 		t.Fatalf("the migration message was not shown:\n%s", stderr)
 	}
 	if calls := runtimeCalls(t, state); calls != "" {
@@ -774,7 +799,7 @@ func TestWorkflowRunNeedsPaca(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   image:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: printf 'never\n' > never.txt
@@ -806,7 +831,7 @@ func TestWorkflowRunUsesAJobCache(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   cached:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: printf 'ok\n' > out.txt
@@ -845,7 +870,7 @@ func TestWorkflowRunCanDisableTheCache(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   cold:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - run: printf 'ok\n' > out.txt
@@ -871,7 +896,7 @@ func TestWorkflowRunPassesTheJobEnvironment(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   env:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     env:
       GOCACHE: /cache/go-build
@@ -905,13 +930,13 @@ func TestWorkflowRunAppliesTheJobsNetwork(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   closed:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     network: none
     steps:
       - run: printf 'ok\n' > closed.txt
   open:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     network: bridge
     steps:
@@ -943,9 +968,8 @@ jobs:
 	}
 }
 
-// TestWorkflowRunBuildsAnImageFile: an image-file job is built and cached by digest
-// the way a runner builds it, not read from this machine. Its base is another
-// paca:// image, so the whole build stays inside Paca.
+// TestWorkflowRunBuildsAnImageFile: an image-file job is built and cached by
+// digest the way a runner builds it, from its own PacaFile on this host.
 func TestWorkflowRunBuildsAnImageFile(t *testing.T) {
 	state := fakeRuntime(t)
 	root := t.TempDir()
@@ -954,9 +978,13 @@ name: go
 platform:
   os: linux
   arch: amd64
-from: paca://forge.example.com/paca/images/golang:1.27-bookworm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+from: scratch
+bootstrap:
+  linux:
+    rootfs: ubuntu-24.04.5-amd64
 build:
   shell: /bin/sh -c
+  network: nat
   steps:
     - run: echo hello
 image:
@@ -979,11 +1007,11 @@ jobs:
 		t.Fatalf("run: %v\n%s", err, stderr)
 	}
 	calls := runtimeCalls(t, state)
-	if !strings.Contains(calls, "commit vole-image-") || !strings.Contains(calls, "pull vole-paca-") {
+	if !strings.Contains(calls, "build vole-image-") {
 		t.Fatalf("the definition was not built:\n%s", calls)
 	}
-	if strings.Contains(calls, "import vole-image-") {
-		t.Fatalf("the definition was exported and re-imported:\n%s", calls)
+	if strings.Contains(calls, "import vole-image-") || strings.Contains(calls, "pull vole-paca-") {
+		t.Fatalf("the definition used a stored image path:\n%s", calls)
 	}
 	if got := readTestFile(t, filepath.Join(root, "built.txt")); got != "built\n" {
 		t.Fatalf("built.txt = %q", got)
@@ -999,12 +1027,12 @@ func TestWorkflowRunRefusesServices(t *testing.T) {
 	writeWorkflowFile(t, root, "ci.yaml", `version: 1
 jobs:
   test:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     network: bridge
     services:
       db:
-        image: paca://forge.example.com/paca/images/postgres:17
+        image-file: verify
     steps:
       - run: printf 'never\n' > ran.txt
 `)
@@ -1023,7 +1051,7 @@ jobs:
 }
 
 // A local run is the run CI performs, so a job for another guest is refused with
-// the pair it wanted and the pair this run offers. The image is not pulled: pulling
+// the pair it wanted and the pair this run offers. The image is not built: building
 // the wrong guest would only be a slower way to learn the same thing.
 func TestWorkflowRunRefusesAJobForAnotherGuest(t *testing.T) {
 	state := fakeRuntime(t)
@@ -1032,19 +1060,19 @@ func TestWorkflowRunRefusesAJobForAnotherGuest(t *testing.T) {
 jobs:
   mac:
     guest: macos-arm64
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     steps:
       - run: echo never
 `)
 
-	_, err := captureStderrErr(t, func() error {
+	stderr, err := captureStderrErr(t, func() error {
 		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
 	})
 	if err == nil {
 		t.Fatal("a macOS job ran in a linux/amd64 local run")
 	}
-	if !strings.Contains(err.Error(), "macos/arm64") || !strings.Contains(err.Error(), "linux/amd64") {
-		t.Fatalf("the refusal does not name both pairs: %v", err)
+	if !strings.Contains(stderr, "macos/arm64") || !strings.Contains(stderr, "linux/amd64") {
+		t.Fatalf("the refusal does not name both pairs: %v\n%s", err, stderr)
 	}
 	if calls := runtimeCalls(t, state); calls != "" {
 		t.Fatalf("Paca was called for a refused guest:\n%s", calls)
@@ -1062,9 +1090,24 @@ func TestWorkflowRunOverrideStillChecksTheImage(t *testing.T) {
 jobs:
   mac:
     guest: macos-arm64
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     steps:
       - run: printf 'ok\n' > ran.txt
+`)
+	writeImageFile(t, root, "verify.yaml", `version: v1alpha2
+name: verify
+platform:
+  os: macos
+  arch: arm64
+from: scratch
+bootstrap:
+  macos:
+    restoreImage: macos-27.3.1-arm64
+    diskSize: 64GiB
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: true
 `)
 
 	_, err := captureStderrErr(t, func() error {

@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	"rodent.software/vole/core/git"
-	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/secret"
 	"rodent.software/vole/metadata"
@@ -307,8 +306,8 @@ func (m *Meta) SetDefaultBranch(branch string) error {
 		return fmt.Errorf("default branch is required")
 	}
 	internal := strings.TrimPrefix(metadata.Ref, "refs/heads/")
-	if branch == internal || images.IsBranch(branch) || strings.HasPrefix(branch, "contrib/") {
-		return fmt.Errorf("Choose a shared branch, not an internal branch, a contributor branch, or the artifacts branch.")
+	if branch == internal || strings.HasPrefix(branch, "contrib/") {
+		return fmt.Errorf("choose a shared branch, not an internal branch or a contributor branch")
 	}
 	g := m.Git()
 	if !g.ValidBranch(branch) {

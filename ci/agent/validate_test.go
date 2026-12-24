@@ -30,7 +30,9 @@ func goodJob(t *testing.T) *runnerJob {
 		WorkflowSHA: "0123456789abcdef0123456789abcdef01234567",
 		StepsSHA:    strings.Repeat("ab", 32),
 		Attempt:     1,
-		Image:       "paca://forge.example.com/paca/images/alpine:3.22",
+		Image:       "file:verify",
+		ImageFile:   "verify",
+		ImageSHA:    strings.Repeat("ab", 32),
 		Steps:       []runnerStep{{Name: "build", Run: "make", Timeout: "10m"}},
 	}
 }
@@ -78,7 +80,7 @@ func TestJobFieldsAreRevalidated(t *testing.T) {
 			j.CoveragePath = "coverage.out"
 		}, "coverage"},
 		{"image file climbs out", func(j *runnerJob) { j.Image = "file:../x"; j.ImageFile = "../x"; j.ImageSHA = strings.Repeat("ab", 32) }, "image"},
-		{"image file has no digest", func(j *runnerJob) { j.Image = "file:go"; j.ImageFile = "go" }, "digest"},
+		{"image file has no digest", func(j *runnerJob) { j.Image = "file:go"; j.ImageFile = "go"; j.ImageSHA = "" }, "digest"},
 		{"image is a flag", func(j *runnerJob) { j.Image = "--privileged" }, "image"},
 		{"run id is not a run id", func(j *runnerJob) { j.ID = "run-1" }, "run id"},
 		{"attempt is zero", func(j *runnerJob) { j.Attempt = 0 }, "attempt"},

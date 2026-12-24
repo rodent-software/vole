@@ -179,7 +179,7 @@ vole admin repo delete <name>
 
 New repositories are private unless --visibility public is given. Access is granted afterwards with the acl commands; an instance admin can administer any repository.
 
-`edit` — Changes only the fields named. An empty `--description` clears it. The default branch must be an existing shared branch; internal, contributor, and artifacts branches are refused.
+`edit` — Changes only the fields named. An empty `--description` clears it. The default branch must be an existing shared branch; internal and contributor branches are refused.
 
 `delete` — Deleting a repository removes its refs, its metadata branch, its LFS objects and its CI history. It is audited, and there is no undo.
 
@@ -641,10 +641,9 @@ unknown or changed host is refused. Populate the file with
 Paca execution. Every job runs in a Paca VM: a Linux microVM on a Linux host,
 a Linux or Windows HCS guest on a Windows host, or a macOS guest on Apple
 silicon.
-A workflow's image: is a direct Git+LFS locator or a paca:// reference
-pulled from Paca's own store, or a local prepared image name; an image-file
-definition is a Pacafile, built in a guest from another Paca image and cached
-by its digest. Network none withholds the VM
+A workflow's image-file: names a PacaFile under .vole/images; the runner
+builds it on this host with Paca and caches the local image by definition
+digest. Vole stores no images. Network none withholds the VM
 network device; network bridge uses the VM's NAT. Memory and CPU limits become
 VM settings. Service containers are not available, so a job that declares one
 is refused before it starts. POSIX guest paths are /workspace, /cache and
@@ -752,7 +751,7 @@ A local run executes the steps in the Paca VM the workflow names, bound to this
 working tree, and stops at the first failure. That makes it the run CI performs,
 not a rehearsal on whatever this machine has installed. It ignores trigger
 filters and runs-on, publishes no artifacts, and deploys no site. A job whose
-guest this machine does not offer is refused before any image is pulled;
+guest this machine does not offer is refused before any image is built;
 --guest names one deliberately, as <os>-<arch>.
 
 Each job gets a cache at /cache (C:\cache on Windows), kept under the user

@@ -5,7 +5,7 @@
 Vole is a self-hosted forge for teams that want to own their entire development
 history without operating a collection of separate services. It combines Git
 hosting, issues, change requests, CI, releases, large-file storage, static
-sites, and Paca VM images in one application.
+sites, and Paca CI in one application.
 
 Vole makes two choices that set it apart. Collaboration history lives in Git
 alongside the code it discusses, and one static binary provides the server, CLI,
@@ -13,7 +13,7 @@ and CI runner. Your project's decisions remain as portable as its source, while
 the forge stays one application to deploy rather than an integration project.
 
 <figure class="doc-figure">
-  <a href="assets/screenshots/change-files.webp" target="_blank" rel="noopener"><img src="assets/screenshots/change-files.webp" alt="The Files view of a Vole change request: a changed-file tree beside a syntax-highlighted diff, with repository tabs for Code, Issues, Changes, Releases, Images, and Runs across the top."></a>
+  <a href="assets/screenshots/change-files.webp" target="_blank" rel="noopener"><img src="assets/screenshots/change-files.webp" alt="The Files view of a Vole change request: a changed-file tree beside a syntax-highlighted diff, with repository tabs for Code, Issues, Changes, Releases, and Runs across the top."></a>
   <figcaption>Vole's own change #519 in review: changed files and their diff, with the rest of the repository one tab away.</figcaption>
 </figure>
 
@@ -59,7 +59,7 @@ making you integrate and operate a separate issue tracker, review service, CI
 controller, artifact store, and site host.
 
 <figure class="doc-figure">
-  <a href="assets/diagrams/one-binary.webp" target="_blank" rel="noopener"><img src="assets/diagrams/one-binary.webp" alt="Diagram: vole serve provides Git hosting, issues, changes, CI queue, releases, images, LFS, sites, and search from one SQLite data directory; a separate vole runner executes jobs in Paca VMs and reports checks over SSH."></a>
+  <a href="assets/diagrams/one-binary.webp" target="_blank" rel="noopener"><img src="assets/diagrams/one-binary.webp" alt="Diagram: vole serve provides Git hosting, issues, changes, CI queue, releases, LFS, sites, and search from one SQLite data directory; a separate vole runner executes jobs in Paca VMs and reports checks over SSH."></a>
   <figcaption>One binary serves the forge; a separate runner executes repository jobs in Paca VMs and reports checks back over SSH.</figcaption>
 </figure>
 
@@ -75,7 +75,6 @@ publication:
 | [Change requests](change-requests.md) | Diffs, line comments, exact-commit approvals, protected branches, required checks, and combined-result testing |
 | [Workflows](workflows.md) and [runners](runner.md) | Versioned YAML workflows, repository and schedule triggers, Paca VM jobs, caches, secrets, and artifacts |
 | [Releases](releases.md) | Markdown notes, source archives, attached builds, and stable channel URLs |
-| [Images](images.md) | Paca VM images on a repository's `paca` branch, with tags, digests, platforms, and pull references |
 | [Git LFS and locking](lfs.md) | Standard large-file storage and server-enforced locks for files that cannot be merged |
 | [Static sites](sites.md) | Publishing from a branch, a local build directory, or CI to the repository's site host |
 

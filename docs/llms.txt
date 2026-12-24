@@ -31,13 +31,12 @@ in with passkeys.
 
 ## Automate
 
-- [Workflows](https://vole.rodent.software/workflows/): the first workflow, local runs, events, images, secrets, artifacts, releases, sites, and the [workflow](https://vole.rodent.software/workflows/#workflow-reference) and [image](https://vole.rodent.software/workflows/#image-reference) reference.
+- [Workflows](https://vole.rodent.software/workflows/): the first workflow, local runs, events, image builds, secrets, artifacts, releases, sites, and the [workflow](https://vole.rodent.software/workflows/#workflow-reference) and [image](https://vole.rodent.software/workflows/#image-reference) reference.
 - [Runner guide](https://vole.rodent.software/runner/): registration, execution, limits, and environment.
 
 ## Publish
 
 - [Releases](https://vole.rodent.software/releases/): annotated tags, notes, attached files, and channels.
-- [Images](https://vole.rodent.software/images/): the `paca` image store a repository publishes, who may write it, and the Images tab.
 - [Sites](https://vole.rodent.software/sites/): publish a static build from a repository branch.
 
 ## Administer

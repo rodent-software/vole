@@ -299,7 +299,7 @@ func TestAJobReadsTheSecretsItDeclares(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   deploy:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     secrets: [DEPLOY_TOKEN, NOT_SET]
     steps:
@@ -371,7 +371,7 @@ func TestAJobWithoutItsSecretStillRuns(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   deploy:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     secrets: [DEPLOY_TOKEN]
     steps:
@@ -431,7 +431,7 @@ func TestLocalWorkflowRunUsesPacaSecretMount(t *testing.T) {
 	writeLocalWorkflow(t, work, fmt.Sprintf(`version: 1
 jobs:
   %s:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     secrets: [DEPLOY_TOKEN, NOT_SET]
     steps:
@@ -489,7 +489,7 @@ func TestLocalWorkflowRunRemovesSecretSourceWhenCreateFails(t *testing.T) {
 	writeLocalWorkflow(t, work, fmt.Sprintf(`version: 1
 jobs:
   %s:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     secrets: [DEPLOY_TOKEN]
     steps:
@@ -511,6 +511,13 @@ jobs:
 
 func writeLocalWorkflow(t *testing.T, root, body string) {
 	t.Helper()
+	imagePath := filepath.Join(root, ".vole", "images", "verify.yaml")
+	if err := os.MkdirAll(filepath.Dir(imagePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(imagePath, []byte(defaultVerifyImage), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(root, ".vole", "workflows", "ci.yaml")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)

@@ -23,7 +23,6 @@ import (
 	"rodent.software/vole/ci"
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/core/id"
-	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/metadata"
@@ -676,9 +675,6 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	}
 	if refName == "" || !m.Git().ValidBranch(refName) {
 		return 0, fmt.Errorf("%s is not a branch in %s", refName, repoName)
-	}
-	if images.IsBranch(refName) {
-		return 0, fmt.Errorf("%s is the Paca artifacts branch, which runs no workflows", refName)
 	}
 	ref := "refs/heads/" + refName
 	commit, err := m.Git().RevParse(ref)

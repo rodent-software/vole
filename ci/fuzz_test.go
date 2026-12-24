@@ -16,23 +16,23 @@ import (
 // the properties are about that contract holding for every input.
 func FuzzParseWorkflow(f *testing.F) {
 	for _, seed := range []string{
-		"version: 1\non:\n  push:\n    branches: ['*']\njobs:\n  verify:\n    image: paca://forge.example.com/paca/images/golang:1.27-bookworm\n    guest: linux-amd64\n    steps:\n      - name: build\n        run: go build ./...\n",
+		"version: 1\non:\n  push:\n    branches: ['*']\njobs:\n  verify:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - name: build\n        run: go build ./...\n",
 		"version: 1\non:\n  push:\n    tags: ['v*']\njobs:\n  release:\n    image-file: release\n    guest: linux-amd64\n    steps:\n      - run: make dist\n",
-		"version: 1\njobs:\n  a:\n    image: alpine\n    guest: linux-amd64\n    steps:\n      - run: echo\n",
+		"version: 1\njobs:\n  a:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: echo\n",
 		"version: 1\njobs:\n  a:\n    steps:\n      - run: echo\n",
 		// Unknown fields, wrong types, an unsupported version, and a job with no
 		// steps are the shapes a first attempt produces.
-		"version: 1\njobs:\n  a:\n    image: alpine\n    guest: linux-amd64\n    steps: []\n    srcdir: /x\n",
-		"version: 2\njobs:\n  a:\n    image: alpine\n    guest: linux-amd64\n    steps:\n      - run: echo\n",
+		"version: 1\njobs:\n  a:\n    image-file: verify\n    guest: linux-amd64\n    steps: []\n    srcdir: /x\n",
+		"version: 2\njobs:\n  a:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: echo\n",
 		"version: 1\njobs: []\n",
-		"version: 1\njobs:\n  a:\n    image: alpine\n    guest: linux-amd64\n    steps: not-a-list\n",
+		"version: 1\njobs:\n  a:\n    image-file: verify\n    guest: linux-amd64\n    steps: not-a-list\n",
 		"version: 1\njobs: {}\n",
 		// Tabs are not YAML indentation, and the message a person gets for it is the
 		// first thing they read.
 		"version: 1\njobs:\n\ta:\n\t\timage: alpine\n",
 		"",
 		"---\n---\n",
-		"version: 1\non: {push: {branches: &a ['*'], tags: [*a]}}\njobs:\n  a:\n    image: x\n    guest: linux-amd64\n    steps: [{run: y}]\n",
+		"version: 1\non: {push: {branches: &a ['*'], tags: [*a]}}\njobs:\n  a:\n    image-file: verify\n    guest: linux-amd64\n    steps: [{run: y}]\n",
 	} {
 		f.Add(seed)
 	}
@@ -82,7 +82,7 @@ func FuzzParseWorkflow(f *testing.F) {
 // write.
 func FuzzParseImage(f *testing.F) {
 	for _, seed := range []string{
-		validImageFile,
+		validScratchImage,
 		"apiVersion: paca.dev/v1alpha1\nkind: Image\nmetadata:\n  name: fuzz\nspec:\n  platform: {os: linux, arch: amd64}\n  from: {image: 'paca://forge.example.com/paca/images/base@sha256:" + strings.Repeat("a", 64) + "'}\n  build:\n    shell: /bin/sh -c\n    steps:\n      - run: echo hi\n  output: {type: paca, ref: 'paca://local/fuzz:latest'}\n",
 		"version: 1\nfrom: alpine\nenv:\n  CGO_ENABLED: '1'\nrun:\n  - apt-get update\n",
 		"apiVersion: paca.dev/v1alpha1\nkind: Image\nmetadata:\n  name: fuzz\nspec:\n  platform: {os: linux, arch: amd64}\n  from: {image: 'paca://x/base'}\n  build:\n    steps: []\n  output: {type: paca, ref: 'file:///tmp/x'}\n",
@@ -104,9 +104,9 @@ func FuzzParseImage(f *testing.F) {
 		if len(problems) > 0 {
 			t.Fatalf("%q was accepted with problems: %v", content, problems)
 		}
-		// A Pacafile must be digest-pinned and name a guest.
-		if !strings.Contains(def.From, "@sha256:") {
-			t.Fatalf("%q was accepted with an unpinned from %q", content, def.From)
+		// A Pacafile builds on the host from scratch; it never names a stored image.
+		if def.From != "scratch" {
+			t.Fatalf("%q was accepted with non-scratch from %q", content, def.From)
 		}
 		if def.Platform.OS == "" || def.Platform.Arch == "" {
 			t.Fatalf("%q was accepted without a platform", content)

@@ -683,7 +683,7 @@ func TestContributorCIIsHeldUntilWriterAllows(t *testing.T) {
 	work := workRepo(t, workflowFile(`version: 1
 jobs:
   test:
-    image: paca://forge.example.com/paca/images/alpine:3.22
+    image-file: verify
     guest: linux-amd64
     steps:
       - name: say hello

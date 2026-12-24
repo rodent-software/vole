@@ -246,7 +246,7 @@ ends.
 
 Godot can export from Linux without a display. Define a reusable Pacafile that installs
 the engine and its export templates. The base image is the pinned Debian image
-from [Images](../images.md#base-images):
+from [Images](../workflows.md#images):
 
 ```yaml
 # .vole/images/godot.yaml
@@ -255,8 +255,12 @@ name: godot
 platform:
   os: linux
   arch: amd64
-from: ssh://git@rodent.software/paca.git/images/debian:bookworm-amd64@sha256:5e6535980b526b89e58e1bcb82207cface551d5b324904989303e8ecffdadf0c
+from: scratch
+bootstrap:
+  linux:
+    rootfs: debian-bookworm-amd64
 build:
+  network: nat
   shell: /bin/sh -c
   env:
     DEBIAN_FRONTEND: noninteractive

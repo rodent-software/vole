@@ -20,7 +20,6 @@ import (
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/git"
-	"rodent.software/vole/core/images"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/metadata"
 )
@@ -65,20 +64,7 @@ func artifactsTargetProblems(g *git.Repo, c change) []string {
 			}
 		}
 	}
-	var problems []string
-	for _, req := range requests {
-		switch {
-		case images.IsBranch(req.HeadRef):
-			problems = append(problems, fmt.Sprintf(
-				"change %s: %s is the Paca artifacts branch and cannot be a change's head",
-				req.ID, req.HeadRef))
-		case images.IsBranch(req.Base):
-			problems = append(problems, fmt.Sprintf(
-				"change %s: %s is the Paca artifacts branch and cannot be a change's base",
-				req.ID, req.Base))
-		}
-	}
-	return problems
+	return nil
 }
 
 // lookupRunCredential resolves the fingerprint a session authenticated with to the

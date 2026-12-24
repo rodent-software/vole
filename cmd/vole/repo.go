@@ -23,7 +23,7 @@ var repoGroup = &group{
 	},
 	Subs: []subcommand{
 		{Name: "create", Synopsis: "admin repo create <name> [--description <text>] [--visibility private|public]", Flags: []string{"config", "visibility", "description"}},
-		{Name: "edit", Synopsis: "admin repo edit <name> [--description <text>] [--default-branch <branch>] [--visibility private|public]", Flags: []string{"config", "visibility", "description", "default-branch"}, Notes: []string{"Changes only the fields named. An empty `--description` clears it. The default branch must be an existing shared branch; internal, contributor, and artifacts branches are refused."}},
+		{Name: "edit", Synopsis: "admin repo edit <name> [--description <text>] [--default-branch <branch>] [--visibility private|public]", Flags: []string{"config", "visibility", "description", "default-branch"}, Notes: []string{"Changes only the fields named. An empty `--description` clears it. The default branch must be an existing shared branch; internal and contributor branches are refused."}},
 		{Name: "list", Synopsis: "admin repo list", Flags: []string{"config"}},
 		{Name: "show", Synopsis: "admin repo show <name>", Flags: []string{"config"}},
 		{Name: "rename", Synopsis: "admin repo rename <old> <new>", Flags: []string{"config"}},

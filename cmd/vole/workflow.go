@@ -42,7 +42,7 @@ var workflowGroup = &group{
 			"working tree, and stops at the first failure. That makes it the run CI performs,\n" +
 			"not a rehearsal on whatever this machine has installed. It ignores trigger\n" +
 			"filters and runs-on, publishes no artifacts, and deploys no site. A job whose\n" +
-			"guest this machine does not offer is refused before any image is pulled;\n" +
+			"guest this machine does not offer is refused before any image is built;\n" +
 			"--guest names one deliberately, as <os>-<arch>.",
 		"Each job gets a cache at /cache (C:\\cache on Windows), kept under the user\n" +
 			"cache directory and reused by later runs of the same repository and image.\n" +

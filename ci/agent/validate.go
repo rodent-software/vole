@@ -121,10 +121,8 @@ func validateJob(job *runnerJob) error {
 		if !isDigest(job.ImageSHA) {
 			add("image file %q has no pinned digest", job.ImageFile)
 		}
-	} else if err := ci.ValidImageRef(job.Image); err != nil {
-		add("image: %v", err)
-	} else if job.ImageFile != "" || job.ImageSHA != "" {
-		add("image %q names a definition but is not a file: reference", job.Image)
+	} else {
+		add("image %q is not a file: definition; Vole builds every image from .vole/images", job.Image)
 	}
 
 	if len(job.Steps) > ci.MaxSteps {
