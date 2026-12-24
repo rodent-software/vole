@@ -480,14 +480,35 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 	if doc.Platform == nil || platform.OS == "" || platform.Arch == "" {
 		bad("platform.os and platform.arch are required: a job image names the guest it builds")
 	}
-	from, ok, err := ParsePacaImageRef(def.From)
-	switch {
-	case !ok:
-		bad("from must be a direct Git locator or paca:// reference: Vole does not import an OCI or local image (%q)", def.From)
-	case err != nil:
-		bad("from: %v", err)
-	case from.Digest == "":
-		bad("from %q is not pinned; add @sha256:<digest> to the base so a rebuild is the same image", def.From)
+	if doc.IsScratch() {
+		if doc.Bootstrap == nil {
+			bad("from: scratch requires a bootstrap section")
+		} else {
+			switch platform.OS {
+			case "linux":
+				if doc.Bootstrap.Linux == nil {
+					bad("bootstrap.linux is required for a linux image")
+				}
+			case "macos":
+				if doc.Bootstrap.MacOS == nil {
+					bad("bootstrap.macos is required for a macos image")
+				}
+			case "windows":
+				if doc.Bootstrap.Windows == nil {
+					bad("bootstrap.windows is required for a windows image")
+				}
+			}
+		}
+	} else {
+		from, ok, err := ParsePacaImageRef(def.From)
+		switch {
+		case !ok:
+			bad("from must be a direct Git locator or paca:// reference: Vole does not import an OCI or local image (%q)", def.From)
+		case err != nil:
+			bad("from: %v", err)
+		case from.Digest == "":
+			bad("from %q is not pinned; add @sha256:<digest> to the base so a rebuild is the same image", def.From)
+		}
 	}
 	if doc.Resources.CPU != 0 || doc.Resources.Memory != "" {
 		bad("resources is not supported: the runner sets the VM's limits from the workflow and its own flags")

@@ -418,39 +418,45 @@ func (e *Executor) prepareDefinition(
 		}
 		return name, func() {}, nil
 	}
-	base, release, err := e.Prepare(ctx, execute.Image{Ref: def.From}, out, run)
-	if err != nil {
-		return "", nil, err
-	}
-	defer release()
-
-	build := name + "-build"
-	e.remove(build)
-	defer e.remove(build)
-
-	baseFacts := e.facts(base)
-	if baseFacts.OS == "linux" {
-		if err := e.buildLinuxImage(ctx, base, name, build, def, out, run); err != nil {
+	if def.File.IsScratch() {
+		if err := e.buildScratchImage(ctx, name, in, def, out, run); err != nil {
 			return "", nil, err
 		}
 	} else {
-		createArgs := []string{"create", base, "--name", build,
-			"--boot-timeout", defaultBootTimeout, "--network", networkArg(baseFacts.OS, "bridge")}
-		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, createArgs...), out); code != 0 {
-			return "", nil, prepareError("create image build "+name, code, lost, canceled)
-		}
-		if err := e.runImageSteps(ctx, build, def, baseFacts.OS, out, run); err != nil {
+		base, release, err := e.Prepare(ctx, execute.Image{Ref: def.From}, out, run)
+		if err != nil {
 			return "", nil, err
 		}
-		if baseFacts.OS != "windows" {
-			if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-				"exec", build, "--", "/bin/sync"), out); code != 0 {
-				return "", nil, prepareError("sync image build", code, lost, canceled)
+		defer release()
+
+		build := name + "-build"
+		e.remove(build)
+		defer e.remove(build)
+
+		baseFacts := e.facts(base)
+		if baseFacts.OS == "linux" {
+			if err := e.buildLinuxImage(ctx, base, name, build, def, out, run); err != nil {
+				return "", nil, err
 			}
-		}
-		if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
-			"image", "commit", build, name, "--force"), out); code != 0 {
-			return "", nil, prepareError("commit image "+name, code, lost, canceled)
+		} else {
+			createArgs := []string{"create", base, "--name", build,
+				"--boot-timeout", defaultBootTimeout, "--network", networkArg(baseFacts.OS, "bridge")}
+			if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary, createArgs...), out); code != 0 {
+				return "", nil, prepareError("create image build "+name, code, lost, canceled)
+			}
+			if err := e.runImageSteps(ctx, build, def, baseFacts.OS, out, run); err != nil {
+				return "", nil, err
+			}
+			if baseFacts.OS != "windows" {
+				if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+					"exec", build, "--", "/bin/sync"), out); code != 0 {
+					return "", nil, prepareError("sync image build", code, lost, canceled)
+				}
+			}
+			if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+				"image", "commit", build, name, "--force"), out); code != 0 {
+				return "", nil, prepareError("commit image "+name, code, lost, canceled)
+			}
 		}
 	}
 	if err := e.mergeProcessEnv(name, def.Env); err != nil {
@@ -460,6 +466,39 @@ func (e *Executor) prepareDefinition(
 		return "", nil, fmt.Errorf("paca executor: image-file build %q is not prepared", name)
 	}
 	return name, func() {}, nil
+}
+
+// buildScratchImage builds an image-file definition whose from is scratch.
+// Paca owns the platform-specific installation (Linux rootfs archive, macOS
+// restore image, or Windows installation ISO), so the runner hands the pinned
+// definition to `paca build` and asks for the image under Vole's digest name.
+func (e *Executor) buildScratchImage(
+	ctx context.Context, name string, in execute.Image, def *ci.ImageDef,
+	out io.Writer, run execute.Runner,
+) error {
+	dir, err := os.MkdirTemp("", "vole-image-scratch-*")
+	if err != nil {
+		return fmt.Errorf("paca executor: scratch image temp dir: %w", err)
+	}
+	defer os.RemoveAll(dir)
+	file := in.File
+	if strings.TrimSpace(file) == "" || strings.ContainsAny(file, `/\`) || file == "." || file == ".." {
+		file = def.Name
+	}
+	path := filepath.Join(dir, file+".yaml")
+	if err := os.WriteFile(path, []byte(in.Definition), 0o644); err != nil {
+		return fmt.Errorf("paca executor: write scratch Pacafile: %w", err)
+	}
+	target := "paca://local/" + name + ":latest"
+	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+		"build", "-f", path, "-t", target), out); code != 0 {
+		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
+		return prepareError("scratch image build "+name, code, lost, canceled)
+	}
+	if !prepared(e.home, name) {
+		return fmt.Errorf("paca executor: scratch image-file build %q is not prepared", name)
+	}
+	return nil
 }
 
 // buildLinuxImage builds a Pacafile in a Linux guest. A package

@@ -98,5 +98,7 @@ modernc.org/token v1.1.0 h1:Xl7Ap9dKaEs5kLoOQeQmPWevfnk/DM5qcLcYlA8ys6Y=
 modernc.org/token v1.1.0/go.mod h1:UGzOrNV1mAFSEB63lOFHIpNRUVMvYTc6yu1SMY/XTDM=
 rodent.software/paca v0.2.0 h1:GpSIGpjh/DSnsNdrCofFglT1AQSyG4lvVLMBulVfDrU=
 rodent.software/paca v0.2.0/go.mod h1:9ZXiVf54dpnUF4ecE5bSsZBDjn5H19087TRIwHUgZSU=
+rodent.software/paca v0.3.2-0.20261224032423-072f04b4e887 h1:9fXdt3TZYKWS5ssvZEqAeJFvn+TCYXY4dxfg8Fbu5k4=
+rodent.software/paca v0.3.2-0.20261224032423-072f04b4e887/go.mod h1:0r6enBIXlXcqdEs/eL3Btq3uBJDu9xuoPwOLKDYi2hw=
 rsc.io/qr v0.2.0 h1:6vBLea5/NRMVTz8V66gipeLycZMl/+UlFmk8DvqQ6WY=
 rsc.io/qr v0.2.0/go.mod h1:IF+uZjkb9fqyeF/4tlBoynqmQxUoPfWEKh921coOuXs=

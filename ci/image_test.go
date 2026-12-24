@@ -379,3 +379,47 @@ func TestWindowsImageDefinition(t *testing.T) {
 		}
 	}
 }
+
+const scratchImageFile = `version: v1alpha2
+name: macos
+platform:
+  os: macos
+  arch: arm64
+from: scratch
+bootstrap:
+  macos:
+    restoreImage:
+      url: https://example.test/macos.ipsw
+      sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    diskSize: 64GiB
+build:
+  steps:
+    - run: sw_vers
+`
+
+func TestScratchImageDefinitionParses(t *testing.T) {
+	t.Parallel()
+	def, problems := ParseImage(".vole/images/macos.yaml", scratchImageFile)
+	if len(problems) > 0 {
+		t.Fatalf("scratch image rejected: %v", problems)
+	}
+	if !def.File.IsScratch() || def.From != "scratch" {
+		t.Fatalf("scratch definition = %+v", def)
+	}
+	if def.File.Bootstrap == nil || def.File.Bootstrap.MacOS == nil {
+		t.Fatalf("bootstrap = %+v", def.File.Bootstrap)
+	}
+}
+
+func TestScratchImageDefinitionPlatformMustMatch(t *testing.T) {
+	t.Parallel()
+	bad := strings.Replace(scratchImageFile, "os: macos\n  arch: arm64", "os: linux\n  arch: amd64", 1)
+	_, problems := ParseImage(".vole/images/macos.yaml", bad)
+	if joined := strings.Join(problems, " "); !strings.Contains(joined, "bootstrap.linux is required") {
+		t.Fatalf("problems = %v", problems)
+	}
+	bad = strings.Replace(scratchImageFile, "from: scratch", "from: paca://example.test/base:latest", 1)
+	if _, problems := ParseImage(".vole/images/macos.yaml", bad); len(problems) == 0 {
+		t.Fatalf("bootstrap with a normal base was accepted")
+	}
+}

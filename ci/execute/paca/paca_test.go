@@ -57,6 +57,32 @@ func fakePaca(t *testing.T) (*Executor, string) {
 printf '%s\n' "$*" >> "$PACA_TEST_LOG"
 case "$1" in
   version) echo "paca 0.1.0 (OCI protocol v1)";;
+  build)
+    shift
+    target=""
+    file=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        -f) file="$2"; shift 2 ;;
+        -t) target="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ -n "$PACA_TEST_BUILD_STDERR" ]; then printf '%s\n' "$PACA_TEST_BUILD_STDERR" >&2; fi
+    if [ -n "$PACA_TEST_BUILD_EXIT" ] && [ "$PACA_TEST_BUILD_EXIT" != "0" ]; then exit "$PACA_TEST_BUILD_EXIT"; fi
+    name="${target#paca://local/}"
+    name="${name%%:*}"
+    mkdir -p "$PACA_HOME/vms/$name"
+    if grep -q '^  os: macos' "$file" 2>/dev/null; then
+      printf '{"os":"macos","arch":"arm64","boot":"disk","diskFormat":"raw"}\n' > "$PACA_HOME/vms/$name/config.json"
+    elif grep -q '^  os: windows' "$file" 2>/dev/null; then
+      printf '{"os":"windows","arch":"amd64","boot":"disk","diskFormat":"vhdx"}\n' > "$PACA_HOME/vms/$name/config.json"
+    else
+      printf '{"os":"linux","arch":"amd64","boot":"rootfs","diskFormat":"rootfs"}\n' > "$PACA_HOME/vms/$name/config.json"
+    fi
+    : > "$PACA_HOME/vms/$name/agent.json"
+    echo "built $target"
+    ;;
   image)
     if [ "$2" = "pull" ]; then
       shift 2
@@ -554,6 +580,53 @@ func TestPrepareBuildsALinuxImageFileRecipe(t *testing.T) {
 	}
 	if strings.Contains(calls, "image import ") || strings.Contains(calls, "image prepare ") {
 		t.Fatalf("a Linux image-file build still exported and re-imported:\n%s", calls)
+	}
+}
+
+func TestPrepareBuildsAScratchImageFileRecipe(t *testing.T) {
+	exec, log := fakePaca(t)
+	definition := `version: v1alpha2
+name: build
+platform:
+  os: linux
+  arch: amd64
+from: scratch
+bootstrap:
+  linux:
+    rootfs:
+      url: https://example.test/alpine.tar.gz
+      sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+build:
+  steps:
+    - run: echo built
+image:
+  env:
+    SCRATCH_ENV: "1"
+`
+	name, release, err := exec.Prepare(context.Background(), execute.Image{
+		File: "build", Definition: definition, Digest: "scratch-recipe-digest",
+	}, io.Discard, execute.Direct{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	want := imageNameForDigest("scratch-recipe-digest", definition)
+	if name != want {
+		t.Fatalf("name = %q, want %q", name, want)
+	}
+	calls := readCalls(t, log)
+	if !strings.Contains(calls, "build -f ") || !strings.Contains(calls, "-t paca://local/"+want+":latest") {
+		t.Fatalf("calls:\n%s\nmissing paca build command", calls)
+	}
+	if strings.Contains(calls, "create ") || strings.Contains(calls, "image commit ") {
+		t.Fatalf("scratch build used the derived-image path:\n%s", calls)
+	}
+	config, err := os.ReadFile(filepath.Join(exec.home, "vms", name, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(config), "SCRATCH_ENV") || !strings.Contains(string(config), "=1") {
+		t.Fatalf("image env was not merged into config: %s", config)
 	}
 }
 
