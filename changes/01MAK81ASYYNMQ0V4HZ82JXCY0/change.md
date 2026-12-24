@@ -1,11 +1,15 @@
 ---
 title: "Support from-scratch image-file definitions"
-state: open
+state: merged
 author: keenan
 base: main
 head: 28b82c0b21740351a2dbde439c9b1b41813ad145
 head_ref: feat/scratch-images
 created: 2026-12-24T05:23:00Z
+merged_base: 14ce3cd679f4f30b7d13e8fa1854e1f6324175a3
+merged_head: 7c40415e37940f6f168fcdba0d4bc47904c74c34
+merged_by: keenan
+merged_at: 2026-12-24T06:26:06Z
 ---
 Supports `.vole/images` Pacafiles that declare `from: scratch`, consuming Paca's new bootstrap catalog and `paca build` support (Paca change https://rodent.software/paca/changes/01MAK80XT04FYK7VX14YYYV0NV).
 
