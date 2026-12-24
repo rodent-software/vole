@@ -1032,7 +1032,12 @@ rejected as ambiguous.
 
 The definition is validated and pinned when the run is queued. A Pacafile
 declares its own platform and architecture, and they must match the job's
-`guest`, so a definition cannot build on a runner of the wrong guest. See
+`guest`, so a definition cannot build on a runner of the wrong guest. A
+definition may start from `from: scratch` with a platform `bootstrap` block to
+build the base from installation media on the runner (a Linux rootfs archive, a
+macOS restore image, or a Windows installation ISO). Source media is pinned by
+SHA-256 and cached by Paca under `<PACA_HOME>/cache/bootstrap/`; the first build
+for a new source downloads and installs it. See
 [Image reference](#image-reference) for Vole's policy and the
 [Images](images.md) section for the base images to build from.
 
@@ -1638,6 +1643,38 @@ image:
 The schema is Paca's flat v1alpha2 format. `version` is optional and defaults to
 `v1alpha2`.
 
+An image can also build its own base from installation media with `from:
+scratch`. The bootstrap must match `platform` and name a pinned source from
+Paca's built-in catalog (or give an explicit `url` and `sha256` mapping):
+
+```yaml
+# .vole/images/ubuntu.yaml
+version: v1alpha2
+name: ubuntu
+platform:
+  os: linux
+  arch: amd64
+from: scratch
+bootstrap:
+  linux:
+    rootfs: ubuntu-24.04.5-amd64
+build:
+  network: nat
+  steps:
+    - run: apt-get update && apt-get install -y --no-install-recommends jq
+```
+
+Catalog names such as `macos-27.3.1-arm64` and
+`windows-11-enterprise-eval-amd64` select the official Apple restore image and
+Windows installation ISO without spelling out vendor URLs in the definition.
+Run `paca image bootstrap --list` on a runner to see the catalog, or use an
+explicit `url`/`sha256` mapping for a private mirror. The runner hands the
+pinned definition to `paca build`; Paca downloads and verifies the media, installs
+the OS, provisions the agent, and runs the build steps. The first build can take
+much longer than a derived build, especially for macOS and Windows, and the
+runner must be able to reach the source URL. Core bootstraps are recommended to
+already be pinned in a published image so ordinary jobs do not rebuild them.
+
 ### Location, naming, and limits
 
 | Item | Value |
@@ -1671,7 +1708,8 @@ says, at push time rather than halfway through a job:
 - **A guest that matches the job.** `platform.os` and `platform.arch` must equal
   the job's `guest` platform and architecture.
 - **A pinned base.** `from` is a direct Git + LFS locator or `paca://` reference
-  with an `@sha256:` digest.
+  with an `@sha256:` digest, or `scratch` with a `bootstrap` block whose source
+  media has a SHA-256 checksum matching the definition's platform.
   Vole does not import an OCI or local image, and a floating tag would make a
   later build a different image. The runner names the built image by definition
   digest and never publishes one; publishing a base image is Paca's own pipeline.
