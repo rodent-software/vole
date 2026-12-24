@@ -54,16 +54,18 @@
 {{range .Groups}}{{$g := .}}
 <section class="search-group">
   <h3><a href="/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl .Path}}">{{.Path}}</a></h3>
-  <table class="search-lines">
-    <tbody>
-    {{range .Lines}}
-    <tr id="L{{.Line}}">
-      <td class="ln"><a href="/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl $g.Path}}#L{{.Line}}">{{.Line}}</a></td>
-      <td class="code">{{.Text}}</td>
-    </tr>
-    {{end}}
-    </tbody>
-  </table>
+  <div class="search-lines-scroll">
+    <table class="search-lines">
+      <tbody>
+      {{range .Lines}}
+      <tr id="L{{.Line}}">
+        <td class="ln"><a href="/{{$.Name}}/blob/{{esc $.Ref}}/{{pathurl $g.Path}}#L{{.Line}}">{{.Line}}</a></td>
+        <td class="code">{{.Text}}</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
 </section>
 {{end}}
 {{else}}

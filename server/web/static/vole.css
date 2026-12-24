@@ -264,6 +264,7 @@ img { max-width: 100%; }
 
 .muted { color: var(--fg-muted); }
 .sha { font-family: var(--mono); font-size: var(--text-md); color: var(--fg-muted); }
+.page-sub .sha { overflow-wrap: anywhere; }
 .nowrap { white-space: nowrap; }
 .adds { color: var(--good); }
 .dels { color: var(--bad); }
@@ -1098,6 +1099,7 @@ label > .field-hint {
      cannot share a 20rem-wide row without the control overflowing it. */
   .filter-field { flex-direction: column; align-items: stretch; gap: 4px; }
   .filters .filter-field > select { width: 100%; }
+  .filters .filter-sep { display: none; }
 }
 
 /* ---------- labels, flashes, empty pages ---------- */
@@ -1405,6 +1407,7 @@ pre {
   margin: 10px 0;
 }
 pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+.commit-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .crumbs { color: var(--fg-muted); font-size: var(--text-ui); margin: -4px 0 12px; }
 .crumbs a { color: var(--fg-muted); }
@@ -1433,6 +1436,9 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   color: var(--fg-muted);
 }
 .md pre { background: var(--bg); }
+/* Inline code in prose can be a long URL or command; break it rather than
+   widening the page. Preformatted blocks keep their own horizontal scroll. */
+.md :not(pre) > code { overflow-wrap: anywhere; }
 /* A markdown table is its own bordered surface, like a .panel: the table has no
    wrapper, so the radius lives on the table and its corner cells. Separate
    borders are what let the cells keep the rounded corners. */
@@ -1453,19 +1459,21 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 
 .diffsum { font-size: var(--text-md); margin: 10px 0; }
 
-/* A diff is read with the browser's find bar as much as with the eyes, so the
-   card is not a scrolling box: it grows to the full height of the patch and the
-   page scrolls instead. `clip` rounds the corners like `hidden` did, without
-   making the element a scroll container that find has to scroll separately. */
+/* A diff grows to the full height of the patch so the page scrolls vertically,
+   and long source lines scroll horizontally inside the card rather than
+   wrapping. The card is still the rounded surface around the table. */
 .diff {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   margin: var(--space-3) 0;
-  overflow: clip;
+  overflow-x: auto;
   background: var(--bg-panel);
   box-shadow: var(--bevel-plate);
 }
 .diff h3 {
+  position: sticky;
+  left: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1500,10 +1508,12 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
    prose, where nothing else spaced it. */
 .diff h3 .label { margin-left: 0; }
 .diff table {
+  width: max-content;
+  min-width: 100%;
   font-family: var(--mono);
   font-size: var(--text-sm);
   border-collapse: collapse;
-  table-layout: fixed;
+  table-layout: auto;
 }
 .diff col.comment-col { width: 2.25rem; }
 .diff col.ln-col { width: 3.5rem; }
@@ -1522,10 +1532,10 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   padding: 1px 8px;
   white-space: nowrap;
 }
-/* Only the code column keeps spaces and wraps. The gutter cells hold the
-   template's own newlines and indentation; with pre-wrap those became blank
-   line boxes and every diff row looked padded. */
-.diff td.code { padding-left: 12px; white-space: pre-wrap; word-break: break-word; }
+/* The code column keeps spaces and does not wrap; the diff card scrolls
+   horizontally. The gutter cells hold the template's own newlines and
+   indentation, so they stay nowrap as well. */
+.diff td.code { padding-left: 12px; white-space: pre; }
 .diff tr.add { background: var(--good-soft); }
 .diff tr.add td.ln { color: var(--good); }
 .diff tr.del { background: var(--bad-soft); }
@@ -1547,7 +1557,11 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   background: var(--bg-panel);
   padding: var(--space-2) var(--space-3);
   font-size: var(--text-md);
+  white-space: normal;
 }
+/* A wide code line can make the diff table very wide; keep an inline note a
+   readable width inside its row rather than stretching it across every line. */
+.diff tr.note .inline-note { max-width: min(52rem, calc(100vw - 2 * var(--page-gutter) - 2rem)); }
 .inline-note {
   padding: var(--space-2) 10px;
   border: 1px solid var(--border);
@@ -1814,6 +1828,10 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   .repohead { gap: 0 10px; }
   th, td { padding: 7px 9px; }
   .nowrap { white-space: normal; }
+  /* The file actions cannot share one line with the breadcrumbs on a small
+     phone; wrapping keeps every action inside the tab bar. */
+  .code-tabbar { height: auto; min-height: var(--control-height-lg); flex-wrap: wrap; padding-block: 6px; }
+  .code-tab-actions { flex-wrap: wrap; row-gap: 4px; }
 }
 
 /* ---------- repository overview ---------- */
@@ -1978,7 +1996,7 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 td.fit { width: 1%; white-space: nowrap; }
 
 @media (max-width: 1040px) {
-  .overview { grid-template-columns: 1fr; }
+  .overview { grid-template-columns: minmax(0, 1fr); }
   .overview-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 var(--space-6); }
   .overview-side section:first-child { padding-top: 12px; }
 }
@@ -2068,17 +2086,33 @@ td.fit { width: 1%; white-space: nowrap; }
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+  width: 100%;
   height: var(--control-height-lg);
+  margin: 0;
   padding: 0 10px;
   background: var(--bg-raised);
+  border: 0;
   border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
   color: var(--fg-muted);
   font-size: var(--text-xs);
+  font-weight: 500;
   letter-spacing: 0.05em;
+  text-align: left;
   text-transform: uppercase;
+  cursor: pointer;
 }
+.tree-head:hover { background: var(--bg-hover); color: var(--fg); filter: none; }
 .tree-head .icon { width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px; }
 .tree-head .muted { font-size: var(--text-2xs); letter-spacing: 0; text-transform: none; }
+.tree-head-meta { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-faint); }
+.tree-head .tree-chevron { display: inline-flex; transition: transform var(--motion-fast) var(--ease-standard); transform: rotate(90deg); }
+.tree-head .tree-chevron .icon { margin: 0; }
+.file-tree.is-collapsed .tree-head .tree-chevron { transform: rotate(0deg); }
+.file-tree.is-collapsed .tree-scroll,
+.file-tree.is-collapsed .tree-note,
+.file-tree.is-collapsed .tree-empty { display: none; }
 .tree-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px var(--space-1) var(--space-2); }
 
 .tree-list { list-style: none; margin: 0; padding: 0; }
@@ -2761,8 +2795,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   text-align: left;
   white-space: normal;
   transform: translateY(-50%);
-  opacity: 0;
-  visibility: hidden;
+  display: none;
   pointer-events: none;
   box-shadow: var(--bevel-plate), var(--shadow-sm);
 }
@@ -2771,10 +2804,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .help:focus-visible::after,
 .contributors .contrib-stat:hover::after,
 .contributors .contrib-stat:focus::after,
-.contributors .contrib-stat:focus-visible::after { opacity: 1; visibility: visible; }
-@media (prefers-reduced-motion: no-preference) {
-  .help::after { transition: opacity var(--motion-fast) var(--ease-standard); }
-}
+.contributors .contrib-stat:focus-visible::after { display: block; }
 
 /* Scope the card to the article that renders it. Prism calls a syntax token
    "comment" too, and an unscoped .comment rule put a rounded panel behind every
@@ -3112,8 +3142,20 @@ article.comment.editing > .comment-snippet { display: none; }
   .thread-side #request-aside { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 24px; }
   .thread-side #request-sidebar { display: contents; }
   .thread-side section:first-child { padding-top: 12px; }
+  /* On narrow screens a tooltip anchored beside a trigger would run off the
+     edge of the page. Show it as a fixed card inside the viewport instead. */
   .help::after,
-  .contributors .contrib-stat::after { top: calc(100% + 7px); right: auto; left: 0; transform: none; }
+  .contributors .contrib-stat::after {
+    position: fixed;
+    top: auto;
+    right: var(--page-gutter);
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: var(--page-gutter);
+    width: auto;
+    max-width: none;
+    transform: none;
+    z-index: 80;
+  }
   .page-head { flex-wrap: wrap; }
   .page-head-actions { width: 100%; justify-content: flex-start; }
 }
@@ -4027,8 +4069,12 @@ textarea:focus-visible {
 
   /* A wide table on a phone becomes one card per row: the primary identity
      stays at the top, labels prefix the remaining fields, and the row's action
-     stays visible. Tables that are really code or diffs keep their own scroll. */
-  .panel > table.mobile-cards { min-width: 0; }
+     stays visible. Tables that are really code or diffs keep their own scroll,
+     and a single-column table should not invent horizontal space. */
+  .panel > table.mobile-cards,
+  .panel > table.search-files,
+  .panel.dirlist > table,
+  .panel.blob > table { min-width: 0; }
   .mobile-cards { display: block; width: 100%; }
   .mobile-cards thead { display: none; }
   .mobile-cards tbody { display: block; }
@@ -4077,6 +4123,15 @@ textarea:focus-visible {
   .change-list td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
   .change-list td:nth-child(3) { grid-column: 1; grid-row: 3; }
   .change-list td:nth-child(4) { grid-column: 2; grid-row: 3; justify-self: end; }
+
+  .commits tr { grid-template-columns: minmax(0, 1fr) auto; }
+  .commits td:nth-child(1) { grid-column: 1; grid-row: 1; width: auto; }
+  .commits td:nth-child(4) { grid-column: 2; grid-row: 1; justify-self: end; }
+  .commits td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .commits td:nth-child(3) { grid-column: 1 / -1; grid-row: 3; }
+
+  .blame { min-width: 0; }
+  .blame td.blame-meta { width: 9rem; }
 
   .user-list tr {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4153,7 +4208,9 @@ textarea:focus-visible {
 .search-group { margin: 14px 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-panel); overflow: hidden; }
 .search-group h3 { margin: 0; padding: 7px 10px; background: var(--bg-raised); border-bottom: 1px solid var(--border); font-size: var(--text-md); }
 .search-group h3 a { color: var(--fg); }
-.search-lines td.code { font-family: var(--mono); font-size: var(--text-md); white-space: pre-wrap; word-break: break-word; }
+.search-lines-scroll { overflow-x: auto; }
+.search-lines { width: max-content; min-width: 100%; }
+.search-lines td.code { font-family: var(--mono); font-size: var(--text-md); white-space: pre; }
 .search-lines td.ln { width: 5ch; text-align: right; color: var(--fg-faint); font-family: var(--mono); font-size: var(--text-xs); }
 .search-lines td.ln a { color: var(--fg-faint); }
 .search-lines tr:hover td.ln a { color: var(--accent); }
@@ -4233,7 +4290,7 @@ textarea:focus-visible {
 /* Home cards span the repository column: one row per repository gives the
    description and latest commit room to be read at a glance. Profile cards
    keep the compact grid. */
-.home-repo-grid { grid-template-columns: 1fr; }
+.home-repo-grid { grid-template-columns: minmax(0, 1fr); }
 .repo-card {
   display: flex;
   flex-direction: column;
@@ -4345,7 +4402,7 @@ textarea:focus-visible {
 .first-run .empty-hint code { font-size: var(--text-xs); }
 
 @media (max-width: 1040px) {
-  .home-grid { grid-template-columns: 1fr; }
+  .home-grid { grid-template-columns: minmax(0, 1fr); }
   .home-rail { position: static; order: 2; }
   .home-main { order: 1; }
 }
@@ -4353,7 +4410,7 @@ textarea:focus-visible {
   .hero { flex-wrap: wrap; align-items: flex-start; padding-top: 18px; }
   .hero-actions { width: 100%; }
   .hero h1 { font-size: var(--text-3xl); }
-  .repo-grid { grid-template-columns: 1fr; }
+  .repo-grid { grid-template-columns: minmax(0, 1fr); }
   .home-repo-card { padding: 16px; }
   .home-repo-card .repo-card-top { flex-wrap: wrap; }
   .repo-card-meta { justify-content: flex-start; margin-left: 0; }

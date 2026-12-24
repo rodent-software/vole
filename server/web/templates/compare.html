@@ -17,7 +17,7 @@
     <span class="filter-label">Base</span>
     <input id="compare-base" name="base" list="compare-refs" value="{{.Base}}" placeholder="main" autocomplete="off">
   </label>
-  <span class="filter-label" aria-hidden="true">…</span>
+  <span class="filter-label filter-sep" aria-hidden="true">…</span>
   <label class="filter-field" for="compare-head">
     <span class="filter-label">Head</span>
     <input id="compare-head" name="head" list="compare-refs" value="{{.Head}}" placeholder="feature" autocomplete="off">
@@ -38,7 +38,7 @@
 {{if .Commits}}
 <h2>{{icon "git-commit-horizontal"}}Commits</h2>
 <div class="panel">
-<table class="commits">
+<table class="commits mobile-cards">
   <tbody>
   {{range .Commits}}
   <tr>
