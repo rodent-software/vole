@@ -21,6 +21,6 @@ The public forge has several mobile layout failures found at 390×844 and 320×5
 Acceptance criteria:
 - No page-level horizontal overflow at 390px or 320px in the audited public views.
 - Code views (blob, diff, blame, code search lines) scroll horizontally for long lines; prose/markdown inline code wraps instead of widening the page.
-- File content/diffs come before the file tree on mobile.
+- On mobile the file tree starts collapsed above code/diffs so content is visible immediately while the tree stays reachable.
 - Commit/history tables render as mobile cards; directory and search-file tables do not force a wide single-column table.
 - Mobile tooltips display within the viewport and hidden tooltips do not affect layout.
