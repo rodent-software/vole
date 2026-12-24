@@ -22,7 +22,7 @@ build:
         rm -f /etc/resolv.conf
         printf 'nameserver 192.168.127.1\n' > /etc/resolv.conf
         apt-get update
-        apt-get install -y --no-install-recommends build-essential git git-lfs openssh-client python3 python3-venv python3-yaml gnupg ca-certificates curl xz-utils dpkg-dev createrepo-c pacman-package-manager libarchive-tools zstd rpm-common rpm wixl msitools
+        apt-get install -y --no-install-recommends build-essential git git-lfs openssh-client python3 python3-venv python3-yaml gnupg ca-certificates curl xz-utils dpkg-dev createrepo-c pacman-package-manager makepkg libarchive-tools zstd rpm-common rpm wixl msitools
         rm -rf /var/lib/apt/lists/*
         cd /tmp
         curl -fsSLO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
