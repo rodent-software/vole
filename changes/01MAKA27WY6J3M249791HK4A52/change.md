@@ -1,0 +1,28 @@
+---
+title: "Fix mobile web UI overflow and code views"
+state: open
+author: keenan
+base: main
+head: 86a800f6a9e611d8e3b99f263267a8cfaf3f2659
+head_ref: fix-mobile-web-ui
+closes:
+  - 01MAK97TH9GJ1JED4TSK5D1BCA
+created: 2026-12-24T05:58:26Z
+---
+Fixes the mobile layout problems found on the public forge at 390×844 and 320×568.
+
+Changes:
+- Hidden tooltip pseudo-elements no longer contribute to layout width. On narrow screens tooltips render as a fixed card inside the viewport, which also stops the search palette from being shifted off-screen on affected pages.
+- The file tree starts collapsed above code/commit/change-file panes on mobile, and its header is a button so it can be opened; it starts open on wider screens.
+- Code views scroll horizontally instead of wrapping: diff cells use `white-space: pre` inside a horizontally scrolling card (with a sticky file header), and code search snippets scroll in their own wrapper.
+- Commit lists (History, file history, change Commits, Compare results) use the existing mobile-card table layout.
+- Single-column directory and search-file tables no longer inherit the 34rem panel table width; blame drops the wide minimum and narrows its commit column on mobile.
+- Blob tab actions and code tab bars wrap on narrow phones.
+- Long inline code in Markdown wraps instead of widening the page; commit bodies wrap and full SHA links break on narrow screens.
+- The Compare form separator is hidden on mobile, and home/repo grids use shrinkable `minmax(0, 1fr)` tracks.
+- Added stylesheet/template regression tests for horizontal-scrolling code views and the mobile markup.
+
+Verification:
+- `vole workflow check`
+- `vole workflow run verify --memory 4G --cpus 4` (all format, vet, builds, licenses, govulncheck, scripts, links, CLI reference, docs, and race tests passed)
+- Local throwaway instance checked with Chromium mobile emulation at 390px and 320px: no page-level overflow in the audited views, diffs/search lines scroll horizontally, commit cards render as cards, and the file tree toggles above content.
