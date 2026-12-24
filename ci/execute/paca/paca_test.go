@@ -331,7 +331,7 @@ func TestPrepareRejectsNonDefinitionImage(t *testing.T) {
 func TestPrepareRejectsNonScratchDefinition(t *testing.T) {
 	exec, _ := fakePaca(t)
 	definition := "version: v1alpha2\nname: build\nplatform: {os: linux, arch: amd64}\nfrom: base\nbuild:\n  steps:\n    - run: true\n"
-	if _, _, err := exec.Prepare(context.Background(), execute.Image{File: "build", Definition: definition, Digest: "d"}, io.Discard, execute.Direct{}); err == nil || !strings.Contains(err.Error(), "from must be scratch") {
+	if _, _, err := exec.Prepare(context.Background(), execute.Image{File: "build", Definition: definition, Digest: "d"}, io.Discard, execute.Direct{}); err == nil || !strings.Contains(err.Error(), "from \"base\" is not supported") {
 		t.Fatalf("error = %v", err)
 	}
 }

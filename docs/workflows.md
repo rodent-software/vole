@@ -222,11 +222,11 @@ rather than first-run steps. Each section below is one worked example.
 
 Every job uses `image-file:`, naming a PacaFile kept under `.vole/images/`.
 Vole stores no images and does not pull prebuilt images from a remote store.
-Each definition is complete: it starts `from: scratch` with a platform
-`bootstrap` block (a catalog rootfs archive, Apple restore image, or Windows
-installation ISO) and builds on the runner host with Paca. The first job on a
-runner builds the definition; later jobs reuse the host-local image until its
-definition changes or the runner prunes old images.
+Each definition is complete: it names its `bootstrap` source (a catalog rootfs
+archive, Apple restore image, or Windows installation ISO) and builds on the
+runner host with Paca. The first job on a runner builds the definition; later
+jobs reuse the host-local image until its definition changes or the runner
+prunes old images.
 
 ```yaml
 jobs:
@@ -242,13 +242,7 @@ The named PacaFile lives at `.vole/images/go.yaml`:
 ```yaml
 version: v1alpha2
 name: go
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: debian-bookworm-amd64
+bootstrap: debian-bookworm-amd64
 build:
   shell: /bin/sh -c
   network: nat
@@ -981,11 +975,11 @@ in a subdirectory. Two files for the same name (`go.yaml` and `go.yml`) are
 rejected as ambiguous.
 
 The definition is validated and pinned when the run is queued. A Pacafile
-declares its own platform and architecture, and they must match the job's
-`guest`, so a definition cannot build on a runner of the wrong guest. Every
-definition starts `from: scratch` with a platform `bootstrap` block, so the
-runner builds it from installation media without any image store. Source media
-is pinned by SHA-256 and cached by Paca under `<PACA_HOME>/cache/bootstrap/`.
+declares its own platform and architecture (or inherits them from a catalog
+bootstrap), and they must match the job's `guest`, so a definition cannot build
+on a runner of the wrong guest. Every definition carries a `bootstrap` source
+and builds from installation media without any image store. Source media is
+pinned by SHA-256 and cached by Paca under `<PACA_HOME>/cache/bootstrap/`.
 See [Image reference](#image-reference) for Vole's policy.
 
 #### `guest`
@@ -1571,13 +1565,7 @@ what the runner does with it.
 # .vole/images/go.yaml
 version: v1alpha2
 name: go
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: debian-bookworm-amd64
+bootstrap: debian-bookworm-amd64
 build:
   network: nat
   shell: /bin/sh -c
@@ -1594,27 +1582,24 @@ image:
 The schema is Paca's flat v1alpha2 format. `version` is optional and defaults to
 `v1alpha2`.
 
-Every image builds its own base from installation media with `from: scratch`.
-The bootstrap must match `platform` and name a pinned source from Paca's
-built-in catalog (or give an explicit `url` and `sha256` mapping):
+Every image builds its own base from installation media. `bootstrap` accepts a
+catalog source name, which also supplies `platform`, or the explicit
+`linux`/`macos`/`windows` mapping with a catalog name or `url` and `sha256`
+source:
 
 ```yaml
 # .vole/images/ubuntu.yaml
 version: v1alpha2
 name: ubuntu
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: ubuntu-24.04.5-amd64
+bootstrap: ubuntu-24.04.5-amd64
 build:
   network: nat
   steps:
     - run: apt-get update && apt-get install -y --no-install-recommends jq
 ```
 
+`from` is optional and only `scratch` is accepted for older recipes; a local
+image name is refused because every PacaFile is a complete image definition.
 Catalog names such as `macos-27.3.1-arm64` and
 `windows-11-enterprise-eval-amd64` select the official Apple restore image and
 Windows installation ISO without spelling out vendor URLs in the definition.
@@ -1622,9 +1607,9 @@ Run `paca image bootstrap --list` on a runner to see the catalog, or use an
 explicit `url`/`sha256` mapping for a private mirror. The runner hands the
 pinned definition to `paca build`; Paca downloads and verifies the media, installs
 the OS, provisions the agent, and runs the build steps. The first build can take
-much longer than a derived build, especially for macOS and Windows, and the
-runner must be able to reach the source URL. Core bootstraps are recommended to
-already be pinned in a published image so ordinary jobs do not rebuild them.
+much longer than a build with package-only steps, especially for macOS and
+Windows, and the runner must be able to reach the source URL. Build steps are
+optional, so a base image can be defined by `name` and `bootstrap` alone.
 
 ### Location, naming, and limits
 
@@ -1658,11 +1643,12 @@ says, at push time rather than halfway through a job:
 
 - **A guest that matches the job.** `platform.os` and `platform.arch` must equal
   the job's `guest` platform and architecture.
-- **A self-contained recipe.** `from` must be `scratch` with a `bootstrap` block
-  whose source media has a SHA-256 checksum matching the definition's platform.
-  Vole keeps no image store and refuses a remote or local prebuilt base: every
-  input is in the PacaFile, so each capable runner can build the image. The
-  runner names the local image by definition digest and never publishes it.
+- **A self-contained recipe.** The recipe must carry a `bootstrap` source whose
+  media has a SHA-256 checksum matching the definition's platform; `from` is
+  optional but only `scratch` is accepted for older recipes. Vole keeps no image
+  store and refuses a remote or local prebuilt base: every input is in the
+  PacaFile, so each capable runner can build the image. The runner names the
+  local image by definition digest and never publishes it.
 - **A shell.** `build.shell` (or a step's `shell`) names the command prefix for a
   `run` step. Vole defaults to `/bin/sh -c` on POSIX guests and `cmd /c` on
   Windows guests.
@@ -1674,7 +1660,7 @@ says, at push time rather than halfway through a job:
 | Field | Meaning |
 |---|---|
 | `platform.os`, `platform.arch` | The guest, checked against the job |
-| `from` | `scratch`; the recipe carries its own bootstrap input |
+| `from` | Optional; only `scratch` is accepted, and the recipe must carry its own bootstrap input |
 | `build.shell`, `build.user`, `build.workdir` | Defaults for the build steps; `build.user` is not supported on Windows |
 | `build.env` | Environment for the build steps only |
 | `build.steps[].run` | A command, run in order, as root by default on POSIX guests |

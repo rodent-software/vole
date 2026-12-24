@@ -104,15 +104,12 @@ func FuzzParseImage(f *testing.F) {
 		if len(problems) > 0 {
 			t.Fatalf("%q was accepted with problems: %v", content, problems)
 		}
-		// A Pacafile builds on the host from scratch; it never names a stored image.
-		if def.From != "scratch" {
-			t.Fatalf("%q was accepted with non-scratch from %q", content, def.From)
+		// A Pacafile builds on the host from bootstrap media; it never names a stored image.
+		if !def.File.IsScratch() {
+			t.Fatalf("%q was accepted with non-scratch from %q", content, def.File.From)
 		}
 		if def.Platform.OS == "" || def.Platform.Arch == "" {
 			t.Fatalf("%q was accepted without a platform", content)
-		}
-		if len(def.Steps) == 0 {
-			t.Fatalf("%q was accepted with no build steps", content)
 		}
 		for _, step := range def.Steps {
 			if strings.TrimSpace(step.Run) == "" {

@@ -10,11 +10,7 @@ package ci
 //
 //	version: v1alpha2
 //	name: go
-//	platform: {os: linux, arch: amd64}
-//	from: scratch
-//	bootstrap:
-//	  linux:
-//	    rootfs: ubuntu-24.04.5-amd64
+//	bootstrap: ubuntu-24.04.5-amd64
 //	build:
 //	  shell: /bin/sh -c
 //	  steps:
@@ -89,8 +85,6 @@ type ImageDef struct {
 	Name string
 	// Platform is the guest the definition builds.
 	Platform pacafile.Platform
-	// From is the digest-pinned base image.
-	From string
 	// BuildEnv is spec.build.env: environment for the build steps only.
 	BuildEnv map[string]string
 	// Env is spec.image.env: the environment recorded in the image.
@@ -143,7 +137,7 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 		return nil, problems
 	}
 	if notPacafile(content) {
-		bad("a .vole/images file is a Pacafile: add name, from and build (see docs/workflows.md#image-reference)")
+		bad("a .vole/images file is a Pacafile: add name and bootstrap (see docs/workflows.md#image-reference)")
 		return nil, problems
 	}
 	var raw struct {
@@ -169,7 +163,6 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 		File:     doc,
 		Name:     name,
 		Platform: platform,
-		From:     strings.TrimSpace(doc.From),
 		Shell:    strings.TrimSpace(doc.Build.Shell),
 		User:     strings.TrimSpace(doc.Build.User),
 		Workdir:  strings.TrimSpace(doc.Build.Workdir),
@@ -187,10 +180,8 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 	if doc.Platform == nil || platform.OS == "" || platform.Arch == "" {
 		bad("platform.os and platform.arch are required: a job image names the guest it builds")
 	}
-	if !doc.IsScratch() {
-		bad("from must be scratch: define every input in this PacaFile so the image can be built on each host")
-	} else if doc.Bootstrap == nil {
-		bad("from: scratch requires a bootstrap section")
+	if doc.Bootstrap == nil {
+		bad("bootstrap is required: every PacaFile is a complete image definition built from installation media")
 	} else {
 		switch platform.OS {
 		case "linux":
@@ -282,9 +273,6 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 			User:  strings.TrimSpace(step.User),
 			Shell: strings.TrimSpace(step.Shell),
 		})
-	}
-	if len(doc.Build.Steps) == 0 {
-		bad("build.steps must not be empty")
 	}
 	if len(problems) > 0 {
 		return nil, problems

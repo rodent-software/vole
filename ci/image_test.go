@@ -9,13 +9,7 @@ import (
 
 const validScratchImage = `version: v1alpha2
 name: go
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: ubuntu-24.04.5-amd64
+bootstrap: ubuntu-24.04.5-amd64
 build:
   shell: /bin/sh -c
   network: nat
@@ -33,7 +27,7 @@ func TestImageDefinitionParses(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)
 	}
-	if def.Name != "go" || def.Platform.OS != "linux" || def.Platform.Arch != "amd64" || def.From != "scratch" {
+	if def.Name != "go" || def.Platform.OS != "linux" || def.Platform.Arch != "amd64" {
 		t.Fatalf("def = %+v", def)
 	}
 	if len(def.Steps) != 1 || !strings.Contains(def.Steps[0].Run, "apt-get") || def.Steps[0].Env["DEBIAN_FRONTEND"] != "noninteractive" {
@@ -53,10 +47,10 @@ func TestImageDefinitionProblems(t *testing.T) {
 	}{
 		{"empty", "", "file is empty"},
 		{"missing name match", replace("name: go", "name: other"), "must match the definition name"},
-		{"non-scratch base", replace("from: scratch\nbootstrap:\n  linux:\n    rootfs: ubuntu-24.04.5-amd64", "from: base"), "from must be scratch"},
-		{"remote base", replace("from: scratch\nbootstrap:\n  linux:\n    rootfs: ubuntu-24.04.5-amd64", "from: paca://forge.example.com/paca/images/golang:bookworm"), "from must be scratch"},
-		{"no bootstrap", replace("bootstrap:\n  linux:\n    rootfs: ubuntu-24.04.5-amd64\n", ""), "requires a bootstrap"},
-		{"wrong bootstrap", replace("  linux:\n    rootfs: ubuntu-24.04.5-amd64", "  macos:\n    restoreImage: macos-27.3.1-arm64"), "bootstrap.linux is required"},
+		{"local base", replace("bootstrap: ubuntu-24.04.5-amd64", "from: base\nbootstrap: ubuntu-24.04.5-amd64"), "from \"base\" is not supported"},
+		{"remote base", replace("bootstrap: ubuntu-24.04.5-amd64", "from: paca://forge.example.com/paca/images/golang:bookworm\nbootstrap: ubuntu-24.04.5-amd64"), "is not supported"},
+		{"no bootstrap", replace("bootstrap: ubuntu-24.04.5-amd64\n", ""), "bootstrap is required"},
+		{"wrong bootstrap", replace("bootstrap: ubuntu-24.04.5-amd64", "platform: {os: linux, arch: amd64}\nbootstrap:\n  macos:\n    restoreImage: macos-27.3.1-arm64"), "bootstrap.linux is required"},
 		{"unknown catalog", replace("ubuntu-24.04.5-amd64", "no-such-source"), "unknown catalog source"},
 		{"copy step", replace("    - run: apt-get update && apt-get install -y --no-install-recommends jq\n      env:\n        DEBIAN_FRONTEND: noninteractive", "    - copy: {from: a, to: /a}"), "copy is not supported"},
 		{"cache step", replace("    - run: apt-get update && apt-get install -y --no-install-recommends jq", "    - run: true\n      cache: true"), "cache is not supported"},
@@ -66,7 +60,7 @@ func TestImageDefinitionProblems(t *testing.T) {
 		{"build timeout", replace("  shell: /bin/sh -c\n", "  shell: /bin/sh -c\n  timeout: 10m\n"), "build.timeout is not supported"},
 		{"bad env", replace("    CGO_ENABLED: \"0\"", "    BAD KEY: x"), "environment variable name"},
 		{"vTPM", replace("build:\n", "build:\n  vtpm: true\n"), "vtpm is not supported"},
-		{"catalog platform mismatch", replace("platform:\n  os: linux\n  arch: amd64", "platform:\n  os: linux\n  arch: arm64"), "not linux/arm64"},
+		{"catalog platform mismatch", replace("name: go\nbootstrap: ubuntu-24.04.5-amd64", "name: go\nplatform: {os: linux, arch: arm64}\nbootstrap: ubuntu-24.04.5-amd64"), "not linux/arm64"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,6 +68,17 @@ func TestImageDefinitionProblems(t *testing.T) {
 				t.Fatalf("problems = %v, want %q", problems, tc.want)
 			}
 		})
+	}
+}
+
+func TestBootstrapOnlyImageDefinition(t *testing.T) {
+	body := "version: v1alpha2\nname: base\nbootstrap: alpine-3.22.8-amd64\n"
+	def, problems := ParseImage(".vole/images/base.yaml", body)
+	if len(problems) > 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if def.Platform.OS != "linux" || def.Platform.Arch != "amd64" || len(def.Steps) != 0 {
+		t.Fatalf("def = %+v", def)
 	}
 }
 
