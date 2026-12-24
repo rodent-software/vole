@@ -1,11 +1,15 @@
 ---
 title: "Use Paca v0.5.0 self-contained image definitions"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4c5d2b1e8bc02e74d8a70e461f79ab8071821dba
 head_ref: feat/paca-v0.5
 created: 2026-12-24T18:12:47Z
+merged_base: 17853f10cbf56706b666bd8131952eb171705f4f
+merged_head: 4c5d2b1e8bc02e74d8a70e461f79ab8071821dba
+merged_by: keenan
+merged_at: 2026-12-24T18:28:15Z
 ---
 Follow-up to #621 after Paca v0.5.0 was released.
 
