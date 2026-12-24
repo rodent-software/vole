@@ -1,11 +1,15 @@
 ---
 title: "Restore executable bits for Linux jobs on Windows hosts"
-state: open
+state: merged
 author: keenan
 base: main
 head: 70f26ffeb4cbba93f46f3194a76a0513906f8d13
 head_ref: fix/windows-executable-bits
 created: 2026-12-24T16:45:39Z
+merged_base: f1b3ae0d0108636fb9f55c6ac065493d80a36363
+merged_head: 70f26ffeb4cbba93f46f3194a76a0513906f8d13
+merged_by: keenan
+merged_at: 2026-12-24T16:53:50Z
 ---
 ## Summary
 
