@@ -1,6 +1,6 @@
 ---
 title: "Use direct Git+LFS locators in repository image definitions"
-state: open
+state: closed
 author: keenan
 created: 2026-12-23T16:57:11Z
 assignees:
