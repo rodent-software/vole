@@ -166,10 +166,10 @@ func TestCheckResolvesImageFile(t *testing.T) {
 		files, images map[string]string
 		want          string
 	}{
-		"missing": {files, map[string]string{}, "has no .vole/images/go.yaml"},
+		"missing":   {files, map[string]string{}, "has no .vole/images/go.yaml"},
 		"duplicate": {files, map[string]string{".vole/images/go.yaml": validScratchImage, ".vole/images/go.yml": validScratchImage}, "already defined"},
-		"bad name": {files, map[string]string{".vole/images/Go.yaml": validScratchImage}, "not an image name"},
-		"bad yaml": {files, map[string]string{".vole/images/go.yaml": "version: v1alpha2\n"}, "name is required"},
+		"bad name":  {files, map[string]string{".vole/images/Go.yaml": validScratchImage}, "not an image name"},
+		"bad yaml":  {files, map[string]string{".vole/images/go.yaml": "version: v1alpha2\n"}, "name is required"},
 	} {
 		if _, problems := CheckWithImages(tc.files, tc.images); len(problems) == 0 || !strings.Contains(strings.Join(problems, " "), tc.want) {
 			t.Fatalf("%s problems = %v, want %q", name, problems, tc.want)

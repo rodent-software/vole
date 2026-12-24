@@ -281,10 +281,6 @@ func TestMemoryMiB(t *testing.T) {
 	}
 }
 
-
-
-
-
 func TestPrepareBuildsAScratchImageFileRecipe(t *testing.T) {
 	exec, log := fakePaca(t)
 	definition := `version: v1alpha2
@@ -324,9 +320,6 @@ image:
 		t.Fatalf("scratch build used the derived-image path:\n%s", calls)
 	}
 }
-
-
-
 
 func TestPrepareRejectsNonDefinitionImage(t *testing.T) {
 	exec, _ := fakePaca(t)
