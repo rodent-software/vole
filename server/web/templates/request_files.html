@@ -6,10 +6,10 @@
 
 <div class="code-browser review-browser">
   <aside class="file-tree review-tree" id="review-tree" aria-label="Changed files">
-    <div class="tree-head">
+    <button type="button" class="tree-head" data-tree-toggle aria-expanded="true">
       <span>{{icon "file"}}Changes</span>
-      <span class="muted">{{.FileCount}} changed</span>
-    </div>
+      <span class="tree-head-meta"><span class="muted">{{.FileCount}} changed</span><span class="tree-chevron">{{icon "chevron-right"}}</span></span>
+    </button>
     {{if .Tree}}
     <div class="tree-scroll">{{template "tree_nodes" (treeContext .Name "" .Request.ID .Tree)}}</div>
     {{else}}

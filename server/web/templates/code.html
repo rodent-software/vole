@@ -66,10 +66,10 @@
 
 {{define "code_tree"}}
 <aside class="file-tree" id="file-tree" aria-label="Files">
-  <div class="tree-head">
+  <button type="button" class="tree-head" data-tree-toggle aria-expanded="true">
     <span>{{icon "folder-open"}}Files</span>
-    <span class="muted">{{.Ref}}</span>
-  </div>
+    <span class="tree-head-meta"><span class="muted">{{.Ref}}</span><span class="tree-chevron">{{icon "chevron-right"}}</span></span>
+  </button>
   {{if .Tree}}
   <div class="tree-scroll">
     {{template "tree_nodes" (treeContext .Name .Ref "" .Tree)}}

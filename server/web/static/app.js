@@ -1582,6 +1582,36 @@ const fitTextarea = (area) => {
   fromHash();
 })();
 
+// The file tree starts collapsed on narrow screens so the open file or diff is
+// visible immediately, while the header stays at the top to open it. On a wide
+// screen the tree starts open and the same header can still fold it away.
+(() => {
+  const narrow = () => window.matchMedia('(max-width: 760px)').matches;
+  const set = (tree, collapsed) => {
+    const button = tree.querySelector('[data-tree-toggle]');
+    tree.classList.toggle('is-collapsed', collapsed);
+    if (button) button.setAttribute('aria-expanded', String(!collapsed));
+  };
+  const init = (scope) => {
+    const trees = [];
+    if (scope instanceof Element && scope.matches('.file-tree')) trees.push(scope);
+    if (scope && typeof scope.querySelectorAll === 'function') {
+      scope.querySelectorAll('.file-tree').forEach((tree) => trees.push(tree));
+    }
+    trees.forEach((tree) => {
+      if (narrow()) set(tree, true);
+    });
+  };
+  init(document);
+  document.body.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-tree-toggle]');
+    if (!button) return;
+    const tree = button.closest('.file-tree');
+    if (tree) set(tree, !tree.classList.contains('is-collapsed'));
+  });
+  document.body.addEventListener('htmx:afterSwap', (event) => init(event.target));
+})();
+
 // Code browser: keep the file tree's active row and expanded ancestors in sync
 // when HTMX replaces the main pane. The full-page render already resolves this
 // server-side; this only closes the gap for fragment navigation.
