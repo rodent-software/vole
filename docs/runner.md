@@ -462,8 +462,10 @@ network, but it can still publish declared artifacts or sites.
 A direct Git + LFS or `paca://` `image:` is pulled from Paca's Git + LFS store on
 first use. A local prepared image name is used as-is. For `image-file:`, the runner receives the
 pinned Pacafile text and its digest, builds it in a Paca guest from the `from:`
-image, commits the live rootfs, and names it by digest. Later jobs reuse that
-image.
+image (or from `scratch` installation media through `paca build`), commits the
+live rootfs or disk, and names it by digest. Later jobs reuse that image. A
+scratch definition downloads its source media into `<PACA_HOME>/cache/bootstrap/`
+and verifies its SHA-256 before installing.
 
 Concurrent jobs needing the same definition share one build. Waiting jobs keep
 their leases alive, and all waiting jobs receive the same build error if it
