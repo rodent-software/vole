@@ -235,7 +235,16 @@
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--shape-full); }
 ::-webkit-scrollbar-track { background: transparent; }
 
-html, body { height: 100%; }
+/* Keep the layout viewport at the device width. Without clipping horizontal
+   overflow, one wide descendant widens the mobile layout viewport and pinch
+   zoom settles at the wrong width when zooming back out. Inner code and table
+   scrollers keep their own horizontal scroll. */
+html, body {
+  height: 100%;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 
 body {
   margin: 0;

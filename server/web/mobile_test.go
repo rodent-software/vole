@@ -55,6 +55,20 @@ func TestCodeViewsScrollHorizontally(t *testing.T) {
 	}
 }
 
+func TestMobileViewportClipsHorizontalOverflow(t *testing.T) {
+	t.Parallel()
+	css, err := fs.ReadFile(staticFS, "static/vole.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := cssBlock(t, string(css), "html, body")
+	for _, want := range []string{"overflow-x: clip", "text-size-adjust: 100%"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("html, body rule lacks %q: %s", want, strings.TrimSpace(body))
+		}
+	}
+}
+
 func TestMobileLayoutMarkup(t *testing.T) {
 	t.Parallel()
 	templates := map[string][]string{
