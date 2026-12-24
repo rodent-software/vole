@@ -1,6 +1,6 @@
 ---
 title: "Fix mobile web UI overflow, code views, and table layouts"
-state: open
+state: closed
 author: keenan
 created: 2026-12-24T05:44:01Z
 labels:

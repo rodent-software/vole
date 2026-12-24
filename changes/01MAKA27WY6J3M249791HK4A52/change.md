@@ -1,6 +1,6 @@
 ---
 title: "Fix mobile web UI overflow and code views"
-state: open
+state: merged
 author: keenan
 base: main
 head: ac12ed2bdf3b63d1a9bd893b713b97e7339421d2
@@ -8,6 +8,10 @@ head_ref: fix-mobile-web-ui
 closes:
   - 01MAK97TH9GJ1JED4TSK5D1BCA
 created: 2026-12-24T05:58:26Z
+merged_base: 7c40415e37940f6f168fcdba0d4bc47904c74c34
+merged_head: f1b3ae0d0108636fb9f55c6ac065493d80a36363
+merged_by: keenan
+merged_at: 2026-12-24T06:26:14Z
 ---
 Fixes the mobile layout problems found on the public forge at 390×844 and 320×568.
 
