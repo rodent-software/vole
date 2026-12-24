@@ -464,8 +464,11 @@ first use. A local prepared image name is used as-is. For `image-file:`, the run
 pinned Pacafile text and its digest, builds it in a Paca guest from the `from:`
 image (or from `scratch` installation media through `paca build`), commits the
 live rootfs or disk, and names it by digest. Later jobs reuse that image. A
-scratch definition downloads its source media into `<PACA_HOME>/cache/bootstrap/`
-and verifies its SHA-256 before installing.
+scratch definition downloads its catalog source media into
+`<PACA_HOME>/cache/bootstrap/` (resuming interrupted transfers) and verifies its
+SHA-256 before installing. Runners need a Paca binary with catalog and scratch
+bootstrap support; `paca source list` / `paca source prune` manage the media
+cache on the runner.
 
 Concurrent jobs needing the same definition share one build. Waiting jobs keep
 their leases alive, and all waiting jobs receive the same build error if it

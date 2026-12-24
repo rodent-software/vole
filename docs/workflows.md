@@ -1644,7 +1644,8 @@ The schema is Paca's flat v1alpha2 format. `version` is optional and defaults to
 `v1alpha2`.
 
 An image can also build its own base from installation media with `from:
-scratch`. The bootstrap must match `platform` and pin its source by SHA-256:
+scratch`. The bootstrap must match `platform` and name a pinned source from
+Paca's built-in catalog (or give an explicit `url` and `sha256` mapping):
 
 ```yaml
 # .vole/images/ubuntu.yaml
@@ -1656,23 +1657,23 @@ platform:
 from: scratch
 bootstrap:
   linux:
-    rootfs:
-      url: https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-amd64.tar.gz
-      sha256: e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86
+    rootfs: ubuntu-24.04.5-amd64
 build:
   network: nat
   steps:
     - run: apt-get update && apt-get install -y --no-install-recommends jq
 ```
 
-For macOS use `bootstrap.macos.restoreImage` (an Apple IPSW URL and SHA-256);
-for Windows use `bootstrap.windows.iso` (a Windows installation ISO URL and
-SHA-256, optional `diskSize` and `imageIndex`). The runner hands the pinned
-definition to `paca build`; Paca installs the OS, provisions the agent, and
-runs the build steps. The first build can take much longer than a derived build,
-especially for macOS and Windows, and the runner must be able to reach the
-source URL. Core bootstraps are recommended to already be pinned in a published
-image so ordinary jobs do not rebuild them.
+Catalog names such as `macos-27.3.1-arm64` and
+`windows-11-enterprise-eval-amd64` select the official Apple restore image and
+Windows installation ISO without spelling out vendor URLs in the definition.
+Run `paca image bootstrap --list` on a runner to see the catalog, or use an
+explicit `url`/`sha256` mapping for a private mirror. The runner hands the
+pinned definition to `paca build`; Paca downloads and verifies the media, installs
+the OS, provisions the agent, and runs the build steps. The first build can take
+much longer than a derived build, especially for macOS and Windows, and the
+runner must be able to reach the source URL. Core bootstraps are recommended to
+already be pinned in a published image so ordinary jobs do not rebuild them.
 
 ### Location, naming, and limits
 
