@@ -1,6 +1,6 @@
 ---
 title: "Keep PACA_REMOTE in runner bootstrap for older binaries"
-state: open
+state: closed
 author: keenan
 created: 2026-12-23T16:25:27Z
 labels:
