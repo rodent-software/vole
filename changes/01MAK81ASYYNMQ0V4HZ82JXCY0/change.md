@@ -3,7 +3,7 @@ title: "Support from-scratch image-file definitions"
 state: open
 author: keenan
 base: main
-head: 5aeab0083752e69ef2242861390f60927a1e1bfe
+head: 28b82c0b21740351a2dbde439c9b1b41813ad145
 head_ref: feat/scratch-images
 created: 2026-12-24T05:23:00Z
 ---
