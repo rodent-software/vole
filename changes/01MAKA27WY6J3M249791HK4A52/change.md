@@ -3,7 +3,7 @@ title: "Fix mobile web UI overflow and code views"
 state: open
 author: keenan
 base: main
-head: 86a800f6a9e611d8e3b99f263267a8cfaf3f2659
+head: ac12ed2bdf3b63d1a9bd893b713b97e7339421d2
 head_ref: fix-mobile-web-ui
 closes:
   - 01MAK97TH9GJ1JED4TSK5D1BCA
