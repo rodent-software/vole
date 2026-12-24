@@ -1,6 +1,6 @@
 ---
 title: "Map forge importers in a design spike"
-state: open
+state: merged
 author: keenan
 base: main
 head: 817624501b534a7979d6c352e2049ed35b2f0d15
@@ -8,6 +8,10 @@ head_ref: import-spike
 closes:
   - 01MADEMHC4CN210Y0R71R503QW
 created: 2026-12-21T23:23:50Z
+merged_base: d3625ee893aeab7b853e56d6253acecbde875f22
+merged_head: de4d7977767a7e81ebc82740ac8cac05b7afdb49
+merged_by: keenan
+merged_at: 2026-12-24T06:25:42Z
 ---
 # Forge importer mapping spike
 

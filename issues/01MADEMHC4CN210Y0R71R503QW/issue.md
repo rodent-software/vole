@@ -1,6 +1,6 @@
 ---
 title: "Spike: forge importer mapping for GitHub, GitLab, and Forgejo"
-state: open
+state: closed
 author: keenan
 created: 2026-12-21T23:22:54Z
 assignees:
