@@ -1,11 +1,15 @@
 ---
 title: "Remove image storage and build PacaFiles on each runner"
-state: open
+state: merged
 author: keenan
 base: main
 head: 17853f10cbf56706b666bd8131952eb171705f4f
 head_ref: feat/remove-image-storage
 created: 2026-12-24T17:19:12Z
+merged_base: 70f26ffeb4cbba93f46f3194a76a0513906f8d13
+merged_head: 17853f10cbf56706b666bd8131952eb171705f4f
+merged_by: keenan
+merged_at: 2026-12-24T18:10:11Z
 ---
 ## Summary
 
