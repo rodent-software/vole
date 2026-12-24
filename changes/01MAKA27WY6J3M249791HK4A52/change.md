@@ -13,6 +13,7 @@ Fixes the mobile layout problems found on the public forge at 390×844 and 320×
 
 Changes:
 - Hidden tooltip pseudo-elements no longer contribute to layout width. On narrow screens tooltips render as a fixed card inside the viewport, which also stops the search palette from being shifted off-screen on affected pages.
+- Page-level horizontal overflow is clipped (`overflow-x: clip`) and text-size adjustment is pinned to 100%, keeping the mobile layout viewport at the device width so pinch zoom does not settle at the wrong width when zooming back out. Inner code and table scrollers keep their own horizontal scroll.
 - The file tree starts collapsed above code/commit/change-file panes on mobile, and its header is a button so it can be opened; it starts open on wider screens.
 - Code views scroll horizontally instead of wrapping: diff cells use `white-space: pre` inside a horizontally scrolling card (with a sticky file header), and code search snippets scroll in their own wrapper.
 - Commit lists (History, file history, change Commits, Compare results) use the existing mobile-card table layout.
@@ -20,7 +21,7 @@ Changes:
 - Blob tab actions and code tab bars wrap on narrow phones.
 - Long inline code in Markdown wraps instead of widening the page; commit bodies wrap and full SHA links break on narrow screens.
 - The Compare form separator is hidden on mobile, and home/repo grids use shrinkable `minmax(0, 1fr)` tracks.
-- Added stylesheet/template regression tests for horizontal-scrolling code views and the mobile markup.
+- Added stylesheet/template regression tests for horizontal-scrolling code views, viewport clipping, and the mobile markup.
 
 Verification:
 - `vole workflow check`
