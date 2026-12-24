@@ -411,6 +411,20 @@ func TestScratchImageDefinitionParses(t *testing.T) {
 	}
 }
 
+func TestScratchImageDefinitionCatalogAlias(t *testing.T) {
+	t.Parallel()
+	alias := strings.Replace(scratchImageFile, `restoreImage:
+      url: https://example.test/macos.ipsw
+      sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`, "restoreImage: macos-27.3.1-arm64", 1)
+	def, problems := ParseImage(".vole/images/macos.yaml", alias)
+	if len(problems) > 0 {
+		t.Fatalf("catalog scratch image rejected: %v", problems)
+	}
+	if def.File.Bootstrap == nil || def.File.Bootstrap.MacOS == nil || def.File.Bootstrap.MacOS.RestoreImage.Catalog != "macos-27.3.1-arm64" {
+		t.Fatalf("bootstrap = %+v", def.File.Bootstrap)
+	}
+}
+
 func TestScratchImageDefinitionPlatformMustMatch(t *testing.T) {
 	t.Parallel()
 	bad := strings.Replace(scratchImageFile, "os: macos\n  arch: arm64", "os: linux\n  arch: amd64", 1)
