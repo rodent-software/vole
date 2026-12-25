@@ -206,17 +206,25 @@ jobs:
     image-file: windows-verify
     network: bridge
     timeout: 60m
+    env:
+      PATH: 'C:\Go\bin;C:\Git\mingit\cmd;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0'
     steps:
       - name: toolchain
         run: |
-          go version
-          git --version
+          & 'C:\Go\bin\go.exe' version
+          & 'C:\Git\mingit\cmd\git.exe' --version
       - name: platform packages
-        run: go test -count=1 ./internal/secure ./internal/audit ./internal/storage ./forge/config ./forge/session ./forge/identity ./internal/sshsetup ./internal/sshdconfig
+        run: |
+          $env:Path = 'C:\Go\bin;C:\Git\mingit\cmd;' + $env:Path
+          & 'C:\Go\bin\go.exe' test -count=1 ./internal/secure ./internal/audit ./internal/storage ./forge/config ./forge/session ./forge/identity ./internal/sshsetup ./internal/sshdconfig
         timeout: 30m
       - name: windows CLI tests
-        run: go test -count=1 ./cmd/vole -run 'TestStateNames|TestLookupSIDResolvesAnAccount|TestEnsureServiceConfigWritesAUsableDefault'
+        run: |
+          $env:Path = 'C:\Go\bin;C:\Git\mingit\cmd;' + $env:Path
+          & 'C:\Go\bin\go.exe' test -count=1 ./cmd/vole -run 'TestStateNames|TestLookupSIDResolvesAnAccount|TestEnsureServiceConfigWritesAUsableDefault'
         timeout: 20m
       - name: windows runner helpers
-        run: go test -count=1 ./ci/agent -run 'TestWindows'
+        run: |
+          $env:Path = 'C:\Go\bin;C:\Git\mingit\cmd;' + $env:Path
+          & 'C:\Go\bin\go.exe' test -count=1 ./ci/agent -run 'TestWindows'
         timeout: 20m
