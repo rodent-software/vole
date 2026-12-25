@@ -321,7 +321,11 @@ hosts do not offer them. Vole passes `--network nat` for a job that asks for
 `network: bridge` and omits Paca's `--user` selection because Windows guests run
 as the guest's configured administrator.
 
-The guest paths are `C:\workspace`, `C:\cache`, and `C:\run\vole`. Secrets are
+The guest paths are `C:\workspace`, `C:\cache`, and `C:\run\vole`. Paca caches
+the installed Windows base on the runner and keeps rebuilt images as VHDX chains
+over that base, so changing a definition reuses Windows Setup and writes only
+the new diff; each job still runs in a fresh disposable whole-disk view over
+the prepared image. Secrets are
 mounted read-only at `C:\run\vole\secrets.env` as PowerShell
 `$env:NAME = 'value'` assignments, and credentials use
 `C:\run\vole\id_bot` and `C:\run\vole\known_hosts`. Each step runs with
