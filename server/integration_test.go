@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -4038,9 +4039,15 @@ jobs:
 // is off for a test's throwaway directory; ci/agent/disk_test.go tests the check.
 func (f *fixture) runnerCmd(t *testing.T, args ...string) *exec.Cmd {
 	t.Helper()
-	return exec.Command(binPath, append([]string{
-		"runner", "--remote", f.sshBase(), "--disk-reserve", "0",
-	}, args...)...)
+	base := []string{"runner", "--remote", f.sshBase(), "--disk-reserve", "0"}
+	// The fake runtime's fixtures are linux/amd64 images and workflows. On an
+	// arm64 host (the macOS CI runner) the real executor advertises linux/arm64,
+	// so the fake runner must be told to take the pair the fixtures use; the
+	// fake paca script itself is architecture-independent.
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		base = append(base, "--guest", "linux/amd64")
+	}
+	return exec.Command(binPath, append(base, args...)...)
 }
 
 // TestTestRunnersComeFromRunnerCmd protects the rule runnerCmd documents: a runner
