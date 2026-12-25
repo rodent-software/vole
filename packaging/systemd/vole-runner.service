@@ -49,7 +49,7 @@ MemoryMax=90%
 # A core dump of this process is a copy of the runner's SSH key, which leases jobs
 # and reports their results.
 LimitCORE=0
-LimitNOFILE=65536
+LimitNOFILE=1048576
 UMask=0027
 PrivateTmp=true
 

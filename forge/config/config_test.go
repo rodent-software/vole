@@ -176,10 +176,8 @@ func TestAutoSSHUsesTheHelperOverlay(t *testing.T) {
 	if err := os.WriteFile(path, []byte(fmt.Sprintf("data_dir = %q\nssh_socket = %q\nssh_listen = \"auto\"\n", filepath.Join(dir, "data"), socket)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	overlay := `ssh_listen = "socket"
-ssh_addr = "0.0.0.0:22"
-ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
-`
+	keyPath := filepath.ToSlash(filepath.Join(dir, "ssh_host_ed25519_key.pub"))
+	overlay := fmt.Sprintf("ssh_listen = \"socket\"\nssh_addr = \"0.0.0.0:22\"\nssh_public_host_key_file = %q\n", keyPath)
 	if err := os.WriteFile(filepath.Join(dir, "ssh-auto.toml"), []byte(overlay), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +186,7 @@ ssh_public_host_key_file = "/etc/ssh/ssh_host_ed25519_key.pub"
 		t.Fatal(err)
 	}
 	if c.SSHListen != SSHListenSocket || c.SSHAddr != "0.0.0.0:22" ||
-		c.SSHPublicHostKeyFile != "/etc/ssh/ssh_host_ed25519_key.pub" {
+		c.SSHPublicHostKeyFile != keyPath {
 		t.Fatalf("resolved config = listen %q addr %q key %q", c.SSHListen, c.SSHAddr, c.SSHPublicHostKeyFile)
 	}
 	if err := c.Validate(); err != nil {

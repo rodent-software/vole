@@ -1,6 +1,7 @@
 package config
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func TestAFrontDoorConfigurationIsValid(t *testing.T) {
 	}
 	cfg.SSHListen = SSHListenSocket
 	cfg.SSHAddr = "0.0.0.0:22"
-	cfg.SSHPublicHostKeyFile = "/etc/ssh/ssh_host_ed25519_key.pub"
+	cfg.SSHPublicHostKeyFile = filepath.ToSlash(filepath.Join(t.TempDir(), "ssh_host_ed25519_key.pub"))
 	cfg.SSHUser = "vole-git"
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("a complete front door does not validate:\n%v", err)
