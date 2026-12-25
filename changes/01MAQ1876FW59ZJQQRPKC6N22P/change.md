@@ -1,11 +1,15 @@
 ---
 title: "ci: speed up Windows verify image setup"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4617fa6ee9ce8ee0292c43899e2f0c1143aedd88
 head_ref: quality/windows-chain-rebuilds
 created: 2026-12-25T16:41:23Z
+merged_base: 372ce1b5ab1c5e24b69ff582dfa1197827c536bd
+merged_head: 4617fa6ee9ce8ee0292c43899e2f0c1143aedd88
+merged_by: keenan
+merged_at: 2026-12-25T16:42:03Z
 ---
 Update Vole's shared Windows verify image definition to match Paca's faster setup, and document the cached base chain.
 
