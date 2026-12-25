@@ -510,7 +510,7 @@ func TestWorkflowRunSelectsJobsAndWorkflows(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeRuntime(t)
 			root := selectionFixture(t)
-			args := append(append([]string{}, tc.args...), "--dir", root)
+			args := append(append([]string{}, tc.args...), "--dir", root, "--guest", "linux-amd64")
 			stderr, err := captureStderrErr(t, func() error {
 				return cmdWorkflow(args)
 			})
@@ -876,7 +876,7 @@ jobs:
       - run: printf 'ok\n' > out.txt
 `)
 	if _, err := captureStderrErr(t, func() error {
-		return cmdWorkflow([]string{"run", "--no-cache", "--dir", root})
+		return cmdWorkflow([]string{"run", "--no-cache", "--dir", root, "--guest", "linux-amd64"})
 	}); err != nil {
 		t.Fatalf("run: %v", err)
 	}
