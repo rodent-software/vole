@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"rodent.software/vole/ci/runs"
@@ -66,6 +67,9 @@ type Server struct {
 	// autoMergeWake nudges the landing loop when a run finishes, because the run
 	// that just ended may be the combined result an armed merge was waiting for.
 	autoMergeWake chan struct{}
+	// loops tracks the background watchers started by New, so Close can wait
+	// for an in-flight write before the stores and the data directory go away.
+	loops sync.WaitGroup
 }
 
 func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) {
@@ -224,14 +228,16 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	// listeners itself (the tests, an embedder) must still get roster reloads,
 	// queue ingestion and lease expiry.
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	go s.watchRoster(s.ctx)
-	go s.watchSpool(s.ctx)
-	go s.watchRefs(s.ctx)
-	go s.watchMetadata(s.ctx)
-	go s.watchSchedules(s.ctx)
-	go s.watchCandidates(s.ctx)
-	go s.watchAutoMerges(s.ctx)
-	go s.watchLeases(s.ctx)
+	for _, loop := range []func(context.Context){
+		s.watchRoster, s.watchSpool, s.watchRefs, s.watchMetadata,
+		s.watchSchedules, s.watchCandidates, s.watchAutoMerges, s.watchLeases,
+	} {
+		s.loops.Add(1)
+		go func(loop func(context.Context)) {
+			defer s.loops.Done()
+			loop(s.ctx)
+		}(loop)
+	}
 	// An instance that stored objects before they were scoped by repository needs its
 	// links, and nobody reads an upgrade note. This is idempotent and deletes nothing.
 	s.scopeLFSStore()
@@ -528,6 +534,10 @@ func (s *Server) Close() error {
 	if s.cancel != nil {
 		s.cancel()
 	}
+	// The watchers can be in the middle of a write when the context is cancelled;
+	// let them return before closing the stores or letting a test remove the data
+	// directory they were writing into.
+	s.loops.Wait()
 	if s.Pages != nil {
 		s.Pages.Close()
 	}
