@@ -38,6 +38,53 @@ func TestImageDefinitionParses(t *testing.T) {
 	}
 }
 
+func TestImageBuildDigest(t *testing.T) {
+	parse := func(where, raw string) *ImageDef {
+		t.Helper()
+		def, problems := ParseImage(where, raw)
+		if len(problems) > 0 {
+			t.Fatalf("%s: %s", where, strings.Join(problems, "; "))
+		}
+		return def
+	}
+	first := ImageBuildDigest(parse(".vole/images/go.yaml", validScratchImage))
+	formatted := `# comment only
+version: v1alpha2
+name: go   # another comment
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  network: nat
+  steps:
+    - env: {DEBIAN_FRONTEND: noninteractive}
+      run: "  apt-get update && apt-get install -y --no-install-recommends jq  "
+image:
+  env: {CGO_ENABLED: "0"}
+`
+	if got := ImageBuildDigest(parse(".vole/images/go.yaml", formatted)); got != first {
+		t.Fatalf("comment/formatting changed build digest: %q != %q", got, first)
+	}
+	renamed := strings.Replace(validScratchImage, "name: go", "name: other", 1)
+	if got := ImageBuildDigest(parse(".vole/images/other.yaml", renamed)); got != first {
+		t.Fatalf("definition name changed build digest: %q != %q", got, first)
+	}
+	changed := strings.Replace(validScratchImage, "apt-get update", "apt-get upgrade", 1)
+	if ImageBuildDigest(parse(".vole/images/go.yaml", changed)) == first {
+		t.Fatal("changed step did not change build digest")
+	}
+	changed = strings.Replace(validScratchImage, `CGO_ENABLED: "0"`, `CGO_ENABLED: "1"`, 1)
+	if ImageBuildDigest(parse(".vole/images/go.yaml", changed)) == first {
+		t.Fatal("changed image env did not change build digest")
+	}
+	changed = strings.Replace(validScratchImage, "ubuntu-24.04.5-amd64", "ubuntu-24.04.5-arm64", 1)
+	if ImageBuildDigest(parse(".vole/images/go.yaml", changed)) == first {
+		t.Fatal("changed bootstrap did not change build digest")
+	}
+	if ImageBuildDigest(nil) != "" {
+		t.Fatal("nil definition had a build digest")
+	}
+}
+
 func TestImageDefinitionProblems(t *testing.T) {
 	replace := func(old, new string) string { return strings.Replace(validScratchImage, old, new, 1) }
 	tests := []struct {

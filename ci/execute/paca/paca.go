@@ -238,10 +238,14 @@ func (e *Executor) Prepare(
 	if strings.TrimSpace(in.Definition) == "" {
 		return "", nil, fmt.Errorf("paca executor: image %q is not a PacaFile definition; Vole builds every image from .vole/images", in.Ref)
 	}
-	name := imageNameForDigest(in.Digest, in.Definition)
+	def, problems := ci.ParseImage(in.File, in.Definition)
+	if len(problems) > 0 {
+		return "", nil, fmt.Errorf("paca executor: %s", strings.Join(problems, "; "))
+	}
+	name := imageNameForDefinition(def)
 	unlock := e.lockImage(name)
 	defer unlock()
-	ref, release, err := e.prepareDefinition(ctx, in, out, run)
+	ref, release, err := e.prepareDefinition(ctx, in, def, out, run)
 	if err != nil {
 		return "", nil, err
 	}
@@ -255,13 +259,9 @@ func (e *Executor) Prepare(
 }
 
 func (e *Executor) prepareDefinition(
-	ctx context.Context, in execute.Image, out io.Writer, run execute.Runner,
+	ctx context.Context, in execute.Image, def *ci.ImageDef, out io.Writer, run execute.Runner,
 ) (string, func(), error) {
-	def, problems := ci.ParseImage(in.File, in.Definition)
-	if len(problems) > 0 {
-		return "", nil, fmt.Errorf("paca executor: %s", strings.Join(problems, "; "))
-	}
-	name := imageNameForDigest(in.Digest, in.Definition)
+	name := imageNameForDefinition(def)
 	if prepared(e.home, name) {
 		if out != nil {
 			fmt.Fprintf(out, "using prepared paca image %s\n", name)
@@ -292,11 +292,12 @@ func (e *Executor) prepareDefinition(
 	return name, func() {}, nil
 }
 
-func imageNameForDigest(digest, definition string) string {
-	key := strings.TrimSpace(digest)
-	if key == "" {
-		key = definition
-	}
+// imageNameForDefinition names the prepared image from the definition's
+// build-affecting inputs, not its raw text. Comment, whitespace, and name edits
+// reuse the same runner-local image; changing bootstrap, steps, environment, or
+// any other build input gives it a new name.
+func imageNameForDefinition(def *ci.ImageDef) string {
+	key := ci.ImageBuildDigest(def)
 	sum := sha256.Sum256([]byte(key))
 	return fmt.Sprintf("vole-image-%x", sum[:8])
 }

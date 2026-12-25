@@ -77,7 +77,7 @@ vole workflow run verify -j test
 Vole executes the steps in a Paca VM built from the named image, not directly on
 your machine. It copies your uncommitted files in, stops at the first failure,
 and returns that step's exit status. An image-file Pacafile is built in the guest
-and reused by digest.
+and reused by a digest of its build-affecting fields.
 
 Local runs skip triggers and `runs-on`, and do not publish artifacts or sites.
 A job whose `guest` this machine does not offer is refused before an image is
@@ -1648,7 +1648,7 @@ says, at push time rather than halfway through a job:
   optional but only `scratch` is accepted for older recipes. Vole keeps no image
   store and refuses a remote or local prebuilt base: every input is in the
   PacaFile, so each capable runner can build the image. The runner names the
-  local image by definition digest and never publishes it.
+  local image from a digest of its build-affecting fields and never publishes it.
 - **A shell.** `build.shell` (or a step's `shell`) names the command prefix for a
   `run` step. Vole defaults to `/bin/sh -c` on POSIX guests and `cmd /c` on
   Windows guests.
@@ -1702,10 +1702,12 @@ a passwd entry for the uid the job runs as — see
 ### Execution and caching
 
 The runner runs `paca build` on the pinned definition, which installs the
-bootstrap media, runs the build steps, and writes the image under the SHA-256 of
-the exact definition file.
-A later job with the same definition reuses that image; a changed definition is a
-different digest and a new build. A package manager can chown files during the
+bootstrap media, runs the build steps, and writes the image under a structural
+digest of the definition's build-affecting fields. A later job with the same
+fields reuses that image even if comments, formatting, or the definition name
+changed; a changed bootstrap, step, step environment, or image environment is a
+different digest and a new build. The exact definition text and its byte digest
+are still pinned with each run. A package manager can chown files during the
 build because the overlay belongs to the guest, not to the unprivileged runner.
 
 The resulting job image must contain the job's step shell: `/bin/sh` on POSIX

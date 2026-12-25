@@ -21,12 +21,13 @@ package ci
 //
 // The schema is Paca's, parsed by Paca's own pacafile package. Vole keeps no
 // image storage: a definition is self-contained from installation media and is
-// built on the runner host, then cached locally by definition digest. The text
-// is pinned when the job is queued, so editing the definition later cannot
-// change what an already-queued run builds.
+// built on the runner host, then cached locally by the build-affecting parts of
+// the definition. The text is pinned when the job is queued, so editing the
+// definition later cannot change what an already-queued run builds.
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
@@ -72,6 +73,47 @@ func ImagePath(name string) string {
 // ImageDigest identifies the exact definition bytes. It is what a queued run pins.
 func ImageDigest(content string) string {
 	sum := sha256.Sum256([]byte(content))
+	return fmt.Sprintf("%x", sum)
+}
+
+// ImageBuildDigest identifies the image a parsed definition builds. Unlike
+// ImageDigest it ignores comments, whitespace, formatting, and the definition
+// name, so editing those reuses the runner's prepared image. Every input that
+// affects the built guest is included in a canonical JSON form.
+func ImageBuildDigest(def *ImageDef) string {
+	if def == nil {
+		return ""
+	}
+	key := struct {
+		Platform  pacafile.Platform
+		Bootstrap *pacafile.Bootstrap
+		Shell     string
+		User      string
+		Workdir   string
+		Network   string
+		BuildEnv  map[string]string
+		Env       map[string]string
+		Policy    string
+		Steps     []ImageStep
+	}{
+		Platform:  def.Platform,
+		Bootstrap: def.File.Bootstrap,
+		Shell:     def.Shell,
+		User:      def.User,
+		Workdir:   def.Workdir,
+		Network:   def.File.Build.Network,
+		BuildEnv:  def.BuildEnv,
+		Env:       def.Env,
+		Policy:    def.File.Image.Policy,
+		Steps:     def.Steps,
+	}
+	data, err := json.Marshal(key)
+	if err != nil {
+		// Every field is a string, slice, map, or pointer to those; encoding
+		// cannot fail for a validated definition.
+		return ""
+	}
+	sum := sha256.Sum256(data)
 	return fmt.Sprintf("%x", sum)
 }
 
@@ -256,7 +298,7 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 		case step.Timeout != "":
 			bad("%s: timeout is not supported: the job's timeout bounds the run", where)
 		case step.Cache:
-			bad("%s: cache is not supported: the runner caches the built image by definition digest", where)
+			bad("%s: cache is not supported: the runner caches the built image from its definition", where)
 		case len(step.Secrets) > 0:
 			bad("%s: secrets are not supported: a Vole image build has no secrets", where)
 		case len(step.Caches) > 0:

@@ -242,8 +242,9 @@ networking gives a Linux guest its NAT device and a macOS guest its NAT device.
 A workflow's `image-file:` names a self-contained PacaFile under `.vole/images`.
 On first use the runner runs `paca build` on the pinned definition: Paca
 downloads and verifies catalog media if needed, installs the rootfs with a
-disk-backed overlay, runs the build steps, and writes the local image named by
-the definition digest. Later jobs with the same definition reuse that image.
+disk-backed overlay, runs the build steps, and writes the local image named from
+a digest of the build-affecting fields. Later jobs with the same fields reuse
+that image, including after comment or formatting edits.
 Vole keeps no image store and does not pull prebuilt images. The image's `PATH`
 and other process environment become the job's default environment. Steps run as
 root inside the disposable guest; the rootfs itself is never written, and the VM
@@ -460,7 +461,9 @@ network, but it can still publish declared artifacts or sites.
 Every job names a PacaFile under `.vole/images`. Vole stores no images: the
 runner receives the pinned Pacafile text and its digest, builds it with
 `paca build` on the first job that needs it, and Paca writes the host-local image
-named by digest. Later jobs reuse that image. A definition downloads its catalog
+named from a structural digest of the build-affecting fields. Later jobs with
+the same fields reuse that image; comments, formatting, and the definition name
+do not force a rebuild. A definition downloads its catalog
 source media into `<PACA_HOME>/cache/bootstrap/` (resuming interrupted transfers)
 and verifies its SHA-256 before installing. Runners need a Paca binary with
 catalog and scratch bootstrap support; `paca source list` / `paca source prune`

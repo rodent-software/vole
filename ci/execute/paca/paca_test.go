@@ -308,7 +308,11 @@ image:
 		t.Fatal(err)
 	}
 	release()
-	want := imageNameForDigest("scratch-recipe-digest", definition)
+	def, problems := ci.ParseImage("build", definition)
+	if len(problems) > 0 {
+		t.Fatal(strings.Join(problems, "; "))
+	}
+	want := imageNameForDefinition(def)
 	if name != want {
 		t.Fatalf("name = %q, want %q", name, want)
 	}
@@ -318,6 +322,71 @@ image:
 	}
 	if strings.Contains(calls, "create ") || strings.Contains(calls, "image commit ") {
 		t.Fatalf("scratch build used the derived-image path:\n%s", calls)
+	}
+}
+
+func TestImageNameIgnoresCommentsAndWhitespace(t *testing.T) {
+	base := `version: v1alpha2
+name: build
+platform:
+  os: linux
+  arch: amd64
+from: scratch
+bootstrap:
+  linux:
+    rootfs:
+      url: https://example.test/alpine.tar.gz
+      sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+build:
+  steps:
+    - run: echo built
+image:
+  env:
+    A: "1"
+    B: "2"
+`
+	edited := `# leading comment
+version: v1alpha2
+
+name: build   # trailing comment
+platform: {os: linux, arch: amd64}
+from: scratch
+bootstrap:
+  linux:
+    rootfs: {sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef, url: "https://example.test/alpine.tar.gz"}
+build:
+  steps:
+    - run: "  echo built  "
+image:
+  env: {B: "2", A: "1"}
+`
+	parse := func(where, raw string) *ci.ImageDef {
+		t.Helper()
+		def, problems := ci.ParseImage(where, raw)
+		if len(problems) > 0 {
+			t.Fatalf("%s: %s", where, strings.Join(problems, "; "))
+		}
+		return def
+	}
+	first := imageNameForDefinition(parse("build", base))
+	second := imageNameForDefinition(parse("build", edited))
+	if first != second {
+		t.Fatalf("comment/whitespace edit changed image name: %q != %q", first, second)
+	}
+	changed := strings.Replace(base, "echo built", "echo changed", 1)
+	if first == imageNameForDefinition(parse("build", changed)) {
+		t.Fatal("changed step did not change the image name")
+	}
+	changed = strings.Replace(base, "A: \"1\"", "A: \"3\"", 1)
+	if first == imageNameForDefinition(parse("build", changed)) {
+		t.Fatal("changed image environment did not change the image name")
+	}
+	renamed := strings.Replace(base, "name: build", "name: other", 1)
+	if first != imageNameForDefinition(parse("other", renamed)) {
+		t.Fatal("definition name changed the image name")
+	}
+	if imageNameForDefinition(parse("build", base)) == imageNameForDefinition(parse("build", strings.Replace(base, "arch: amd64", "arch: arm64", 1))) {
+		t.Fatal("changed platform did not change the image name")
 	}
 }
 
