@@ -7,6 +7,7 @@ package metadata
 // path named.
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -82,8 +83,8 @@ func TestCommentNeedsAnAuthorAndATime(t *testing.T) {
 			ChangesDir + "/" + reqIDA + "/change.md":                  requestBody(headSHA),
 			ChangesDir + "/" + reqIDA + "/comments/" + reqIDB + ".md": c.body,
 		})
-		ve, ok := err.(*ValidationError)
-		if !ok {
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
 			t.Fatalf("%s: accepted: %v", c.name, err)
 		}
 		joined := strings.Join(ve.Problems, "; ")
@@ -102,8 +103,8 @@ func TestUnknownFileInARequestIsRefused(t *testing.T) {
 		ChangesDir + "/" + reqIDA + "/change.md": requestBody(headSHA),
 		ChangesDir + "/" + reqIDA + "/review.md": "---\nauthor: wilbur\ncreated: 2026-10-22T23:00:00Z\n---\nnote\n",
 	})
-	ve, ok := err.(*ValidationError)
-	if !ok {
+	var ve *ValidationError
+	if !errors.As(err, &ve) {
 		t.Fatalf("accepted: %v", err)
 	}
 	joined := strings.Join(ve.Problems, "; ")

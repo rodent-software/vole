@@ -1,6 +1,7 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -85,7 +86,8 @@ func RunAdmin(host, port string, args []string, jsonOut bool, stdin io.Reader) e
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
 			return &AdminExitError{Code: ee.ExitCode()}
 		}
 		return err

@@ -277,7 +277,7 @@ func PreReceive(cfg Config) int {
 		// only knows that the account may push something.
 		site := pageRef(cfg.PagesRef)
 		if !role.AtLeast(access.Maintain) && !access.IsContributorRef(actor, c.ref) &&
-			c.ref != metadata.Ref && !(role.AtLeast(access.Runner) && c.ref == site) {
+			c.ref != metadata.Ref && (!role.AtLeast(access.Runner) || c.ref != site) {
 			if role.AtLeast(access.Runner) {
 				problems = append(problems, fmt.Sprintf(
 					"%s: the runner role may push its contrib branches, the issues branch, and %s (role: %s)",
@@ -485,21 +485,15 @@ func PreReceive(cfg Config) int {
 			// name must be the actor's account name. Without this, anyone with write
 			// access could commit approvals/<someone-else>.json and approve on their
 			// behalf.
-			for _, prob := range approvalOwnership(g, c, actor, role, cfg.AuditPath, m.Name) {
-				problems = append(problems, prob)
-			}
+			problems = append(problems, approvalOwnership(g, c, actor, role, cfg.AuditPath, m.Name)...)
 			// A comment is somebody's own words, so changing or deleting it is
 			// theirs too — checked against the author on the *old* blob, which is
 			// the one that was validated when it landed.
-			for _, prob := range commentOwnership(g, c, actor, role, cfg.AuditPath, cfg.Out, m.Name) {
-				problems = append(problems, prob)
-			}
+			problems = append(problems, commentOwnership(g, c, actor, role, cfg.AuditPath, cfg.Out, m.Name)...)
 			// What this push may write there is the account's capabilities, per path.
 			// The browser applies the same rules one action at a time, and the two
 			// transports have to keep offering the same account the same things.
 			problems = append(problems, writableMetadata(g, c, a, actor)...)
-			// so a request cannot name it as a base or a head.
-			problems = append(problems, artifactsTargetProblems(g, c)...)
 		}
 	}
 

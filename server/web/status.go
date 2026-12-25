@@ -103,7 +103,7 @@ func (w *Web) fillStatusView(view *adminPageView) {
 	}
 	if tab == "storage" || tab == "overview" {
 		if w.Cfg != nil {
-			st, err, lfs := w.instanceStats()
+			st, lfs, err := w.instanceStats()
 			view.Storage = statusStorageView{
 				Used: st.Bytes, Files: st.Files, Disk: st.Disk, DiskErr: st.DiskErr,
 				Measured: st.Measured,
@@ -159,18 +159,18 @@ func (w *Web) configWarnings() []statusSetting {
 	return out
 }
 
-func (w *Web) instanceStats() (storage.Stats, error, statusLFSView) {
+func (w *Web) instanceStats() (storage.Stats, statusLFSView, error) {
 	c := &w.statusCache
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.at.IsZero() && time.Since(c.at) < statusStatsTTL {
-		return c.storage, c.storageErr, c.lfs
+		return c.storage, c.lfs, c.storageErr
 	}
 	st, err := storage.Measure(w.Cfg.DataDir)
 	c.storage, c.storageErr = st, err
 	c.lfs = w.lfsUsage()
 	c.at = time.Now()
-	return c.storage, c.storageErr, c.lfs
+	return c.storage, c.lfs, c.storageErr
 }
 
 // lfsUsage classifies the object pool by what the run queue says produced each

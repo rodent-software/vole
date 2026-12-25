@@ -37,20 +37,6 @@ type requestApproval struct {
 	Counts bool
 }
 
-// currentApprovals counts the approvals the landing gate would accept: the ones
-// naming this exact base and head, written by an account that is still active and
-// still maintains the repository. It is the single place the page and the gate
-// agree on a number.
-func currentApprovals(acl *access.ACL, req *metadata.Request) int {
-	n := 0
-	for _, a := range req.Approvals {
-		if a.Head == req.Head && a.Base == req.Base && acl.EligibleApprover(a.Principal) {
-			n++
-		}
-	}
-	return n
-}
-
 // branchOption is one choice in the request target picker. The selected flag is
 // built here so the template does not have to compare strings, and so a branch that
 // has gone missing can stay visible as the current value instead of silently

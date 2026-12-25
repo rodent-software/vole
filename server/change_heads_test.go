@@ -32,11 +32,11 @@ func TestChangeNewUsesTheRemoteTipWhenTheLocalBranchIsBehind(t *testing.T) {
 	if _, errs, err := f.git(shared, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push main: %s", errs)
 	}
-	runGit(t, shared, "checkout", "-q", "-b", "feature")
+	mustGit(t, shared, "checkout", "-q", "-b", "feature")
 	if err := os.WriteFile(filepath.Join(shared, "readme.md"), []byte("v1\nfeature\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, shared, "commit", "-qam", "feature")
+	mustGit(t, shared, "commit", "-qam", "feature")
 	if _, errs, err := f.git(shared, "push", f.sshURL(f.repo), "feature:refs/heads/feature"); err != nil {
 		t.Fatalf("push feature: %s", errs)
 	}
@@ -60,7 +60,7 @@ func TestChangeNewUsesTheRemoteTipWhenTheLocalBranchIsBehind(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(shared, "readme.md"), []byte("v1\nfeature\nmore\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, shared, "commit", "-qam", "feature moves on")
+	mustGit(t, shared, "commit", "-qam", "feature moves on")
 	if _, errs, err := f.git(shared, "push", f.sshURL(f.repo), "feature:refs/heads/feature"); err != nil {
 		t.Fatalf("push moved feature: %s", errs)
 	}
@@ -103,7 +103,7 @@ func TestChangeNewRefusesAHeadAlreadyInTheBase(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(shared, "readme.md"), []byte("v1\nv2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, shared, "commit", "-qam", "second")
+	mustGit(t, shared, "commit", "-qam", "second")
 	if _, errs, err := f.git(shared, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push main: %s", errs)
 	}
@@ -143,11 +143,11 @@ func TestChangeNewRefusesAHeadAlreadyInTheBase(t *testing.T) {
 	}
 
 	// A real request is still allowed, and moving it onto its base is refused too.
-	runGit(t, clone, "checkout", "-q", "-b", "topic")
+	mustGit(t, clone, "checkout", "-q", "-b", "topic")
 	if err := os.WriteFile(filepath.Join(clone, "readme.md"), []byte("v1\nv2\ntopic\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, clone, "commit", "-qam", "topic")
+	mustGit(t, clone, "commit", "-qam", "topic")
 	if _, errs, err := f.git(clone, "push", f.sshURL(f.repo), "topic:refs/heads/topic"); err != nil {
 		t.Fatalf("push topic: %s", errs)
 	}
@@ -182,11 +182,11 @@ func TestChangeNewNotesALocalOnlyBranch(t *testing.T) {
 			t.Fatalf("config: %s", errs)
 		}
 	}
-	runGit(t, clone, "checkout", "-q", "-b", "local-work")
+	mustGit(t, clone, "checkout", "-q", "-b", "local-work")
 	if err := os.WriteFile(filepath.Join(clone, "readme.md"), []byte("v1\nlocal\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, clone, "commit", "-qam", "local only")
+	mustGit(t, clone, "commit", "-qam", "local only")
 	tip, _, err := runGit(t, clone, "rev-parse", "local-work")
 	if err != nil {
 		t.Fatal(err)

@@ -1618,21 +1618,3 @@ func TestDrainStopsNewLeasesAndLetsARunningJobFinish(t *testing.T) {
 		t.Fatalf("Running = %d, %v after the job finished; want 0", n, err)
 	}
 }
-
-func mustGet(t *testing.T, s *Store, id string) *Run {
-	t.Helper()
-	got, err := s.Get(id)
-	if err != nil || got == nil {
-		t.Fatalf("get %s: %v %v", id, got, err)
-	}
-	return got
-}
-
-func mustLease(t *testing.T, s *Store, now time.Time) *Run {
-	t.Helper()
-	got, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, Network: "bridge", TTL: time.Minute}, now)
-	if err != nil || got == nil {
-		t.Fatalf("lease: %v %v", got, err)
-	}
-	return got
-}

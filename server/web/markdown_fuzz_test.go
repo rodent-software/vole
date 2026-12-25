@@ -124,7 +124,7 @@ func urlScheme(value string) (string, bool) {
 	}
 	scheme := value[:i]
 	for _, r := range scheme {
-		if !(r == '+' || r == '-' || r == '.' || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
+		if r != '+' && r != '-' && r != '.' && (r < 'a' || r > 'z') && (r < '0' || r > '9') {
 			// A colon that is not part of a scheme is part of a path, e.g. "a:b.md".
 			return "", false
 		}

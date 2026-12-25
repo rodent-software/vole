@@ -375,7 +375,7 @@ func TestNewIssueAndChangePages(t *testing.T) {
 	issueEditorAt := strings.Index(body, `data-md-editor`)
 	issueSubmitAt := strings.Index(body, "Open issue")
 	if labelsAt < 0 || assigneesAt < 0 || issueEditorAt < 0 ||
-		!(labelsAt < assigneesAt && assigneesAt < issueEditorAt && issueEditorAt < issueSubmitAt) {
+		(labelsAt >= assigneesAt || assigneesAt >= issueEditorAt || issueEditorAt >= issueSubmitAt) {
 		t.Fatalf("new issue fields are out of order: labels=%d assignees=%d editor=%d submit=%d\n%s",
 			labelsAt, assigneesAt, issueEditorAt, issueSubmitAt, body)
 	}
@@ -389,7 +389,7 @@ func TestNewIssueAndChangePages(t *testing.T) {
 	requestEditorAt := strings.Index(body, `data-md-editor`)
 	requestSubmitAt := strings.Index(body, "Open change")
 	if closesAt < 0 || requestEditorAt < 0 ||
-		!(closesAt < requestEditorAt && requestEditorAt < requestSubmitAt) {
+		(closesAt >= requestEditorAt || requestEditorAt >= requestSubmitAt) {
 		t.Fatalf("new change fields are out of order: closes=%d editor=%d submit=%d\n%s",
 			closesAt, requestEditorAt, requestSubmitAt, body)
 	}
@@ -1434,7 +1434,7 @@ func TestCommentEditAndDeleteFromTheWeb(t *testing.T) {
 		t.Fatalf("create change: %d\n%s", resp.StatusCode, body)
 	}
 	requestID := strings.TrimPrefix(resp.Header.Get("Location"), "/"+f.repo+"/changes/")
-	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+requestID+"/comments", cookie, url.Values{
+	resp, _ = f.browserPost(t, "/"+f.repo+"/changes/"+requestID+"/comments", cookie, url.Values{
 		"csrf": {sess.CSRF}, "body": {"Original change root."},
 	})
 	rootID = commentID(resp)

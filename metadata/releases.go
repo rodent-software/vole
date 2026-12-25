@@ -57,7 +57,7 @@ func ValidArtifactPath(path string) error { return artifactpath.Valid(path) }
 func ListReleaseArtifacts(g *git.Repo, tag string) ([]Artifact, error) {
 	entries, err := g.LsTreeR("refs/heads/vole:" + ReleasesDir + "/" + tag)
 	if err != nil {
-		return nil, nil // no releases/<tag>/ directory: no artifacts
+		return nil, nil //nolint:nilerr // no releases/<tag>/ directory means no artifacts
 	}
 	out := make([]Artifact, 0, len(entries))
 	for _, e := range entries {

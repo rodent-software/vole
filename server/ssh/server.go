@@ -505,13 +505,13 @@ func (s *Server) handleConn(c net.Conn) {
 	var sessions sync.WaitGroup
 	for newCh := range chans {
 		if newCh.ChannelType() != "session" {
-			newCh.Reject(xssh.UnknownChannelType, "only session channels are supported")
+			s.rejectChannel(newCh, xssh.UnknownChannelType, "only session channels are supported")
 			continue
 		}
 		select {
 		case slots <- struct{}{}:
 		default:
-			newCh.Reject(xssh.Prohibited, fmt.Sprintf(
+			s.rejectChannel(newCh, xssh.Prohibited, fmt.Sprintf(
 				"at most %d open channels per connection", maxChannelsPerConnection))
 			continue
 		}
@@ -536,22 +536,26 @@ func (s *Server) handleSession(ch xssh.Channel, reqs <-chan *xssh.Request, user,
 		switch req.Type {
 		case "exec":
 			var payload struct{ Command string }
-			xssh.Unmarshal(req.Payload, &payload)
+			if err := xssh.Unmarshal(req.Payload, &payload); err != nil {
+				s.cfg.Log.Warn("ssh: malformed exec request", "user", user, "err", err)
+				s.replyRequest(req, false, nil)
+				return
+			}
 			s.exec(&sshSession{ch: ch, req: req}, payload.Command, user, fp, remote)
 			return
 		case "shell", "pty-req", "subsystem":
 			// The request was refused, so there is no exec request to accept; the
 			// exit status is what turns a client's attempt at a shell into a
 			// failure instead of a hang.
-			req.Reply(false, nil)
+			s.replyRequest(req, false, nil)
 			fmt.Fprintf(ch, "vole: interactive shells are not available; push and fetch with git\n")
 			(&sshSession{ch: ch}).Exit(1)
 			return
 		case "env":
 			// Accepting client env would let a session rewrite VOLE_ACTOR.
-			req.Reply(false, nil)
+			s.replyRequest(req, false, nil)
 		default:
-			req.Reply(false, nil)
+			s.replyRequest(req, false, nil)
 		}
 	}
 }
@@ -564,7 +568,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// is the verb's answer, not this closure's.
 	refusal := refusalStream(ch, command)
 	refuse := func(format string, args ...any) {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		fmt.Fprintf(refusal, "vole: "+format+"\n", args...)
 		ch.Exit(1)
 	}
@@ -592,9 +596,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	if credErr != nil {
 		s.cfg.Log.Warn("ssh: cannot read a run credential", "fingerprint", fp, "err", credErr)
 	}
-	if cred != nil && !(len(argv) >= 1 && argv[0] == "vole-whoami" && len(argv) <= 2) &&
-		!(len(argv) == 2 && (argv[0] == "git-upload-pack" || argv[0] == "git-receive-pack")) &&
-		!(len(argv) == 3 && argv[0] == "git-lfs-transfer") {
+	if cred != nil && !runCredentialAllows(argv) {
 		refuse("a job credential may only push, fetch, and ask who it is")
 		return
 	}
@@ -602,7 +604,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// than introducing a token, and it is a stream: the runner leases jobs and
 	// reports results over this channel.
 	if len(argv) == 1 && argv[0] == "vole-runner" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		s.serveRunner(ch, user)
 		ch.Exit(0)
 		return
@@ -618,7 +620,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 			return
 		}
 		defer release()
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveChangeMerge(ch, argv, user, remote))
 		return
 	}
@@ -632,7 +634,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 			return
 		}
 		defer release()
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveChangeStatus(ch, argv, user, remote))
 		return
 	}
@@ -640,17 +642,17 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// The verbs check the repository's read capability and scope a run id to the
 	// repository that owns it, exactly as the pages do.
 	if len(argv) >= 1 && argv[0] == "vole-run-list" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveRunList(ch, argv, user))
 		return
 	}
 	if len(argv) >= 1 && argv[0] == "vole-run-show" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveRunShow(ch, argv, user))
 		return
 	}
 	if len(argv) >= 1 && argv[0] == "vole-run-log" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveRunLog(ch, argv, user))
 		return
 	}
@@ -658,12 +660,12 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// ref. The verbs are the CLI counterparts of the buttons on the run page, and the
 	// handlers ask the same maintainer capability before they touch the queue.
 	if len(argv) >= 1 && argv[0] == "vole-run-cancel" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveRunCancel(ch, argv, user))
 		return
 	}
 	if len(argv) >= 1 && argv[0] == "vole-run-rerun" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveRunRerun(ch, argv, user))
 		return
 	}
@@ -671,7 +673,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// The verb is the CLI counterpart of the browser's Run workflow form; the
 	// dispatcher re-checks the maintainer capability before it queues anything.
 	if len(argv) >= 1 && argv[0] == "vole-workflow-dispatch" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveWorkflowDispatch(ch, argv, user))
 		return
 	}
@@ -679,7 +681,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// them over the same key it pushes with: reading, writing and deleting are all
 	// maintainer capabilities, re-checked here rather than trusted from the client.
 	if len(argv) >= 1 && argv[0] == "vole-secret" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveSecret(ch, argv, user))
 		return
 	}
@@ -687,14 +689,14 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// them over the same key it pushes with. The verbs re-check the repository
 	// role and record the move in the audit log.
 	if len(argv) >= 1 && argv[0] == "vole-channel" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveChannel(ch, argv, user))
 		return
 	}
 	// The admin API is a fixed command set, not a shell. It is available only to
 	// accounts marked as instance admins.
 	if len(argv) >= 1 && argv[0] == "vole-admin" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveAdmin(ch, argv[1:], user, remote))
 		return
 	}
@@ -722,7 +724,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// against the active roster, and it is the whole surface — nothing here is
 	// writable.
 	if len(argv) == 1 && argv[0] == "vole-roster" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		for _, name := range s.cfg.Identity.Roster() {
 			fmt.Fprintln(ch, name)
 		}
@@ -752,7 +754,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 			}
 			repoArg = argv[1]
 		}
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.serveWhoAmI(ch, user, repoArg))
 		return
 	}
@@ -760,7 +762,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// passkey on another device. Run credentials are refused above with every
 	// other server verb, and the identity store refuses bots.
 	if len(argv) == 1 && argv[0] == "vole-passkey-enroll" {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		ch.Exit(s.servePasskeyEnroll(ch, user))
 		return
 	}
@@ -822,9 +824,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	}
 	defer release()
 
-	if err := ch.Accept(); err != nil {
-		return
-	}
+	s.acceptSession(ch, user)
 
 	cmd := exec.Command("git", strings.TrimPrefix(verb, "git-"), m.Dir)
 	cmd.Env = append(os.Environ(),
@@ -857,7 +857,8 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	code := 0
 	if runErr != nil {
 		code = 1
-		if ee, ok := runErr.(*exec.ExitError); ok {
+		var ee *exec.ExitError
+		if errors.As(runErr, &ee) {
 			code = ee.ExitCode()
 		}
 	}
@@ -1001,4 +1002,35 @@ func loadOrCreateHostKey(path string, log *slog.Logger) (xssh.Signer, error) {
 		return nil, err
 	}
 	return xssh.NewSignerFromKey(priv)
+}
+
+func (s *Server) acceptSession(ch Session, user string) {
+	if err := ch.Accept(); err != nil {
+		s.cfg.Log.Warn("ssh: cannot accept session request", "user", user, "err", err)
+	}
+}
+
+func (s *Server) replyRequest(req *xssh.Request, ok bool, payload []byte) {
+	if err := req.Reply(ok, payload); err != nil {
+		s.cfg.Log.Warn("ssh: cannot reply to request", "type", req.Type, "err", err)
+	}
+}
+
+func (s *Server) rejectChannel(ch xssh.NewChannel, reason xssh.RejectionReason, message string) {
+	if err := ch.Reject(reason, message); err != nil {
+		s.cfg.Log.Warn("ssh: cannot reject channel", "type", ch.ChannelType(), "err", err)
+	}
+}
+
+func runCredentialAllows(argv []string) bool {
+	switch {
+	case len(argv) >= 1 && argv[0] == "vole-whoami" && len(argv) <= 2:
+		return true
+	case len(argv) == 2 && (argv[0] == "git-upload-pack" || argv[0] == "git-receive-pack"):
+		return true
+	case len(argv) == 3 && argv[0] == "git-lfs-transfer":
+		return true
+	default:
+		return false
+	}
 }

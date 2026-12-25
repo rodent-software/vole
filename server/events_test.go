@@ -302,7 +302,7 @@ jobs:
 			strings.Contains(r.EventPayload, `"id":"`+assignedID+`"`)
 	})
 
-	out, errs, err = f.cli(work, "issue", "comment", assignedID, "-m", "@wilbur please take this.")
+	_, errs, err = f.cli(work, "issue", "comment", assignedID, "-m", "@wilbur please take this.")
 	if err != nil {
 		t.Fatalf("issue comment: %v\n%s", err, errs)
 	}

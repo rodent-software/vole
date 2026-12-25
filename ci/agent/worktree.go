@@ -111,7 +111,7 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 		// would only spend the disk, twice.
 		cmd := exec.Command("git", "clone", "--quiet", "--no-checkout", cloneURL, cacheDir)
 		if out, err := cmd.CombinedOutput(); err != nil {
-			return checkout{}, fmt.Errorf("git clone: %v: %s", err, out)
+			return checkout{}, fmt.Errorf("git clone: %w: %s", err, out)
 		}
 	} else {
 		// The cache outlives the runner's arguments. When --remote changes — a new
@@ -121,7 +121,7 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 		// to use, every time, so the cache follows the argument rather than the day
 		// it was created.
 		if out, err := exec.Command("git", "-C", cacheDir, "remote", "set-url", "origin", cloneURL).CombinedOutput(); err != nil {
-			return checkout{}, fmt.Errorf("git remote set-url: %v: %s", err, out)
+			return checkout{}, fmt.Errorf("git remote set-url: %w: %s", err, out)
 		}
 		// The branch fetch is the delta and nothing else: the history the cache holds
 		// is already here. It is not skipped when the revision is cached, because a
@@ -131,7 +131,7 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 		cmd := exec.Command("git", "-C", cacheDir, "fetch", "--quiet", "--prune", "--tags",
 			"origin", "+refs/heads/*:refs/remotes/origin/*")
 		if out, err := cmd.CombinedOutput(); err != nil {
-			return checkout{}, fmt.Errorf("git fetch: %v: %s", err, out)
+			return checkout{}, fmt.Errorf("git fetch: %w: %s", err, out)
 		}
 	}
 	if err := touchCache(cacheDir); err != nil {
@@ -141,7 +141,7 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 	if !hasCommit(cacheDir, sha) {
 		cmd := exec.Command("git", "-C", cacheDir, "fetch", "--quiet", "origin", sha)
 		if out, err := cmd.CombinedOutput(); err != nil {
-			return checkout{}, fmt.Errorf("git fetch %s: %v: %s", sha, err, out)
+			return checkout{}, fmt.Errorf("git fetch %s: %w: %s", sha, err, out)
 		}
 	}
 	if !hasCommit(cacheDir, sha) {
@@ -152,7 +152,7 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 	// ref lives in the trusted cache and is removed before the job runs.
 	jobRef := "refs/vole/jobs/" + runID + "-" + strconv.Itoa(attempt)
 	if out, err := exec.Command("git", "-C", cacheDir, "update-ref", jobRef, sha).CombinedOutput(); err != nil {
-		return checkout{}, fmt.Errorf("git update-ref %s: %v: %s", jobRef, err, out)
+		return checkout{}, fmt.Errorf("git update-ref %s: %w: %s", jobRef, err, out)
 	}
 	defer func() {
 		_ = exec.Command("git", "-C", cacheDir, "update-ref", "-d", jobRef).Run()
@@ -172,7 +172,7 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 	}
 	cmd := exec.Command("git", "clone", "--quiet", "--no-hardlinks", cacheDir, jobDir)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return checkout{}, fmt.Errorf("git clone the job tree: %v: %s", err, out)
+		return checkout{}, fmt.Errorf("git clone the job tree: %w: %s", err, out)
 	}
 	// The local clone may not carry a commit that is not on a branch. Fetch the
 	// temporary ref from the cache before pointing origin at the server, which the
@@ -181,7 +181,7 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 		cmd := exec.Command("git", "-C", jobDir, "fetch", "--quiet", "origin", jobRef)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			_ = os.RemoveAll(jobDir)
-			return checkout{}, fmt.Errorf("git fetch the job tree: %v: %s", err, out)
+			return checkout{}, fmt.Errorf("git fetch the job tree: %w: %s", err, out)
 		}
 	}
 	_ = exec.Command("git", "-C", jobDir, "remote", "set-url", "origin", cloneURL).Run()
@@ -193,7 +193,7 @@ func prepareWorktree(remote, cache, repo, sha, runID string, attempt int) (check
 		cmd := exec.Command("git", append([]string{"-C", jobDir}, args...)...)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			_ = os.RemoveAll(jobDir)
-			return checkout{}, fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, out)
+			return checkout{}, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, out)
 		}
 	}
 	return checkout{Work: jobDir, GitDir: gitDir, Cache: cache, Repo: repo}, nil

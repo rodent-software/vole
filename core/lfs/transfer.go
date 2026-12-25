@@ -481,7 +481,7 @@ func (d *dataStream) Read(b []byte) (int, error) {
 
 func (d *dataStream) stop() {
 	d.stopped = true
-	io.Copy(io.Discard, d)
+	_, _ = io.Copy(io.Discard, d)
 }
 
 type pktWriter struct {

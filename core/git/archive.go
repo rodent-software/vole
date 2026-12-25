@@ -99,7 +99,7 @@ func (r *Repo) ArchiveResolvingLFS(w io.Writer, rev, format, prefix string, reso
 		return fmt.Errorf("archive %s: %w", rev, err)
 	}
 
-	var dst io.Writer = w
+	var dst = w
 	var gz *gzip.Writer
 	if format == "tar.gz" {
 		gz = gzip.NewWriter(w)
@@ -147,7 +147,7 @@ func copyArchive(tw *tar.Writer, tr *tar.Reader, resolve LFSResolver) error {
 		if hdr.Typeflag == tar.TypeXGlobalHeader {
 			continue
 		}
-		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
+		if hdr.Typeflag != tar.TypeReg {
 			if err := tw.WriteHeader(hdr); err != nil {
 				return fmt.Errorf("write archive entry %s: %w", hdr.Name, err)
 			}

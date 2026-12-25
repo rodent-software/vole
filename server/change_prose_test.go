@@ -31,7 +31,7 @@ func TestChangeUpdateEditsProseWithoutTouchingReview(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "feature:refs/heads/feature"); err != nil {
 		t.Fatalf("feature push: %s", errs)
 	}
-	out, errs, err := f.cli(work, "change", "new", "--title", "Teh typo",
+	out, errs, err := f.cli(work, "change", "new", "--title", "Teh typo", //nolint:misspell // the typo is test data
 		"--base", "main", "--head", "feature", "-m", "the first try")
 	if err != nil {
 		t.Fatalf("change new: %v\n%s", err, errs)

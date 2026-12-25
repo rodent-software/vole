@@ -333,8 +333,8 @@ func seedLoadRepo(t *testing.T, f *fixture) loadSeed {
 	work := workRepo(t, files)
 	for i := 0; i < 300; i++ {
 		appendLine(t, filepath.Join(work, "service.go"), fmt.Sprintf("// revision %d\n", i))
-		runGit(t, work, "add", "-A")
-		runGit(t, work, "commit", "-qm", fmt.Sprintf("revision %d", i))
+		mustGit(t, work, "add", "-A")
+		mustGit(t, work, "commit", "-qm", fmt.Sprintf("revision %d", i))
 	}
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push main: %s", errs)
@@ -345,14 +345,14 @@ func seedLoadRepo(t *testing.T, f *fixture) loadSeed {
 
 	// A branch whose diff is large enough to be a different page from the small
 	// one: 4000 changed lines, under the page's diff cap.
-	runGit(t, work, "checkout", "-q", "-b", "big-change")
+	mustGit(t, work, "checkout", "-q", "-b", "big-change")
 	appendLine(t, filepath.Join(work, "diff.txt"), strings.Repeat("a changed line for the diff\n", 4000))
-	runGit(t, work, "add", "-A")
-	runGit(t, work, "commit", "-qm", "large diff")
+	mustGit(t, work, "add", "-A")
+	mustGit(t, work, "commit", "-qm", "large diff")
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "big-change:refs/heads/big-change"); err != nil {
 		t.Fatalf("push big-change: %s", errs)
 	}
-	runGit(t, work, "checkout", "-q", "main")
+	mustGit(t, work, "checkout", "-q", "main")
 
 	// A hosted site on the pages branch.
 	pages := workRepo(t, map[string]string{
@@ -466,8 +466,8 @@ func seedSmallRepo(t *testing.T, f *fixture, name string) {
 	})
 	for i := 0; i < 50; i++ {
 		appendLine(t, filepath.Join(work, "main.go"), fmt.Sprintf("// revision %d\n", i))
-		runGit(t, work, "add", "-A")
-		runGit(t, work, "commit", "-qm", fmt.Sprintf("revision %d", i))
+		mustGit(t, work, "add", "-A")
+		mustGit(t, work, "commit", "-qm", fmt.Sprintf("revision %d", i))
 	}
 	if _, errs, err := f.git(work, "push", f.sshURL(name), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push small: %s", errs)

@@ -27,6 +27,7 @@
 package metadata
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -561,7 +562,8 @@ func ValidateIssues(g *git.Repo, commit string) []string {
 	}
 	problems = append(problems, ReleaseProblems(g, commit)...)
 	if _, err := ParseIssues(contents); err != nil {
-		if ve, ok := err.(*ValidationError); ok {
+		var ve *ValidationError
+		if errors.As(err, &ve) {
 			return append(problems, ve.Problems...)
 		}
 		return append(problems, err.Error())

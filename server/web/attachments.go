@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"rodent.software/vole/forge/repo"
-	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
 )
 
@@ -293,7 +292,3 @@ func attachmentContentType(name string) (string, bool) {
 func validID(id string) bool {
 	return len(id) == 26
 }
-
-// attachmentSize formats an attachment size in templates using the same helper
-// the CLI and pages already use.
-func attachmentSize(a metadata.Attachment) string { return format.Bytes(a.Size) }

@@ -77,7 +77,6 @@ type harness struct {
 	repos    *repo.Store
 	srv      *Server
 	keyPath  string // private key file for git
-	pubLine  string // authorized_keys line for the writer
 	roKey    string // private key file for the read-only user
 	repoName string
 	runs     *runs.Store // the CI queue the runner verb serves
@@ -201,8 +200,15 @@ func newRecordingHarness(t *testing.T, tweak func(*Config)) (*harness, *recordin
 		t.Fatal(err)
 	}
 	rec := &recordingListener{Listener: ln}
-	go srv.Serve(rec)
-	t.Cleanup(func() { srv.Close() })
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(rec) }()
+	t.Cleanup(func() {
+		ln.Close()
+		srv.Close()
+		if err := <-serveErr; err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	})
 
 	return &harness{
 		t: t, dir: dir, addr: ln.Addr().String(), ident: ident, repos: rs,

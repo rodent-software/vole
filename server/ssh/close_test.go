@@ -26,8 +26,11 @@ func TestClosingTheServerEndsItsConnections(t *testing.T) {
 	// it is the assertion: a server that let a handler outlive Close would leave this
 	// hanging, and that handler would be free to write into the directory the caller
 	// is about to remove. The error itself is not interesting — EOF is the answer.
-	waited := make(chan error, 1)
-	go func() { waited <- c.sess.Wait() }()
+	waited := make(chan struct{})
+	go func() {
+		_ = c.sess.Wait()
+		close(waited)
+	}()
 	select {
 	case <-waited:
 	case <-time.After(5 * time.Second):

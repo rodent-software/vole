@@ -56,19 +56,47 @@ func (c *wire) send(cmd string, args ...string) {
 	}
 }
 
+func (c *wire) mustPkt(payload string) {
+	c.t.Helper()
+	if err := c.pw.pkt(payload); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func (c *wire) mustDelim() {
+	c.t.Helper()
+	if err := c.pw.delim(); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func (c *wire) mustFlush() {
+	c.t.Helper()
+	if err := c.pw.flush(); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func (c *wire) mustWrite(data []byte) {
+	c.t.Helper()
+	if _, err := c.pw.Write(data); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
 func (c *wire) sendBatch(args, lines []string) {
 	c.t.Helper()
 	if err := c.pw.pkt("batch"); err != nil {
 		c.t.Fatal(err)
 	}
 	for _, a := range args {
-		c.pw.pkt(a)
+		c.mustPkt(a)
 	}
-	c.pw.delim()
+	c.mustDelim()
 	for _, l := range lines {
-		c.pw.pkt(l)
+		c.mustPkt(l)
 	}
-	c.pw.flush()
+	c.mustFlush()
 }
 
 // status reads a status line, its arguments, and the lines after the delimiter.
@@ -195,11 +223,11 @@ func TestTransferUploadThenDownload(t *testing.T) {
 	}
 
 	// put-object: command, size argument, delimiter, binary payload, flush.
-	c.pw.pkt("put-object " + oid)
-	c.pw.pkt("size=" + size)
-	c.pw.delim()
-	c.pw.Write(data)
-	c.pw.flush()
+	c.mustPkt("put-object " + oid)
+	c.mustPkt("size=" + size)
+	c.mustDelim()
+	c.mustWrite(data)
+	c.mustFlush()
 	if code, _, lines := c.status(); code != 200 {
 		t.Fatalf("put-object answered %d (%v)", code, lines)
 	}
@@ -267,11 +295,11 @@ func TestTransferRejectsContentThatDoesNotMatchItsID(t *testing.T) {
 	tr := &Transfer{Store: store, Repo: "demo", CanRead: true, CanWrite: true}
 	c, done := session(t, tr, "upload")
 	defer done()
-	c.pw.pkt("put-object " + claimed)
-	c.pw.pkt("size=" + strconv.Itoa(len(actual)))
-	c.pw.delim()
-	c.pw.Write(actual)
-	c.pw.flush()
+	c.mustPkt("put-object " + claimed)
+	c.mustPkt("size=" + strconv.Itoa(len(actual)))
+	c.mustDelim()
+	c.mustWrite(actual)
+	c.mustFlush()
 	code, _, lines := c.status()
 	if code != 422 {
 		t.Fatalf("put-object answered %d (%v); want 422", code, lines)
@@ -343,11 +371,11 @@ func TestTransferRefusesAnUploadOverTheRepoQuota(t *testing.T) {
 	if code, _, lines := c.status(); code != 200 {
 		t.Fatalf("batch answered %d %v", code, lines)
 	}
-	c.pw.pkt("put-object " + secondOID)
-	c.pw.pkt("size=" + strconv.Itoa(len(second)))
-	c.pw.delim()
-	c.pw.Write(second)
-	c.pw.flush()
+	c.mustPkt("put-object " + secondOID)
+	c.mustPkt("size=" + strconv.Itoa(len(second)))
+	c.mustDelim()
+	c.mustWrite(second)
+	c.mustFlush()
 	code, _, lines := c.status()
 	if code != 413 {
 		t.Fatalf("put-object answered %d (%v), want 413", code, lines)

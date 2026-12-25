@@ -105,7 +105,6 @@ func TestStreamingLargeBlobDoesNotAllocate(t *testing.T) {
 	const size = 16 << 20
 	body := bytes.Repeat([]byte("v"), size)
 	g := blobRepo(t, map[string][]byte{"huge.bin": body})
-	body = nil
 
 	stream, err := g.OpenBlobAt("refs/heads/main", "huge.bin")
 	if err != nil {

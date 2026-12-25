@@ -18,7 +18,6 @@ import (
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/index"
-	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/internal/lang"
 )
 
@@ -163,7 +162,6 @@ func (w *Web) InstanceActivity(rw http.ResponseWriter, r *http.Request) {
 	}
 	repoIDs := make([]string, 0, len(entries))
 	names := make(map[string]string, len(entries))
-	metas := make([]*repo.Meta, 0, len(entries))
 	memo := memoOf(r)
 	for _, e := range entries {
 		m, err := w.Repos.Meta(e.Name)
@@ -180,7 +178,6 @@ func (w *Web) InstanceActivity(rw http.ResponseWriter, r *http.Request) {
 		}
 		repoIDs = append(repoIDs, e.ID)
 		names[e.ID] = e.Name
-		metas = append(metas, m)
 	}
 	events, pager, err := w.activityPage(repoIDs, names, kind, "", "", true,
 		number, instanceEventPage, instanceActivityURL(kind), "Activity pages")
@@ -404,19 +401,6 @@ func paginate(events []activityEvent, number, perPage int, urlFor func(int) stri
 	}
 	from, to := p.rows()
 	return events[from:to], p
-}
-
-// sortCards puts the repository that changed most recently first. A repository
-// with no history sorts last, by name, so a fresh instance still has a stable
-// order.
-func sortCards(cards []repoCard) {
-	sort.SliceStable(cards, func(i, j int) bool {
-		a, b := cards[i].Updated, cards[j].Updated
-		if !a.Equal(b) {
-			return a.After(b)
-		}
-		return cards[i].Name < cards[j].Name
-	})
 }
 
 // sortCardsWithPins puts the pinned repositories first in pin order, then sorts

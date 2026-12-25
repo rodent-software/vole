@@ -68,8 +68,14 @@ func frontDoor(t *testing.T, h *harness) string {
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	go h.srv.ServeLocal(ln)
-	t.Cleanup(func() { ln.Close() })
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- h.srv.ServeLocal(ln) }()
+	t.Cleanup(func() {
+		ln.Close()
+		if err := <-serveErr; err != nil {
+			t.Errorf("ServeLocal: %v", err)
+		}
+	})
 	return socket
 }
 

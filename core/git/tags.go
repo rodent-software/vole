@@ -138,7 +138,7 @@ func (r *Repo) CountBetween(from, to string) (int, error) {
 	}
 	out, _, err := r.run(nil, "rev-list", "--count", rng)
 	if err != nil {
-		return 0, nil // an unborn or unreadable range is not worth a 500
+		return 0, nil //nolint:nilerr // an unborn or unreadable range is not worth a 500
 	}
 	n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
 	return n, nil

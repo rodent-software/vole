@@ -388,7 +388,7 @@ func TestDirectorySortsByItsHeaders(t *testing.T) {
 	adam := strings.Index(body, `href="/-/u/adam"`)
 	alice := strings.Index(body, `href="/-/u/alice"`)
 	bob := strings.Index(body, `href="/-/u/bob"`)
-	if adam < 0 || alice < 0 || bob < 0 || !(adam < alice && alice < bob) {
+	if adam < 0 || alice < 0 || bob < 0 || (adam >= alice || alice >= bob) {
 		t.Fatalf("the default order is not A to Z: adam=%d alice=%d bob=%d", adam, alice, bob)
 	}
 	if !strings.Contains(body, `aria-sort="ascending"`) {

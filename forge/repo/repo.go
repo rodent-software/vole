@@ -70,12 +70,12 @@ func ValidateName(name string) error {
 func ValidateDescription(description string) error {
 	description = strings.TrimSpace(description)
 	if utf8.RuneCountInString(description) > MaxDescriptionRunes {
-		return fmt.Errorf("The description is limited to %d characters.", MaxDescriptionRunes)
+		return fmt.Errorf("the description is limited to %d characters", MaxDescriptionRunes)
 	}
 	if strings.ContainsFunc(description, func(r rune) bool {
 		return r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029'
 	}) {
-		return fmt.Errorf("The description must be one line of text.")
+		return fmt.Errorf("the description must be one line of text")
 	}
 	return nil
 }

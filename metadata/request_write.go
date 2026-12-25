@@ -748,7 +748,8 @@ func loadFrom(files map[string][]byte, id string) (*Request, error) {
 	}
 	list, err := ParseRequests(contents)
 	if err != nil {
-		if ve, ok := err.(*ValidationError); ok {
+		var ve *ValidationError
+		if errors.As(err, &ve) {
 			return nil, fmt.Errorf("requests: the metadata tree is invalid: %s", ve.Problems[0])
 		}
 		return nil, err

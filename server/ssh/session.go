@@ -63,5 +63,5 @@ func (s *sshSession) Accept() error {
 // best-effort: the channel may already be gone, and a caller reporting an exit
 // status has nothing better to do about that than return.
 func (s *sshSession) Exit(code int) {
-	s.ch.SendRequest("exit-status", false, xssh.Marshal(struct{ Status uint32 }{uint32(code)}))
+	_, _ = s.ch.SendRequest("exit-status", false, xssh.Marshal(struct{ Status uint32 }{uint32(code)}))
 }

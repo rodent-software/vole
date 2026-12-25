@@ -13,5 +13,5 @@ func freeBytes(dir string) (int64, error) {
 	}
 	// Bsize is int64 on Linux and uint32 on Darwin, so it is converted here
 	// rather than used directly.
-	return int64(st.Bavail) * int64(st.Bsize), nil
+	return int64(st.Bavail) * int64(st.Bsize), nil //nolint:unconvert // Bsize is uint32 on Darwin
 }

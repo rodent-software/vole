@@ -139,7 +139,7 @@ func (w *Web) AdminPage(rw http.ResponseWriter, r *http.Request) {
 // a form POST that failed on this tab.
 func (w *Web) adminView(r *http.Request, tab, msg string) adminPageView {
 	v := adminPageView{Page: w.page(r, "Admin"), Tab: tab, Tabs: adminTabs, Started: w.Started}
-	v.Page.Error = msg
+	v.Error = msg
 	switch tab {
 	case "accounts":
 		// The tab is the creation forms; an existing account is managed from the

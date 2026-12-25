@@ -127,7 +127,7 @@ func (s *Store) Get(repoID string) (*ACL, error) {
 		rev int64
 	)
 	err := s.db.QueryRow(`SELECT acl, revision FROM repo_acl WHERE repo_id = ?`, repoID).Scan(&raw, &rev)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

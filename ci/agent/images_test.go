@@ -15,9 +15,8 @@ import (
 // backend's own tests cover it; what is left here is the beat and the
 // once-only complaint.
 type stubExecutor struct {
-	calls   int
-	err     error
-	present bool
+	calls int
+	err   error
 }
 
 func (s *stubExecutor) Capabilities() execute.Capabilities {

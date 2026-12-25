@@ -584,7 +584,7 @@ func absoluteGuestPath(guestOS, path string) bool {
 			return false
 		}
 		c := path[0]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
 			return false
 		}
 		return path[1] == ':' && (path[2] == '\\' || path[2] == '/')
@@ -700,7 +700,7 @@ func (e *Executor) remove(name string) {
 func (e *Executor) Reconcile(ctx context.Context) error {
 	out, err := e.output(ctx, "ps", "--format", "json")
 	if err != nil {
-		return nil // a backend that cannot list must not block startup
+		return nil //nolint:nilerr // a backend that cannot list must not block startup
 	}
 	for _, line := range strings.Split(out, "\n") {
 		if !strings.Contains(line, `"id":"vole-`) {

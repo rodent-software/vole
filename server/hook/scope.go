@@ -24,49 +24,6 @@ import (
 	"rodent.software/vole/metadata"
 )
 
-// artifactsTargetProblems reports a change request that names the Paca artifacts
-// branch as its base or its head. The branch is a store, not source history: no
-// workflow runs for it, it is not offered as a base, and a request following it
-// would never be landable. The browser refuses the same pair of fields, and this is
-// the push boundary's half of that rule.
-func artifactsTargetProblems(g *git.Repo, c change) []string {
-	if c.new == "" || c.new == git.ZeroSHA {
-		return nil
-	}
-	var requests []*metadata.Request
-	if c.old == "" || c.old == git.ZeroSHA {
-		list, err := metadata.LoadRequestsAt(g, c.new)
-		if err != nil {
-			return []string{"requests: cannot check branch targets: " + err.Error()}
-		}
-		requests = list
-	} else {
-		status, err := g.DiffStatus(c.old, c.new)
-		if err != nil {
-			return []string{"requests: cannot check branch targets: " + err.Error()}
-		}
-		seen := map[string]bool{}
-		for path, st := range status {
-			if st == "D" || !isRequestFile(path) {
-				continue
-			}
-			id, ok := metadata.RequestIDFromPath(path)
-			if !ok || seen[id] {
-				continue
-			}
-			seen[id] = true
-			req, found, err := metadata.LoadRequestAt(g, c.new, id)
-			if err != nil {
-				return []string{"requests: cannot read " + path + ": " + err.Error()}
-			}
-			if found {
-				requests = append(requests, req)
-			}
-		}
-	}
-	return nil
-}
-
 // lookupRunCredential resolves the fingerprint a session authenticated with to the
 // job it belongs to, or nil when the session used an account key. An expired
 // credential reads as absent: the row is swept later, and the refusal it produces is

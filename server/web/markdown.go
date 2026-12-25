@@ -110,7 +110,7 @@ func (w *Web) renderTreeMarkdown(doc treeDoc, src string) template.HTML {
 // the bytes are a mesh, so a browser told to draw them shows a broken image.
 func rewriteTreeLinks(doc ast.Node, tree treeDoc, source []byte) {
 	var previews []modelImage
-	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}
@@ -134,7 +134,7 @@ func rewriteTreeLinks(doc ast.Node, tree treeDoc, source []byte) {
 			if format == "" {
 				return ast.WalkContinue, nil
 			}
-			title := strings.TrimSpace(string(v.Text(source)))
+			title := strings.TrimSpace(imageAltText(v, source))
 			if title == "" {
 				title = name
 			}
@@ -151,6 +151,18 @@ func rewriteTreeLinks(doc ast.Node, tree treeDoc, source []byte) {
 			parent.ReplaceChild(parent, p.image, p.preview)
 		}
 	}
+}
+
+// imageAltText returns the source text of an image's alt text. Goldmark's
+// Node.Text method is deprecated; the children are the text segments themselves.
+func imageAltText(image *ast.Image, source []byte) string {
+	var b strings.Builder
+	for child := image.FirstChild(); child != nil; child = child.NextSibling() {
+		if text, ok := child.(*ast.Text); ok {
+			b.Write(text.Segment.Value(source))
+		}
+	}
+	return b.String()
 }
 
 // modelImage is one image on its way to becoming a viewer: the node to replace
@@ -216,7 +228,10 @@ func renderModelPreview(w util.BufWriter, source []byte, node ast.Node, entering
 	if !entering {
 		return ast.WalkContinue, nil
 	}
-	preview := node.(*modelPreview)
+	preview, ok := node.(*modelPreview)
+	if !ok {
+		return ast.WalkContinue, nil
+	}
 	src := html.EscapeString(preview.src)
 	_, _ = w.WriteString(`<span class="model-viewer" data-model="` + src +
 		`" data-format="` + preview.format + `" data-title="` + html.EscapeString(preview.title) + `">`)
@@ -379,7 +394,7 @@ func isMarkdown(path string) bool {
 // that does not open anything.
 func (w *Web) linkMentions(doc ast.Node, source []byte) {
 	var nodes []*ast.Text
-	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
 		}

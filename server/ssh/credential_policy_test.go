@@ -1,0 +1,34 @@
+package ssh
+
+import "testing"
+
+func TestRunCredentialAllowedVerbs(t *testing.T) {
+	t.Parallel()
+	for _, argv := range [][]string{
+		{"vole-whoami"},
+		{"vole-whoami", "demo.git"},
+		{"git-upload-pack", "demo.git"},
+		{"git-receive-pack", "demo.git"},
+		{"git-lfs-transfer", "demo.git", "upload"},
+	} {
+		if !runCredentialAllows(argv) {
+			t.Errorf("runCredentialAllows(%v) = false, want true", argv)
+		}
+	}
+	for _, argv := range [][]string{
+		nil,
+		{},
+		{"vole-whoami", "demo.git", "extra"},
+		{"git-upload-pack"},
+		{"git-upload-pack", "demo.git", "extra"},
+		{"git-lfs-transfer", "demo.git"},
+		{"git-lfs-transfer", "demo.git", "upload", "extra"},
+		{"vole-admin", "list"},
+		{"vole-runner"},
+		{"sh", "-c", "true"},
+	} {
+		if runCredentialAllows(argv) {
+			t.Errorf("runCredentialAllows(%v) = true, want false", argv)
+		}
+	}
+}

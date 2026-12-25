@@ -74,7 +74,11 @@ func (f *fixture) metadataTip(t *testing.T, n, size int) string {
 	if err := g.UpdateRef(metadata.Ref, base); err != nil {
 		t.Fatal(err)
 	}
-	defer f.m.Git().UpdateRef(metadata.Ref, base)
+	t.Cleanup(func() {
+		if err := f.m.Git().UpdateRef(metadata.Ref, base); err != nil {
+			t.Errorf("restore metadata ref: %v", err)
+		}
+	})
 	body := "---\ntitle: t\n---\n" + strings.Repeat("x", size) + "\n"
 	var entries []git.Entry
 	for i := 0; i < n; i++ {

@@ -61,7 +61,7 @@ func newAuth(cfg *config.Config) (*Auth, error) {
 	}
 	u, err := url.Parse(cfg.PublicURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return &Auth{Disabled: "browser sign-in needs public_url to be an https URL"}, nil
+		return &Auth{Disabled: "browser sign-in needs public_url to be an https URL"}, nil //nolint:nilerr // disabled is reported by reason, not startup failure
 	}
 	rpID := strings.ToLower(u.Hostname())
 	if rpID == "" {
@@ -501,12 +501,6 @@ func (w *Web) checkCSRF(r *http.Request) bool {
 		return false
 	}
 	return w.csrfToken(r, r.Header.Get("X-Vole-CSRF"))
-}
-
-// csrfOK is the form endpoints' check: the header, or the csrf field of a body
-// that readForm has already bounded and parsed.
-func (w *Web) csrfOK(r *http.Request) bool {
-	return w.csrfProblem(r) == ""
 }
 
 // csrfProblem names why a form post was refused, so the person reading the error

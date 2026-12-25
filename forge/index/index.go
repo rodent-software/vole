@@ -503,7 +503,7 @@ func (s *Store) Get(name string) (*Entry, error) {
 		Scan(&e.ID, &e.Name, &e.Description, &e.DefaultBranch, &created, &e.ACLSHA, &e.ACLPrincipals, &e.ACLDefault,
 			&e.HeadSHA, &e.HeadSubject, &e.HeadAuthor, &e.HeadWhen, &e.Language, &e.LangClass)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, osErrNotExist
+		return nil, errOSNotExist
 	}
 	if err != nil {
 		return nil, err
@@ -512,7 +512,7 @@ func (s *Store) Get(name string) (*Entry, error) {
 	return &e, nil
 }
 
-var osErrNotExist = fmt.Errorf("index: repo not found")
+var errOSNotExist = fmt.Errorf("index: repo not found")
 
 func entryFor(m *repo.Meta) (Entry, error) {
 	e := Entry{

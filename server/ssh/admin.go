@@ -92,7 +92,8 @@ func (s *Server) adminUnavailable(ch Session, jsonOut bool, err error) int {
 
 func (s *Server) adminError(ch Session, jsonOut bool, code string, err error, user, remote string) int {
 	exitCode := 1
-	if _, ok := err.(*adminUsageError); ok {
+	var usage *adminUsageError
+	if errors.As(err, &usage) {
 		exitCode = 129
 	}
 	if jsonOut {
@@ -446,7 +447,7 @@ func (s *Server) adminRepo(action string, args []string, actor string) (any, adm
 		return data, func(out, _ io.Writer) {
 			for _, d := range data {
 				vis := "private"
-				if d["public"].(bool) {
+				if public, ok := d["public"].(bool); ok && public {
 					vis = "public"
 				}
 				fmt.Fprintf(out, "%-32s id=%s principals=%d %s\n", d["name"], d["id"], d["principals"], vis)

@@ -391,7 +391,10 @@ func TestMain(m *testing.M) {
 	// nobody has pinned. Host-key verification is on by default — the runner's
 	// control channel is a security boundary — so the test package uses the explicit
 	// override rather than teaching the tests to trust everything implicitly.
-	os.Setenv("VOLE_INSECURE_HOST_KEY", "1")
+	if err := os.Setenv("VOLE_INSECURE_HOST_KEY", "1"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	fixtureTemplate, err = buildFixtureTemplate()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fixture template:", err)
@@ -515,7 +518,11 @@ func newFixtureWith(t *testing.T, tweak func(*config.Config)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go srv.SSH.Serve(ln)
+	go func() {
+		if err := srv.SSH.Serve(ln); err != nil {
+			t.Errorf("ssh serve: %v", err)
+		}
+	}()
 	ts := httptest.NewServer(srv.Handler())
 
 	f := &fixture{
@@ -721,6 +728,17 @@ func workRepo(t *testing.T, files map[string]string) string {
 		t.Fatalf("commit: %v: %s", err, errs)
 	}
 	return dir
+}
+
+// mustGit runs git and fails the test on an error, for setup steps whose output
+// is not interesting.
+func mustGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, errs, err := runGit(t, dir, args...)
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, errs)
+	}
+	return out
 }
 
 func runGit(t *testing.T, dir string, args ...string) (string, string, error) {
@@ -1564,11 +1582,11 @@ func TestRequestAuthorComesFromTheKey(t *testing.T) {
 		t.Fatalf("config: %s", errs)
 	}
 	// A request reviews a change, so it needs a head that is not already the base.
-	runGit(t, clone, "checkout", "-q", "-b", "topic")
+	mustGit(t, clone, "checkout", "-q", "-b", "topic")
 	if err := os.WriteFile(filepath.Join(clone, "readme.md"), []byte("hi\ntopic\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, clone, "commit", "-qam", "topic")
+	mustGit(t, clone, "commit", "-qam", "topic")
 	if _, errs, err := f.git(clone, "push", f.sshURL(f.repo), "topic:refs/heads/topic"); err != nil {
 		t.Fatalf("push topic: %s", errs)
 	}
@@ -2595,7 +2613,7 @@ func (m *metaRepo) apply(files map[string]string, msg string) error {
 	}
 	_, errs, err := fgit(m.t, m.key, m.dir, "push", "origin", "HEAD:refs/heads/vole")
 	if err != nil {
-		return fmt.Errorf("%v: %s", err, errs)
+		return fmt.Errorf("%w: %s", err, errs)
 	}
 	return nil
 }
@@ -2618,7 +2636,7 @@ func (m *metaRepo) remove(paths ...string) error {
 	}
 	_, errs, err := fgit(m.t, m.key, m.dir, "push", "origin", "HEAD:refs/heads/vole")
 	if err != nil {
-		return fmt.Errorf("%v: %s", err, errs)
+		return fmt.Errorf("%w: %s", err, errs)
 	}
 	return nil
 }

@@ -148,7 +148,11 @@ func TestCompressionFlushes(t *testing.T) {
 	handler := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(rw, "first\n")
-		rw.(http.Flusher).Flush()
+		flusher, ok := rw.(http.Flusher)
+		if !ok {
+			t.Fatal("compressor does not implement http.Flusher")
+		}
+		flusher.Flush()
 		if !rec.Flushed {
 			t.Error("compressor did not flush the underlying writer")
 		}

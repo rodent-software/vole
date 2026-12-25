@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -155,8 +156,8 @@ func TestAssigneesAreAccountNames(t *testing.T) {
 
 	for _, bad := range []string{"Wilbur", "wil.bur", "@wilbur", "w", strings.Repeat("a", 33), "wil bur"} {
 		_, err := ParseIssues(mk(bad))
-		ve, ok := err.(*ValidationError)
-		if !ok {
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
 			t.Fatalf("%q was accepted: %v", bad, err)
 		}
 		if !strings.Contains(ve.Problems[0], "invalid assignee") || !strings.Contains(ve.Problems[0], bad) {
@@ -323,8 +324,8 @@ func TestUnquotedTitleIsRefused(t *testing.T) {
 	c["issues/"+idA+"/issue.md"] = "---\ntitle: fix #12 crash\nstate: open\nauthor: keenan\n" +
 		"created: 2026-10-22T21:00:00Z\n---\nbody\n"
 	_, err := ParseIssues(c)
-	ve, ok := err.(*ValidationError)
-	if !ok {
+	var ve *ValidationError
+	if !errors.As(err, &ve) {
 		t.Fatalf("error is %T, want *ValidationError: %v", err, err)
 	}
 	if !strings.Contains(err.Error(), "must be double-quoted") {
@@ -401,7 +402,7 @@ func TestValidationFailures(t *testing.T) {
 			mutate(c)
 			if _, err := ParseIssues(c); err == nil {
 				t.Fatal("expected a validation error")
-			} else if _, ok := err.(*ValidationError); !ok {
+			} else if !errors.As(err, new(*ValidationError)) {
 				t.Fatalf("error is %T, want *ValidationError: %v", err, err)
 			}
 		})
@@ -413,8 +414,8 @@ func TestAllProblemsReported(t *testing.T) {
 	c := validContents()
 	c["issues/"+idA+"/issue.md"] = "---\ntitle: \"\"\nstate: nope\nauthor: \"\"\ncreated: \"\"\n---\n"
 	_, err := ParseIssues(c)
-	ve, ok := err.(*ValidationError)
-	if !ok {
+	var ve *ValidationError
+	if !errors.As(err, &ve) {
 		t.Fatalf("error is %T: %v", err, err)
 	}
 	if len(ve.Problems) < 4 {

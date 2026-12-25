@@ -149,8 +149,8 @@ func checkValue(name, value string) error {
 	}
 	if len(name)+1+len(value) > MaxEntryBytes {
 		return fmt.Errorf("%s would be %d bytes; one environment variable is at most %d bytes "+
-			"(32 pages, the kernel's limit for a single NAME=value string). "+
-			"Store a path to the material and read it in the step instead.",
+			"(32 pages, the kernel's limit for a single NAME=value string); "+
+			"store a path to the material and read it in the step instead",
 			name, len(name)+1+len(value), MaxEntryBytes)
 	}
 	return nil

@@ -8,6 +8,7 @@ package ssh
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -66,7 +67,7 @@ func TestHandshakeSlowlorisIsCutOff(t *testing.T) {
 	buf := make([]byte, 512)
 	for {
 		if _, err := idle.Read(buf); err != nil {
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				break // the server hung up
 			}
 			t.Fatalf("the idle connection was not closed: %v", err)

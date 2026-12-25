@@ -149,7 +149,7 @@ func InitBare(dir, branch string) error {
 func (r *Repo) RevParse(rev string) (string, error) {
 	out, _, err := r.run(nil, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
 	if err != nil {
-		return "", nil
+		return "", nil //nolint:nilerr // a missing revision is an empty answer
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -204,7 +204,7 @@ func isObjectID(s string) bool {
 func (r *Repo) RevParseRaw(rev string) (string, error) {
 	out, errs, err := r.run(nil, "rev-parse", "--verify", "--quiet", rev)
 	if err != nil {
-		return "", nil
+		return "", nil //nolint:nilerr // a missing revision is an empty answer
 	}
 	sha := strings.TrimSpace(string(out))
 	if sha == "" {
@@ -751,7 +751,7 @@ func (b *BlobStream) finish() {
 		return
 	}
 	b.done = true
-	b.br.Discard(1)
+	_, _ = b.br.Discard(1)
 	b.in.Close()
 	b.cmd.Wait()
 }
@@ -969,7 +969,7 @@ func (r *Repo) RevParseFull(rev string) (string, error) {
 func (r *Repo) CurrentBranch() (string, error) {
 	out, _, err := r.run(nil, "symbolic-ref", "--short", "-q", "HEAD")
 	if err != nil {
-		return "", nil // detached or unborn: nothing is checked out by name
+		return "", nil //nolint:nilerr // detached or unborn: nothing is checked out by name
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -984,7 +984,7 @@ func (r *Repo) DiffNameStatus(from, to string) ([]string, error) {
 	var lines []string
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		if strings.TrimSpace(line) != "" {
-			lines = append(lines, strings.Replace(line, "\t", "  ", -1))
+			lines = append(lines, strings.ReplaceAll(line, "\t", "  "))
 		}
 	}
 	return lines, nil
@@ -1057,7 +1057,8 @@ func (r *Repo) IsAncestor(ancestor, descendant string) (bool, error) {
 	if err == nil {
 		return true, nil
 	}
-	if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 1 {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() == 1 {
 		return false, nil
 	}
 	return false, fmt.Errorf("merge-base --is-ancestor %s %s: %w", ancestor, descendant, err)
@@ -1079,7 +1080,7 @@ func (r *Repo) CountMerges(old, new string) (int, error) {
 	}
 	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
 	if err != nil {
-		return 0, nil
+		return 0, nil //nolint:nilerr // unreadable history is an empty count
 	}
 	return n, nil
 }
@@ -1247,7 +1248,7 @@ func (r *Repo) Blame(rev, path string, maxBytes int) ([]BlameLine, bool, error) 
 func (r *Repo) CountCommits(rev string) (int, error) {
 	out, _, err := r.run(nil, "rev-list", "--count", rev)
 	if err != nil {
-		return 0, nil // unborrn branch
+		return 0, nil //nolint:nilerr // an unborn branch has no commits
 	}
 	n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
 	return n, nil

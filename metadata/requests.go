@@ -23,6 +23,7 @@
 package metadata
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -567,7 +568,8 @@ func ValidateRequests(g *git.Repo, commit string) []string {
 		return []string{err.Error()}
 	}
 	if _, err := ParseRequests(contents); err != nil {
-		if ve, ok := err.(*ValidationError); ok {
+		var ve *ValidationError
+		if errors.As(err, &ve) {
 			return ve.Problems
 		}
 		return []string{err.Error()}

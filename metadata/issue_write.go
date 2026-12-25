@@ -250,7 +250,8 @@ func loadIssueFrom(files map[string][]byte, id string) (*Issue, error) {
 	}
 	list, err := ParseIssues(contents)
 	if err != nil {
-		if ve, ok := err.(*ValidationError); ok {
+		var ve *ValidationError
+		if errors.As(err, &ve) {
 			return nil, fmt.Errorf("issues: the metadata tree is invalid: %s", ve.Problems[0])
 		}
 		return nil, err

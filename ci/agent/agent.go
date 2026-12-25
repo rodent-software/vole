@@ -578,8 +578,8 @@ func (sl *slot) run(ctx context.Context) error {
 	defer sl.close()
 	delay := reconnectDelay
 	for {
-		if ctx.Err() != nil {
-			return nil
+		if err := ctx.Err(); err != nil {
+			return nil //nolint:nilerr // cancellation is a clean slot stop
 		}
 		if sl.sess == nil {
 			if err := sl.connect(); err != nil {
@@ -628,8 +628,8 @@ func (sl *slot) serve(ctx context.Context) error {
 		// already running finishes and reports, which is what "stop" means here:
 		// throwing away a finished build would only hand the same work to somebody
 		// else.
-		if ctx.Err() != nil {
-			return nil
+		if err := ctx.Err(); err != nil {
+			return nil //nolint:nilerr // cancellation is a clean slot stop
 		}
 		// A resident runner parks on the server's lease: the reply arrives when work
 		// is queued, not on a fixed beat, so an idle slot costs one open channel
@@ -1256,7 +1256,6 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	}
 	// The container now holds the image itself, so the prune pass may run again.
 	releaseImages()
-	releaseImages = nil
 
 	// The setup is done and the environment is up. Close the step before the first
 	// workflow step's header so the step list says how long the machine took.
@@ -2008,8 +2007,12 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 		fmt.Fprintf(out, "cannot start: %v\n", err)
 		return 1, false, false
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	done := make(chan struct{})
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(done)
+	}()
 
 	interval := lease / 3
 	if interval < time.Second {
@@ -2035,7 +2038,8 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 
 	for {
 		select {
-		case err := <-done:
+		case <-done:
+			err := waitErr
 			if err == nil {
 				return 0, false, false
 			}

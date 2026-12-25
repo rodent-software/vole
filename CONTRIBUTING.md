@@ -155,9 +155,9 @@ Run the same verification workflow CI uses when Paca is available:
 vole workflow run verify
 ```
 
-The workflow covers formatting, vet, build, dependency licenses, reachable
-vulnerabilities, the installer and deployment files, Markdown links, the
-generated CLI reference, and the race test suite. It needs Paca and network
+The workflow covers formatting, vet, golangci-lint, build, dependency licenses,
+reachable vulnerabilities, the installer and deployment files, Markdown links,
+the generated CLI reference, and the race test suite with a coverage floor. It needs Paca and network
 access. [DEVELOPMENT.md](DEVELOPMENT.md#before-you-push) explains the
 workflow and lists individual checks. The release build, packages, repository
 metadata, and signatures are not in it; they run on a tag, and a maintainer

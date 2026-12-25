@@ -29,8 +29,8 @@ import (
 )
 
 const (
-	metadataSeconds = 5 * time.Second
-	maxPayloadBody  = 16 << 10
+	metadataTTL    = 5 * time.Second
+	maxPayloadBody = 16 << 10
 )
 
 // eventPayload is the JSON a triggered step reads from VOLE_EVENT_PATH. It is
@@ -100,7 +100,7 @@ type payloadComment struct {
 // write also pokes the wake channel, so a comment does not wait for the tick.
 func (s *Server) watchMetadata(ctx context.Context) {
 	s.reconcileMetadata(true)
-	t := time.NewTicker(metadataSeconds)
+	t := time.NewTicker(metadataTTL)
 	defer t.Stop()
 	for {
 		select {
@@ -666,7 +666,7 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	if err != nil || acl == nil {
 		return 0, fmt.Errorf("cannot read access rules for %s", repoName)
 	}
-	if !acl.CanTriage(actor) && !(s.Identity != nil && s.Identity.IsAdmin(actor)) {
+	if !acl.CanTriage(actor) && (s.Identity == nil || !s.Identity.IsAdmin(actor)) {
 		return 0, fmt.Errorf("%s may not run workflows in %s", actor, repoName)
 	}
 	refName = strings.TrimPrefix(strings.TrimSpace(refName), "refs/heads/")

@@ -18,7 +18,7 @@ func TestActivityShowsAReleasePushedAsATag(t *testing.T) {
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push main: %s", errs)
 	}
-	runGit(t, work, "tag", "-a", "v1.0.0", "-m", "first release\n")
+	mustGit(t, work, "tag", "-a", "v1.0.0", "-m", "first release\n")
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "v1.0.0"); err != nil {
 		t.Fatalf("push tag: %s", errs)
 	}

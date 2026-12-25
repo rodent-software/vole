@@ -1,6 +1,7 @@
 package secret
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,7 +73,7 @@ func TestSetReadListDelete(t *testing.T) {
 	if _, _, err := s.Read("repo-1", "DEPLOY_KEY", "carol", "cli"); err == nil {
 		t.Fatal("a deleted secret still reads")
 	}
-	if err := s.Delete("repo-1", "DEPLOY_KEY", "bob"); err != ErrNotFound {
+	if err := s.Delete("repo-1", "DEPLOY_KEY", "bob"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete = %v, want ErrNotFound", err)
 	}
 
@@ -118,7 +119,7 @@ func TestRepositoriesAreIsolated(t *testing.T) {
 	if err := s.DeleteRepo("repo-1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Read("repo-1", "TOKEN", "alice", "cli"); err != ErrNotFound {
+	if _, _, err := s.Read("repo-1", "TOKEN", "alice", "cli"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted repository still reads: %v", err)
 	}
 	if _, _, err := s.Read("repo-2", "TOKEN", "alice", "cli"); err != nil {

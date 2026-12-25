@@ -74,7 +74,13 @@ func (c *lruCache) get(key string) (*cacheEntry, bool) {
 		return nil, false
 	}
 	c.ll.MoveToFront(el)
-	return el.Value.(*cacheEntry), true
+	entry, ok := el.Value.(*cacheEntry)
+	if !ok {
+		c.ll.Remove(el)
+		delete(c.items, key)
+		return nil, false
+	}
+	return entry, true
 }
 
 func (c *lruCache) put(e *cacheEntry) {
@@ -85,7 +91,9 @@ func (c *lruCache) put(e *cacheEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if old, ok := c.items[e.key]; ok {
-		c.used -= int64(len(old.Value.(*cacheEntry).body))
+		if oldEntry, ok := old.Value.(*cacheEntry); ok {
+			c.used -= int64(len(oldEntry.body))
+		}
 		c.ll.Remove(old)
 		delete(c.items, e.key)
 	}
@@ -97,8 +105,11 @@ func (c *lruCache) put(e *cacheEntry) {
 		if back == nil {
 			break
 		}
-		victim := back.Value.(*cacheEntry)
+		victim, ok := back.Value.(*cacheEntry)
 		c.ll.Remove(back)
+		if !ok {
+			continue
+		}
 		delete(c.items, victim.key)
 		c.used -= int64(len(victim.body))
 	}
@@ -114,8 +125,8 @@ func (c *lruCache) dropCommit(commit string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for key, el := range c.items {
-		e := el.Value.(*cacheEntry)
-		if e.commit != commit {
+		e, ok := el.Value.(*cacheEntry)
+		if !ok || e.commit != commit {
 			continue
 		}
 		c.ll.Remove(el)

@@ -289,11 +289,11 @@ func measure(dir string) (size int64, newest time.Time) {
 	var created time.Time
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			return err
 		}
 		info, err := d.Info()
 		if err != nil {
-			return nil
+			return err
 		}
 		if d.IsDir() {
 			if p == dir {

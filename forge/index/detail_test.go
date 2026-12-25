@@ -5,6 +5,7 @@ package index
 // exactly what metadata returns from the branch.
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func TestIndexIssueMatchesGit(t *testing.T) {
 	if !reflect.DeepEqual(fromIndex, fromGit) {
 		t.Fatalf("index issue differs from git\nindex: %+v\ngit:   %+v", fromIndex, fromGit)
 	}
-	if _, err := s.Issue(m.ID, "01M5JR2JK29KKMAA1T9MDNTPBZ"); err != ErrNotFound {
+	if _, err := s.Issue(m.ID, "01M5JR2JK29KKMAA1T9MDNTPBZ"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing issue error = %v, want ErrNotFound", err)
 	}
 }
@@ -83,7 +84,7 @@ func TestIndexRequestMatchesGit(t *testing.T) {
 	if !reflect.DeepEqual(fromIndex, fromGit) {
 		t.Fatalf("index request differs from git\nindex: %+v\ngit:   %+v", fromIndex, fromGit)
 	}
-	if _, err := s.Request(m.ID, "01M5JR2JK29KKMAA1T9MDNTPBZ"); err != ErrNotFound {
+	if _, err := s.Request(m.ID, "01M5JR2JK29KKMAA1T9MDNTPBZ"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing request error = %v, want ErrNotFound", err)
 	}
 }

@@ -50,7 +50,11 @@ func TestServeAcceptsAnInheritedListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := ln.Addr().String()
-	file, err := ln.(*net.TCPListener).File()
+	tcpLn, ok := ln.(*net.TCPListener)
+	if !ok {
+		t.Fatalf("listener type = %T, want *net.TCPListener", ln)
+	}
+	file, err := tcpLn.File()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -147,20 +147,6 @@ func (f *fixture) runFrom(cfg Config, old, ref string) (int, string) {
 	return PreReceive(cfg), out.String()
 }
 
-// runUpdate runs one ref update from any old value to any new value, which is what
-// a deletion and a rewrite need.
-func (f *fixture) runUpdate(cfg Config, old, next, ref string) (int, string) {
-	f.t.Helper()
-	cfg.RepoDir = f.m.Dir
-	if cfg.InstanceDB == "" {
-		cfg.InstanceDB = f.instanceDB
-	}
-	var out bytes.Buffer
-	cfg.In = strings.NewReader(old + " " + next + " " + ref + "\n")
-	cfg.Out = &out
-	return PreReceive(cfg), out.String()
-}
-
 func (f *fixture) setACL(mut func(*access.ACL)) {
 	f.t.Helper()
 	a, err := f.m.ACL()

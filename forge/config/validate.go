@@ -265,7 +265,7 @@ func ParsePublicURL(raw string) (*url.URL, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("public_url: %v", err)
+		return nil, fmt.Errorf("public_url: %w", err)
 	}
 	switch {
 	case u.Scheme != "https" && u.Scheme != "http":
@@ -297,7 +297,7 @@ func splitAddr(name, addr string) (host string, port int, err error) {
 	addr = strings.TrimSpace(addr)
 	host, p, err := net.SplitHostPort(addr)
 	if err != nil {
-		return "", 0, fmt.Errorf("%s must be host:port, got %q: %v", name, addr, err)
+		return "", 0, fmt.Errorf("%s must be host:port, got %q: %w", name, addr, err)
 	}
 	n, err := strconv.Atoi(p)
 	if err != nil || n < 0 || n > 65535 {

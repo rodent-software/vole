@@ -34,7 +34,7 @@ func TestSSHURLUsesTheConfiguredHost(t *testing.T) {
 		{"a configured account name", "0.0.0.0:22", "https://forge.example.com", "vole-git", "ssh://vole-git@forge.example.com/"},
 	}
 	for _, c := range cases {
-		c := c
+
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			w := &Web{Cfg: &config.Config{SSHAddr: c.addr, PublicURL: c.public, SSHUser: c.user}}

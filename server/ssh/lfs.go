@@ -2,7 +2,6 @@ package ssh
 
 import (
 	"fmt"
-	"strconv"
 	"time"
 
 	"rodent.software/vole/core/lfs"
@@ -17,9 +16,11 @@ import (
 // members can pull objects over SSH while anonymous readers cannot.
 func (s *Server) serveLFS(ch Session, pathArg, op, user string) {
 	refuse := func(format string, args ...any) {
-		ch.Accept()
+		s.acceptSession(ch, user)
 		fmt.Fprintf(ch, "vole: "+format+"\n", args...)
-		ch.CloseWrite()
+		if err := ch.CloseWrite(); err != nil {
+			s.cfg.Log.Warn("ssh: cannot finish lfs refusal", "user", user, "err", err)
+		}
 		ch.Close()
 	}
 
@@ -61,9 +62,7 @@ func (s *Server) serveLFS(ch Session, pathArg, op, user string) {
 		return
 	}
 
-	if err := ch.Accept(); err != nil {
-		return
-	}
+	s.acceptSession(ch, user)
 	start := time.Now()
 	t := &lfs.Transfer{
 		Store:    s.cfg.LFS,
@@ -92,9 +91,6 @@ func (s *Server) serveLFS(ch Session, pathArg, op, user string) {
 		"exit", code, "duration", time.Since(start).String())
 	ch.Exit(code)
 }
-
-// lfsObjectSize is a small helper for messages and tests.
-func lfsObjectSize(n int64) string { return strconv.FormatInt(n, 10) }
 
 // lfsRoot and lfsMax keep the hook environment well-defined on an instance built
 // without a store (tests, embedders): pre-receive then has nothing to check.

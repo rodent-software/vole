@@ -238,7 +238,9 @@ func runnerOptionsFromFlags(f *flags) (agent.Options, error) {
 		fmt.Fprintln(os.Stderr, "vole runner: WARNING: --insecure-host-key accepts any SSH host key; use it only for tests")
 	}
 	client.SetHostKeys(keys)
-	os.Setenv("GIT_SSH_COMMAND", client.GitSSHCommand())
+	if err := os.Setenv("GIT_SSH_COMMAND", client.GitSSHCommand()); err != nil {
+		return agent.Options{}, err
+	}
 
 	network := f.one("network")
 	if network == "" {

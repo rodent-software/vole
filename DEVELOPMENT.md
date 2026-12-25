@@ -69,6 +69,9 @@ go test -run '^TestDevLogin' ./server/web
 
 Add regression tests with the code they cover. Run the race-enabled suite before
 pushing; the commands are under [Run individual checks](#run-individual-checks).
+The suite records statement coverage and the verify workflow enforces a floor
+through `scripts/check-coverage.py`; new code should bring tests with it rather
+than lowering the floor.
 
 ## Run a throwaway instance
 
@@ -191,9 +194,10 @@ vole workflow check
 vole workflow run verify
 ```
 
-`verify` runs formatting, vet, build, license and vulnerability scans, the
-installer and deployment-file checks, Markdown link checks, the generated
-CLI-reference check, the documentation build, and the race test suite. The
+`verify` runs formatting, vet, golangci-lint, build, license and vulnerability
+scans, the installer and deployment-file checks, Markdown link checks, the
+generated CLI-reference check, the documentation build, and the race test suite
+with its coverage floor. The
 release build, packages, repository metadata, and signatures are release-path
 work: they run on a tag, and a maintainer checks them by hand with
 `vole workflow run release` on a tagged checkout (see [RELEASING.md](RELEASING.md)).
@@ -214,9 +218,12 @@ change:
 ```sh
 gofmt -l .
 CGO_ENABLED=0 go vet ./...
+golangci-lint run ./...
 CGO_ENABLED=0 go build ./...
 # The race runtime itself needs cgo; the code under test does not.
-CGO_ENABLED=1 go test -race -count=1 ./...
+CGO_ENABLED=1 go test -race -count=1 -covermode=atomic \
+  -coverprofile="${TMPDIR:-/tmp}/vole-coverage.out" ./...
+python3 scripts/check-coverage.py "${TMPDIR:-/tmp}/vole-coverage.out" 48.5
 python3 scripts/check-deploy.py
 python3 scripts/check-links.py
 ```

@@ -223,7 +223,7 @@ func parseDiff(patch string) []diffFile {
 			hunk.Lines = append(hunk.Lines, diffLine{Kind: "ctx", OldNo: oldNo, NewNo: newNo, Text: line[1:]})
 			oldNo++
 			newNo++
-		case hunk != nil && strings.HasPrefix(line, `\`):
+		case hunk != nil && len(line) > 0 && line[0] == '\\':
 			// "\ No newline at end of file" belongs to the previous line.
 		}
 	}

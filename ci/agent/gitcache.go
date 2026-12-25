@@ -255,11 +255,11 @@ func repackSavedCheckout(cache, repo string) (int64, error) {
 		{"gc.pruneExpire", "now"},
 	} {
 		if out, err := gitCache(dir, "config", c[0], c[1]); err != nil {
-			return 0, fmt.Errorf("git config %s: %v: %s", c[0], err, strings.TrimSpace(out))
+			return 0, fmt.Errorf("git config %s: %w: %s", c[0], err, strings.TrimSpace(out))
 		}
 	}
 	if out, err := gitCache(dir, "gc", "--quiet", "--prune=now"); err != nil {
-		return 0, fmt.Errorf("git gc: %v: %s", err, strings.TrimSpace(out))
+		return 0, fmt.Errorf("git gc: %w: %s", err, strings.TrimSpace(out))
 	}
 	if err := os.WriteFile(filepath.Join(dir, repackStamp), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o644); err != nil {
 		return 0, fmt.Errorf("record the repack: %w", err)
@@ -281,11 +281,11 @@ func repackSavedCheckout(cache, repo string) (int64, error) {
 func clearJobRefs(dir string) error {
 	out, err := gitCache(dir, "for-each-ref", "--format=%(refname)", "refs/vole/jobs")
 	if err != nil {
-		return fmt.Errorf("git for-each-ref: %v: %s", err, strings.TrimSpace(out))
+		return fmt.Errorf("git for-each-ref: %w: %s", err, strings.TrimSpace(out))
 	}
 	for _, ref := range strings.Fields(out) {
 		if out, err := gitCache(dir, "update-ref", "-d", ref); err != nil {
-			return fmt.Errorf("git update-ref -d %s: %v: %s", ref, err, strings.TrimSpace(out))
+			return fmt.Errorf("git update-ref -d %s: %w: %s", ref, err, strings.TrimSpace(out))
 		}
 	}
 	return nil
@@ -328,7 +328,10 @@ func exists(path string) bool {
 func dirSize(dir string) int64 {
 	var total int64
 	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
 			return nil
 		}
 		if info, err := d.Info(); err == nil {

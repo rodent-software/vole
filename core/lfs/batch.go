@@ -56,5 +56,5 @@ type ErrorBody struct {
 func WriteError(w http.ResponseWriter, status int, format string, args ...any) {
 	w.Header().Set("Content-Type", MediaType)
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(ErrorBody{Message: fmt.Sprintf(format, args...)})
+	_ = json.NewEncoder(w).Encode(ErrorBody{Message: fmt.Sprintf(format, args...)})
 }

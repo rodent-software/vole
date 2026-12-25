@@ -268,6 +268,8 @@ func blobSize(g *git.Repo, sha string) int64 {
 		return 0
 	}
 	var n int64
-	fmt.Sscan(strings.TrimSpace(string(out)), &n)
+	if _, err := fmt.Sscan(strings.TrimSpace(string(out)), &n); err != nil {
+		return 0
+	}
 	return n
 }

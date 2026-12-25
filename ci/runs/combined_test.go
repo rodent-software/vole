@@ -60,7 +60,7 @@ func TestCombinedResultPassedNeedsAGreenRun(t *testing.T) {
 	t.Parallel()
 	now := time.Now().UTC()
 	for _, status := range []string{StatusQueued, StatusRunning, StatusFailed, StatusCanceled, StatusError} {
-		status := status
+
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
 			s := newStore(t)

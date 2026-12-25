@@ -254,15 +254,6 @@ func documentedFlags(command string) (map[string]bool, bool) {
 	return prefix, prefix != nil
 }
 
-// groupSpecs indexes a group's parse table by long name.
-func groupSpecs(g *group) map[string]flagSpec {
-	m := make(map[string]flagSpec, len(g.Flags))
-	for _, s := range g.Flags {
-		m[s.long] = s
-	}
-	return m
-}
-
 // flagLabel is the option as a user types it, for help and tables.
 func flagLabel(s flagSpec) string {
 	label := "    --" + s.long

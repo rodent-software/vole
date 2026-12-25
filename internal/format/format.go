@@ -60,9 +60,9 @@ func Duration(d time.Duration) string {
 	}
 	d = d.Round(time.Second)
 	h := d / time.Hour
-	d -= h * time.Hour
+	d %= time.Hour
 	m := d / time.Minute
-	d -= m * time.Minute
+	d %= time.Minute
 	s := d / time.Second
 	switch {
 	case h > 0 && m == 0 && s == 0:

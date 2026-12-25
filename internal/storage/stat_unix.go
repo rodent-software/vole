@@ -14,7 +14,7 @@ func fileKeyFor(_ string, info fs.FileInfo) (fileKey, bool) {
 	if !ok {
 		return fileKey{}, false
 	}
-	return fileKey{dev: uint64(st.Dev), ino: st.Ino}, true
+	return fileKey{dev: uint64(st.Dev), ino: st.Ino}, true //nolint:unconvert // Dev is int32 on Darwin
 }
 
 // allocatedBytes is the space the file actually costs. Blocks is in 512-byte
@@ -38,7 +38,7 @@ func diskUsage(root string) (Disk, error) {
 	// Bsize is int64 on Linux and uint32 on Darwin, so it is converted here
 	// rather than used directly; this file is built for both when a release
 	// produces a macOS binary.
-	blockSize := int64(st.Bsize)
+	blockSize := int64(st.Bsize) //nolint:unconvert // Bsize is uint32 on Darwin
 	total := int64(st.Blocks) * blockSize
 	free := int64(st.Bfree) * blockSize
 	available := int64(st.Bavail) * blockSize

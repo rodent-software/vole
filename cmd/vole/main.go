@@ -77,7 +77,10 @@ func main() {
 	// instances. A command with its own flag (vole runner) replaces this before it
 	// connects.
 	client.SetHostKeys(client.HostKeysFromEnv())
-	os.Setenv("GIT_SSH_COMMAND", client.GitSSHCommand())
+	if err := os.Setenv("GIT_SSH_COMMAND", client.GitSSHCommand()); err != nil {
+		fmt.Fprintln(os.Stderr, "vole:", err)
+		os.Exit(1)
+	}
 
 	err := run(os.Args[1:])
 	if err == nil {

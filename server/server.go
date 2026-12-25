@@ -397,9 +397,13 @@ func (s *Server) Run(ctx context.Context) error {
 		sh, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		s.SSH.Close()
-		httpSrv.Shutdown(sh)
+		if err := httpSrv.Shutdown(sh); err != nil {
+			s.Log.Warn("http shutdown", "err", err)
+		}
 		if httpsSrv != nil {
-			httpsSrv.Shutdown(sh)
+			if err := httpsSrv.Shutdown(sh); err != nil {
+				s.Log.Warn("https shutdown", "err", err)
+			}
 		}
 		return nil
 	case err := <-errCh:

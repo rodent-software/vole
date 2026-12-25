@@ -425,10 +425,10 @@ func (w *Web) UpdateRequestTarget(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	headTip, headRef := req.Head, req.HeadRef
-	switch {
-	case head == "":
+	switch head {
+	case "":
 		// The picker showed a pinned commit and the reader did not choose a branch.
-	case head == req.HeadRef:
+	case req.HeadRef:
 		// The current branch: follow it if it still exists, otherwise keep the last
 		// tip. A reader who is only changing the base must not have to repair the
 		// head first.

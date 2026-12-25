@@ -332,7 +332,7 @@ func TestTheCLIReadsARunAndItsLog(t *testing.T) {
 		t.Fatalf("list: %v: %s", err, out)
 	}
 	for _, want := range []string{run.ID, "failed", ".vole/workflows/ci.yaml", "build", "yes"} {
-		if !strings.Contains(string(out), want) {
+		if !strings.Contains(out, want) {
 			t.Fatalf("list does not name %q:\n%s", want, out)
 		}
 	}
@@ -351,7 +351,7 @@ func TestTheCLIReadsARunAndItsLog(t *testing.T) {
 		"attempt 1",
 		"artifacts:",
 	} {
-		if !strings.Contains(string(out), want) {
+		if !strings.Contains(out, want) {
 			t.Fatalf("show does not contain %q:\n%s", want, out)
 		}
 	}
@@ -360,7 +360,7 @@ func TestTheCLIReadsARunAndItsLog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("log: %v: %s", err, out)
 	}
-	if string(out) != logText {
+	if out != logText {
 		t.Fatalf("log = %q, want %q", out, logText)
 	}
 
@@ -368,7 +368,7 @@ func TestTheCLIReadsARunAndItsLog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("step log: %v: %s", err, out)
 	}
-	if string(out) != logText {
+	if out != logText {
 		t.Fatalf("step log = %q, want %q", out, logText)
 	}
 
@@ -388,7 +388,7 @@ func TestTheCLIReadsARunAndItsLog(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a run from another repository was shown: %s", out)
 	}
-	if !strings.Contains(string(out), "no run") {
+	if !strings.Contains(out, "no run") {
 		t.Fatalf("refusal = %q, want a miss in this repository", out)
 	}
 }

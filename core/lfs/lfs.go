@@ -295,7 +295,7 @@ func (s *Store) Put(repo, oid string, size int64, r io.Reader) (int64, bool, err
 		limit = s.MaxBytes + 1
 	}
 	h := sha256.New()
-	var src io.Reader = r
+	var src = r
 	if limit >= 0 {
 		src = io.LimitReader(r, limit)
 	}

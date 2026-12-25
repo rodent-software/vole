@@ -297,7 +297,11 @@ func (s *Server) serveRunner(ch Session, user string) {
 	if err := cfg.Runs.TouchSession(sessionID, user, runs.SessionCapabilities{}, time.Now().UTC()); err != nil {
 		cfg.Log.Warn("runner: cannot record the session", "user", user, "err", err)
 	}
-	defer cfg.Runs.DropSession(sessionID)
+	defer func() {
+		if err := cfg.Runs.DropSession(sessionID); err != nil {
+			cfg.Log.Warn("runner: cannot drop session", "session", sessionID, "err", err)
+		}
+	}()
 	// repos is this session's eligibility list, reused for one poll window. Reading
 	// every repository's rules on every lease request is O(repos) per idle runner, and
 	// the answer changes only when an admin edits a role — so it is refreshed on

@@ -45,7 +45,7 @@ func TestReleaseCreateAndEditFromTheBrowser(t *testing.T) {
 		t.Fatalf("created tag = %+v", tag)
 	}
 	// A tag is a valid target too, and the picker groups it separately from branches.
-	resp, body = f.browserGet(t, "/"+f.repo+"/releases/new", cookie)
+	_, body = f.browserGet(t, "/"+f.repo+"/releases/new", cookie)
 	for _, want := range []string{`<optgroup label="Tags"`, `value="v1.0.0"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("new release target picker does not show %q:\n%s", want, body)

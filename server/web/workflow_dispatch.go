@@ -91,7 +91,7 @@ func (w *Web) canDispatch(rw http.ResponseWriter, r *http.Request, repoName stri
 		return false
 	}
 	if !canMaintain(acl, pr.account.Name) &&
-		!(w.Ident != nil && w.Ident.IsAdmin(pr.account.Name)) {
+		(w.Ident == nil || !w.Ident.IsAdmin(pr.account.Name)) {
 		w.notFound(rw, r)
 		return false
 	}

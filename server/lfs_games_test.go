@@ -237,7 +237,7 @@ func TestGameEngineTextMetadataStaysInGit(t *testing.T) {
 		fmt.Fprintf(&scene, "[node name=\"Prop%d\" type=\"Sprite2D\"]\nposition = Vector2(%d, %d)\n", scene.Len(), scene.Len()%997, scene.Len()%89)
 	}
 	files := map[string]string{
-		"scenes/huge_level.tscn":   string(scene.Bytes()),
+		"scenes/huge_level.tscn":   scene.String(),
 		"Assets/Scenes/Huge.unity": "%YAML 1.1\n--- !u!1 &1\nGameObject:\n  m_Name: Huge\n" + strings.Repeat("  m_Children: []\n", (overWarn/20)+1),
 		"Config/DefaultEngine.ini": strings.Repeat("[/Script/Engine.Engine]\n", (overWarn/25)+1),
 	}
