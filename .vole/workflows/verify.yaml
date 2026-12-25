@@ -1,6 +1,9 @@
 # Everything that must pass before a push to a branch: formatting, vet, lint,
 # build, reachable vulnerabilities, the installer and deployment files, links,
-# the documentation build, and the tests with a coverage floor.
+# the documentation build, and the tests with a coverage floor. The same workflow
+# also runs the portable test suite natively on macOS arm64 and the
+# Windows-specific suites on Windows amd64, so a change is exercised on every
+# platform a release ships instead of only cross-compiled on Linux.
 #
 # This is the single entry point for CI and for people: `vole workflow run verify`
 # executes these same steps in your working tree.
@@ -155,5 +158,64 @@ jobs:
             -coverprofile="${TMPDIR:-/tmp}/vole-coverage.out" ./...
         timeout: 30m
       - name: coverage
-        run: python3 scripts/check-coverage.py "${TMPDIR:-/tmp}/vole-coverage.out" 48.5
+        run: python3 scripts/check-coverage.py "${TMPDIR:-/tmp}/vole-coverage.out" 51.5
         timeout: 5m
+
+  # Native macOS tests. Vole ships a macOS binary, and the unix tests that run on
+  # Linux are not the whole story: path handling, sockets, exec and the service
+  # helpers differ on Darwin. macos-base is shared byte-for-byte with Paca's
+  # smoke workflow, so the cached image is reused on the same runner.
+  macos:
+    name: macOS arm64 tests
+    guest: macos-arm64
+    image-file: macos-base
+    network: bridge
+    timeout: 50m
+    env:
+      PATH: /usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+      CGO_ENABLED: "0"
+      GOCACHE: /cache/go-build
+      GOMODCACHE: /cache/go-mod
+    steps:
+      - name: Go toolchain
+        run: |
+          set -eu
+          curl -fsSL -o /tmp/go.tar.gz https://go.dev/dl/go1.27.4.darwin-arm64.tar.gz
+          sudo rm -rf /usr/local/go
+          sudo tar -C /usr/local -xzf /tmp/go.tar.gz
+          rm -f /tmp/go.tar.gz
+          sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
+          sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+          go version
+        timeout: 10m
+      - name: vet
+        run: go vet ./...
+        timeout: 10m
+      - name: test
+        run: go test -count=1 ./...
+        timeout: 35m
+
+  # Native Windows tests. The Windows-specific platform files and tests are
+  # cross-compiled on Linux, but the ACL, service, socket and audit tests can
+  # only run on Windows. The full suite still assumes POSIX shell fixtures; these
+  # packages are the ones that exercise the real Windows paths.
+  windows:
+    name: Windows amd64 tests
+    guest: windows-amd64
+    image-file: windows-verify
+    network: bridge
+    timeout: 60m
+    steps:
+      - name: toolchain
+        run: |
+          go version
+          git --version
+      - name: platform packages
+        run: go test -count=1 ./internal/secure ./internal/audit ./internal/storage ./forge/config ./forge/session ./forge/identity ./internal/sshsetup ./internal/sshdconfig
+        timeout: 30m
+      - name: windows CLI tests
+        run: go test -count=1 ./cmd/vole -run 'TestStateNames|TestLookupSIDResolvesAnAccount|TestEnsureServiceConfigWritesAUsableDefault'
+        timeout: 20m
+      - name: windows runner helpers
+        run: go test -count=1 ./ci/agent -run 'TestWindows'
+        timeout: 20m

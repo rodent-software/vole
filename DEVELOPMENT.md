@@ -71,7 +71,9 @@ Add regression tests with the code they cover. Run the race-enabled suite before
 pushing; the commands are under [Run individual checks](#run-individual-checks).
 The suite records statement coverage and the verify workflow enforces a floor
 through `scripts/check-coverage.py`; new code should bring tests with it rather
-than lowering the floor.
+than lowering the floor. The same workflow runs the portable tests natively on
+macOS arm64 and the Windows-specific suites on Windows amd64, so platform code
+is exercised on every change request rather than only cross-compiled.
 
 ## Run a throwaway instance
 
@@ -223,7 +225,7 @@ CGO_ENABLED=0 go build ./...
 # The race runtime itself needs cgo; the code under test does not.
 CGO_ENABLED=1 go test -race -count=1 -covermode=atomic \
   -coverprofile="${TMPDIR:-/tmp}/vole-coverage.out" ./...
-python3 scripts/check-coverage.py "${TMPDIR:-/tmp}/vole-coverage.out" 48.5
+python3 scripts/check-coverage.py "${TMPDIR:-/tmp}/vole-coverage.out" 51.5
 python3 scripts/check-deploy.py
 python3 scripts/check-links.py
 ```

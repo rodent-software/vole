@@ -31,6 +31,8 @@ type site struct {
 	web   *Web
 	ident *identity.Store
 	acls  *access.Store
+	root  string
+	users string
 }
 
 func newSite(t *testing.T) *site {
@@ -69,7 +71,7 @@ func newSite(t *testing.T) *site {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}
-	s := &site{web: w, ident: ident, acls: acls}
+	s := &site{web: w, ident: ident, acls: acls, root: root, users: users}
 	s.repo(t, "demo", "alice", true, "Public work")
 	s.repo(t, "secret", "alice", false, "Hidden work")
 	return s
