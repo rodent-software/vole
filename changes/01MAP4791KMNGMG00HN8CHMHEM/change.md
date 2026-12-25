@@ -1,11 +1,15 @@
 ---
 title: "quality: run verify on every platform"
-state: open
+state: merged
 author: keenan
 base: main
 head: c6537690779e4728428385dbb9f5f2ae300060f2
 head_ref: quality/remove-spikes-and-platform-ci
 created: 2026-12-25T08:14:03Z
+merged_base: 9fa2bf73c9638ad550419801f653e67d86350c16
+merged_head: c6537690779e4728428385dbb9f5f2ae300060f2
+merged_by: keenan
+merged_at: 2026-12-25T08:17:48Z
 ---
 Remove image storage from Vole and run the verify suite natively on Linux amd64, macOS arm64 and Windows amd64 for every push and change request.
 
