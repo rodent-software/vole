@@ -1,11 +1,15 @@
 ---
 title: "ci: key prepared images by build inputs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 7db48e9b85e1bfc4d5323d78002a17343d5b2c61
 head_ref: quality/structural-image-key
 created: 2026-12-25T17:46:58Z
+merged_base: 4617fa6ee9ce8ee0292c43899e2f0c1143aedd88
+merged_head: 7db48e9b85e1bfc4d5323d78002a17343d5b2c61
+merged_by: keenan
+merged_at: 2026-12-25T17:47:45Z
 ---
 Key runner-local prepared images by a structural digest of the definition's build-affecting fields instead of the raw definition bytes.
 
