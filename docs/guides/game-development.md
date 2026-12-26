@@ -250,15 +250,9 @@ from [Images](../workflows.md#images):
 
 ```yaml
 # .vole/images/godot.yaml
-version: v1alpha2
+version: v1alpha3
 name: godot
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: debian-bookworm-amd64
+bootstrap: debian-bookworm-amd64
 build:
   network: nat
   shell: /bin/sh -c

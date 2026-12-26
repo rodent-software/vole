@@ -283,17 +283,12 @@ func TestMemoryMiB(t *testing.T) {
 
 func TestPrepareBuildsAScratchImageFileRecipe(t *testing.T) {
 	exec, log := fakePaca(t)
-	definition := `version: v1alpha2
+	definition := `version: v1alpha3
 name: build
-platform:
-  os: linux
-  arch: amd64
-from: scratch
+platform: linux/amd64
 bootstrap:
-  linux:
-    rootfs:
-      url: https://example.test/alpine.tar.gz
-      sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  url: https://example.test/alpine.tar.gz
+  sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 build:
   steps:
     - run: echo built
@@ -326,17 +321,12 @@ image:
 }
 
 func TestImageNameIgnoresCommentsAndWhitespace(t *testing.T) {
-	base := `version: v1alpha2
+	base := `version: v1alpha3
 name: build
-platform:
-  os: linux
-  arch: amd64
-from: scratch
+platform: linux/amd64
 bootstrap:
-  linux:
-    rootfs:
-      url: https://example.test/alpine.tar.gz
-      sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  url: https://example.test/alpine.tar.gz
+  sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 build:
   steps:
     - run: echo built
@@ -346,14 +336,11 @@ image:
     B: "2"
 `
 	edited := `# leading comment
-version: v1alpha2
+version: v1alpha3
 
 name: build   # trailing comment
 platform: {os: linux, arch: amd64}
-from: scratch
-bootstrap:
-  linux:
-    rootfs: {sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef, url: "https://example.test/alpine.tar.gz"}
+bootstrap: {sha256: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef, url: "https://example.test/alpine.tar.gz"}
 build:
   steps:
     - run: "  echo built  "
@@ -385,7 +372,7 @@ image:
 	if first != imageNameForDefinition(parse("other", renamed)) {
 		t.Fatal("definition name changed the image name")
 	}
-	if imageNameForDefinition(parse("build", base)) == imageNameForDefinition(parse("build", strings.Replace(base, "arch: amd64", "arch: arm64", 1))) {
+	if imageNameForDefinition(parse("build", base)) == imageNameForDefinition(parse("build", strings.Replace(base, "platform: linux/amd64", "platform: linux/arm64", 1))) {
 		t.Fatal("changed platform did not change the image name")
 	}
 }
@@ -399,8 +386,8 @@ func TestPrepareRejectsNonDefinitionImage(t *testing.T) {
 
 func TestPrepareRejectsNonScratchDefinition(t *testing.T) {
 	exec, _ := fakePaca(t)
-	definition := "version: v1alpha2\nname: build\nplatform: {os: linux, arch: amd64}\nfrom: base\nbuild:\n  steps:\n    - run: true\n"
-	if _, _, err := exec.Prepare(context.Background(), execute.Image{File: "build", Definition: definition, Digest: "d"}, io.Discard, execute.Direct{}); err == nil || !strings.Contains(err.Error(), "from \"base\" is not supported") {
+	definition := "version: v1alpha3\nname: build\nplatform: {os: linux, arch: amd64}\nfrom: base\nbuild:\n  steps:\n    - run: true\n"
+	if _, _, err := exec.Prepare(context.Background(), execute.Image{File: "build", Definition: definition, Digest: "d"}, io.Discard, execute.Direct{}); err == nil || !strings.Contains(err.Error(), "from field was removed") {
 		t.Fatalf("error = %v", err)
 	}
 }

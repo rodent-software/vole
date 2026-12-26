@@ -117,15 +117,9 @@ contains it:
 
 ```yaml
 # .vole/images/agent.yaml
-version: v1alpha2
+version: v1alpha3
 name: agent
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: debian-bookworm-amd64
+bootstrap: debian-bookworm-amd64
 build:
   network: nat
   shell: /bin/sh -c

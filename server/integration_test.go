@@ -672,15 +672,10 @@ func (f *fixture) git(dir string, args ...string) (string, string, error) {
 	return out.String(), errb.String(), err
 }
 
-const defaultVerifyImage = `version: v1alpha2
+const defaultVerifyImage = `version: v1alpha3
 name: verify
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: ubuntu-24.04.5-amd64
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
 build:
   shell: /bin/sh -c
   steps:
@@ -3733,15 +3728,10 @@ func TestWorkflowUsesAFileImage(t *testing.T) {
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	f.publish(f.repo)
 
-	definition := `version: v1alpha2
+	definition := `version: v1alpha3
 name: go
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: ubuntu-24.04.5-amd64
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
 build:
   shell: /bin/sh -c
   network: nat
@@ -4495,15 +4485,10 @@ jobs:
     steps:
       - run: echo "on the right guest"
 `,
-		".vole/images/verify.yaml": `version: v1alpha2
+		".vole/images/verify.yaml": `version: v1alpha3
 name: verify
-platform:
-  os: macos
-  arch: arm64
-from: scratch
-bootstrap:
-  macos:
-    restoreImage: macos-27.3.1-arm64
+platform: macos/arm64
+bootstrap: macos-27.3.1-arm64
 build:
   shell: /bin/sh -c
   steps:

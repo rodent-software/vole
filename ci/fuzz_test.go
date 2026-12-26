@@ -105,8 +105,8 @@ func FuzzParseImage(f *testing.F) {
 			t.Fatalf("%q was accepted with problems: %v", content, problems)
 		}
 		// A Pacafile builds on the host from bootstrap media; it never names a stored image.
-		if !def.File.IsScratch() {
-			t.Fatalf("%q was accepted with non-scratch from %q", content, def.File.From)
+		if def.File.Bootstrap == nil {
+			t.Fatalf("%q was accepted without bootstrap media", content)
 		}
 		if def.Platform.OS == "" || def.Platform.Arch == "" {
 			t.Fatalf("%q was accepted without a platform", content)

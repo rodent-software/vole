@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const validScratchImage = `version: v1alpha2
+const validScratchImage = `version: v1alpha3
 name: go
 bootstrap: ubuntu-24.04.5-amd64
 build:
@@ -49,7 +49,7 @@ func TestImageBuildDigest(t *testing.T) {
 	}
 	first := ImageBuildDigest(parse(".vole/images/go.yaml", validScratchImage))
 	formatted := `# comment only
-version: v1alpha2
+version: v1alpha3
 name: go   # another comment
 bootstrap: ubuntu-24.04.5-amd64
 build:
@@ -80,6 +80,10 @@ image:
 	if ImageBuildDigest(parse(".vole/images/go.yaml", changed)) == first {
 		t.Fatal("changed bootstrap did not change build digest")
 	}
+	changed = strings.Replace(validScratchImage, "build:\n", "resources:\n  disk: 16GiB\nbuild:\n", 1)
+	if ImageBuildDigest(parse(".vole/images/go.yaml", changed)) == first {
+		t.Fatal("changed disk resource did not change build digest")
+	}
 	if ImageBuildDigest(nil) != "" {
 		t.Fatal("nil definition had a build digest")
 	}
@@ -94,15 +98,14 @@ func TestImageDefinitionProblems(t *testing.T) {
 	}{
 		{"empty", "", "file is empty"},
 		{"missing name match", replace("name: go", "name: other"), "must match the definition name"},
-		{"local base", replace("bootstrap: ubuntu-24.04.5-amd64", "from: base\nbootstrap: ubuntu-24.04.5-amd64"), "from \"base\" is not supported"},
-		{"remote base", replace("bootstrap: ubuntu-24.04.5-amd64", "from: paca://forge.example.com/paca/images/golang:bookworm\nbootstrap: ubuntu-24.04.5-amd64"), "is not supported"},
+		{"from field removed", replace("bootstrap: ubuntu-24.04.5-amd64", "from: base\nbootstrap: ubuntu-24.04.5-amd64"), "from field was removed"},
 		{"no bootstrap", replace("bootstrap: ubuntu-24.04.5-amd64\n", ""), "bootstrap is required"},
-		{"wrong bootstrap", replace("bootstrap: ubuntu-24.04.5-amd64", "platform: {os: linux, arch: amd64}\nbootstrap:\n  macos:\n    restoreImage: macos-27.3.1-arm64"), "bootstrap.linux is required"},
+		{"wrong bootstrap", replace("bootstrap: ubuntu-24.04.5-amd64", "platform: linux/amd64\nbootstrap: macos-27.3.1-arm64"), "not linux/amd64"},
 		{"unknown catalog", replace("ubuntu-24.04.5-amd64", "no-such-source"), "unknown catalog source"},
 		{"copy step", replace("    - run: apt-get update && apt-get install -y --no-install-recommends jq\n      env:\n        DEBIAN_FRONTEND: noninteractive", "    - copy: {from: a, to: /a}"), "copy is not supported"},
 		{"cache step", replace("    - run: apt-get update && apt-get install -y --no-install-recommends jq", "    - run: true\n      cache: true"), "cache is not supported"},
 		{"network none", replace("  network: nat\n", "  network: none\n"), "network: none is not supported"},
-		{"resources", replace("build:\n", "resources:\n  cpu: 2\nbuild:\n"), "resources is not supported"},
+		{"resources cpu", replace("build:\n", "resources:\n  cpu: 2\nbuild:\n"), "resources.cpu and resources.memory are not supported"},
 		{"context", replace("build:\n", "context: .\nbuild:\n"), "context is not supported"},
 		{"build timeout", replace("  shell: /bin/sh -c\n", "  shell: /bin/sh -c\n  timeout: 10m\n"), "build.timeout is not supported"},
 		{"bad env", replace("    CGO_ENABLED: \"0\"", "    BAD KEY: x"), "environment variable name"},
@@ -118,8 +121,23 @@ func TestImageDefinitionProblems(t *testing.T) {
 	}
 }
 
+func TestImageDefinitionAllowsDiskResource(t *testing.T) {
+	body := strings.Replace(validScratchImage, "build:\n", "resources:\n  disk: 16GiB\nbuild:\n", 1)
+	def, problems := ParseImage(".vole/images/go.yaml", body)
+	if len(problems) > 0 {
+		t.Fatalf("problems: %v", problems)
+	}
+	if def.File.Resources.Disk != "16GiB" {
+		t.Fatalf("disk = %q", def.File.Resources.Disk)
+	}
+	memory := strings.Replace(validScratchImage, "build:\n", "resources:\n  memory: 8GiB\nbuild:\n", 1)
+	if _, problems := ParseImage(".vole/images/go.yaml", memory); len(problems) == 0 || !strings.Contains(strings.Join(problems, " "), "resources.cpu and resources.memory are not supported") {
+		t.Fatalf("memory problems = %v", problems)
+	}
+}
+
 func TestBootstrapOnlyImageDefinition(t *testing.T) {
-	body := "version: v1alpha2\nname: base\nbootstrap: alpine-3.22.8-amd64\n"
+	body := "version: v1alpha3\nname: base\nbootstrap: alpine-3.22.8-amd64\n"
 	def, problems := ParseImage(".vole/images/base.yaml", body)
 	if len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)
@@ -138,17 +156,14 @@ func TestImageDefinitionRefusesTheOldShape(t *testing.T) {
 }
 
 func TestWindowsImageDefinition(t *testing.T) {
-	body := `version: v1alpha2
+	body := `version: v1alpha3
 name: win
-platform:
-  os: windows
-  arch: amd64
-from: scratch
+platform: windows/amd64
 bootstrap:
-  windows:
-    iso: windows-11-enterprise-eval-amd64
-    diskSize: 64GiB
-    imageIndex: 1
+  catalog: windows-11-enterprise-eval-amd64
+  imageIndex: 1
+resources:
+  disk: 64GiB
 build:
   shell: powershell.exe -NoProfile -Command
   steps:
@@ -221,7 +236,7 @@ func TestCheckResolvesImageFile(t *testing.T) {
 		"missing":   {files, map[string]string{}, "has no .vole/images/go.yaml"},
 		"duplicate": {files, map[string]string{".vole/images/go.yaml": validScratchImage, ".vole/images/go.yml": validScratchImage}, "already defined"},
 		"bad name":  {files, map[string]string{".vole/images/Go.yaml": validScratchImage}, "not an image name"},
-		"bad yaml":  {files, map[string]string{".vole/images/go.yaml": "version: v1alpha2\n"}, "name is required"},
+		"bad yaml":  {files, map[string]string{".vole/images/go.yaml": "version: v1alpha3\n"}, "name is required"},
 	} {
 		if _, problems := CheckWithImages(tc.files, tc.images); len(problems) == 0 || !strings.Contains(strings.Join(problems, " "), tc.want) {
 			t.Fatalf("%s problems = %v, want %q", name, problems, tc.want)

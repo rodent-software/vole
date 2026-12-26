@@ -8,7 +8,7 @@ package ci
 //
 // which resolves .vole/images/go.yaml:
 //
-//	version: v1alpha2
+//	version: v1alpha3
 //	name: go
 //	bootstrap: ubuntu-24.04.5-amd64
 //	build:
@@ -87,6 +87,7 @@ func ImageBuildDigest(def *ImageDef) string {
 	key := struct {
 		Platform  pacafile.Platform
 		Bootstrap *pacafile.Bootstrap
+		Resources pacafile.Resources
 		Shell     string
 		User      string
 		Workdir   string
@@ -98,6 +99,7 @@ func ImageBuildDigest(def *ImageDef) string {
 	}{
 		Platform:  def.Platform,
 		Bootstrap: def.File.Bootstrap,
+		Resources: def.File.Resources,
 		Shell:     def.Shell,
 		User:      def.User,
 		Workdir:   def.Workdir,
@@ -224,24 +226,9 @@ func ParseImage(where, content string) (*ImageDef, []string) {
 	}
 	if doc.Bootstrap == nil {
 		bad("bootstrap is required: every PacaFile is a complete image definition built from installation media")
-	} else {
-		switch platform.OS {
-		case "linux":
-			if doc.Bootstrap.Linux == nil {
-				bad("bootstrap.linux is required for a linux image")
-			}
-		case "macos":
-			if doc.Bootstrap.MacOS == nil {
-				bad("bootstrap.macos is required for a macos image")
-			}
-		case "windows":
-			if doc.Bootstrap.Windows == nil {
-				bad("bootstrap.windows is required for a windows image")
-			}
-		}
 	}
 	if doc.Resources.CPU != 0 || doc.Resources.Memory != "" {
-		bad("resources is not supported: the runner sets the VM's limits from the workflow and its own flags")
+		bad("resources.cpu and resources.memory are not supported: the runner sets the VM's limits from the workflow and its own flags")
 	}
 	if doc.Context.Dir != "" {
 		bad("context is not supported: the image is built before the job tree is mounted")

@@ -240,7 +240,7 @@ jobs:
 The named PacaFile lives at `.vole/images/go.yaml`:
 
 ```yaml
-version: v1alpha2
+version: v1alpha3
 name: go
 bootstrap: debian-bookworm-amd64
 build:
@@ -1563,7 +1563,7 @@ what the runner does with it.
 
 ```yaml
 # .vole/images/go.yaml
-version: v1alpha2
+version: v1alpha3
 name: go
 bootstrap: debian-bookworm-amd64
 build:
@@ -1579,17 +1579,16 @@ image:
     CGO_ENABLED: "0"
 ```
 
-The schema is Paca's flat v1alpha2 format. `version` is optional and defaults to
-`v1alpha2`.
+The schema is Paca's flat v1alpha3 format. `version` is optional and defaults to
+`v1alpha3`.
 
 Every image builds its own base from installation media. `bootstrap` accepts a
-catalog source name, which also supplies `platform`, or the explicit
-`linux`/`macos`/`windows` mapping with a catalog name or `url` and `sha256`
-source:
+catalog source name, which also supplies `platform`, or a flat mapping with
+`catalog` or `url` and `sha256`; custom media also sets `platform`:
 
 ```yaml
 # .vole/images/ubuntu.yaml
-version: v1alpha2
+version: v1alpha3
 name: ubuntu
 bootstrap: ubuntu-24.04.5-amd64
 build:
@@ -1598,9 +1597,8 @@ build:
     - run: apt-get update && apt-get install -y --no-install-recommends jq
 ```
 
-`from` is optional and only `scratch` is accepted for older recipes; a local
-image name is refused because every PacaFile is a complete image definition.
-Catalog names such as `macos-27.3.1-arm64` and
+Pacafiles are always complete image definitions; `from` was removed in
+v1alpha3. Catalog names such as `macos-27.3.1-arm64` and
 `windows-11-enterprise-eval-amd64` select the official Apple restore image and
 Windows installation ISO without spelling out vendor URLs in the definition.
 Run `paca image bootstrap --list` on a runner to see the catalog, or use an
@@ -1644,9 +1642,8 @@ says, at push time rather than halfway through a job:
 - **A guest that matches the job.** `platform.os` and `platform.arch` must equal
   the job's `guest` platform and architecture.
 - **A self-contained recipe.** The recipe must carry a `bootstrap` source whose
-  media has a SHA-256 checksum matching the definition's platform; `from` is
-  optional but only `scratch` is accepted for older recipes. Vole keeps no image
-  store and refuses a remote or local prebuilt base: every input is in the
+  media has a SHA-256 checksum matching the definition's platform. Vole keeps no
+  image store and refuses a remote or local prebuilt base: every input is in the
   PacaFile, so each capable runner can build the image. The runner names the
   local image from a digest of its build-affecting fields and never publishes it.
 - **A shell.** `build.shell` (or a step's `shell`) names the command prefix for a
@@ -1660,19 +1657,19 @@ says, at push time rather than halfway through a job:
 | Field | Meaning |
 |---|---|
 | `platform.os`, `platform.arch` | The guest, checked against the job |
-| `from` | Optional; only `scratch` is accepted, and the recipe must carry its own bootstrap input |
+| `resources.disk` | Writable disk capacity; for Linux it sizes the scratch/overlay disk |
 | `build.shell`, `build.user`, `build.workdir` | Defaults for the build steps; `build.user` is not supported on Windows |
 | `build.env` | Environment for the build steps only |
 | `build.steps[].run` | A command, run in order, as root by default on POSIX guests |
 | `build.steps[].env`, `workdir`, `user`, `shell` | Per-step overrides; `user` is not supported on Windows |
 | `image.env` | Environment recorded in the image and used by the job |
 
-Every other field is refused rather than silently ignored: `resources` (the runner
-sets the VM's limits), `context` (there is no build context), `build.timeout` (the
-job's timeout bounds the run), `build.vtpm`, `build.cache`, `build.secrets`,
-`build.caches`, `build.network: none`, the step-level equivalents, and
-`image.entrypoint`, `cmd`, `workdir` and `user` (the runner supplies the command
-and its user).
+Every other field is refused rather than silently ignored: `resources.cpu` and
+`resources.memory` (the runner sets the VM's CPU and memory limits), `context`
+(there is no build context), `build.timeout` (the job's timeout bounds the run),
+`build.vtpm`, `build.cache`, `build.secrets`, `build.caches`,
+`build.network: none`, the step-level equivalents, and `image.entrypoint`, `cmd`,
+`workdir` and `user` (the runner supplies the command and its user).
 
 ### Environment
 
@@ -1705,8 +1702,8 @@ The runner runs `paca build` on the pinned definition, which installs the
 bootstrap media, runs the build steps, and writes the image under a structural
 digest of the definition's build-affecting fields. A later job with the same
 fields reuses that image even if comments, formatting, or the definition name
-changed; a changed bootstrap, step, step environment, or image environment is a
-different digest and a new build. The exact definition text and its byte digest
+changed; a changed bootstrap, resource, step, step environment, or image
+environment is a different digest and a new build. The exact definition text and its byte digest
 are still pinned with each run. A package manager can chown files during the
 build because the overlay belongs to the guest, not to the unprivileged runner.
 
@@ -1735,15 +1732,8 @@ a contributor tip that changes a definition also approves that build.
 
 ```yaml
 # .vole/images/release-toolchain.yaml
-version: v1alpha2
 name: release-toolchain
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: debian-bookworm-amd64
+bootstrap: debian-bookworm-amd64
 build:
   network: nat
   shell: /bin/sh -c

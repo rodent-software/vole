@@ -30,15 +30,8 @@ func cacheRoot(t *testing.T) string {
 
 func writeWorkflowFile(t *testing.T, root, name, body string) {
 	t.Helper()
-	writeImageFile(t, root, "verify.yaml", `version: v1alpha2
-name: verify
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: ubuntu-24.04.5-amd64
+	writeImageFile(t, root, "verify.yaml", `name: verify
+bootstrap: ubuntu-24.04.5-amd64
 build:
   shell: /bin/sh -c
   steps:
@@ -973,15 +966,8 @@ jobs:
 func TestWorkflowRunBuildsAnImageFile(t *testing.T) {
 	state := fakeRuntime(t)
 	root := t.TempDir()
-	writeImageFile(t, root, "go.yaml", `version: v1alpha2
-name: go
-platform:
-  os: linux
-  arch: amd64
-from: scratch
-bootstrap:
-  linux:
-    rootfs: ubuntu-24.04.5-amd64
+	writeImageFile(t, root, "go.yaml", `name: go
+bootstrap: ubuntu-24.04.5-amd64
 build:
   shell: /bin/sh -c
   network: nat
@@ -1094,16 +1080,10 @@ jobs:
     steps:
       - run: printf 'ok\n' > ran.txt
 `)
-	writeImageFile(t, root, "verify.yaml", `version: v1alpha2
-name: verify
-platform:
-  os: macos
-  arch: arm64
-from: scratch
-bootstrap:
-  macos:
-    restoreImage: macos-27.3.1-arm64
-    diskSize: 64GiB
+	writeImageFile(t, root, "verify.yaml", `name: verify
+bootstrap: macos-27.3.1-arm64
+resources:
+  disk: 64GiB
 build:
   shell: /bin/sh -c
   steps:

@@ -15,7 +15,7 @@ require (
 	golang.org/x/term v0.48.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.62.0
-	rodent.software/paca v0.5.0
+	rodent.software/paca v0.5.2-0.20261226164129-4480695e59a0
 	rsc.io/qr v0.2.0
 )
 
