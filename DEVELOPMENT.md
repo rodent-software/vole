@@ -225,7 +225,7 @@ CGO_ENABLED=0 go build ./...
 # The race runtime itself needs cgo; the code under test does not.
 CGO_ENABLED=1 go test -race -count=1 -covermode=atomic \
   -coverprofile="${TMPDIR:-/tmp}/vole-coverage.out" ./...
-python3 scripts/check-coverage.py "${TMPDIR:-/tmp}/vole-coverage.out" 51.5
+python3 scripts/check-coverage.py "${TMPDIR:-/tmp}/vole-coverage.out" 59.5
 python3 scripts/check-deploy.py
 python3 scripts/check-links.py
 ```
