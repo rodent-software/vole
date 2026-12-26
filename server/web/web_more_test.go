@@ -22,9 +22,10 @@ import (
 
 type webFixture struct {
 	*site
-	sessions *session.Store
-	acct     *identity.Account
-	session  *session.Session
+	sessions     *session.Store
+	acct         *identity.Account
+	session      *session.Session
+	sessionCache map[string]*session.Session
 }
 
 func newWebFixture(t *testing.T) *webFixture {

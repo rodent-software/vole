@@ -159,7 +159,7 @@ jobs:
             -coverprofile="${TMPDIR:-/tmp}/vole-coverage.out" ./...
         timeout: 30m
       - name: coverage
-        run: python3 scripts/check-coverage.py "${TMPDIR:-/tmp}/vole-coverage.out" 59.5
+        run: python3 scripts/check-coverage.py "${TMPDIR:-/tmp}/vole-coverage.out" 68.5
         timeout: 5m
 
   # Native macOS tests. Vole ships a macOS binary, and the unix tests that run on

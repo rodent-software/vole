@@ -85,3 +85,11 @@ func loadIssueID(t *testing.T, m *repo.Meta) string {
 	}
 	return issues[0].ID
 }
+
+// swap sets *target to value and returns a function that restores the old value.
+// Tests use it instead of copying Web, which contains locks.
+func swap[T any](target *T, value T) func() {
+	old := *target
+	*target = value
+	return func() { *target = old }
+}
