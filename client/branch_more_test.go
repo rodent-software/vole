@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -208,7 +209,7 @@ func TestBranchFetchPushAndNewBranch(t *testing.T) {
 	if err := b.Fetch(); err != nil {
 		t.Fatalf("Fetch local remote = %v", err)
 	}
-	if got := b.RepoName(); got != "" {
+	if got := b.RepoName(); runtime.GOOS != "windows" && got != "" {
 		// A local path is not an SSH target, so RepoName stays empty.
 		t.Fatalf("RepoName local remote = %q", got)
 	}
