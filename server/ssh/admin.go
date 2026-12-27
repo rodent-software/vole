@@ -657,8 +657,26 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 			return nil, nil, &adminUsageError{msg: fmt.Sprintf("unknown acl %s command %q", action, mode)}
 		}
 
+	case "path":
+		if len(args) < 2 {
+			return nil, nil, &adminUsageError{msg: fmt.Sprintf("usage: vole-admin acl %s list|add|remove|set|clear <repo> ...", action)}
+		}
+		mode, repoName, values = args[0], args[1], args[2:]
+		switch mode {
+		case "list", "clear":
+			if len(values) > 0 {
+				return nil, nil, &adminUsageError{msg: fmt.Sprintf("acl %s %s takes only a repository", action, mode)}
+			}
+		case "add", "remove", "set":
+			if len(values) == 0 {
+				return nil, nil, &adminUsageError{msg: fmt.Sprintf("acl path %s needs at least one path rule or pattern", mode)}
+			}
+		default:
+			return nil, nil, &adminUsageError{msg: fmt.Sprintf("unknown acl %s command %q", action, mode)}
+		}
+
 	default:
-		return nil, nil, &adminUsageError{msg: "usage: vole-admin acl <show|set-role|set-default-role|set-approvals|checks|protect> <repo> ..."}
+		return nil, nil, &adminUsageError{msg: "usage: vole-admin acl <show|set-role|set-default-role|set-approvals|checks|protect|path> <repo> ..."}
 	}
 
 	m, err := s.cfg.Instance.Repos.Open(repoName)
@@ -713,6 +731,9 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 		v := mode == "enable"
 		a.ChecksRequired = &v
 		return finish()
+
+	case "path":
+		return s.aclPathResult(m, a, actor, mode, values)
 
 	case "protect":
 		if mode == "list" {
@@ -779,6 +800,77 @@ func (s *Server) aclProtectedResult(m *repo.Meta, a *access.ACL) (any, adminRend
 	}, nil
 }
 
+func (s *Server) aclPathResult(m *repo.Meta, a *access.ACL, actor, mode string, values []string) (any, adminRender, error) {
+	if mode == "list" {
+		return pathRulesResult(m.Name, a)
+	}
+	next := append([]access.PathRule(nil), a.PathRules...)
+	switch mode {
+	case "clear":
+		next = nil
+	case "set":
+		next = next[:0]
+		for _, line := range values {
+			rule, err := access.ParsePathRuleLine(line)
+			if err != nil {
+				return nil, nil, err
+			}
+			next = append(next, rule)
+		}
+	case "add":
+		for _, line := range values {
+			rule, err := access.ParsePathRuleLine(line)
+			if err != nil {
+				return nil, nil, err
+			}
+			next = append(next, rule)
+		}
+	case "remove":
+		for _, pattern := range values {
+			kept := make([]access.PathRule, 0, len(next))
+			found := false
+			for _, rule := range next {
+				if rule.Pattern == pattern {
+					found = true
+					continue
+				}
+				kept = append(kept, rule)
+			}
+			if !found {
+				return nil, nil, fmt.Errorf("%q has no path rule for %s", m.Name, pattern)
+			}
+			next = kept
+		}
+	}
+	normalized, err := access.NormalizePathRules(next)
+	if err != nil {
+		return nil, nil, err
+	}
+	a.PathRules = normalized
+	if err := m.SetACL(a, actor); err != nil {
+		return nil, nil, err
+	}
+	if err := s.cfg.Instance.Index.Upsert(m); err != nil {
+		return nil, nil, err
+	}
+	return pathRulesResult(m.Name, a)
+}
+
+func pathRulesResult(repoName string, a *access.ACL) (any, adminRender, error) {
+	rules := make([]access.PathRule, 0, len(a.PathRules))
+	rules = append(rules, a.PathRules...)
+	data := map[string]any{"repo": repoName, "path_rules": rules}
+	return data, func(out, _ io.Writer) {
+		if len(rules) == 0 {
+			fmt.Fprintf(out, "path rules: none for %s\n", repoName)
+			return
+		}
+		for _, r := range rules {
+			fmt.Fprintf(out, "path rule: %s\n", access.FormatPathRule(r))
+		}
+	}, nil
+}
+
 func (s *Server) repoData(m *repo.Meta) (map[string]any, *access.ACL, error) {
 	a, err := m.ACL()
 	if err != nil {
@@ -814,12 +906,14 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 			runners = append(runners, principal)
 		}
 	}
+	pathRules := append([]access.PathRule(nil), a.PathRules...)
 	data := map[string]any{
 		"repo":               m.Name,
 		"public":             a.Can("", access.Read),
 		"default":            a.Default,
 		"entries":            entries,
 		"protected":          a.Protected,
+		"path_rules":         pathRules,
 		"approvals_required": a.RequiredApprovals(),
 		"checks_required":    a.RequiresChecks(),
 		"runners":            runners,
@@ -836,6 +930,9 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 		}
 		if len(a.Protected) > 0 {
 			fmt.Fprintf(out, "protected: %s\n", strings.Join(a.Protected, ", "))
+		}
+		for _, r := range a.PathRules {
+			fmt.Fprintf(out, "path rule: %s\n", access.FormatPathRule(r))
 		}
 		fmt.Fprintf(out, "approvals: %d required on protected branches\n", a.RequiredApprovals())
 		if a.RequiresChecks() {

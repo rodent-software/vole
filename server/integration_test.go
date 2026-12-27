@@ -4306,6 +4306,156 @@ func TestACLCommandsNameTheFieldTheyChange(t *testing.T) {
 	}
 }
 
+// TestACLPathRulesCommands: path merge rules are edited with explicit verbs, and
+// a rejected rule leaves the stored policy untouched.
+func TestACLPathRulesCommands(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	cfg := f.cfgFile(t)
+	cli := func(args ...string) string {
+		t.Helper()
+		args = append(args, "--config", cfg)
+		out, errs, err := f.cli("", args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, errs)
+		}
+		return out
+	}
+	acl := func() *access.ACL {
+		t.Helper()
+		a, err := mustRepo(t, f).ACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+
+	if out := cli("acl", "path", "list", f.repo); !strings.Contains(out, "path rules: none") {
+		t.Fatalf("empty path list = %q", out)
+	}
+	out := cli("acl", "path", "add", f.repo, "config/** approvals=2 role=maintainer human")
+	if !strings.Contains(out, "config/** approvals=2 role=maintainer human") {
+		t.Fatalf("path add = %q", out)
+	}
+	if a := acl(); len(a.PathRules) != 1 || a.PathRules[0].Pattern != "config/**" || a.PathRules[0].Approvals != 2 ||
+		!a.PathRules[0].RequireHuman || a.PathRules[0].Role != "maintainer" {
+		t.Fatalf("path rules after add = %+v", a.PathRules)
+	}
+	cli("acl", "path", "add", f.repo, "docs/** approvers=bob,alice")
+	if a := acl(); len(a.PathRules) != 2 || strings.Join(a.PathRules[1].Approvers, ",") != "alice,bob" {
+		t.Fatalf("path rules after named add = %+v", a.PathRules)
+	}
+	if out := cli("acl", "show", f.repo); !strings.Contains(out, "path rule: docs/** approvers=alice,bob role=maintainer") {
+		t.Fatalf("acl show = %q", out)
+	}
+	cli("acl", "path", "remove", f.repo, "config/**")
+	if a := acl(); len(a.PathRules) != 1 || a.PathRules[0].Pattern != "docs/**" {
+		t.Fatalf("path rules after remove = %+v", a.PathRules)
+	}
+	cli("acl", "path", "set", f.repo, "release/** approvals=1 role=admin")
+	if a := acl(); len(a.PathRules) != 1 || a.PathRules[0].Pattern != "release/**" || a.PathRules[0].Role != "admin" {
+		t.Fatalf("path rules after set = %+v", a.PathRules)
+	}
+	for _, args := range [][]string{
+		{"acl", "path", "add", f.repo, "config/** approvals=1 approvers=alice"},
+		{"acl", "path", "add", f.repo, "/absolute"},
+		{"acl", "path", "set", f.repo, "good/** approvals=1", "/absolute"},
+		{"acl", "path", "remove", f.repo, "missing/**"},
+	} {
+		_, errs, err := f.cli("", append(args, "--config", cfg)...)
+		if err == nil {
+			t.Fatalf("acl %v succeeded", args)
+		}
+		if strings.TrimSpace(errs) == "" {
+			t.Fatalf("acl %v refusal had no message", args)
+		}
+	}
+	if a := acl(); len(a.PathRules) != 1 || a.PathRules[0].Pattern != "release/**" {
+		t.Fatalf("rejected edits changed path rules = %+v", a.PathRules)
+	}
+	cli("acl", "path", "clear", f.repo)
+	if a := acl(); len(a.PathRules) != 0 {
+		t.Fatalf("path rules after clear = %+v", a.PathRules)
+	}
+}
+
+// TestPathPolicyBlocksAProtectedPushUntilSatisfied: the pre-receive hook applies
+// the path policy to the paths the landing actually changes, and the request
+// page shows the same requirement before the approvals arrive.
+func TestPathPolicyBlocksAProtectedPushUntilSatisfied(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	base := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(base, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	m := mustRepo(t, f)
+	if _, err := m.UpdateACL("test", func(a *access.ACL) error {
+		a.Protected = []string{"refs/heads/main"}
+		no := false
+		a.ChecksRequired = &no
+		a.PathRules = []access.PathRule{{Pattern: "config/**", Approvals: 2, Role: "maintainer"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	feature, head := f.cloneWithChange(t, map[string]string{"config/release.yaml": "channel: stable\n"}, "change protected config")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature push: %s", errs)
+	}
+
+	// Request authored by alice, approved first by wilbur (the writer).
+	metaOwner := f.newMetaRepo(t)
+	if err := metaOwner.apply(map[string]string{
+		"changes/" + reqID + "/change.md": requestMeta("main", head, "alice"),
+	}, "request"); err != nil {
+		t.Fatalf("request push: %v", err)
+	}
+	metaWriter := f.newMetaRepo(t)
+	metaWriter.key = writerKey
+	if err := metaWriter.apply(map[string]string{
+		"changes/" + reqID + "/approvals/" + f.writerID + ".md": approvalFile("main", head),
+	}, "approve"); err != nil {
+		t.Fatalf("writer approval push: %v", err)
+	}
+
+	_, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main")
+	if err == nil {
+		t.Fatal("a change touching config/** landed with only one of two path approvals")
+	}
+	for _, want := range []string{"path policy", "config/**", "1 of 2", "maintainer"} {
+		if !strings.Contains(errs, want) {
+			t.Fatalf("push refusal does not contain %q:\n%s", want, errs)
+		}
+	}
+
+	// The maintainer request page shows the same rule and why it is blocked.
+	_, cookie := f.browserSession(t, f.writerID)
+	resp, body := f.browserGet(t, "/"+f.repo+"/changes/"+reqID, cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("request page = %d:\n%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{"config/**", "path policy", "1 of 2 required", "2 approvals from maintainer or higher"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("request page does not show %q:\n%s", want, body)
+		}
+	}
+
+	// The owner's second approval satisfies the path rule and the same push lands.
+	if err := metaOwner.apply(map[string]string{
+		"changes/" + reqID + "/approvals/" + f.ownerID + ".md": approvalFile("main", head),
+	}, "approve"); err != nil {
+		t.Fatalf("owner approval push: %v", err)
+	}
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
+		t.Fatalf("push after both path approvals was refused: %s", errs)
+	}
+}
+
 // TestACLProtectRefusesAPatternThatCannotMatch: protection is configured once and
 // assumed afterwards, so a typo in the category must fail at the command rather
 // than leave the branch open behind a line that reads like a correct one.

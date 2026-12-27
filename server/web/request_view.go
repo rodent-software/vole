@@ -109,8 +109,11 @@ type requestSidebarView struct {
 	Checks       []*runs.Run
 	Required     int
 	Current      int
-	CanApprove   bool
-	CanClose     bool
+	// PathRules are the path-scoped merge rules that matched this landing and the
+	// current base/head approvals that satisfy them. They are additive to Required.
+	PathRules  []landing.PathRequirement
+	CanApprove bool
+	CanClose   bool
 	// CanEdit is the title and description control. It is the author's or a
 	// maintainer's, the same rule as the writer and the push boundary; unlike the
 	// target it does not depend on the request still being open.
@@ -259,6 +262,7 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 	// approvals, checks and conflicts.
 	var mergeable, mergePending, mergeArmed bool
 	var mergeBlocked string
+	var pathRules []landing.PathRequirement
 	var combinedNeeded bool
 	var combinedSHA, combinedState string
 	var combinedRuns []*runs.Run
@@ -275,6 +279,7 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 				mergeBlocked = err.Error()
 			}
 		case plan != nil:
+			pathRules = plan.PathRules
 			combinedNeeded = plan.MergeCommit && plan.Checks
 			combinedSHA = plan.NewTip
 			switch {
@@ -351,6 +356,7 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 	return requestSidebarView{
 		Page: w.page(r, ""), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
+		PathRules:  pathRules,
 		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
 		CanEdit:       canClose,
 		CanEditIssues: req.Open() && canClose,

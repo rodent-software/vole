@@ -62,6 +62,10 @@ type ACL struct {
 	// may write: existing requests keep their history and can still be edited,
 	// approved, and landed after the setting is turned on.
 	RequireLinkedIssue bool `json:"require_linked_issue,omitempty"`
+	// PathRules add extra approval requirements when a change touching matching
+	// paths lands on a protected branch. They are server-side policy: the rules
+	// live with the ACL in the instance database, not in a file a change can edit.
+	PathRules []PathRule `json:"path_rules,omitempty"`
 	// instanceRole is not part of the repository document. The access store
 	// attaches the roster's instance-wide role when it loads the ACL, so every
 	// capability check below sees a global grant without every caller having to
@@ -74,6 +78,9 @@ type ACL struct {
 	// that still counts as an approver or a runner is a permission nobody revoked.
 	// Nil means the caller has no roster (a test).
 	active func(string) bool
+	// isBot answers whether an account is an automation identity, attached by the
+	// store beside active. A path rule with RequireHuman uses it.
+	isBot func(string) bool
 	// revision is the version of the row this rule set was read from, attached by
 	// the store. It is what makes a write compare-and-swap: a rule set read before
 	// somebody else's change carries the old revision and is refused. Zero means a
@@ -156,6 +163,7 @@ type aclDocument struct {
 	ApprovalsRequired  *int              `json:"approvals_required,omitempty"`
 	ChecksRequired     *bool             `json:"checks_required,omitempty"`
 	RequireLinkedIssue bool              `json:"require_linked_issue,omitempty"`
+	PathRules          []PathRule        `json:"path_rules,omitempty"`
 	Runners            []string          `json:"runners,omitempty"`
 }
 
@@ -168,6 +176,7 @@ func Parse(data []byte) (*ACL, error) {
 		Version: doc.Version, Default: doc.Default, Entries: doc.Entries,
 		Protected: doc.Protected, ApprovalsRequired: doc.ApprovalsRequired,
 		ChecksRequired: doc.ChecksRequired, RequireLinkedIssue: doc.RequireLinkedIssue,
+		PathRules: doc.PathRules,
 	}
 	if a.Version == 0 {
 		a.Version = 1
@@ -183,6 +192,11 @@ func Parse(data []byte) (*ACL, error) {
 	if a.ApprovalsRequired != nil && *a.ApprovalsRequired < 0 {
 		return nil, fmt.Errorf("approvals_required cannot be negative")
 	}
+	pathRules, err := NormalizePathRules(a.PathRules)
+	if err != nil {
+		return nil, err
+	}
+	a.PathRules = pathRules
 	for k, v := range a.Entries {
 		role, err := ParseRole(v)
 		if err != nil {

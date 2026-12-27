@@ -208,6 +208,11 @@ vole admin acl protect add <repo> <ref-pattern>...
 vole admin acl protect remove <repo> <ref-pattern>...
 vole admin acl protect set <repo> <ref-pattern>...
 vole admin acl protect clear <repo>
+vole admin acl path list <repo>
+vole admin acl path add <repo> <rule>...
+vole admin acl path remove <repo> <pattern>...
+vole admin acl path set <repo> <rule>...
+vole admin acl path clear <repo>
 ```
 
 `set-role` and `set-default-role` accept `none` to remove access. `protect set`
@@ -218,6 +223,13 @@ prefix ending in one `*` (`refs/heads/release/*`), the two shapes the hook
 understands. `protect add` and `protect set` refuse anything else, because a
 pattern that can never match would leave the branch open while `acl show`
 listed it as protected.
+
+A path merge rule is one quoted argument in the form
+`<pattern> [approvals=<n> | approvers=<a,b>] [role=<maintainer|admin>] [human]`.
+`*`, `?` and character classes match inside one path segment; a whole `**`
+segment matches any number of segments. Rules add approvals to protected-branch
+landings and every matching rule must be satisfied. `human` refuses bot
+accounts as approvers for that rule.
 
 `set-approvals` — How many approvals landing a change request needs.
 

@@ -66,6 +66,10 @@ type Plan struct {
 	// Approval is the request and approvers that authorise the landing, nil when the
 	// branch needs no approval (unprotected, or the actor is an admin).
 	Approval *metadata.Merge
+	// PathRules are the path-scoped merge policy rules that matched this change and
+	// whether the request's current approvals satisfy them. Empty when the branch is
+	// unprotected, the actor is an admin, or no rule matched a changed path.
+	PathRules []PathRequirement
 	// ClosedIssues is filled in by Land: the issues the request linked were closed in
 	// the same commit that marked it merged.
 	ClosedIssues []string
@@ -144,9 +148,13 @@ func Land(g Gate, id, actor string, now time.Time) (*Plan, error) {
 		}
 		if g.Audit != nil {
 			if plan.Approval != nil {
-				g.Audit("merge", actor, g.Name, fmt.Sprintf("%s via request %s (head %s) approved by %s",
+				detail := fmt.Sprintf("%s via request %s (head %s) approved by %s",
 					g.Ref(plan.Base), plan.Approval.Request.ID,
-					format.SHA(plan.Approval.Request.Head), strings.Join(plan.Approval.Approvers, ",")))
+					format.SHA(plan.Approval.Request.Head), strings.Join(plan.Approval.Approvers, ","))
+				if len(plan.Approval.PathRules) > 0 {
+					detail += " under path rules " + strings.Join(plan.Approval.PathRules, ",")
+				}
+				g.Audit("merge", actor, g.Name, detail)
 			} else {
 				g.Audit("merge", actor, g.Name,
 					fmt.Sprintf("%s (head %s)", g.Ref(plan.Base), format.SHA(plan.NewTip)))
@@ -240,6 +248,11 @@ func Prepare(g Gate, id, actor string, now time.Time) (*Plan, error) {
 	// refusal.
 	needsApproval := g.RequiresApprovals(branch) && !g.Admin()
 	if needsApproval {
+		pathRules, err := g.PathRequirements(req, plan.NewTip, oldTip)
+		if err != nil {
+			return plan, err
+		}
+		plan.PathRules = pathRules
 		merge, refusal, err := g.Approve(branch, plan.NewTip, oldTip)
 		if err != nil {
 			return plan, err

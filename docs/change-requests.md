@@ -257,6 +257,21 @@ vole admin acl set-approvals demo 1
 vole admin acl checks enable demo
 ```
 
+For sensitive paths, add path-scoped merge rules that apply on top of the normal
+approval count when a protected-branch landing changes matching files:
+
+```sh
+vole admin acl path add demo '.vole/workflows/** approvals=2 role=maintainer human'
+vole admin acl path add demo '.vole/images/** approvals=1 role=maintainer human'
+```
+
+Every matching rule must be satisfied; the rule, its approver role, named
+approvers, and human-only requirement are explained in
+[Path-scoped merge rules](accounts-and-access.md#path-scoped-merge-rules).
+Matching rules and progress appear in the request's Approvals section and in
+`change show`, and the change list marks a change that still needs path
+approvals as **Waiting for path review**.
+
 Admins can push protected branches directly. Merges through review and privileged
 overrides are recorded in `data/audit.log`. Required checks count only results
 from accounts with the `runner` role; maintainers and admins count implicitly.

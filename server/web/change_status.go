@@ -20,7 +20,9 @@ import (
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/landing"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/metadata"
 )
 
 // changeStatus is what the list's Status column says about one row. Key styles
@@ -146,7 +148,45 @@ func (w *Web) decorateChangeStatuses(m *repo.Meta, rows []requestRow) {
 			}
 		}
 		row.Status = changeStatusFor(row.State, row.Base, row.Current, row.Required, checks, ciHeld, conflictBase)
+		if row.Status.Key == "ready" {
+			if acl, err := m.ACL(); err == nil && acl != nil && len(acl.PathRules) > 0 &&
+				w.pathPolicyBlocks(m, acl, *row) {
+				row.Status = changeStatus{
+					Key: "review", Label: "Waiting for path review", Icon: "circle-dot",
+					Note: "Path merge rules require additional approvals for files this change touches.",
+				}
+			}
+		}
 	}
+}
+
+// pathPolicyBlocks asks the path rules whether a change that already satisfies
+// the ordinary review count still needs path-specific approvals. It loads the
+// one request only when a repository has path rules and a row would otherwise
+// read as ready; the list must not promise a merge the detail page will refuse.
+func (w *Web) pathPolicyBlocks(m *repo.Meta, acl *access.ACL, row requestRow) bool {
+	req, found, err := metadata.LoadRequestAt(m.Git(), metadata.Ref, row.ID)
+	if err != nil || !found || req.Head != row.Head || req.Base != row.Base {
+		return false
+	}
+	tip, err := m.Git().RevParse("refs/heads/" + row.Base)
+	if err != nil || tip == "" {
+		return false
+	}
+	base, err := m.Git().MergeBase(tip, req.Head)
+	if err != nil || base == "" {
+		base = tip
+	}
+	reqs, err := (landing.Gate{Repo: m.Git(), ACL: acl}).PathRequirements(req, req.Head, base)
+	if err != nil {
+		return false
+	}
+	for _, r := range reqs {
+		if !r.Satisfied {
+			return true
+		}
+	}
+	return false
 }
 
 // changeChecks reads the newest run per job for every head on the page in one

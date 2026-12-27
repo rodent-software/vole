@@ -84,6 +84,10 @@
     <label>Protected branches
       <textarea name="protected" placeholder="refs/heads/main&#10;refs/heads/release/*">{{.Protected}}</textarea>
     </label>
+    <label>Path merge rules
+      <textarea name="path_rules" placeholder=".vole/workflows/** approvals=2 role=maintainer human&#10;.vole/images/** approvals=1 role=maintainer human">{{.PathRules}}</textarea>
+    </label>
+    <p class="muted">One rule per line: <code>pattern [approvals=&lt;n&gt; | approvers=&lt;a,b&gt;] [role=&lt;maintainer|admin&gt;] [human]</code>. Every matching rule adds approvals to a protected-branch landing. <code>**</code> matches any number of path segments; <code>*</code> stays inside one. <code>human</code> refuses bot accounts as approvers for that rule.</p>
   </div>
 
   <h2>Accounts</h2>

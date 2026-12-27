@@ -16,7 +16,7 @@ import (
 var aclGroup = &group{
 	Name:    "acl",
 	Parent:  "admin",
-	Summary: "repository access rules: roles, approvals, checks, and protected refs",
+	Summary: "repository access rules: roles, approvals, checks, protected refs, and path merge rules",
 	Flags:   []flagSpec{configFlag()},
 	Subs: []subcommand{
 		{Name: "show", Synopsis: "admin acl show <repo>", Flags: []string{"config"}},
@@ -32,6 +32,11 @@ var aclGroup = &group{
 		{Name: "protect remove", Synopsis: "admin acl protect remove <repo> <ref-pattern>...", Flags: []string{"config"}},
 		{Name: "protect set", Synopsis: "admin acl protect set <repo> <ref-pattern>...", Flags: []string{"config"}},
 		{Name: "protect clear", Synopsis: "admin acl protect clear <repo>", Flags: []string{"config"}},
+		{Name: "path list", Synopsis: "admin acl path list <repo>", Flags: []string{"config"}},
+		{Name: "path add", Synopsis: "admin acl path add <repo> <rule>...", Flags: []string{"config"}},
+		{Name: "path remove", Synopsis: "admin acl path remove <repo> <pattern>...", Flags: []string{"config"}},
+		{Name: "path set", Synopsis: "admin acl path set <repo> <rule>...", Flags: []string{"config"}},
+		{Name: "path clear", Synopsis: "admin acl path clear <repo>", Flags: []string{"config"}},
 	},
 	Notes: []string{
 		"`set-role` and `set-default-role` accept `none` to remove access. `protect set`\n" +
@@ -41,6 +46,12 @@ var aclGroup = &group{
 			"understands. `protect add` and `protect set` refuse anything else, because a\n" +
 			"pattern that can never match would leave the branch open while `acl show`\n" +
 			"listed it as protected.",
+		"A path merge rule is one quoted argument in the form\n" +
+			"`<pattern> [approvals=<n> | approvers=<a,b>] [role=<maintainer|admin>] [human]`.\n" +
+			"`*`, `?` and character classes match inside one path segment; a whole `**`\n" +
+			"segment matches any number of segments. Rules add approvals to protected-branch\n" +
+			"landings and every matching rule must be satisfied. `human` refuses bot\n" +
+			"accounts as approvers for that rule.",
 	},
 	See: []seeAlso{
 		{"Accounts and access", "accounts-and-access.md"},
@@ -75,7 +86,7 @@ func cmdACL(args []string) error {
 	}
 	switch sub {
 	case "show", "set-role", "set-default-role", "set-approvals",
-		"checks", "require-issues", "protect":
+		"checks", "require-issues", "protect", "path":
 	default:
 		fmt.Fprint(os.Stderr, renderHelpText(aclGroup))
 		return usagef("unknown acl subcommand %q", sub)
@@ -168,6 +179,24 @@ func cmdACL(args []string) error {
 		default:
 			return usagef("unknown acl %s command %q", sub, action)
 		}
+
+	case "path":
+		if len(f.rest) < 2 {
+			return usageErr{msg: fmt.Sprintf("usage: vole admin acl %s list|add|remove|set|clear <repo> ...", sub)}
+		}
+		action, repo, values = f.rest[0], f.rest[1], f.rest[2:]
+		switch action {
+		case "list", "clear":
+			if len(values) > 0 {
+				return usagef("acl %s %s takes only a repository", sub, action)
+			}
+		case "add", "remove", "set":
+			if len(values) == 0 {
+				return usagef("acl path %s needs at least one path rule or pattern", action)
+			}
+		default:
+			return usagef("unknown acl %s command %q", sub, action)
+		}
 	}
 
 	st, err := forge.OpenPath(f.cfgPath)
@@ -205,6 +234,9 @@ func cmdACL(args []string) error {
 		}
 		if len(a.Protected) > 0 {
 			fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
+		}
+		for _, r := range a.PathRules {
+			fmt.Printf("path rule: %s\n", access.FormatPathRule(r))
 		}
 		if a.RequiresLinkedIssue() {
 			fmt.Println("linked issues: required for new change requests")
@@ -330,6 +362,60 @@ func cmdACL(args []string) error {
 		}
 		printProtected(a, m.Name)
 		return nil
+
+	case "path":
+		if action == "list" {
+			printPathRules(a, m.Name)
+			return nil
+		}
+		next := append([]access.PathRule(nil), a.PathRules...)
+		switch action {
+		case "clear":
+			next = nil
+		case "set":
+			next = next[:0]
+			for _, line := range values {
+				rule, err := access.ParsePathRuleLine(line)
+				if err != nil {
+					return err
+				}
+				next = append(next, rule)
+			}
+		case "add":
+			for _, line := range values {
+				rule, err := access.ParsePathRuleLine(line)
+				if err != nil {
+					return err
+				}
+				next = append(next, rule)
+			}
+		case "remove":
+			for _, pattern := range values {
+				kept := make([]access.PathRule, 0, len(next))
+				found := false
+				for _, rule := range next {
+					if rule.Pattern == pattern {
+						found = true
+						continue
+					}
+					kept = append(kept, rule)
+				}
+				if !found {
+					return fmt.Errorf("%q has no path rule for %s", m.Name, pattern)
+				}
+				next = kept
+			}
+		}
+		normalized, err := access.NormalizePathRules(next)
+		if err != nil {
+			return err
+		}
+		a.PathRules = normalized
+		if err := save(); err != nil {
+			return err
+		}
+		printPathRules(a, m.Name)
+		return nil
 	}
 
 	fmt.Fprint(os.Stderr, renderHelpText(aclGroup))
@@ -344,4 +430,14 @@ func printProtected(a *access.ACL, repo string) {
 		return
 	}
 	fmt.Printf("protected: %s\n", strings.Join(a.Protected, ", "))
+}
+
+func printPathRules(a *access.ACL, repo string) {
+	if len(a.PathRules) == 0 {
+		fmt.Printf("path rules: none for %s\n", repo)
+		return
+	}
+	for _, r := range a.PathRules {
+		fmt.Printf("path rule: %s\n", access.FormatPathRule(r))
+	}
 }

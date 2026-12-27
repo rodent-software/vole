@@ -159,6 +159,16 @@ func (g Gate) Approve(branch, newTip, oldTip string) (*metadata.Merge, string, e
 				"Add changes/<ulid>/change.md with base=%q and head=%s, then have an approver commit approvals/<their-name>.md naming that same head.",
 			g.Ref(branch), g.Actor, required, pluralNoun(required, "approval", "approvals"), format.SHA(newTip), branch, format.SHA(newTip)), nil
 	}
+	// Path rules are additional gates on the change that lands. They never replace
+	// the global approval count, and every matching rule must be satisfied.
+	pathReqs, err := g.PathRequirements(m.Request, newTip, oldTip)
+	if err != nil {
+		return nil, "", fmt.Errorf("cannot evaluate path policy: %w", err)
+	}
+	if refusal := pathRefusal(pathReqs); refusal != "" {
+		return nil, refusal, nil
+	}
+	m.PathRules = pathRulePatterns(pathReqs)
 	return m, "", nil
 }
 

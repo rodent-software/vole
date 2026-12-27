@@ -185,6 +185,79 @@ admins use **Settings → Access** for role entries, branch protection, required
 issues, and runner roles. Maintainers use **Settings → Secrets** for repository
 secret names and versions; values are never displayed there.
 
+## Path-scoped merge rules
+
+Path merge rules add approval requirements when a change lands on a protected
+branch and touches matching paths. They are stored with the repository's access
+rules in the instance database, not in a file in the repository: only an
+instance admin can change them, and a change request cannot edit the policy that
+governs it.
+
+Rules are additive with the branch's normal approval count and with each other.
+Every rule matched by any changed path must be satisfied before the landing.
+They are enforced by the same landing gate for a push and for the browser or
+`vole change merge` action, on the exact paths the landing changes: both sides
+of a rename, deletions, and additions are included. Unprotected branches remain
+governed by push access alone. Admins keep the protected-branch bypass described
+below.
+
+Add rules with the `acl path` commands:
+
+```sh
+vole admin acl path add demo '.vole/workflows/** approvals=2 role=maintainer human'
+vole admin acl path add demo '.vole/images/** approvers=alice,bob role=maintainer human'
+vole admin acl path list demo
+vole admin acl path remove demo '.vole/workflows/**'
+vole admin acl path set demo 'release/** approvals=1 role=admin'
+vole admin acl path clear demo
+```
+
+The rule is one quoted argument because it contains spaces; over a remote admin
+connection quote it the same way for the local shell:
+
+```sh
+vole admin --remote origin acl path add demo '.vole/workflows/** approvals=2 role=maintainer human'
+```
+
+Each rule has this shape:
+
+```text
+<pattern> [approvals=<n> | approvers=<a,b>] [role=<maintainer|admin>] [human]
+```
+
+- **Pattern** is repository-relative, with no leading or trailing slash and no
+  whitespace or control characters. `*`, `?` and character classes match within
+  one path segment; a whole `**` segment matches zero or more segments. For
+  example `.vole/workflows/**` matches every file below that directory and
+  `docs/*.md` matches Markdown files directly in `docs/`. A pattern without a
+  slash is rooted at the repository root.
+- **`approvals=<n>`** asks for `n` distinct eligible approvals from active
+  accounts holding **`role`** or higher. It defaults to one approval. `role`
+  defaults to `maintainer` and may only be `maintainer` or `admin`; a path rule
+  can strengthen the global approver role but never weaken it.
+- **`approvers=<a,b>`** names the accounts whose approvals are all required. It
+  is an alternative to `approvals`: every named account must be active and hold
+  `role` or higher. Names are sorted and de-duplicated when saved.
+- **`human`** refuses bot accounts as approvers for that rule, even if a bot
+  holds a maintainer or admin role. It is useful for `.vole/workflows/**`,
+  `.vole/images/**`, release configuration, and other automation contracts.
+
+An approval counts for a path rule only when it names the request's current base
+and head, comes from an account that is still active and has the required role,
+and is not the author's own approval. Retiring or demoting an approver stops it
+counting on the next landing, just like the ordinary approval count. If a change
+touches several protected paths, each matching rule is checked independently;
+one approval can count for more than one rule when its account qualifies for
+both, so request count requirements that need distinct people accordingly.
+
+Matching rules and their progress appear in the change request's Approvals
+section and in `vole change show`. The change list marks a change that still
+needs path approvals as **Waiting for path review**, and a refused merge or push
+names the rule and the missing approvals. Rules can also be edited in
+**Settings → Access** under **Path merge rules**, one rule per line. Changing a
+request's base or head changes the diff and therefore which path rules match;
+approvals are evaluated against the new head and base as usual.
+
 ## Contributors and their branches
 
 A contributor's Git branches live below their account namespace:

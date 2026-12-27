@@ -923,6 +923,17 @@ func (s *Store) IsAdmin(name string) bool {
 	return s.InstanceRole(name).AtLeast(access.Admin)
 }
 
+// IsBot reports whether an account exists, is active, and is an automation
+// identity. Path rules that require human approval consult it through the ACL.
+func (s *Store) IsBot(name string) bool {
+	snap := s.Snapshot()
+	if snap == nil {
+		return false
+	}
+	a, ok := snap.ByName[name]
+	return ok && a.Active() && a.Bot()
+}
+
 func (s *Store) setInstanceRole(name string, role access.Role, actor, action, detail string) (*Account, error) {
 	if role < access.None || role > access.Admin {
 		return nil, fmt.Errorf("identity: invalid role %d", role)

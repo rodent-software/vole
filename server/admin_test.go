@@ -257,6 +257,67 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 	}
 }
 
+func TestRemoteAdminManagesPathRules(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	if _, err := f.srv.Identity.SetAdmin("keenan", true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, err := f.adminSSH(f.keyPath, nil, "acl", "path", "add", "demo", `"config/** approvals=2 role=maintainer human"`)
+	if err != nil {
+		t.Fatalf("path add: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	if !strings.Contains(out, "config/** approvals=2 role=maintainer human") {
+		t.Fatalf("path add output = %q", out)
+	}
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "acl", "path", "list", "demo")
+	if err != nil || !strings.Contains(out, "config/** approvals=2 role=maintainer human") {
+		t.Fatalf("path list = %q, %v, %s", out, err, errOut)
+	}
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "--json", "acl", "show", "demo")
+	if err != nil {
+		t.Fatalf("acl show JSON: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	var shown struct {
+		OK   bool `json:"ok"`
+		Data struct {
+			PathRules []access.PathRule `json:"path_rules"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &shown); err != nil || !shown.OK {
+		t.Fatalf("acl show JSON = %q, %v", out, err)
+	}
+	if len(shown.Data.PathRules) != 1 || shown.Data.PathRules[0].Pattern != "config/**" ||
+		shown.Data.PathRules[0].Approvals != 2 || !shown.Data.PathRules[0].RequireHuman {
+		t.Fatalf("shown path rules = %+v", shown.Data.PathRules)
+	}
+
+	// A rejected rule is not stored.
+	if out, errOut, err = f.adminSSH(f.keyPath, nil, "acl", "path", "add", "demo", `"config/** approvals=1 approvers=alice"`); err == nil {
+		t.Fatalf("invalid path rule was accepted: %s%s", out, errOut)
+	}
+	if out, errOut, err = f.adminSSH(f.keyPath, nil, "acl", "path", "set", "demo", `"release/** approvals=1"`, "/absolute"); err == nil {
+		t.Fatalf("invalid path rule set was accepted: %s%s", out, errOut)
+	}
+	m, err := f.srv.Repos.Open(f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(acl.PathRules) != 1 || acl.PathRules[0].Pattern != "config/**" {
+		t.Fatalf("rejected edits changed path rules = %+v", acl.PathRules)
+	}
+	if out, errOut, err = f.adminSSH(f.keyPath, nil, "acl", "path", "remove", "demo", "config/**"); err != nil {
+		t.Fatalf("path remove: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	if out, errOut, err = f.adminSSH(f.keyPath, nil, "acl", "path", "clear", "demo"); err != nil || !strings.Contains(out, "path rules: none") {
+		t.Fatalf("path clear = %q, %v, %s", out, err, errOut)
+	}
+}
+
 func TestRemoteAdminEditsRepoSettings(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -459,6 +520,23 @@ func TestAdminCLIForwardsToRemote(t *testing.T) {
 		t.Fatalf("the remotely created bot = %+v, %v", a, err)
 	}
 
+	// A path rule is one argument containing spaces; the remote command quoting
+	// must keep it intact all the way into the ACL parser.
+	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr,
+		"acl", "path", "add", f.repo, "config/** approvals=2 role=maintainer human")
+	cmd.Env = append(cmd.Environ(),
+		"VOLE_SSH_COMMAND=ssh -i "+f.keyPath+" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR",
+		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+	)
+	var ruleOut, ruleErr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &ruleOut, &ruleErr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("remote acl path add: %v\nstdout: %s\nstderr: %s", err, ruleOut.String(), ruleErr.String())
+	}
+	if !strings.Contains(ruleOut.String(), "config/** approvals=2 role=maintainer human") {
+		t.Fatalf("remote acl path add output = %q", ruleOut.String())
+	}
+
 	// The ordinary admin forwarding path must preserve spaces and an explicit
 	// empty value for repo settings.
 	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "repo", "edit", f.repo,
@@ -485,6 +563,10 @@ func TestAdminCLIForwardsToRemote(t *testing.T) {
 	}
 	if !acl.Can("", access.Read) {
 		t.Fatal("remote CLI visibility did not make the repo public")
+	}
+	if len(acl.PathRules) != 1 || acl.PathRules[0].Pattern != "config/**" ||
+		acl.PathRules[0].Approvals != 2 || !acl.PathRules[0].RequireHuman {
+		t.Fatalf("remote CLI path rules = %+v", acl.PathRules)
 	}
 
 	cmd = exec.Command(binPath, "admin", "--remote", "ssh://git@"+f.sshAddr, "repo", "edit", f.repo, "--description", "")

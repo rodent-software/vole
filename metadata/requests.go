@@ -602,10 +602,12 @@ func (r ApprovalRequirement) counts(principal string) bool {
 }
 
 // Merge describes an approved outcome: the request that authorised the push and
-// the principals whose approvals matched.
+// the principals whose approvals matched. PathRules names the path-scoped policy
+// rules that also had to be satisfied, when any matched the landing.
 type Merge struct {
 	Request   *Request
 	Approvers []string
+	PathRules []string
 }
 
 // TreeMismatchError is a pushed merge commit whose parents name a request but whose

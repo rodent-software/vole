@@ -84,6 +84,9 @@ func (s *Server) serveChangeStatus(ch Session, argv []string, user, remote strin
 	default:
 		fmt.Fprintf(ch, "combined: failed %s\n", format.SHA(plan.NewTip))
 	}
+	for _, rule := range plan.PathRules {
+		fmt.Fprintf(ch, "path: %s — %s (%s)\n", rule.Pattern, rule.Requirement(), rule.Status())
+	}
 	if plan.Blocked != "" {
 		fmt.Fprintf(ch, "landing: blocked (%s)\n", plan.Blocked)
 	} else if plan.Ready {

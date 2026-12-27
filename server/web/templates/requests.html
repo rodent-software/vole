@@ -208,6 +208,16 @@
     <section id="request-approvals"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
       <h2>{{icon "check"}}Approvals{{template "help" "Approving names the current base and head; a new base or head starts over. An approval stops counting if its author is retired or no longer maintains the repository."}}</h2>
       <p class="muted">{{if .Required}}{{.Current}} of {{.Required}} required {{plural .Required "approval" "approvals"}}.{{else}}No approvals required.{{end}}</p>
+      {{if .PathRules}}
+      <ul class="approval-list path-rules">
+        {{range .PathRules}}
+        <li>
+          <code>{{.Pattern}}</code>
+          <span class="muted">{{.Requirement}} — {{.Status}}</span>
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
       {{if .Approvals}}
       <ul class="approval-list">
         {{range .Approvals}}

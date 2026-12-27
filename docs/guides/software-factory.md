@@ -364,8 +364,22 @@ request.
 A review agent can be triggered by `change-request` events. Because that run
 checks out the base, it must fetch the head by `head_sha` before reading the
 diff. It can post general or line comments with `vole change comment`, and its
-comments are attributable to its bot account. Keep a human approval for changes
-that touch workflows, image definitions, secrets, or release channels.
+comments are attributable to its bot account. Enforce a human approval for
+changes that touch workflows, image definitions, secrets, or release channels
+with path merge rules instead of relying on convention:
+
+```sh
+vole admin --remote ssh://git@forge.example.com:2222 \
+  acl path add demo '.vole/workflows/** approvals=1 role=maintainer human'
+vole admin --remote ssh://git@forge.example.com:2222 \
+  acl path add demo '.vole/images/** approvals=1 role=maintainer human'
+```
+
+Every matching rule adds its approval requirement to the protected-branch gate,
+`human` refuses bot accounts as approvers, and a change request cannot edit the
+rule because it lives in the instance database. Add release or secrets
+configuration paths the same way; see
+[Path-scoped merge rules](../accounts-and-access.md#path-scoped-merge-rules).
 
 ### Hand artifacts between stages
 

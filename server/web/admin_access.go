@@ -36,6 +36,7 @@ type accessView struct {
 	Checks      bool
 	LinkedIssue bool
 	Protected   string
+	PathRules   string
 	Rows        []aclRow
 	AddAccounts []string
 	Error       string
@@ -53,6 +54,7 @@ func (w *Web) accessView(r *http.Request, ctx *settingsContext) *accessView {
 		Checks:      ctx.acl.RequiresChecks(),
 		LinkedIssue: ctx.acl.RequiresLinkedIssue(),
 		Protected:   strings.Join(ctx.acl.Protected, "\n"),
+		PathRules:   formatPathRules(ctx.acl.PathRules),
 		Rows:        w.aclRows(ctx.acl),
 	}
 	v.AddAccounts = w.addableAccounts(v.Rows)
@@ -100,6 +102,21 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		w.accessFailure(rw, r, ctx, err.Error())
 		return
 	}
+	pathLines := splitLines(r.PostFormValue("path_rules"))
+	pathRules := make([]access.PathRule, 0, len(pathLines))
+	for _, line := range pathLines {
+		rule, err := access.ParsePathRuleLine(line)
+		if err != nil {
+			w.accessFailure(rw, r, ctx, err.Error())
+			return
+		}
+		pathRules = append(pathRules, rule)
+	}
+	pathRules, err = access.NormalizePathRules(pathRules)
+	if err != nil {
+		w.accessFailure(rw, r, ctx, err.Error())
+		return
+	}
 
 	// The rows this page rendered, and what the form said about each one. Anything
 	// the form did not submit is not this submission's to change: an entry another
@@ -126,6 +143,7 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		cur.ChecksRequired = &checks
 		cur.RequireLinkedIssue = linkedIssue
 		cur.Protected = protected
+		cur.PathRules = pathRules
 		for _, rc := range roles {
 			if rc.role == access.None {
 				delete(cur.Entries, rc.name)
@@ -212,6 +230,14 @@ func (w *Web) accessFailure(rw http.ResponseWriter, r *http.Request, ctx *settin
 	}
 	v.Access.Error = msg
 	w.render(rw, "settings", v, http.StatusBadRequest)
+}
+
+func formatPathRules(rules []access.PathRule) string {
+	lines := make([]string, 0, len(rules))
+	for _, r := range rules {
+		lines = append(lines, access.FormatPathRule(r))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func splitLines(raw string) []string {

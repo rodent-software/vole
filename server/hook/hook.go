@@ -142,6 +142,7 @@ func PreReceive(cfg Config) int {
 		// An entry outlives the account: a retired
 		// approver or runner must not keep satisfying this gate.
 		acls.Active = ident.Active
+		acls.Bot = ident.IsBot
 		// The lock table shares that database, so the push path learns what is held
 		// without a second endpoint and without the client's cooperation.
 		lockTable, err = lfs.OpenLocksReader(cfg.InstanceDB)
@@ -443,12 +444,16 @@ func PreReceive(cfg Config) int {
 			if merge != nil {
 				// The landing itself is in the repository's history, so a log that
 				// cannot be written is reported rather than turned into a refusal.
+				detail := fmt.Sprintf("%s via request %s (head %s) approved by %s",
+					c.ref, merge.Request.ID, format.SHA(merge.Request.Head), strings.Join(merge.Approvers, ","))
+				if len(merge.PathRules) > 0 {
+					detail += " under path rules " + strings.Join(merge.PathRules, ",")
+				}
 				if err := auditLine(cfg.AuditPath, audit.Record{
 					Action:  "merge",
 					Actor:   actor,
 					Subject: m.Name,
-					Detail: fmt.Sprintf("%s via request %s (head %s) approved by %s",
-						c.ref, merge.Request.ID, format.SHA(merge.Request.Head), strings.Join(merge.Approvers, ",")),
+					Detail:  detail,
 				}); err != nil {
 					reject(cfg.Out, "audit log write failed: %v", err)
 				}

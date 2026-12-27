@@ -36,6 +36,10 @@ type Store struct {
 	// outlive retirement: the row stays after the account is retired, and a
 	// permission nobody revoked is worse than one that is merely forgotten.
 	Active func(string) bool
+	// Bot, when set, answers whether an account is an automation identity. It is
+	// attached beside Active so path rules that require human approval cannot be
+	// satisfied by a bot account holding a maintainer role.
+	Bot func(string) bool
 }
 
 // ErrConflict means the rules changed between the read and the write. It is not an
@@ -148,6 +152,7 @@ func (s *Store) Attach(a *ACL) *ACL {
 	if a != nil && s != nil {
 		a.instanceRole = s.InstanceRole
 		a.active = s.Active
+		a.isBot = s.Bot
 	}
 	return a
 }

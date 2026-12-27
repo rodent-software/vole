@@ -127,6 +127,7 @@ func Open(cfg *config.Config, binPath string) (*Instance, error) {
 	// outlives the account that holds it, and a retired approver or runner must not
 	// keep satisfying a gate.
 	acls.Active = ident.Active
+	acls.Bot = ident.IsBot
 
 	lk, err := lfs.OpenLocks(cfg.InstanceDB())
 	if err != nil {
