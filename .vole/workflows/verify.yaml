@@ -135,9 +135,9 @@ jobs:
           go run ./cmd/vole help --markdown > "${TMPDIR:-/tmp}/cli.md"
           diff -u docs/cli.md "${TMPDIR:-/tmp}/cli.md"
         timeout: 10m
-      # The docs are a MkDocs site with a local theme, so a broken nav entry,
-      # template, or asset path fails here rather than on the pages deploy. The
-      # requirements are a full lock; the install needs the network the header
+      # The docs are a MkDocs site with the Rodent theme package, so a broken nav
+      # entry, template, or asset path fails here rather than on the pages deploy.
+      # The requirements are a full lock; the install needs the network the header
       # describes.
       - name: docs
         run: |
