@@ -1,11 +1,15 @@
 ---
 title: "Accept unique entity ID prefixes in web URLs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1e89f10c5a7e3e71b0fcda190cc5231e804ce008
 head_ref: fix/web-ulid-prefixes
 created: 2026-12-27T22:52:44Z
+merged_base: 3a74ab0870ffec089d9f0e75cd08d2d717dea4c2
+merged_head: 6fe40b1f5e8a71180da8c5848edf606c12fc1958
+merged_by: keenan
+merged_at: 2026-12-27T23:09:24Z
 ---
 Make browser URLs for issues and change requests accept a unique ULID prefix,
 matching the CLI's prefix resolution, and redirect reads to the canonical
