@@ -21,6 +21,8 @@ theme:
   favicon: assets/brand/favicon-32.png
   favicon_dark: assets/brand/favicon-32-dark.png
   favicon_svg: assets/brand/favicon.svg
+  social_card: assets/social-card.png
+  social_card_alt: Vole — The forge that lives in your Git repo.
   footer: Vole is free and open-source software under the Apache License 2.0.
 
 markdown_extensions:
