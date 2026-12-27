@@ -1,11 +1,15 @@
 ---
 title: "Add path-scoped merge policy rules"
-state: open
+state: merged
 author: keenan
 base: main
 head: 3a74ab0870ffec089d9f0e75cd08d2d717dea4c2
 head_ref: feature/path-merge-policy
 created: 2026-12-27T22:26:50Z
+merged_base: 4d6fd27b96cb3b1713398dd7003108f277f0aaa5
+merged_head: 3a74ab0870ffec089d9f0e75cd08d2d717dea4c2
+merged_by: keenan
+merged_at: 2026-12-27T22:57:33Z
 ---
 Add path-scoped merge rules to the repository ACL so changes touching sensitive
 paths need explicit path approvals on protected-branch landings.
