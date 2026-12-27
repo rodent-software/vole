@@ -1,11 +1,15 @@
 ---
 title: "Fix Markdown links for change-request ULIDs"
-state: open
+state: merged
 author: keenan
 base: main
 head: d58ad74832622cd772dd7725555976c921c59a31
 head_ref: fix/markdown-change-request-links
 created: 2026-12-27T22:51:24Z
+merged_base: 6fe40b1f5e8a71180da8c5848edf606c12fc1958
+merged_head: d58ad74832622cd772dd7725555976c921c59a31
+merged_by: keenan
+merged_at: 2026-12-27T23:38:52Z
 ---
 Fix `#<ulid>` Markdown references for change requests and align the docs with
 the actual reference/merge behavior.
