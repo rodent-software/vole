@@ -253,11 +253,12 @@ approves then merges or uses **Merge when ready**:
 ```sh
 vole change show 2
 vole change approve 2
-vole change merge <request-ulid>
+vole change merge 2
 ```
 
-Use the full request ULID for server-side operations such as `change merge`; the
-`#2` number is the convenient human reference. Landing closes linked issues.
+Server-side operations such as `change merge` accept the `#2` number as well as
+the full request ULID; the full ULID is the durable reference if metadata history
+may be rewritten. Landing closes linked issues.
 When the request is ready to merge but `main` has moved, Vole tests the combined
 result first; a failure blocks landing and a passing combined result lands the
 tested tree.

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	voleid "rodent.software/vole/core/id"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/metadata"
 )
@@ -92,16 +93,18 @@ func (w *Web) resolveCloses(m *repo.Meta, values []string) ([]string, error) {
 	return out, nil
 }
 
-// NumberAlias is /<name>/n/<number>: one link that works for an issue and for a
-// change request. A body can say `#42` before anyone knows which kind it is, and
-// the redirect resolves the question from the index instead of guessing.
+// NumberAlias is /<name>/n/<alias>: one link that works for an issue and for a
+// change request. The alias is either the `#42` number or a full durable ULID.
+// A body can say `#42` or `#<ulid>` before anyone knows which kind it is, and the
+// redirect resolves the question from the index instead of guessing.
 func (w *Web) NumberAlias(rw http.ResponseWriter, r *http.Request) {
 	m, ok := w.open(rw, r)
 	if !ok {
 		return
 	}
-	num, ok := metadata.ParseNumber(r.PathValue("num"))
-	if !ok {
+	ref := strings.ToUpper(metadata.TrimReference(r.PathValue("num")))
+	num, isNumber := metadata.ParseNumber(ref)
+	if !isNumber && !voleid.Valid(ref) {
 		w.notFound(rw, r)
 		return
 	}
@@ -109,7 +112,15 @@ func (w *Web) NumberAlias(rw http.ResponseWriter, r *http.Request) {
 		w.serverError(rw, r, "number index unavailable: "+err.Error())
 		return
 	}
-	id, kind, ok := w.Index.ByNumber(m.ID, num)
+	var id, kind string
+	if isNumber {
+		id, kind, ok = w.Index.ByNumber(m.ID, num)
+	} else {
+		_, kind, ok = w.Index.Number(m.ID, ref)
+		if ok {
+			id = ref
+		}
+	}
 	if !ok {
 		w.notFound(rw, r)
 		return

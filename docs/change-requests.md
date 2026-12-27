@@ -147,11 +147,12 @@ Vole refuses self-approval. After the required approvals and trusted CI checks
 pass, a maintainer can merge the request:
 
 ```sh
-vole change merge <request-ulid>
+vole change merge 2
 ```
 
-Use the full ULID printed by `change new` or `change show` for this server-side
-operation. The browser's **Merge** action applies the same rules.
+The number printed by `change new` or `change show` works for this server-side
+operation; use the full ULID when the reference must survive rewritten metadata
+history. The browser's **Merge** action applies the same rules.
 
 If the base moved and the branches cannot fast-forward, Vole tests the combined
 result before landing it. When that result is still running, the merge command

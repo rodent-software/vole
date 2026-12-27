@@ -102,9 +102,9 @@ func TestDocHrefResolvesAgainstTheDocument(t *testing.T) {
 	}
 }
 
-// A body may name an entity by its durable ULID or by its `#42` alias. Both link,
-// and the alias goes to the kind-agnostic route because only the server can say
-// whether a number names an issue or a change request.
+// A body may name an entity by its durable ULID or by its `#42` alias. Both link
+// through the kind-agnostic route because only the server can say whether the
+// reference names an issue or a change request.
 func TestCrossReferencesLinkBothForms(t *testing.T) {
 	t.Parallel()
 	const id = "01M5JR2JK29KKMAA1T9MDNTPBP"
@@ -116,7 +116,7 @@ func TestCrossReferencesLinkBothForms(t *testing.T) {
 		{
 			name: "ulid",
 			in:   "fixed in #" + id + "\n",
-			want: "fixed in [#" + id + "](/demo/issues/" + id + ")\n",
+			want: "fixed in [#" + id + "](/demo/n/" + id + ")\n",
 		},
 		{
 			name: "number",

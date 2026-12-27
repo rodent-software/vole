@@ -177,7 +177,9 @@ links:
 
 - `@you` mentions an account and links to that profile when the account exists.
 - `#1` links to the issue or change request with that number.
-- `#<ulid>` links by durable ID, even if metadata history is later rewritten.
+- `#<ulid>` links to the issue or change request with that full durable ID, even
+  if metadata history is later rewritten. Both forms resolve to the correct kind
+  of page.
 - A commit that mentions an issue or request ID appears as a backlink on its page.
 
 Mentions inside inline code or fenced code blocks remain plain text. They also

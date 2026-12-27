@@ -60,7 +60,8 @@ type treeDoc struct {
 // in a page. Issues are authored by pushes, so this is the boundary where a
 // <script> tag stops being text.
 //
-// `#<ulid>` becomes a link to the issue. That is done on the markdown source
+// `#<ulid>` becomes a link through the kind-agnostic alias route, which resolves
+// it to either an issue or a change request. That is done on the markdown source
 // rather than on the HTML, and fenced code blocks are skipped so a reference
 // inside a code sample stays literal. `@name` becomes a link to the account's
 // profile on the same terms: the mention scanner CI uses decides what counts, so
@@ -362,11 +363,11 @@ func linkCrossReferences(repoName, src string) string {
 		}
 		out.WriteString(xrefRE.ReplaceAllStringFunc(line, func(m string) string {
 			groups := xrefRE.FindStringSubmatch(m)
+			// Both forms are kind-agnostic: the alias route resolves the number or
+			// durable ID to an issue or a change request and redirects to its page.
 			if groups[1] != "" {
-				return "[#" + groups[1] + "](/" + repoName + "/issues/" + groups[1] + ")"
+				return "[#" + groups[1] + "](/" + repoName + "/n/" + groups[1] + ")"
 			}
-			// A number is kind-agnostic: it may name an issue or a change request, and
-			// only the server can say which. One route answers both.
 			return "[#" + groups[2] + "](/" + repoName + "/n/" + groups[2] + ")"
 		}))
 	}
