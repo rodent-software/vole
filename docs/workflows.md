@@ -139,7 +139,7 @@ Use `--no-cache` to empty the cache after each job or `--cache-size` to cap it.
 ## React to repository events
 
 The `on:` field selects pushes, tags, changed paths, collaboration events,
-schedules, or manual runs:
+workflow-run completions, schedules, or manual runs:
 
 ```yaml
 version: 1
@@ -158,6 +158,9 @@ on:
         type: choice
         default: staging
         options: [staging, production]
+  workflow-run:
+    workflows: [build]
+    types: [succeeded]
 jobs:
   report:
     guest: linux-amd64
@@ -171,10 +174,11 @@ For non-push events, Vole writes the event to `/run/vole/event.json` and sets
 do not interpolate issue or comment text into a shell command.
 
 A change-request event checks out the base branch, not the unapproved head.
-Issue, comment, and schedule events use the default branch. A manual run uses
-its selected `--ref`. A newer event for the same change, issue, or comment
-cancels the queued runs of the event it replaced; a handler that has already
-started finishes. See
+Issue, comment, and schedule events use the default branch. A workflow-run event
+runs at the producer's exact commit and ref, so a `from: run` input can only
+consume the matching artifact set. A manual run uses its selected `--ref`. A
+newer event for the same change, issue, or comment cancels the queued runs of the
+event it replaced; a handler that has already started finishes. See
 [Event data available to steps](#event-data-available-to-steps)
 for the payload fields.
 
@@ -344,6 +348,81 @@ artifacts. The runner that builds the job needs the `runner` role; `reader` alon
 cannot lease a job or upload an artifact. See
 [`artifacts`](#artifacts).
 
+## Pass artifacts between jobs
+
+Give an artifact declaration a `name`, and another job can receive that exact set
+as a pinned input. A named set is immutable, has a manifest digest, preserves
+regular-file paths and executable bits, and stays attached to the producing run:
+
+```yaml
+jobs:
+  build:
+    guest: linux-amd64
+    image-file: go
+    steps:
+      - run: make dist
+    artifacts:
+      - name: binary-linux-amd64
+        path: dist/vole-linux-amd64
+      - name: dist
+        path: dist
+
+  publish:
+    needs: [build]
+    guest: linux-amd64
+    image-file: release
+    inputs:
+      - artifact: binary-linux-amd64
+        from: build
+        path: tools/vole
+      - artifact: dist
+        from: build
+        path: dist
+    steps:
+      - run: ./tools/vole release dist
+```
+
+The dependent job is not leasable until every job in `needs` succeeds, and each
+input is resolved to one producer attempt and pinned before the consumer runs. A
+single-file artifact is written at the input's `path`; an artifact with several
+files is extracted under `path` preserving the manifest's relative paths. Input
+destinations must be new paths: a collision with the checkout, a symlink, or
+another input fails setup instead of overwriting source files.
+
+Across workflows, attach the consumer to a successful producer with
+`on.workflow-run` and use `from: run`:
+
+```yaml
+version: 1
+on:
+  workflow-run:
+    workflows: [build]
+    jobs: [build]
+    types: [succeeded]
+jobs:
+  publish:
+    guest: linux-amd64
+    image-file: release
+    inputs:
+      - artifact: binary-linux-amd64
+        from: run
+        path: dist/vole-linux-amd64
+    steps:
+      - run: cat dist/vole-linux-amd64
+```
+
+`from: run` reads the artifact from the run that triggered this workflow. Both
+sides must be in the same trust namespace, the same repository and the same
+commit; a job in the trusted namespace cannot consume an artifact published by a
+contributor run. Artifacts are not read from mutable branches or “latest” names.
+
+Inputs and artifact sets use the same 256-file, 4 GiB-per-attempt bounds as run
+artifacts. A consumer retry reuses its pins; rerunning the producer creates a new
+attempt without changing a consumer that already pinned the old one. Input objects
+are GC roots alongside the producer's run artifacts. A local `vole workflow run`
+refuses a job that declares inputs because there is no instance-side manifest to
+resolve.
+
 ## Coverage reports
 
 Declare one coverage report beside `artifacts` to have Vole parse it, summarize
@@ -496,6 +575,9 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum artifact declarations per job | 32 |
 | Maximum artifact files per run | 256 |
 | Maximum artifact bytes per run | 4 GiB |
+| Maximum `needs` per job | 20 |
+| Maximum `inputs` per job | 32 |
+| Maximum workflow-run workflow/job filters | 20 per list |
 | Maximum coverage report | 32 MiB, one declared report per job |
 | Maximum attempt log | 32 MiB (then truncated with a note) |
 | Maximum `runs-on` labels per job | 8 |
@@ -537,6 +619,10 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `on.comment.mentioned` | string or list | no | none | Body must mention one of these accounts. |
 | `on.comment.replied-to` | string or list | no | none | Parent comment must be by one of these accounts. |
 | `on.comment.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
+| `on.workflow-run` | mapping or empty | no | none | A job run result that triggers this workflow. |
+| `on.workflow-run.types` | list of strings | no | `[succeeded]` | `succeeded`, `failed`, or `canceled`. |
+| `on.workflow-run.workflows` | list of strings | no | any | Workflow path, file name, stem, or display name. |
+| `on.workflow-run.jobs` | list of strings | no | any | Producer job IDs. |
 | `on.schedule` | list of mappings | no | none | Cron schedules, in UTC. |
 | `on.workflow-dispatch` | mapping or empty | no | none | A manual run, optionally with typed inputs. |
 | `jobs` | mapping | yes | — | One or more jobs, keyed by job ID. |
@@ -794,6 +880,28 @@ A filter is evaluated when the event is queued. `author` names the person whose
 write caused the event: the comment author, the issue author or editor, or the
 maintainer who assigned the issue.
 
+#### `on.workflow-run`
+
+Runs when another job in the same repository finishes with one of the declared
+results. The consumer is queued at the producer's exact commit, ref, branch or
+tag, so it sees the same code and can resolve `from: run` inputs.
+
+```yaml
+on:
+  workflow-run:
+    workflows: [build]
+    jobs: [build]
+    types: [succeeded]
+```
+
+`workflows` accepts a workflow path, base file name, stem, or display name;
+`jobs` selects producer job IDs. `types` accepts `succeeded` (the default),
+`failed`, and `canceled`. A consumer with an input from `run` needs a
+`succeeded` producer or setup fails because there is no artifact to pin. The
+trigger payload includes `run_id`, `workflow`, `workflow_name`, `job`, and
+`run_status` alongside the usual repository/ref/commit fields. A combined-result
+run on a candidate ref does not fire workflow-run triggers.
+
 #### `on.schedule`
 
 Cron schedules in UTC. A schedule queues the workflow at the default branch tip.
@@ -845,8 +953,8 @@ branch must exist.
 #### Event data available to steps
 
 Every run has a `trigger_kind` (`push`, `change_request`, `issue`, `comment`,
-`schedule`, or `workflow_dispatch`) and an action. A run started by a non-push
-trigger also gets three variables:
+`workflow_run`, `schedule`, or `workflow_dispatch`) and an action. A run started
+by a non-push trigger also gets three variables:
 
 | Variable | Value |
 |---|---|
@@ -859,10 +967,11 @@ program, never by interpolating it into a shell command. Common fields are
 `event`, `action`, `repository`, `ref`, `branch`, `commit`, `sender`, and for a
 change request `base_sha`, `head_sha`, and `changed_files`. The entity is under
 `issue`, `change_request`, or `comment`; a manual run puts its resolved values
-under `inputs`. An issue or change request carries `mentions` in its entity. An
-issue also carries `assignees_added` and `assignees_removed`. A comment carries
-`mentions`, `reply_to_author`, and `reply_to`. Long bodies are clipped at 16 KiB
-and the payload marks that with `body_truncated`.
+under `inputs`. A workflow-run event adds `run_id`, `workflow`, `workflow_name`,
+`job`, and `run_status`. An issue or change request carries `mentions` in its
+entity. An issue also carries `assignees_added` and `assignees_removed`. A comment
+carries `mentions`, `reply_to_author`, and `reply_to`. Long bodies are clipped at
+16 KiB and the payload marks that with `body_truncated`.
 
 These variables are set by the runner and cannot be replaced by a workflow's
 `env:`, the same rule as `CI` and `HOME`.
@@ -878,9 +987,11 @@ A mapping of job IDs to job definitions. Job IDs must match:
 That is 1–32 characters: lowercase letters, digits, `_` and `-`, starting with a
 letter. At least one job is required.
 
-A workflow has no matrix or job graph: every job is independent. For the same
-steps on several machines, declare one job per guest and share the common fields
-with a YAML anchor and merge key:
+A workflow has no matrix. Jobs are independent unless an `needs` entry names
+another job in the same workflow; a dependent job waits for its producer and can
+receive that producer's named artifact with `inputs`. For the same steps on
+several machines, declare one job per guest and share the common fields with a
+YAML anchor and merge key:
 
 ```yaml
 jobs:
@@ -918,8 +1029,10 @@ local `--job` selection.
 | `acts-as` | account name | no | none | A bot account the job acts as, with a credential for that run. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
 | `timeout` | duration string | no | none | Wall clock the job's steps share. |
+| `needs` | string or list of strings | no | none | Jobs in this workflow that must succeed first. |
+| `inputs` | list | no | none | Named artifact sets materialized before the first step. |
 | `steps` | list | yes | — | Commands the job runs. At least one is required. |
-| `artifacts` | list | no | none | Files the job publishes. |
+| `artifacts` | list | no | none | Files the job publishes; a `name` makes a handoff artifact set. |
 | `coverage` | mapping | no | none | Coverage report the job publishes and Vole parses. |
 | `pages` | mapping | no | none | Directory published as the repository's website. |
 
@@ -1326,6 +1439,7 @@ are allowed.
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
+| `name` | string | no | none | Makes this declaration a named, addressable artifact set; unique in the workflow. |
 | `path` | glob string | yes | — | Files to publish, relative to the checkout. |
 | `release` | boolean | no | `false` | Also attach the matches to the tag's release. |
 
@@ -1368,6 +1482,31 @@ Release artifacts are attached to the tag's release in addition to being run
 artifacts. The runner must hold the `runner` role to upload artifacts and attach
 them to a release; maintainers and admins count implicitly. See
 [Releases](releases.md).
+
+#### `needs`
+
+A job ID or list of job IDs in the same workflow that must succeed before this
+job may be leased. A failed, canceled, or error dependency cancels queued
+dependents (and cascades); an unknown job, self-dependency, or cycle fails
+validation when the workflow is pushed. A job with `needs` is queued with its
+workflow occurrence and becomes leasable as soon as every dependency passes.
+
+#### `inputs`
+
+A list of named artifact sets to materialize before the first step:
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `artifact` | string | yes | — | Name of a named artifact declaration. |
+| `from` | string | yes | — | Producer job ID in this workflow, or `run` for the triggering `on.workflow-run` run. |
+| `path` | string | yes | — | Destination relative to the checkout. |
+
+`from: <job>` requires that job to also appear in `needs` and to declare a named
+artifact with that name. `from: run` requires an `on.workflow-run` trigger and
+resolves the named artifact from the successful triggering run. The server pins
+the exact producer run, attempt, manifest digest, and file list; a requeue of the
+consumer reuses the pin. A destination is a new file or directory path and cannot
+collide with the checkout, a symlink, or another input.
 
 #### `coverage`
 
@@ -1464,22 +1603,24 @@ This is a decision, not an unfinished feature:
   A file keeps it data, and the shell's quoting rules apply.
 - A secret is a value, not a name to build. It already arrives as an environment
   variable; an expression would invite it into a command line or a log line.
-- The parts of a workflow that usually need expressions — `if`, `needs`, matrix
-  values, outputs — are not in the format. If they arrive, they can be typed
-  fields with their own small, checkable rules instead of a general language.
+- The parts of a workflow that usually need expressions — `if`, matrix values,
+  job outputs — are not in the format. Dependencies and artifact inputs (`needs`,
+  `inputs`) are typed fields with their own small, checkable rules rather than a
+  general language.
 
 ### What a workflow cannot express
 
 The format deliberately supports push and event triggers with jobs of shell steps.
 It does not support:
 
-- a job graph: there is no `needs`, no job outputs, and no shared artifacts between jobs
+- general job outputs or a fan-out/fan-in graph beyond named `needs` dependencies
 - a build matrix or per-step conditions (`strategy`, `if`, `continue-on-error`)
 - step-scoped secrets, expressions for building a secret name, or a value written
   in the workflow file; secrets are job-scoped and the instance holds the values
 - expressions or `${{ }}` contexts; the shell is the expression language and the
   event file is the context. See [Context and expressions](#context-and-expressions).
-- cache keys, or artifact downloads between jobs
+- cache keys, or arbitrary artifact downloads; handoff is only through declared
+  named `inputs` (`from` a job or the triggering run)
 - concurrency groups, or cancel-in-progress
 - sidecar services: `services:` was removed, so a workflow that still declares it
   fails validation. Start the server in a step and wait for it, or build it into
@@ -1494,7 +1635,8 @@ It does not support:
 Combined results for a commit under review are still produced automatically by the
 server; `on.change-request` is the event trigger, not the combined-result scheduler.
 A local `vole workflow run` skips triggers and `runs-on`, publishes no artifacts,
-deploys no site, and has no event payload. It applies a job's `network:` request, so a
+does not resolve artifact inputs, deploys no site, and has no event payload. It
+applies a job's `network:` request, so a
 `bridge` job needs `--network bridge` here too. It refuses a job whose
 `guest` this machine does not offer, unless `--guest <os>-<arch>` names one
 deliberately. It reads the secrets
@@ -1507,8 +1649,8 @@ variables unset — with a note — where it cannot.
 - Unknown keys are errors; use the field names on this page.
 - `version` must be `1`.
 - The commit, workflow blob, image definition, display names, descriptions, steps,
-  environment, and artifact patterns are pinned when a run is queued. Later
-  edits do not change that run.
+  environment, `needs`, inputs, and artifact declarations are pinned when a run
+  is queued. Later edits do not change that run.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
   A local run executes in the job's image and skips `on.push` and `runs-on`; it does
   apply the job's `network:`, and refuses a `bridge` job when the run was started with

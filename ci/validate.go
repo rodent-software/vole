@@ -14,6 +14,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"rodent.software/vole/internal/artifactpath"
 )
 
 // MaxSecretBytes is the most one secret may hold. It is the kernel's
@@ -141,6 +143,47 @@ func ValidateArtifactPath(p string) error {
 	}
 	if _, err := path.Match(p, "probe"); err != nil {
 		return fmt.Errorf("%q is not a glob", p)
+	}
+	return nil
+}
+
+// ValidateArtifactName checks a named artifact set's name. The name is an
+// identifier shared by producer and consumer workflows, so it uses the same small
+// lowercase rule as labels and image names.
+func ValidateArtifactName(name string) error {
+	if name == "" {
+		return fmt.Errorf("name is required")
+	}
+	if !artifactNameRE.MatchString(name) {
+		return fmt.Errorf("%q is not an artifact name (1-64 characters: lowercase letters, digits, '.', '_' and '-', starting with a letter or digit)", name)
+	}
+	return nil
+}
+
+// ValidateArtifactNameValid reports whether name can be an artifact name.
+func ValidArtifactName(name string) bool { return artifactNameRE.MatchString(name) }
+
+// ValidateJobID checks a job identifier, shared by needs, inputs and workflow-run
+// triggers.
+func ValidateJobID(id string) error {
+	if !jobIDRE.MatchString(id) {
+		return fmt.Errorf("%q is not a job name (1-32 characters: lowercase letters, digits, - and _, starting with a letter)", id)
+	}
+	return nil
+}
+
+// ValidateInputPath checks where a job materializes an input artifact. The path is
+// relative to the checkout, cannot climb out, and names a destination rather than
+// a glob.
+func ValidateInputPath(p string) error {
+	switch {
+	case p == "":
+		return fmt.Errorf("path is required (a destination relative to the checkout, e.g. dist)")
+	case strings.ContainsAny(p, "*?["):
+		return fmt.Errorf("%q is a glob; an input path is one destination", p)
+	}
+	if err := artifactpath.Valid(p); err != nil {
+		return err
 	}
 	return nil
 }

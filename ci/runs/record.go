@@ -135,6 +135,9 @@ type Record struct {
 	Steps []StepResult
 	// Artifacts are the files the attempt published.
 	Artifacts []Artifact
+	// ArtifactSets are named handoff artifact sets published by the attempt. Their
+	// files are also present in Artifacts; a set records the grouping and name.
+	ArtifactSets []ArtifactSet `json:"artifact_sets,omitempty"`
 	// Coverage is the raw coverage report the attempt published, or nil when the
 	// job declared none. The server parses the pointed object into the run's
 	// coverage summary; the pointer stays in the record as the evidence.
@@ -281,6 +284,30 @@ func (r Record) Validate() error {
 		seen[a.Name] = true
 		if !lfs.ValidOID(a.OID) {
 			return fmt.Errorf("runs: artifact %q names %q, which is not a sha256 object id", a.Name, a.OID)
+		}
+		if a.Mode > 0o777 {
+			return fmt.Errorf("runs: artifact %q has an invalid mode %#o", a.Name, a.Mode)
+		}
+	}
+	setNames := map[string]bool{}
+	for _, set := range r.ArtifactSets {
+		if !ValidArtifactName(set.Name) {
+			return fmt.Errorf("runs: %q is not a named artifact", set.Name)
+		}
+		if setNames[set.Name] {
+			return fmt.Errorf("runs: two artifact sets are named %q", set.Name)
+		}
+		setNames[set.Name] = true
+		if len(set.Files) == 0 {
+			return fmt.Errorf("runs: artifact set %q has no files", set.Name)
+		}
+		for _, f := range set.Files {
+			if err := ValidArtifactPath(f.Name); err != nil {
+				return fmt.Errorf("runs: artifact set %q: %w", set.Name, err)
+			}
+			if !seen[f.Name] {
+				return fmt.Errorf("runs: artifact set %q names %q, which is not in the run artifacts", set.Name, f.Name)
+			}
 		}
 	}
 	return nil

@@ -226,6 +226,10 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 	if err != nil {
 		fmt.Fprintf(ch, "vole: cannot read the artifacts: %v\n", err)
 	}
+	pins, err := s.cfg.Runs.PinnedInputs(run.ID)
+	if err != nil {
+		fmt.Fprintf(ch, "vole: cannot read the inputs: %v\n", err)
+	}
 	cov, err := s.cfg.Runs.Coverage(run.ID)
 	if err != nil {
 		fmt.Fprintf(ch, "vole: cannot read the coverage: %v\n", err)
@@ -322,6 +326,15 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 		fmt.Fprint(ch, "logs:\n")
 		for _, l := range logs {
 			fmt.Fprintf(ch, "  attempt %d  %s  %s\n", l.Attempt, format.Bytes(l.Size), l.Created.Format(time.RFC3339))
+		}
+	}
+	if len(pins) == 0 {
+		fmt.Fprint(ch, "inputs:     (none)\n")
+	} else {
+		fmt.Fprint(ch, "inputs:\n")
+		for _, pin := range pins {
+			fmt.Fprintf(ch, "  %s <- %s at %s (run %s %s attempt %d)\n",
+				pin.Artifact, pin.ProducerJob, pin.Path, pin.ProducerRun, format.OID(pin.Digest), pin.ProducerAttempt)
 		}
 	}
 	if len(arts) == 0 {

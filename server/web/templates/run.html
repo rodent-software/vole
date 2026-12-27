@@ -11,6 +11,7 @@
   {{template "run_live_body" .}}
 </div>
 {{template "run_logs" .}}
+{{template "run_inputs" .}}
 {{template "run_artifacts" .}}
 {{template "run_coverage" .}}
 {{template "footer" .}}
@@ -194,6 +195,31 @@
 
 {{define "run_setup_note"}}
 {{if .Run.FailureMessage}}<p class="run-log-empty">the runner said <code>{{.Run.FailureMessage}}</code>. The commit is not what failed; re-run it once the machine can build.</p>{{else}}<p class="run-log-empty">The runner did not record why. The commit is not what failed; re-run it once the machine can build.</p>{{end}}
+{{end}}
+
+{{define "run_inputs"}}
+{{if .Inputs}}
+<section id="run-inputs">
+<h2>Inputs</h2>
+<div class="panel">
+  <table class="mobile-cards release-files-table">
+    <thead>
+    <tr><th>Artifact</th><th>Path</th><th>From</th><th>Manifest</th></tr>
+    </thead>
+    <tbody>
+    {{range .Inputs}}
+    <tr>
+      <td data-label="Artifact"><code>{{.Artifact}}</code></td>
+      <td data-label="Path"><code>{{.Path}}</code></td>
+      <td data-label="From"><a href="/{{$.Name}}/runs/{{.ProducerRun}}">{{short .ProducerRun}}</a> · {{.ProducerJob}} attempt {{.ProducerAttempt}}</td>
+      <td data-label="Manifest"><code>{{short .Digest}}</code></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+</section>
+{{end}}
 {{end}}
 
 {{define "run_artifacts"}}

@@ -14,7 +14,7 @@ with clear trust boundaries and a human release gate.
 | Factory role | Vole feature |
 |---|---|
 | Work order | Issue, label, assignment, or comment |
-| Dispatch | Workflow trigger on `issue`, `comment`, `change-request`, schedule, or manual dispatch |
+| Dispatch | Workflow trigger on `issue`, `comment`, `change-request`, `workflow-run`, schedule, or manual dispatch |
 | Worker identity | Bot account with `acts-as:` per-run credential |
 | Workstation | Runner with `runs-on` labels, job image, timeout, cache, secrets |
 | Work product | Branch push and change request, linked to the issue |
@@ -22,10 +22,12 @@ with clear trust boundaries and a human release gate.
 | Output | Run artifacts, release files, channels, static site, `paca` images |
 | Record | `vole` metadata branch, CI records in `data/instance.db`, and `data/audit.log` |
 
-Jobs are independent and run on clean checkouts. A workflow has no `needs`,
-matrix, or `if`; the shell is the expression language and the event JSON file is
-the context. Compose stages with separate workflows and repository events rather
-than a job graph.
+Jobs run on clean checkouts. A job can wait on named `needs` in the same
+workflow and receive a producer's named artifact as a pinned input; across
+workflows, `on.workflow-run` lets a successful producer hand an artifact with
+`from: run`. There is still no matrix, `if`, or general expression language: the
+shell is the expression language and the event JSON file is the context. Compose
+stages with workflow dependencies or repository events.
 
 ## 1. Prepare the forge and runners
 
@@ -239,6 +241,7 @@ clipped text.
 | `on.issue` | `opened`, `edited`, `assigned`, `closed`, `reopened` | `assigned-to`, `mentioned`, `author.name`, `author.role` |
 | `on.comment` | `created`, `edited`, `deleted` | `mentioned`, `replied-to`, `author.name`, `author.role` |
 | `on.change-request` | `opened`, `updated`, `ready`, `closed`, `merged` | `mentioned`, `author.name`, `author.role` |
+| `on.workflow-run` | `succeeded`, `failed`, `canceled` | `workflows`, `jobs` |
 | `on.schedule` | cron in UTC | at most 5 schedules |
 | `on.workflow-dispatch` | manual run | typed inputs, at most 10 |
 
@@ -339,6 +342,40 @@ checks out the base, it must fetch the head by `head_sha` before reading the
 diff. It can post general or line comments with `vole change comment`, and its
 comments are attributable to its bot account. Keep a human approval for changes
 that touch workflows, image definitions, secrets, or release channels.
+
+### Hand artifacts between stages
+
+Within a workflow, give a build output a `name` and consume it from a dependent
+job; across workflows, trigger the consumer with `on.workflow-run` and use
+`from: run`. The server pins the exact producer run, manifest digest, and files,
+and refuses a consumer in another trust namespace:
+
+```yaml
+jobs:
+  build:
+    image-file: agent
+    guest: linux-amd64
+    steps:
+      - run: mkdir -p dist && printf 'payload\n' > dist/payload.txt
+    artifacts:
+      - name: payload
+        path: dist/payload.txt
+
+  package:
+    needs: [build]
+    image-file: agent
+    guest: linux-amd64
+    inputs:
+      - artifact: payload
+        from: build
+        path: received/payload.txt
+    steps:
+      - run: cat received/payload.txt
+```
+
+`inputs` are resolved before the first step and a destination collision fails
+setup rather than overwriting the checkout. See
+[Workflows](../workflows.md#pass-artifacts-between-jobs).
 
 ### Release
 

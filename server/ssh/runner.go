@@ -232,6 +232,15 @@ type runnerJob struct {
 	// Artifacts are the declared patterns the runner expands and uploads after the
 	// steps succeed.
 	Artifacts []string `json:"artifacts,omitempty"`
+	// ArtifactDecls are the full declarations with optional names and release
+	// flags. A named declaration becomes an immutable artifact set a later job or
+	// workflow can pin as an input.
+	ArtifactDecls []runnerArtifactDecl `json:"artifact_decls,omitempty"`
+	// Inputs are the pinned artifact sets the runner materializes before its first
+	// step. InputError is a resolution failure; the runner fails setup with it
+	// instead of running without a declared input.
+	Inputs     []runnerInput `json:"inputs,omitempty"`
+	InputError string        `json:"input_error,omitempty"`
 	// CoveragePath and CoverageFormat name the coverage report the runner uploads.
 	CoveragePath   string `json:"coverage_path,omitempty"`
 	CoverageFormat string `json:"coverage_format,omitempty"`
@@ -250,6 +259,29 @@ type runnerJob struct {
 type runnerPages struct {
 	Path string `json:"path"`
 	Ref  string `json:"ref"`
+}
+
+type runnerArtifactDecl struct {
+	Name    string `json:"name,omitempty"`
+	Path    string `json:"path"`
+	Release bool   `json:"release,omitempty"`
+}
+
+type runnerInputFile struct {
+	Name string `json:"name"`
+	OID  string `json:"oid"`
+	Size int64  `json:"size"`
+	Mode uint32 `json:"mode,omitempty"`
+}
+
+type runnerInput struct {
+	Artifact        string            `json:"artifact"`
+	Path            string            `json:"path"`
+	ProducerRun     string            `json:"producer_run"`
+	ProducerAttempt int               `json:"producer_attempt"`
+	ProducerJob     string            `json:"producer_job,omitempty"`
+	Digest          string            `json:"digest"`
+	Files           []runnerInputFile `json:"files"`
 }
 
 type runnerReply struct {
@@ -404,10 +436,16 @@ func (s *Server) serveRunner(ch Session, user string) {
 			// the queue never holds one and a rotation between queueing and leasing
 			// delivers the value the job actually ran with.
 			secrets, missing := s.leaseSecrets(run, user)
+			inputs, inputErr := s.resolveInputs(run)
+			artifactDecls := make([]runnerArtifactDecl, 0, len(run.ArtifactDecls))
+			for _, d := range run.ArtifactDecls {
+				artifactDecls = append(artifactDecls, runnerArtifactDecl{Name: d.Name, Path: d.Path, Release: d.Release})
+			}
 			job := &runnerJob{
 				ID: run.ID, Repo: run.Repo, SHA: run.SHA, Attempt: run.Attempts, Branch: run.Branch,
 				Ref: run.Ref, Workflow: run.Workflow, WorkflowSHA: run.WorkflowSHA,
 				StepsSHA: run.StepsSHA, Job: run.Job, Artifacts: run.Artifacts,
+				ArtifactDecls: artifactDecls, Inputs: inputs, InputError: inputErr,
 				CoveragePath: run.CoveragePath, CoverageFormat: run.CoverageFormat,
 				Trigger: run.Trigger, TriggerAction: run.TriggerAction, EventPayload: run.EventPayload,
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
@@ -696,6 +734,13 @@ func checkRecordPointers(objects *lfs.Store, repoName string, rec runs.Record) e
 	for _, a := range rec.Artifacts {
 		if err := checkPointer(objects, repoName, lfs.Pointer{OID: a.OID, Size: a.Size}); err != nil {
 			return fmt.Errorf("artifact %s: %w", a.Name, err)
+		}
+	}
+	for _, set := range rec.ArtifactSets {
+		for _, a := range set.Files {
+			if err := checkPointer(objects, repoName, lfs.Pointer{OID: a.OID, Size: a.Size}); err != nil {
+				return fmt.Errorf("artifact set %s file %s: %w", set.Name, a.Name, err)
+			}
 		}
 	}
 	if c := rec.Coverage; c != nil {

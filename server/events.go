@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"rodent.software/vole/ci"
+	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/forge/access"
@@ -53,6 +54,11 @@ type eventPayload struct {
 	CommentOn    string            `json:"comment_on,omitempty"`
 	Inputs       map[string]string `json:"inputs,omitempty"`
 	Schedule     string            `json:"schedule,omitempty"`
+	RunID        string            `json:"run_id,omitempty"`
+	Workflow     string            `json:"workflow,omitempty"`
+	WorkflowName string            `json:"workflow_name,omitempty"`
+	Job          string            `json:"job,omitempty"`
+	RunStatus    string            `json:"run_status,omitempty"`
 }
 
 type payloadIssue struct {
@@ -577,7 +583,8 @@ func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, c
 // body is the subject of a comment event; the issue or change body is the subject
 // of an issue or change event.
 func eventContext(trigger, action string, payload eventPayload, acl *access.ACL) ci.EventContext {
-	event := ci.EventContext{Kind: trigger, Action: action, Sender: payload.Sender}
+	event := ci.EventContext{Kind: trigger, Action: action, Sender: payload.Sender,
+		Workflow: payload.Workflow, WorkflowName: payload.WorkflowName, Job: payload.Job}
 	if acl != nil && payload.Sender != "" {
 		event.SenderRole = acl.RoleFor(payload.Sender)
 	}
@@ -721,4 +728,115 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 func mustJSON(payload eventPayload) string {
 	body, _ := json.Marshal(payload)
 	return string(body)
+}
+
+// runFinished is the SSH finish callback: an armed landing and workflow-run
+// triggers both look now rather than on their next sweep. It runs on the runner
+// session, so it only wakes channels and never takes a write lock.
+func (s *Server) runFinished() {
+	s.wakeAutoMerge()
+	s.wakeRunTriggers()
+}
+
+func (s *Server) wakeRunTriggers() {
+	select {
+	case s.runTriggerWake <- struct{}{}:
+	default:
+	}
+}
+
+// watchRunTriggers drains the durable run_dispatch queue. A row is inserted in the
+// same transaction as the attempt, so a server crash between storing a result and
+// queueing its consumers is repaired on the next sweep instead of losing the handoff.
+func (s *Server) watchRunTriggers(ctx context.Context) {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	s.drainRunTriggers()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-s.runTriggerWake:
+		}
+		s.drainRunTriggers()
+	}
+}
+
+func (s *Server) drainRunTriggers() {
+	list, err := s.Runs.PendingDispatches(128)
+	if err != nil {
+		s.Log.Warn("ci: cannot read pending workflow-run triggers", "err", err)
+		return
+	}
+	for _, item := range list {
+		s.dispatchRunTriggers(item.RunID, item.Status)
+		if err := s.Runs.MarkDispatched(item.RunID, time.Now().UTC()); err != nil {
+			s.Log.Warn("ci: cannot mark a workflow-run trigger dispatched", "run", item.RunID, "err", err)
+		}
+	}
+}
+
+// dispatchRunTriggers queues every workflow that listens for this finished run's
+// result. Triggered workflows run at the producer's exact commit/ref, so a from:run
+// input can only consume an artifact produced from that same commit and trust
+// namespace.
+func (s *Server) dispatchRunTriggers(runID, status string) {
+	run, err := s.Runs.Get(runID)
+	if err != nil {
+		s.Log.Warn("ci: cannot read a finished run for workflow-run triggers", "run", runID, "err", err)
+		return
+	}
+	if run == nil || strings.HasPrefix(run.Ref, runs.CandidateRefRoot) {
+		return
+	}
+	var action string
+	switch status {
+	case runs.StatusSuccess:
+		action = "succeeded"
+	case runs.StatusCanceled:
+		action = "canceled"
+	case runs.StatusFailed, runs.StatusError:
+		action = "failed"
+	default:
+		return
+	}
+	m, err := s.Repos.Open(run.Repo)
+	if err != nil {
+		s.Log.Warn("ci: cannot open repository for workflow-run triggers", "repo", run.Repo, "err", err)
+		return
+	}
+	wfs, problems := ci.At(m.Git(), run.SHA)
+	if len(problems) > 0 {
+		s.Log.Warn("ci: workflows at a finished run's commit do not validate", "repo", run.Repo, "run", run.ID)
+		return
+	}
+	payload := eventPayload{
+		Event: "workflow_run", Action: action, Repository: run.Repo,
+		Ref: run.Ref, Branch: run.Branch, Commit: run.SHA,
+		RunID: run.ID, Workflow: run.Workflow, WorkflowName: run.WorkflowName,
+		Job: run.Job, RunStatus: status,
+	}
+	for _, wf := range wfs {
+		if wf.WorkflowsDone == nil {
+			continue
+		}
+		event := ci.EventContext{
+			Kind: "workflow_run", Action: action,
+			Workflow: run.Workflow, WorkflowName: run.WorkflowName, Job: run.Job,
+		}
+		if !wf.AppliesToEvent(event) {
+			continue
+		}
+		n := s.queue(m, m.Name, queueSpec{
+			ref: run.Ref, branch: run.Branch, tag: run.Tag, commit: run.SHA,
+			annotated: run.TagAnnotated,
+			trigger:   "workflow_run", action: action, event: event,
+			payload: mustJSON(payload), occurrence: "workflow-run:" + run.ID + ":" + action,
+			triggerRun: run.ID,
+		})
+		if n > 0 {
+			s.Log.Info("ci: queued workflow-run event runs", "repo", m.Name, "workflow", wf.Path, "runs", n)
+		}
+	}
 }

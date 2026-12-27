@@ -1103,3 +1103,33 @@ build:
 		t.Fatal("the refused job ran a step")
 	}
 }
+
+// A local run has no server-side pinned artifact manifest, so a job that declares
+// an input is refused with a clear message instead of running with the path empty.
+func TestWorkflowRunRefusesArtifactInputs(t *testing.T) {
+	fakeRuntime(t)
+	root := t.TempDir()
+	writeWorkflowFile(t, root, "handoff.yaml", `version: 1
+on:
+  workflow-run:
+jobs:
+  publish:
+    image-file: verify
+    guest: linux-amd64
+    inputs:
+      - artifact: binary
+        from: run
+        path: tools/tool
+    steps:
+      - run: tools/tool
+`)
+	stderr, err := captureStderrErr(t, func() error {
+		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64"})
+	})
+	if err == nil {
+		t.Fatal("a local run accepted a job with pinned artifact inputs")
+	}
+	if !strings.Contains(err.Error(), "declares artifact inputs") {
+		t.Fatalf("error = %v\nstderr=%s", err, stderr)
+	}
+}

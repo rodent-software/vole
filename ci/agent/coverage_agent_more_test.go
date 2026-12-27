@@ -281,11 +281,11 @@ func TestPublishFunctionsErrorPaths(t *testing.T) {
 	work := t.TempDir()
 	job := &runnerJob{ID: "01M6YY97B5V966TVRED4QA2643", Repo: "demo", Branch: "main", SHA: "abcdef0123456789", Tag: "v1.0.0", TagAnnotated: true}
 	var log bytes.Buffer
-	if all, rel, err := publishArtifacts("ssh://git@example.invalid", work, job, &log); err != nil || all != nil || rel != nil {
-		t.Fatalf("no artifacts = %v %v %v", all, rel, err)
+	if got, err := publishArtifacts("ssh://git@example.invalid", work, job, &log); err != nil || got.All != nil || got.Release != nil {
+		t.Fatalf("no artifacts = %+v %v", got, err)
 	}
 	job.Artifacts = []string{"missing/*"}
-	if _, _, err := publishArtifacts("ssh://git@example.invalid", work, job, &log); err == nil {
+	if _, err := publishArtifacts("ssh://git@example.invalid", work, job, &log); err == nil {
 		t.Fatal("missing artifact pattern accepted")
 	}
 	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("a"), 0o644); err != nil {
@@ -293,7 +293,7 @@ func TestPublishFunctionsErrorPaths(t *testing.T) {
 	}
 	job.Artifacts = []string{"a.txt"}
 	job.ReleaseArtifacts = []string{"a.txt"}
-	if _, _, err := publishArtifacts("not-a-url", work, job, &log); err == nil {
+	if _, err := publishArtifacts("not-a-url", work, job, &log); err == nil {
 		t.Fatal("bad remote artifact upload accepted")
 	}
 	if _, err := publishCoverage("ssh://git@example.invalid", work, &runnerJob{}, &log); err != nil {

@@ -24,6 +24,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -58,6 +60,11 @@ const (
 // ValidStatus reports whether status is one a run row can hold. It is the check a
 // caller uses before it turns a human-supplied filter into a query, so a typo reads
 // as a usage mistake rather than an empty list.
+var artifactNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// ValidArtifactName reports whether name can identify a named artifact set.
+func ValidArtifactName(name string) bool { return artifactNameRE.MatchString(name) }
+
 func ValidStatus(status string) bool {
 	switch status {
 	case StatusQueued, StatusRunning, StatusSuccess, StatusFailed, StatusCanceled, StatusError:
@@ -80,6 +87,60 @@ type Artifact struct {
 	Name string `json:"name"`
 	OID  string `json:"oid"`
 	Size int64  `json:"size"`
+	// Mode is the file permission recorded in a named artifact's manifest. Zero on
+	// a legacy artifact means 0644; on download, any execute bit yields 0755.
+	Mode uint32 `json:"mode,omitempty"`
+}
+
+// ArtifactDecl is one artifact declaration pinned when a job is queued. A named
+// declaration is an addressable artifact set for handoff; an unnamed one keeps the
+// original flat run artifact behavior.
+type ArtifactDecl struct {
+	Name    string `json:"name,omitempty"`
+	Path    string `json:"path"`
+	Release bool   `json:"release,omitempty"`
+}
+
+// ArtifactSet is a named, immutable collection of files published by one attempt.
+// The same files also appear in Record.Artifacts for the existing run download view;
+// a set's manifest is the canonical digest + file list stored beside the run.
+type ArtifactSet struct {
+	Name  string     `json:"name"`
+	Files []Artifact `json:"files"`
+}
+
+// Input is a job's pinned declaration for an artifact it receives before its
+// first step. From is a producer job ID in the same workflow, or "run" for the
+// triggering run of on.workflow-run.
+type Input struct {
+	Artifact string `json:"artifact"`
+	From     string `json:"from"`
+	Path     string `json:"path"`
+}
+
+// InputPin is the exact producer artifact set resolved for one consumer input.
+type InputPin struct {
+	Artifact        string
+	From            string
+	Path            string
+	ProducerRun     string
+	ProducerAttempt int
+	ProducerJob     string
+	Digest          string
+}
+
+// ArtifactSet is the persisted resolved artifact set, with its content digest.
+type ResolvedArtifactSet struct {
+	RunID    string
+	Attempt  int
+	Job      string
+	Name     string
+	Digest   string
+	Files    []Artifact
+	Workflow string
+	Ref      string
+	Repo     string
+	SHA      string
 }
 
 type Run struct {
@@ -122,6 +183,16 @@ type Run struct {
 	// was queued so editing the workflow afterwards cannot change what a queued
 	// run publishes.
 	Artifacts []string
+	// ArtifactDecls are the full declarations (name, path, release) pinned when the
+	// run was queued. Artifacts and ReleaseArtifacts remain the derived path lists
+	// older runners and existing views read.
+	ArtifactDecls []ArtifactDecl
+	// Needs names the job dependencies that must succeed before this run may be
+	// leased. Inputs are the artifact inputs resolved to exact producer sets before
+	// the job starts.
+	Needs        []string
+	Inputs       []Input
+	TriggerRunID string
 	// PagesPath is the directory this run publishes as the repository's site, or
 	// "" when the job does not deploy one.
 	PagesPath string
@@ -212,6 +283,7 @@ type Run struct {
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
 	artifacts, release_artifacts, pages_path, coverage_path, coverage_format, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, platform, architecture, runtime, network, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
+	artifact_decls, needs, inputs, trigger_run_id,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
 // JobTitle is the job as a reader should see it: the declared display name, or the
@@ -291,6 +363,15 @@ func (r *Run) TriggerTitle() string {
 		return "scheduled"
 	case "workflow_dispatch":
 		return "started manually"
+	case "workflow_run":
+		switch r.TriggerAction {
+		case "succeeded":
+			return "after a successful run"
+		case "failed":
+			return "after a failed run"
+		case "canceled":
+			return "after a canceled run"
+		}
 	}
 	// An event this binary does not know about still says what it was rather than
 	// disappearing from the row.
@@ -390,7 +471,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 7
+const queueSchemaVersion = 8
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -454,6 +535,8 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runs ADD COLUMN cancel_actor TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE run_attempts ADD COLUMN secrets TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE run_artifacts ADD COLUMN mode INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE run_attempt_artifacts ADD COLUMN mode INTEGER NOT NULL DEFAULT 0`,
 			`ALTER TABLE runs ADD COLUMN workflow_name TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN workflow_description TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN job_name TEXT NOT NULL DEFAULT ''`,
@@ -477,6 +560,10 @@ func (s *Store) migrate() error {
 			`ALTER TABLE run_attempts ADD COLUMN failure_message TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN coverage_path TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN coverage_format TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN artifact_decls TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE runs ADD COLUMN needs TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE runs ADD COLUMN inputs TEXT NOT NULL DEFAULT '[]'`,
+			`ALTER TABLE runs ADD COLUMN trigger_run_id TEXT NOT NULL DEFAULT ''`,
 		} {
 			if _, err := tx.Exec(alter); err != nil &&
 				!strings.Contains(err.Error(), "duplicate column name") {
@@ -599,7 +686,11 @@ CREATE TABLE IF NOT EXISTS runs (
   failure          TEXT NOT NULL DEFAULT '',
   failure_message  TEXT NOT NULL DEFAULT '',
   coverage_path    TEXT NOT NULL DEFAULT '',
-  coverage_format  TEXT NOT NULL DEFAULT ''
+  coverage_format  TEXT NOT NULL DEFAULT '',
+  artifact_decls   TEXT NOT NULL DEFAULT '[]',
+  needs            TEXT NOT NULL DEFAULT '[]',
+  inputs           TEXT NOT NULL DEFAULT '[]',
+  trigger_run_id   TEXT NOT NULL DEFAULT ''
 );
 -- runs_once is created after the column migrations below: an older database gains
 -- the occurrence column there, and the key has to be rebuilt to include it.
@@ -631,7 +722,61 @@ CREATE TABLE IF NOT EXISTS run_artifacts (
   name   TEXT NOT NULL,
   oid    TEXT NOT NULL,
   size   INTEGER NOT NULL,
+  mode   INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (run_id, name)
+);
+-- run_needs is the lease-time dependency edge: a dependent run is only leasable
+-- once every named job in the same workflow occurrence has succeeded.
+CREATE TABLE IF NOT EXISTS run_needs (
+  run_id TEXT NOT NULL,
+  job    TEXT NOT NULL,
+  PRIMARY KEY (run_id, job)
+);
+-- run_artifact_sets is the manifest of a named artifact published by one attempt.
+-- Files point at the same object-store bytes as run_artifacts; the source of truth
+-- for provenance and handoff is this immutable set row.
+CREATE TABLE IF NOT EXISTS run_artifact_sets (
+  run_id  TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  name    TEXT NOT NULL,
+  digest  TEXT NOT NULL,
+  files   INTEGER NOT NULL,
+  bytes   INTEGER NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY (run_id, attempt, name)
+);
+CREATE TABLE IF NOT EXISTS run_artifact_set_files (
+  run_id   TEXT NOT NULL,
+  attempt  INTEGER NOT NULL,
+  artifact TEXT NOT NULL,
+  name     TEXT NOT NULL,
+  oid      TEXT NOT NULL,
+  size     INTEGER NOT NULL,
+  mode     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (run_id, attempt, artifact, name)
+);
+-- run_input_pins records the exact producer artifact set each consumer input
+-- resolved to, so a requeue or rerun receives the same bytes even if the producer
+-- is rerun later.
+CREATE TABLE IF NOT EXISTS run_input_pins (
+  run_id           TEXT NOT NULL,
+  artifact         TEXT NOT NULL,
+  input_from       TEXT NOT NULL,
+  path             TEXT NOT NULL,
+  producer_run     TEXT NOT NULL,
+  producer_attempt INTEGER NOT NULL,
+  producer_job     TEXT NOT NULL,
+  digest           TEXT NOT NULL,
+  PRIMARY KEY (run_id, artifact)
+);
+-- run_dispatch is the durable queue of finished runs whose workflow-run triggers
+-- have not been dispatched yet. A row is inserted in the attempt transaction so a
+-- server crash cannot lose the handoff.
+CREATE TABLE IF NOT EXISTS run_dispatch (
+  run_id   TEXT PRIMARY KEY,
+  status   TEXT NOT NULL,
+  created  INTEGER NOT NULL,
+  done     INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS run_attestations (
   run_id      TEXT NOT NULL,
@@ -718,6 +863,7 @@ CREATE TABLE IF NOT EXISTS run_attempt_artifacts (
   name    TEXT NOT NULL,
   oid     TEXT NOT NULL,
   size    INTEGER NOT NULL,
+  mode    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (run_id, attempt, name)
 );
 CREATE TABLE IF NOT EXISTS run_attempt_coverage (
@@ -924,6 +1070,18 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	decls, err := json.Marshal(r.ArtifactDecls)
+	if err != nil {
+		return false, err
+	}
+	needs, err := json.Marshal(r.Needs)
+	if err != nil {
+		return false, err
+	}
+	inputs, err := json.Marshal(r.Inputs)
+	if err != nil {
+		return false, err
+	}
 	rel, err := json.Marshal(r.ReleaseArtifacts)
 	if err != nil {
 		return false, err
@@ -945,16 +1103,17 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 			 workflow_name, workflow_description, job, job_name, job_description,
 			 trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
 			 image, image_file, image_definition, image_sha, platform, architecture,
-			 artifacts, release_artifacts, pages_path, coverage_path, coverage_format,
-			 secrets, env, network, timeout, bot, status, created)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 artifacts, artifact_decls, release_artifacts, pages_path, coverage_path, coverage_format,
+			 secrets, env, network, timeout, bot, status, created, needs, inputs, trigger_run_id)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 			r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 			r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
 			string(steps), r.StepsSHA,
 			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA, r.Platform, r.Architecture,
-			string(arts), string(rel), r.PagesPath, r.CoveragePath, r.CoverageFormat,
-			string(secrets), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix())
+			string(arts), string(decls), string(rel), r.PagesPath, r.CoveragePath, r.CoverageFormat,
+			string(secrets), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix(),
+			string(needs), string(inputs), r.TriggerRunID)
 		if err != nil {
 			return err
 		}
@@ -971,6 +1130,12 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 		for _, label := range labels {
 			if _, err := tx.Exec(`INSERT OR IGNORE INTO run_labels(run_id, label) VALUES (?, ?)`,
 				r.ID, label); err != nil {
+				return err
+			}
+		}
+		for _, need := range r.Needs {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO run_needs(run_id, job) VALUES (?, ?)`,
+				r.ID, need); err != nil {
 				return err
 			}
 		}
@@ -1489,6 +1654,15 @@ func (s *Store) ForgetRepo(repo string) error {
 		repo, StatusQueued, StatusRunning); err != nil {
 		return err
 	}
+	for _, stmt := range []string{
+		`DELETE FROM run_needs WHERE run_id IN (SELECT id FROM runs WHERE repo = ? AND status IN (?, ?))`,
+		`DELETE FROM run_input_pins WHERE run_id IN (SELECT id FROM runs WHERE repo = ? AND status IN (?, ?))`,
+		`DELETE FROM run_dispatch WHERE run_id IN (SELECT id FROM runs WHERE repo = ? AND status IN (?, ?))`,
+	} {
+		if _, err := s.db.Exec(stmt, repo, StatusQueued, StatusRunning); err != nil {
+			return err
+		}
+	}
 	if _, err := s.db.Exec(`DELETE FROM runs WHERE repo = ? AND status IN (?, ?)`,
 		repo, StatusQueued, StatusRunning); err != nil {
 		return err
@@ -1607,6 +1781,16 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		        ` + labelCond + `
 		        ` + guestCond + `
 		        AND (r.network <> 'bridge' OR ? = 'bridge')
+		        AND NOT EXISTS (
+		          SELECT 1 FROM run_needs need
+		          WHERE need.run_id = r.id
+		            AND NOT EXISTS (
+		              SELECT 1 FROM runs d
+		              WHERE d.repo = r.repo AND d.ref = r.ref AND d.sha = r.sha
+		                AND d.workflow = r.workflow AND d.job = need.job
+		                AND d.occurrence = r.occurrence AND d.status = 'success'
+		            )
+		        )
 		      ORDER BY COALESCE(busy.n, 0), r.created, r.id LIMIT 1`
 		sel := make([]any, 0, len(req.Repos)+len(req.Labels)+len(guestArgs)+5)
 		sel = append(sel, StatusRunning, StatusQueued)
@@ -1747,15 +1931,15 @@ func (s *Store) RecordAttemptWithCoverage(id, owner string, rec Record, cov *Cov
 // stores the attempt, its steps and artifacts, and moves the run to its result in
 // one commit.
 func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResult, digest string, now time.Time) (bool, error) {
-	var repoName, ref, sha, workflow, workflowSHA, job, stepsSHA string
+	var repoName, ref, sha, workflow, workflowSHA, job, stepsSHA, occurrence string
 	var image, imageFile, imageSHA, status, leaseOwner, pinnedSecrets string
 	var coveragePath, coverageFormat string
 	var attempts, cancelRequested int
-	err := tx.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
+	err := tx.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha, occurrence,
 		image, image_file, image_sha, status, lease_owner, attempts, secrets, cancel_requested,
 		coverage_path, coverage_format
 		FROM runs WHERE id = ?`, id).
-		Scan(&repoName, &ref, &sha, &workflow, &workflowSHA, &job, &stepsSHA,
+		Scan(&repoName, &ref, &sha, &workflow, &workflowSHA, &job, &stepsSHA, &occurrence,
 			&image, &imageFile, &imageSHA, &status, &leaseOwner, &attempts, &pinnedSecrets,
 			&cancelRequested, &coveragePath, &coverageFormat)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1862,8 +2046,33 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 		}
 		for _, a := range rec.Artifacts {
 			if _, err := tx.Exec(`INSERT INTO run_attempt_artifacts
-				(run_id, attempt, name, oid, size) VALUES (?,?,?,?,?)`,
-				id, rec.Attempt, a.Name, a.OID, a.Size); err != nil {
+				(run_id, attempt, name, oid, size, mode) VALUES (?,?,?,?,?,?)`,
+				id, rec.Attempt, a.Name, a.OID, a.Size, a.Mode); err != nil {
+				return false, err
+			}
+		}
+		if _, err := tx.Exec(`DELETE FROM run_artifact_sets WHERE run_id = ? AND attempt = ?`,
+			id, rec.Attempt); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(`DELETE FROM run_artifact_set_files WHERE run_id = ? AND attempt = ?`,
+			id, rec.Attempt); err != nil {
+			return false, err
+		}
+		for _, set := range rec.ArtifactSets {
+			digest := artifactSetDigest(set)
+			var total int64
+			for _, f := range set.Files {
+				total += f.Size
+				if _, err := tx.Exec(`INSERT INTO run_artifact_set_files
+					(run_id, attempt, artifact, name, oid, size, mode) VALUES (?,?,?,?,?,?,?)`,
+					id, rec.Attempt, set.Name, f.Name, f.OID, f.Size, f.Mode); err != nil {
+					return false, err
+				}
+			}
+			if _, err := tx.Exec(`INSERT INTO run_artifact_sets
+				(run_id, attempt, name, digest, files, bytes, created) VALUES (?,?,?,?,?,?,?)`,
+				id, rec.Attempt, set.Name, digest, len(set.Files), total, now.Unix()); err != nil {
 				return false, err
 			}
 		}
@@ -1896,8 +2105,8 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 		return false, err
 	}
 	for _, a := range rec.Artifacts {
-		if _, err := tx.Exec(`INSERT INTO run_artifacts(run_id, name, oid, size) VALUES (?,?,?,?)`,
-			id, a.Name, a.OID, a.Size); err != nil {
+		if _, err := tx.Exec(`INSERT INTO run_artifacts(run_id, name, oid, size, mode) VALUES (?,?,?,?,?)`,
+			id, a.Name, a.OID, a.Size, a.Mode); err != nil {
 			return false, err
 		}
 	}
@@ -1921,7 +2130,78 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 		}
 		return false, nil
 	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO run_dispatch(run_id, status, created, done)
+		VALUES (?, ?, ?, 0)`, id, result, now.Unix()); err != nil {
+		return false, err
+	}
+	if result != StatusSuccess {
+		if err := cancelDependentsTx(tx, repoName, ref, sha, workflow, occurrence, job, result, now); err != nil {
+			return false, err
+		}
+	}
 	return true, nil
+}
+
+// artifactSetDigest is the canonical manifest digest pinned by a consumer. Files
+// are sorted by their published name, so an upload order change does not alter it.
+func artifactSetDigest(set ArtifactSet) string {
+	files := append([]Artifact(nil), set.Files...)
+	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
+	payload := struct {
+		Version int        `json:"version"`
+		Name    string     `json:"name"`
+		Files   []Artifact `json:"files"`
+	}{Version: 1, Name: set.Name, Files: files}
+	data, _ := json.Marshal(payload)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// cancelDependentsTx cancels queued runs in the same workflow occurrence whose
+// needed job failed, and cascades to their dependents because their own job will
+// never succeed either.
+func cancelDependentsTx(tx *sql.Tx, repo, ref, sha, workflow, occurrence, failedJob, result string, now time.Time) error {
+	seen := map[string]bool{failedJob: true}
+	work := []string{failedJob}
+	for len(work) > 0 {
+		job := work[len(work)-1]
+		work = work[:len(work)-1]
+		rows, err := tx.Query(`SELECT r.id, r.job FROM runs r
+			JOIN run_needs n ON n.run_id = r.id
+			WHERE r.repo = ? AND r.ref = ? AND r.sha = ? AND r.workflow = ?
+			  AND r.occurrence = ? AND n.job = ? AND r.status = ?`,
+			repo, ref, sha, workflow, occurrence, job, StatusQueued)
+		if err != nil {
+			return err
+		}
+		type queued struct{ id, job string }
+		var list []queued
+		for rows.Next() {
+			var q queued
+			if err := rows.Scan(&q.id, &q.job); err != nil {
+				rows.Close()
+				return err
+			}
+			list = append(list, q)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		for _, q := range list {
+			if _, err := tx.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '',
+				lease_until = 0, cancel_actor = ? WHERE id = ? AND status = ?`,
+				StatusCanceled, now.Unix(), "dependency:"+job, q.id, StatusQueued); err != nil {
+				return err
+			}
+			if !seen[q.job] {
+				seen[q.job] = true
+				work = append(work, q.job)
+			}
+		}
+	}
+	return nil
 }
 
 // checkRecord keeps an attempt from describing a different job than the one the
@@ -2046,7 +2326,7 @@ func (s *Store) Attempt(id string, attempt int) (*Record, error) {
 
 // AttemptArtifacts lists one attempt's published files, oldest name first.
 func (s *Store) attemptArtifacts(id string, attempt int) ([]Artifact, error) {
-	rows, err := s.db.Query(`SELECT name, oid, size FROM run_attempt_artifacts
+	rows, err := s.db.Query(`SELECT name, oid, size, mode FROM run_attempt_artifacts
 		WHERE run_id = ? AND attempt = ? ORDER BY name`, id, attempt)
 	if err != nil {
 		return nil, err
@@ -2055,7 +2335,7 @@ func (s *Store) attemptArtifacts(id string, attempt int) ([]Artifact, error) {
 	var out []Artifact
 	for rows.Next() {
 		var a Artifact
-		if err := rows.Scan(&a.Name, &a.OID, &a.Size); err != nil {
+		if err := rows.Scan(&a.Name, &a.OID, &a.Size, &a.Mode); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -2245,9 +2525,9 @@ func (s *Store) RecordArtifacts(id, owner string, arts []Artifact) (bool, error)
 		return false, nil // the lease is gone: report nothing
 	}
 	for _, a := range arts {
-		if _, err := tx.Exec(`INSERT INTO run_artifacts (run_id, name, oid, size) VALUES (?, ?, ?, ?)
-			ON CONFLICT(run_id, name) DO UPDATE SET oid = excluded.oid, size = excluded.size`,
-			id, a.Name, a.OID, a.Size); err != nil {
+		if _, err := tx.Exec(`INSERT INTO run_artifacts (run_id, name, oid, size, mode) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(run_id, name) DO UPDATE SET oid = excluded.oid, size = excluded.size, mode = excluded.mode`,
+			id, a.Name, a.OID, a.Size, a.Mode); err != nil {
 			return false, err
 		}
 	}
@@ -2256,7 +2536,7 @@ func (s *Store) RecordArtifacts(id, owner string, arts []Artifact) (bool, error)
 
 // Artifacts lists what a run published, by name.
 func (s *Store) Artifacts(id string) ([]Artifact, error) {
-	rows, err := s.db.Query(`SELECT name, oid, size FROM run_artifacts WHERE run_id = ? ORDER BY name`, id)
+	rows, err := s.db.Query(`SELECT name, oid, size, mode FROM run_artifacts WHERE run_id = ? ORDER BY name`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -2264,7 +2544,7 @@ func (s *Store) Artifacts(id string) ([]Artifact, error) {
 	var out []Artifact
 	for rows.Next() {
 		var a Artifact
-		if err := rows.Scan(&a.Name, &a.OID, &a.Size); err != nil {
+		if err := rows.Scan(&a.Name, &a.OID, &a.Size, &a.Mode); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -2277,8 +2557,11 @@ func (s *Store) Artifacts(id string) ([]Artifact, error) {
 // repository that owns it: a sweep that knew an object was reachable somewhere would
 // still have removed the one link that makes it reachable where it belongs.
 func (s *Store) ArtifactOIDs() (map[string][]string, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT r.repo, a.oid FROM run_artifacts a
-		JOIN runs r ON r.id = a.run_id`)
+	rows, err := s.db.Query(`SELECT r.repo, a.oid FROM run_artifacts a
+		JOIN runs r ON r.id = a.run_id
+		UNION
+		SELECT r.repo, f.oid FROM run_artifact_set_files f
+		JOIN runs r ON r.id = f.run_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -2640,6 +2923,7 @@ func (s *Store) Held(id, owner string) (bool, error) {
 func scanRun(row scannable) (*Run, error) {
 	var r Run
 	var steps, artifacts, releaseArtifacts string
+	var artifactDecls, needs, inputs string
 	var tagAnnotated, cancelRequested int
 	var leaseUntil, created, started, finished int64
 	var env, secrets string
@@ -2652,8 +2936,24 @@ func scanRun(row scannable) (*Run, error) {
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
 		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Platform, &r.Architecture,
 		&r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env,
-		&cancelRequested, &r.CancelActor, &r.Failure, &r.FailureMessage, &r.HasLog); err != nil {
+		&cancelRequested, &r.CancelActor, &r.Failure, &r.FailureMessage,
+		&artifactDecls, &needs, &inputs, &r.TriggerRunID, &r.HasLog); err != nil {
 		return nil, err
+	}
+	if artifactDecls != "" {
+		if err := json.Unmarshal([]byte(artifactDecls), &r.ArtifactDecls); err != nil {
+			return nil, fmt.Errorf("runs: %s: bad artifact declarations: %w", r.ID, err)
+		}
+	}
+	if needs != "" {
+		if err := json.Unmarshal([]byte(needs), &r.Needs); err != nil {
+			return nil, fmt.Errorf("runs: %s: bad needs: %w", r.ID, err)
+		}
+	}
+	if inputs != "" {
+		if err := json.Unmarshal([]byte(inputs), &r.Inputs); err != nil {
+			return nil, fmt.Errorf("runs: %s: bad inputs: %w", r.ID, err)
+		}
 	}
 	if env != "" {
 		if err := json.Unmarshal([]byte(env), &r.Env); err != nil {

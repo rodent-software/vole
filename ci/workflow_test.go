@@ -890,3 +890,135 @@ jobs:
 		})
 	}
 }
+
+func TestArtifactHandoffWorkflowParses(t *testing.T) {
+	t.Parallel()
+	src := `version: 1
+on:
+  workflow-run:
+    workflows: [build]
+    jobs: [build]
+    types: [succeeded, failed]
+jobs:
+  build:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo build
+    artifacts:
+      - name: binary
+        path: dist/tool
+  package:
+    needs: [build]
+    image-file: verify
+    guest: linux-amd64
+    inputs:
+      - artifact: binary
+        from: build
+        path: tools/tool
+    steps:
+      - run: echo package
+  publish:
+    image-file: verify
+    guest: linux-amd64
+    inputs:
+      - artifact: release
+        from: run
+        path: release
+    steps:
+      - run: echo publish
+`
+	wf, problems := Parse(".vole/workflows/release.yaml", src)
+	if len(problems) > 0 {
+		t.Fatalf("valid handoff workflow rejected: %v", problems)
+	}
+	if wf.WorkflowsDone == nil || len(wf.WorkflowsDone.Types) != 2 ||
+		wf.WorkflowsDone.Workflows[0] != "build" || wf.WorkflowsDone.Jobs[0] != "build" {
+		t.Fatalf("workflow-run trigger = %+v", wf.WorkflowsDone)
+	}
+	jobs := map[string]Job{}
+	for _, job := range wf.Jobs {
+		jobs[job.ID] = job
+	}
+	if got := jobs["build"].Artifacts; len(got) != 1 || got[0].Name != "binary" {
+		t.Fatalf("named artifacts = %+v", got)
+	}
+	if got := jobs["package"].Needs; len(got) != 1 || got[0] != "build" {
+		t.Fatalf("needs = %+v", got)
+	}
+	if got := jobs["package"].Inputs; len(got) != 1 ||
+		got[0].Artifact != "binary" || got[0].From != "build" || got[0].Path != "tools/tool" {
+		t.Fatalf("package inputs = %+v", got)
+	}
+	if got := jobs["publish"].Inputs; len(got) != 1 || got[0].From != "run" {
+		t.Fatalf("publish inputs = %+v", got)
+	}
+	ev := EventContext{Kind: "workflow_run", Action: "succeeded", Workflow: ".vole/workflows/build.yaml", WorkflowName: "build", Job: "build"}
+	if !wf.AppliesToEvent(ev) {
+		t.Fatal("workflow-run trigger did not match its producer")
+	}
+	ev.Action = "canceled"
+	if wf.AppliesToEvent(ev) {
+		t.Fatal("workflow-run trigger matched an undeclared result")
+	}
+	ev.Action = "succeeded"
+	ev.Job = "other"
+	if wf.AppliesToEvent(ev) {
+		t.Fatal("workflow-run trigger ignored its job filter")
+	}
+}
+
+func TestArtifactHandoffValidation(t *testing.T) {
+	t.Parallel()
+	base := `version: 1
+on:
+  workflow-run:
+jobs:
+  build:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo build
+    artifacts:
+      - name: binary
+        path: dist/tool
+  package:
+    needs: [build]
+    image-file: verify
+    guest: linux-amd64
+    inputs:
+      - artifact: binary
+        from: build
+        path: tools/tool
+    steps:
+      - run: echo package
+`
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"unknown need", strings.Replace(base, "needs: [build]", "needs: [missing]", 1), "not a job in this workflow"},
+		{"self need", strings.Replace(base, "needs: [build]", "needs: [package]", 1), "cannot need itself"},
+		{"cycle", strings.Replace(base, "  build:\n    image-file: verify", "  build:\n    needs: [package]\n    image-file: verify", 1), "dependency cycle"},
+		{"input job not in needs", strings.Replace(base, "needs: [build]", "needs: []", 1), "must also be listed"},
+		{"missing source artifact", strings.Replace(base, "artifact: binary", "artifact: missing", 1), "does not declare named artifact"},
+		{"duplicate named artifact", strings.Replace(base, "  package:\n    needs: [build]", "  package:\n    needs: [build]\n    artifacts:\n      - name: binary\n        path: out\n", 1), "already declared"},
+		{"bad artifact name", strings.Replace(base, "name: binary", "name: Bad Name", 1), "not an artifact name"},
+		{"from run without trigger", strings.Replace(strings.Replace(base, "on:\n  workflow-run:\n", "", 1), "from: build", "from: run", 1), `"run" needs an on.workflow-run trigger`},
+		{"bad input path", strings.Replace(base, "path: tools/tool", "path: ../tool", 1), "must not contain"},
+		{"bad workflow-run type", strings.Replace(base, "on:\n  workflow-run:\n", "on:\n  workflow-run:\n    types: [maybe]\n", 1), "not a run result"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems := Parse(".vole/workflows/handoff.yaml", tc.src)
+			if len(problems) == 0 {
+				t.Fatalf("accepted invalid workflow:\n%s", tc.src)
+			}
+			joined := strings.Join(problems, "\n")
+			if !strings.Contains(joined, tc.want) {
+				t.Fatalf("problems = %v, want %q", problems, tc.want)
+			}
+		})
+	}
+}

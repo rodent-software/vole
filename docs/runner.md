@@ -411,7 +411,11 @@ process, its SSH key, trusted saved checkout, and result channel remain on the
 host.
 
 Each job receives a fresh clone of the saved repository, so Git hooks and working
-tree changes do not leak into another job. The VM has:
+tree changes do not leak into another job. Before the first step the runner also
+fetches any pinned named artifact inputs from the instance over the same
+authenticated object transfer as uploads, verifies their manifest, size, and
+SHA-256, and materializes them at their declared checkout paths (refusing
+collisions and symlinks). The VM has:
 
 - no host mount other than the job tree, cache, and pinned event directory;
 - no SSH agent, host environment, or added capabilities;
@@ -431,8 +435,10 @@ values out of command arguments. Every process in the job VM can read the mounte
 file, and log masking is best effort: a value copied into an artifact, site, or
 release file is published.
 
-The run page shows the runner's work before the first step — the clone, the image
-build, and the environment — as its **Set up runner** step.
+The run page shows the runner's work before the first step — the clone, pinned
+artifact inputs, the image build, and the environment — as its **Set up runner**
+step. Named artifact sets are uploaded with the attempt and keep their manifest
+digest and executable bits for later jobs or workflow-run-triggered workflows.
 The step carries the machine's own output and how long it took, so a job that
 stops there shows its error where the build output is, and a running job shows
 the image build as it happens.

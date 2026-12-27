@@ -20,13 +20,18 @@ import (
 // returns a client holding the other end.
 func transferSession(t *testing.T, store *lfs.Store) (*Transfer, func()) {
 	t.Helper()
+	return transferSessionOp(t, store, "upload")
+}
+
+func transferSessionOp(t *testing.T, store *lfs.Store, op string) (*Transfer, func()) {
+	t.Helper()
 	client, server := net.Pipe()
 	tx := &Transfer{p: newPktConn(client, client)}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		tr := &lfs.Transfer{Store: store, Repo: "demo", CanRead: true, CanWrite: true}
-		_ = tr.Serve("upload", server, server)
+		_ = tr.Serve(op, server, server)
 	}()
 	if err := tx.hello(); err != nil {
 		t.Fatalf("version negotiation: %v", err)
@@ -110,6 +115,52 @@ func TestTransferClientSkipsAnObjectTheStoreHas(t *testing.T) {
 	}
 	if objects != 1 || bytes != int64(len(data)) {
 		t.Fatalf("store holds %d objects / %d bytes, want 1 / %d", objects, bytes, len(data))
+	}
+}
+
+// DownloadTo is the read half of the same transfer: it verifies the declared size
+// and SHA-256 before installing the file, and leaves no partial file behind on a
+// mismatch.
+func TestTransferClientDownloadsAndVerifies(t *testing.T) {
+	store := lfs.New(t.TempDir(), 1<<20)
+	data := []byte("a build output handed to the next job\n")
+	path := writeTempFile(t, "artifact", data)
+
+	tx, done := transferSession(t, store)
+	ptr, err := tx.Upload(path)
+	done()
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+
+	tx, done = transferSessionOp(t, store, "download")
+	dest := filepath.Join(t.TempDir(), "downloaded")
+	err = tx.DownloadTo(ptr.OID, ptr.Size, dest)
+	done()
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(data) {
+		t.Fatalf("downloaded %q, want %q", got, data)
+	}
+	if _, err := os.Stat(dest + ".part"); !os.IsNotExist(err) {
+		t.Fatalf("partial file remained after success: %v", err)
+	}
+
+	// A mismatched size is refused and the destination is not installed.
+	tx, done = transferSessionOp(t, store, "download")
+	bad := filepath.Join(t.TempDir(), "bad")
+	err = tx.DownloadTo(ptr.OID, ptr.Size+1, bad)
+	done()
+	if err == nil {
+		t.Fatal("a download with the wrong declared size was accepted")
+	}
+	if _, err := os.Stat(bad); !os.IsNotExist(err) {
+		t.Fatalf("failed download left a destination: %v", err)
 	}
 }
 

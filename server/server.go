@@ -67,6 +67,8 @@ type Server struct {
 	// autoMergeWake nudges the landing loop when a run finishes, because the run
 	// that just ended may be the combined result an armed merge was waiting for.
 	autoMergeWake chan struct{}
+	// runTriggerWake nudges the workflow-run trigger loop after a result is stored.
+	runTriggerWake chan struct{}
 	// loops tracks the background watchers started by New, so Close can wait
 	// for an in-flight write before the stores and the data directory go away.
 	loops sync.WaitGroup
@@ -197,8 +199,9 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 		Runs: inst.Runs, Index: inst.Index, Channels: inst.Channels, Pins: inst.Pins, acme: acme,
 		LFS: inst.LFS, Locks: inst.Locks, Secrets: inst.Secrets,
 		Proxy: proxy, SSH: ssh, SSHSessions: sshSessions, Web: wp, Log: log,
-		metadataWake:  make(chan struct{}, 1),
-		autoMergeWake: make(chan struct{}, 1),
+		metadataWake:   make(chan struct{}, 1),
+		autoMergeWake:  make(chan struct{}, 1),
+		runTriggerWake: make(chan struct{}, 1),
 	}
 	wp.Logs = inst.Logs
 	wp.AllowCI = s.allowContributorCI
@@ -206,7 +209,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	wp.MetadataChanged = s.wakeMetadata
 	wp.DispatchWorkflow = s.dispatchWorkflow
 	ssh.SetDispatchWorkflow(s.dispatchWorkflow)
-	ssh.SetRunFinished(s.wakeAutoMerge)
+	ssh.SetRunFinished(s.runFinished)
 	// Arming a landing is a decision to act, so the worker looks at once rather
 	// than on its next sweep.
 	inst.Runs.OnArm = s.wakeAutoMerge
@@ -230,7 +233,7 @@ func New(cfg *config.Config, binPath string, log *slog.Logger) (*Server, error) 
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	for _, loop := range []func(context.Context){
 		s.watchRoster, s.watchSpool, s.watchRefs, s.watchMetadata,
-		s.watchSchedules, s.watchCandidates, s.watchAutoMerges, s.watchLeases,
+		s.watchSchedules, s.watchCandidates, s.watchAutoMerges, s.watchRunTriggers, s.watchLeases,
 	} {
 		s.loops.Add(1)
 		go func(loop func(context.Context)) {

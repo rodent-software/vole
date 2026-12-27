@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"rodent.software/vole/ci"
+	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/id"
+	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/internal/coverage"
 )
@@ -72,7 +74,7 @@ func validateJob(job *runnerJob) error {
 		}
 	}
 	switch job.Trigger {
-	case "", "push", "change_request", "issue", "comment", "schedule", "workflow_dispatch":
+	case "", "push", "change_request", "issue", "comment", "schedule", "workflow_dispatch", "workflow_run":
 	default:
 		add("trigger %q is not an event this runner understands", job.Trigger)
 	}
@@ -147,6 +149,76 @@ func validateJob(job *runnerJob) error {
 	for i, pattern := range job.Artifacts {
 		if err := ci.ValidateArtifactPath(pattern); err != nil {
 			add("artifacts[%d]: %v", i, err)
+		}
+	}
+	if len(job.ArtifactDecls) > ci.MaxArtifacts {
+		add("%d artifact declarations, limit %d", len(job.ArtifactDecls), ci.MaxArtifacts)
+	}
+	seenSetNames := map[string]bool{}
+	for i, decl := range job.ArtifactDecls {
+		if err := ci.ValidateArtifactPath(decl.Path); err != nil {
+			add("artifact_decls[%d].path: %v", i, err)
+		}
+		if decl.Name != "" {
+			if err := ci.ValidateArtifactName(decl.Name); err != nil {
+				add("artifact_decls[%d].name: %v", i, err)
+			}
+			if seenSetNames[decl.Name] {
+				add("artifact_decls[%d].name: %q is repeated", i, decl.Name)
+			}
+			seenSetNames[decl.Name] = true
+		}
+	}
+	if job.InputError != "" && (len(job.InputError) > 1024 || strings.ContainsAny(job.InputError, "\x00\r\n")) {
+		add("input error is not one bounded line of text")
+	}
+	seenInputs := map[string]bool{}
+	for i, input := range job.Inputs {
+		where := fmt.Sprintf("inputs[%d]", i)
+		if err := ci.ValidateArtifactName(input.Artifact); err != nil {
+			add("%s.artifact: %v", where, err)
+		} else if seenInputs[input.Artifact] {
+			add("%s.artifact: %q is repeated", where, input.Artifact)
+		}
+		seenInputs[input.Artifact] = true
+		if err := ci.ValidateInputPath(input.Path); err != nil {
+			add("%s.path: %v", where, err)
+		}
+		if !id.Valid(input.ProducerRun) {
+			add("%s.producer_run: %q is not a run id", where, input.ProducerRun)
+		}
+		if input.ProducerAttempt < 1 {
+			add("%s.producer_attempt: %d is not a positive attempt", where, input.ProducerAttempt)
+		}
+		if !isDigest(input.Digest) {
+			add("%s.digest: %q is not a digest", where, input.Digest)
+		}
+		if len(input.Files) == 0 || len(input.Files) > MaxRunArtifactFiles {
+			add("%s: %d files is outside 1..%d", where, len(input.Files), MaxRunArtifactFiles)
+		}
+		var total int64
+		seenFiles := map[string]bool{}
+		for j, f := range input.Files {
+			fwhere := fmt.Sprintf("%s.files[%d]", where, j)
+			if err := runs.ValidArtifactPath(f.Name); err != nil {
+				add("%s.name: %v", fwhere, err)
+			} else if seenFiles[f.Name] {
+				add("%s.name: %q is repeated", fwhere, f.Name)
+			}
+			seenFiles[f.Name] = true
+			if !lfs.ValidOID(f.OID) {
+				add("%s.oid: %q is not a sha256 object id", fwhere, f.OID)
+			}
+			if f.Size < 0 {
+				add("%s.size: %d is negative", fwhere, f.Size)
+			}
+			total += f.Size
+			if f.Mode > 0o777 {
+				add("%s.mode: %#o is not a file mode", fwhere, f.Mode)
+			}
+		}
+		if total > MaxRunArtifactBytes {
+			add("%s: %d bytes of files exceeds the %d limit", where, total, MaxRunArtifactBytes)
 		}
 	}
 	for i, pattern := range job.ReleaseArtifacts {

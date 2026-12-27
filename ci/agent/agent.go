@@ -145,7 +145,12 @@ type runnerJob struct {
 	Secrets map[string]runnerSecret `json:"secrets,omitempty"`
 	Missing []runnerSecretIssue     `json:"missing_secrets,omitempty"`
 	// Artifacts are path patterns, expanded in the checkout after the steps pass.
-	Artifacts []string `json:"artifacts,omitempty"`
+	Artifacts     []string             `json:"artifacts,omitempty"`
+	ArtifactDecls []runnerArtifactDecl `json:"artifact_decls,omitempty"`
+	// Inputs are the pinned artifact sets materialized before the first step.
+	// InputError is a resolution failure the runner reports as a setup failure.
+	Inputs     []runnerInput `json:"inputs,omitempty"`
+	InputError string        `json:"input_error,omitempty"`
 	// Coverage is the pinned report path and format, or empty when the job
 	// declares none.
 	CoveragePath   string `json:"coverage_path,omitempty"`
@@ -190,6 +195,35 @@ type runnerArtifact struct {
 	Name string `json:"name"`
 	OID  string `json:"oid"`
 	Size int64  `json:"size"`
+	Mode uint32 `json:"mode,omitempty"`
+}
+
+type runnerArtifactDecl struct {
+	Name    string `json:"name,omitempty"`
+	Path    string `json:"path"`
+	Release bool   `json:"release,omitempty"`
+}
+
+type runnerArtifactSet struct {
+	Name  string
+	Files []runnerArtifact
+}
+
+type runnerInputFile struct {
+	Name string `json:"name"`
+	OID  string `json:"oid"`
+	Size int64  `json:"size"`
+	Mode uint32 `json:"mode,omitempty"`
+}
+
+type runnerInput struct {
+	Artifact        string            `json:"artifact"`
+	Path            string            `json:"path"`
+	ProducerRun     string            `json:"producer_run"`
+	ProducerAttempt int               `json:"producer_attempt"`
+	ProducerJob     string            `json:"producer_job,omitempty"`
+	Digest          string            `json:"digest"`
+	Files           []runnerInputFile `json:"files"`
 }
 
 // runnerLogChunk is one piece of an attempt's log. Offset is where it starts in
@@ -1057,7 +1091,17 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fail("%s", job.CredentialError)
 		return
 	}
+	if job.InputError != "" {
+		fail("%s", job.InputError)
+		return
+	}
 	fmt.Fprintf(log, "=== %s · %s · %s @ %s\n", job.Repo, job.Job, job.Branch, format.SHA(job.SHA))
+	if len(job.Inputs) > 0 {
+		if err := s.materializeInputs(remote, job, co.Work, job.Inputs, lease, log); err != nil {
+			fail("%s", err)
+			return
+		}
+	}
 	// The job's network request is resolved before anything runs, so a runner that was
 	// handed a job it cannot isolate refuses it instead of leaking the network into a
 	// job that asked for none, or starving a job that asked for one.
@@ -1343,11 +1387,12 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	// process the workflow left in the background cannot change the files while the
 	// runner is publishing them.
 	jobBox.StopJob()
-	arts, releaseArts, err := publishArtifacts(remote, co.Work, job, log)
+	published, err := publishArtifacts(remote, co.Work, job, log)
 	if err != nil {
 		fail("%s", err)
 		return
 	}
+	arts, releaseArts := published.All, published.Release
 	cov, err := publishCoverage(remote, co.Work, job, log)
 	if err != nil {
 		fail("%s", err)
@@ -1366,7 +1411,8 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		return
 	}
 	report(attemptOutcome{
-		Steps: steps, Artifacts: arts, ReleaseArtifacts: releaseArts, Coverage: cov,
+		Steps: steps, Artifacts: arts, ReleaseArtifacts: releaseArts,
+		ArtifactSets: published.Sets, Coverage: cov,
 	})
 }
 
@@ -1442,6 +1488,7 @@ type attemptOutcome struct {
 	Steps            []runs.StepResult
 	Artifacts        []runnerArtifact
 	ReleaseArtifacts []runnerArtifact
+	ArtifactSets     []runnerArtifactSet
 	Coverage         *runs.CoverageRef
 	// Failure is empty when a step decided the result, or runs.FailureSetup when no
 	// step ever started. Message is the one-line reason that goes with it, already
@@ -1491,14 +1538,22 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 	}
 	artifacts := make([]runs.Artifact, 0, len(out.Artifacts))
 	for _, a := range out.Artifacts {
-		artifacts = append(artifacts, runs.Artifact{Name: a.Name, OID: a.OID, Size: a.Size})
+		artifacts = append(artifacts, runs.Artifact{Name: a.Name, OID: a.OID, Size: a.Size, Mode: a.Mode})
+	}
+	sets := make([]runs.ArtifactSet, 0, len(out.ArtifactSets))
+	for _, set := range out.ArtifactSets {
+		files := make([]runs.Artifact, 0, len(set.Files))
+		for _, f := range set.Files {
+			files = append(files, runs.Artifact{Name: f.Name, OID: f.OID, Size: f.Size, Mode: f.Mode})
+		}
+		sets = append(sets, runs.ArtifactSet{Name: set.Name, Files: files})
 	}
 	rec := runs.Record{
 		RunID: job.ID, Attempt: job.Attempt, Repo: job.Repo, Ref: job.Ref, SHA: job.SHA,
 		Workflow: job.Workflow, WorkflowSHA: job.WorkflowSHA, Job: job.Job,
 		StepsSHA: job.StepsSHA, Exit: out.Exit, Finished: time.Now().UTC(),
-		Signer: s.name, Steps: out.Steps, Artifacts: artifacts, Coverage: out.Coverage,
-		Setup:   out.Setup,
+		Signer: s.name, Steps: out.Steps, Artifacts: artifacts, ArtifactSets: sets,
+		Coverage: out.Coverage, Setup: out.Setup,
 		Failure: out.Failure, FailureMessage: out.Message,
 		// The machine this attempt ran on. The runner binary's own build target,
 		// which is the honest thing it can say: a live probe would add a subprocess
@@ -1625,50 +1680,76 @@ func checkReleaseJob(job *runnerJob) error {
 	return nil
 }
 
-// publishArtifacts expands the job's declared patterns in the checkout and uploads
+// publishedArtifacts is what one successful attempt published: all flat run
+// artifacts, the subset that also belongs to the release, and named artifact sets
+// for handoff.
+type publishedArtifacts struct {
+	All     []runnerArtifact
+	Release []runnerArtifact
+	Sets    []runnerArtifactSet
+}
+
+// publishArtifacts expands the job's declared outputs in the checkout and uploads
 // what they match through the same SSH object transfer git-lfs uses. The bytes go
 // in before the finish, so the server can refuse a claim it cannot serve.
-// publishArtifacts uploads every declared output and returns them twice: once as
-// the run's outputs, once as the subset that belongs to the tag's release.
-func publishArtifacts(remote, work string, job *runnerJob, log io.Writer) (all, release []runnerArtifact, err error) {
-	if len(job.Artifacts) == 0 {
-		return nil, nil, nil
+func publishArtifacts(remote, work string, job *runnerJob, log io.Writer) (publishedArtifacts, error) {
+	decls := job.ArtifactDecls
+	if len(decls) == 0 {
+		release := map[string]bool{}
+		for _, p := range job.ReleaseArtifacts {
+			release[p] = true
+		}
+		for _, p := range job.Artifacts {
+			decls = append(decls, runnerArtifactDecl{Path: p, Release: release[p]})
+		}
 	}
-	files, err := collectArtifactFiles(work, job.Artifacts)
+	if len(decls) == 0 {
+		return publishedArtifacts{}, nil
+	}
+	files, err := collectArtifactDecls(work, decls)
 	if err != nil {
-		return nil, nil, err
+		return publishedArtifacts{}, err
 	}
 	if err := checkArtifactLimits(work, files); err != nil {
-		return nil, nil, err
-	}
-	isRelease := map[string]bool{}
-	for _, pat := range job.ReleaseArtifacts {
-		isRelease[pat] = true
+		return publishedArtifacts{}, err
 	}
 	url, err := client.RepoURL(remote, job.Repo)
 	if err != nil {
-		return nil, nil, err
+		return publishedArtifacts{}, err
 	}
 	tx, err := client.DialTransfer(url, "upload")
 	if err != nil {
-		return nil, nil, fmt.Errorf("connect to publish %d artifact(s): %w", len(files), err)
+		return publishedArtifacts{}, fmt.Errorf("connect to publish %d artifact(s): %w", len(files), err)
 	}
 	defer tx.Close()
 
-	all = make([]runnerArtifact, 0, len(files))
+	out := publishedArtifacts{All: make([]runnerArtifact, 0, len(files))}
+	sets := map[string][]runnerArtifact{}
 	for _, f := range files {
 		ptr, err := tx.Upload(filepath.Join(work, filepath.FromSlash(f.Path)))
 		if err != nil {
-			return nil, nil, fmt.Errorf("upload %s: %w", f.Path, err)
+			return publishedArtifacts{}, fmt.Errorf("upload %s: %w", f.Path, err)
 		}
-		art := runnerArtifact{Name: f.Name, OID: ptr.OID, Size: ptr.Size}
+		art := runnerArtifact{Name: f.Name, OID: ptr.OID, Size: ptr.Size, Mode: f.Mode}
 		fmt.Fprintf(log, "\nartifact %s (%s) sha256:%s\n", f.Name, format.Bytes(ptr.Size), ptr.OID)
-		all = append(all, art)
-		if isRelease[f.Pattern] {
-			release = append(release, art)
+		out.All = append(out.All, art)
+		if f.Release {
+			out.Release = append(out.Release, art)
+		}
+		if f.Set != "" {
+			sets[f.Set] = append(sets[f.Set], art)
 		}
 	}
-	return all, release, nil
+	names := make([]string, 0, len(sets))
+	for name := range sets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		out.Sets = append(out.Sets, runnerArtifactSet{Name: name, Files: sets[name]})
+		fmt.Fprintf(log, "artifact set %s (%d file(s))\n", name, len(sets[name]))
+	}
+	return out, nil
 }
 
 // publishCoverage uploads the declared coverage report through the same object
@@ -1771,25 +1852,9 @@ func publishSite(remote string, co checkout, job *runnerJob, log io.Writer) erro
 	return nil
 }
 
-// artifactFile is one matched output. Pattern is the declaration that matched it,
-// because a pattern can also mean "publish this to the release". Name is the
-// path the artifact is published under: the file path relative to the declaration's
-// root, so a nested pattern can describe a tree.
-type artifactFile struct {
-	Path    string // slash-separated, relative to the checkout
-	Name    string // slash-separated published path
-	Pattern string // the declaration that matched
-}
-
-// collectArtifactFiles expands patterns against a checkout. A pattern that matches
-// nothing is an error rather than an empty artifact list: a build that stopped
-// producing the file is the failure a declaration is supposed to catch, and a
-// silent publish of nothing is how that goes unnoticed for a week.
-// checkArtifactLimits bounds what one run may publish. The workflow caps the number
-// of declarations; a declaration is a pattern, and a pattern can match a directory
-// tree, so the bound on what they expand to has to be here. An artifact set is
-// uploaded into the instance's object store, and a job choosing its size is a job
-// choosing the instance's disk.
+// checkArtifactLimits bounds what one run may publish. An artifact set is uploaded
+// into the instance's object store, so a job choosing its size is a job choosing
+// the instance's disk.
 func checkArtifactLimits(work string, files []artifactFile) error {
 	if len(files) > MaxRunArtifactFiles {
 		return fmt.Errorf("this run publishes %d artifact files, limit %d; narrow the patterns",
@@ -1810,16 +1875,43 @@ func checkArtifactLimits(work string, files []artifactFile) error {
 	return nil
 }
 
+// artifactFile is one matched output. Pattern is the declaration that matched it,
+// Set is the named artifact set it belongs to (empty for the original flat run
+// outputs), Release says it also attaches to the tag's release, and Mode is the
+// executable-bit-bearing permission recorded in a named manifest.
+type artifactFile struct {
+	Path    string // slash-separated, relative to the checkout
+	Name    string // slash-separated published path
+	Pattern string // the declaration that matched
+	Set     string
+	Release bool
+	Mode    uint32
+}
+
+// collectArtifactFiles expands path patterns against a checkout. It is the legacy
+// flat-output wrapper around collectArtifactDecls; existing callers and tests keep
+// their pattern-only shape, while publishArtifacts uses full declarations.
 func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error) {
-	// A declaration with no glob may name a directory: publish the regular files
-	// under it relative to that directory. Resolve the roots before the walk so a
-	// directory is not confused with a literal filename on every file.
-	dirs := make([]string, len(patterns))
-	for i, pat := range patterns {
-		if strings.ContainsAny(pat, "*?[") {
+	decls := make([]runnerArtifactDecl, 0, len(patterns))
+	for _, p := range patterns {
+		decls = append(decls, runnerArtifactDecl{Path: p})
+	}
+	return collectArtifactDecls(root, decls)
+}
+
+// collectArtifactDecls expands named and unnamed artifact declarations in one walk.
+// A pattern that matches nothing is an error: a build that stopped producing a file
+// is the failure a declaration is supposed to catch. Two files resolving to the same
+// published path are refused, and .git/non-regular files are never published.
+func collectArtifactDecls(root string, decls []runnerArtifactDecl) ([]artifactFile, error) {
+	patterns := make([]string, len(decls))
+	dirs := make([]string, len(decls))
+	for i, decl := range decls {
+		patterns[i] = decl.Path
+		if strings.ContainsAny(decl.Path, "*?[") {
 			continue
 		}
-		clean := path.Clean(pat)
+		clean := path.Clean(decl.Path)
 		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(clean))); err == nil && info.IsDir() {
 			dirs[i] = clean
 		}
@@ -1872,7 +1964,10 @@ func collectArtifactFiles(root string, patterns []string) ([]artifactFile, error
 					"or narrow the patterns", name, prev, rel)
 			}
 			byName[name] = rel
-			files = append(files, artifactFile{Path: rel, Name: name, Pattern: pat})
+			files = append(files, artifactFile{
+				Path: rel, Name: name, Pattern: pat, Set: decls[i].Name,
+				Release: decls[i].Release, Mode: uint32(info.Mode().Perm()) & 0o777,
+			})
 			return nil
 		}
 		return nil

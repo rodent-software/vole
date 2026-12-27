@@ -134,6 +134,88 @@ func (t *Transfer) Upload(path string) (lfs.Pointer, error) {
 	return ptr, nil
 }
 
+// DownloadTo fetches one object into dest, verifying both its declared size and
+// its SHA-256 content id before atomically renaming the temporary file into place.
+// It speaks the same git-lfs-transfer v1 session as Upload, so a runner needs no
+// second credential or endpoint to fetch pinned artifact inputs.
+func (t *Transfer) DownloadTo(oid string, size int64, dest string) error {
+	action, err := t.batch(oid, size)
+	if err != nil {
+		return err
+	}
+	if action != "download" {
+		return fmt.Errorf("the server offered %q on a download session for object %s", action, format.OID(oid))
+	}
+	if err := t.p.pkt("get-object " + oid); err != nil {
+		return err
+	}
+	if err := t.p.delim(); err != nil {
+		return err
+	}
+	if err := t.p.flush(); err != nil {
+		return err
+	}
+	code, args, err := t.p.readStatusData()
+	if err != nil {
+		return err
+	}
+	if code/100 != 2 {
+		msg := strings.Join(args, "; ")
+		if msg == "" {
+			msg = "no detail"
+		}
+		return fmt.Errorf("the server refused the download (%d): %s", code, msg)
+	}
+	part := dest + ".part"
+	f, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	ok := false
+	defer func() {
+		_ = f.Close()
+		if !ok {
+			_ = os.Remove(part)
+		}
+	}()
+	h := sha256.New()
+	var got int64
+	for {
+		data, kind, err := t.p.next()
+		if err != nil {
+			return err
+		}
+		if kind == kindFlush {
+			break
+		}
+		if kind != kindData {
+			continue
+		}
+		got += int64(len(data))
+		if got > size {
+			return fmt.Errorf("object %s is larger than the declared %d bytes", format.OID(oid), size)
+		}
+		if _, err := f.Write(data); err != nil {
+			return err
+		}
+		_, _ = h.Write(data)
+	}
+	if got != size {
+		return fmt.Errorf("object %s arrived as %d bytes, wanted %d", format.OID(oid), got, size)
+	}
+	if sum := fmt.Sprintf("%x", h.Sum(nil)); sum != oid {
+		return fmt.Errorf("object %s hashes to %s", format.OID(oid), format.OID(sum))
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(part, dest); err != nil {
+		return err
+	}
+	ok = true
+	return nil
+}
+
 func (t *Transfer) batch(oid string, size int64) (string, error) {
 	for _, s := range []string{"batch", "transfer=ssh", "hash-algo=sha256"} {
 		if err := t.p.pkt(s); err != nil {
@@ -346,6 +428,41 @@ func (p *pktConn) readStatus() (int, []string, error) {
 			if inLines {
 				lines = append(lines, strings.TrimRight(string(data), "\n"))
 			}
+		}
+	}
+}
+
+// readStatusData reads the status frame of a get-object response: the status and
+// argument packets up to the delimiter, leaving the binary data packets for the
+// caller to stream until the terminating flush. readStatus cannot be used here
+// because it consumes through to flush and would swallow the object bytes.
+func (p *pktConn) readStatusData() (int, []string, error) {
+	data, _, err := p.next()
+	if err != nil {
+		return 0, nil, err
+	}
+	line := strings.TrimRight(string(data), "\n")
+	s, ok := strings.CutPrefix(line, "status ")
+	if !ok {
+		return 0, nil, fmt.Errorf("lfs: expected a status line, got %q", line)
+	}
+	code, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, nil, fmt.Errorf("lfs: bad status line %q", line)
+	}
+	var args []string
+	for {
+		data, kind, err := p.next()
+		if err != nil {
+			return code, nil, err
+		}
+		switch kind {
+		case kindDelim:
+			return code, args, nil
+		case kindFlush:
+			return code, args, nil
+		case kindData:
+			args = append(args, strings.TrimRight(string(data), "\n"))
 		}
 	}
 }

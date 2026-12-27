@@ -173,6 +173,9 @@ type queueSpec struct {
 	batch            []string
 	changed          []string
 	cancelSuperseded bool
+	// triggerRun is the producer run for a workflow_run trigger. It is pinned on
+	// the consumer so a `from: run` input resolves to the successful triggering run.
+	triggerRun string
 }
 
 // queue pins and enqueues the jobs a commit owes. The callers are a push, the
@@ -266,6 +269,9 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				Platform:            job.Platform,
 				Architecture:        job.Architecture,
 				Artifacts:           artifactPaths(job),
+				ArtifactDecls:       artifactDecls(job),
+				Needs:               job.Needs,
+				Inputs:              inputDecls(job),
 				Secrets:             job.Secrets,
 				Env:                 job.Env,
 				Network:             job.Network,
@@ -275,6 +281,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				PagesPath:           site,
 				CoveragePath:        covPath,
 				CoverageFormat:      covFormat,
+				TriggerRunID:        spec.triggerRun,
 				Created:             time.Now().UTC(),
 			}
 			run.ID, _ = id.New(time.Now())
@@ -490,6 +497,26 @@ func durationText(d time.Duration) string {
 		return ""
 	}
 	return d.String()
+}
+
+// artifactDecls pins the full artifact declarations (name, path, release) into the
+// queued run. ArtifactPaths remains the derived pattern list for compatibility and
+// existing run views.
+func artifactDecls(job ci.Job) []runs.ArtifactDecl {
+	out := make([]runs.ArtifactDecl, 0, len(job.Artifacts))
+	for _, a := range job.Artifacts {
+		out = append(out, runs.ArtifactDecl{Name: a.Name, Path: a.Path, Release: a.Release})
+	}
+	return out
+}
+
+// inputDecls pins the artifact inputs a job declared into the queued run.
+func inputDecls(job ci.Job) []runs.Input {
+	out := make([]runs.Input, 0, len(job.Inputs))
+	for _, in := range job.Inputs {
+		out = append(out, runs.Input{Artifact: in.Artifact, From: in.From, Path: in.Path})
+	}
+	return out
 }
 
 // artifactPaths pins the declared patterns into the queued run, next to the pinned

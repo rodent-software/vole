@@ -291,6 +291,10 @@ func jobMatches(job ci.Job, filters []string) bool {
 // every failure.
 func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executor, cacheRoot string, cacheReuse bool, guests []ci.Guest, network, memory, cpus string) error {
 	for _, target := range targets {
+		if len(target.job.Inputs) > 0 {
+			return fmt.Errorf("job %q declares artifact inputs; a local run cannot resolve pinned artifacts from the instance — run it on a runner",
+				target.job.ID)
+		}
 		if err := localGuestFor(target.job, guests); err != nil {
 			return err
 		}

@@ -523,6 +523,7 @@ type runView struct {
 	Duration      time.Duration
 	Wait          time.Duration
 	Artifacts     []runs.Artifact
+	Inputs        []runs.InputPin
 	Coverage      *runs.CoverageSummary
 	Logs          []runs.LogRef
 	HasLog        bool
@@ -563,6 +564,11 @@ func (w *Web) runViewFor(r *http.Request, m *repo.Meta, run *runs.Run) runView {
 		w.Logger("run page %s: artifacts: %v", run.ID, err)
 	}
 	view.Artifacts = arts
+	pins, err := w.Runs.PinnedInputs(run.ID)
+	if err != nil {
+		w.Logger("run page %s: inputs: %v", run.ID, err)
+	}
+	view.Inputs = pins
 	cov, err := w.Runs.Coverage(run.ID)
 	if err != nil {
 		w.Logger("run page %s: coverage: %v", run.ID, err)

@@ -35,6 +35,11 @@ const (
 	MaxJobs      = 50
 	MaxSteps     = 100
 	MaxArtifacts = 32
+	// MaxNeeds bounds a job's dependency list and MaxInputs its artifact inputs.
+	MaxNeeds  = 20
+	MaxInputs = 32
+	// MaxWorkflowTriggerItems bounds the workflow/job filters on a workflow-run trigger.
+	MaxWorkflowTriggerItems = 20
 	// MaxLabels bounds runs-on. A job naming more than a handful of labels is
 	// describing a specific machine, which is what --repos and the runner role are for.
 	MaxLabels = 8
@@ -92,6 +97,8 @@ var (
 	// runner says it is with --label. Lowercase because a label is an identity, and
 	// `Linux` and `linux` being different machines is a support question nobody wants.
 	labelRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+	// artifactNameRE is the name a handoff artifact is published and requested under.
+	artifactNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	// accountRE is the roster's account-name rule. A filter names a person, so a value
 	// that could never be an account name is a typo, not a new kind of filter.
 	accountRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
@@ -134,6 +141,8 @@ var (
 	defaultIssueActions         = []string{"opened"}
 	commentActions              = []string{"created", "edited", "deleted"}
 	defaultCommentActions       = []string{"created"}
+	workflowRunActions          = []string{"succeeded", "failed", "canceled"}
+	defaultWorkflowRunActions   = []string{"succeeded"}
 )
 
 // ValidLabel reports whether s can be a runner label. It is exported so the runner
@@ -207,11 +216,26 @@ func StepLimit(left, own time.Duration) time.Duration {
 // CLI, because a workflow is validated when it is pushed — a typo here fails the
 // push, while a shell command would fail at run time, possibly much later.
 type Artifact struct {
+	// Name makes the declaration an addressable artifact set for handoff. Empty
+	// keeps the original run-output behavior. Names are unique in a workflow so a
+	// run-triggered input can select one without ambiguity.
+	Name string
 	Path string
 	// Release publishes the matches as artifacts of the tag's release instead of
 	// only as this run's outputs. It requires a tag-triggered workflow: a branch run
 	// has no tag to attach to.
 	Release bool
+}
+
+// Input asks for a named artifact published by another job. From names a job in
+// the same workflow (which must also be listed in needs) or "run" for the run that
+// triggered this workflow through on.workflow-run. Path is where the files are
+// materialized in the checkout: a single-file artifact is written at Path, and an
+// artifact with several files is extracted under Path preserving their names.
+type Input struct {
+	Artifact string
+	From     string
+	Path     string
 }
 
 type Job struct {
@@ -276,6 +300,11 @@ type Job struct {
 	// image's own. It is where a job opts in to things the runner provides but does
 	// not decide for it, such as the cache mounted at /cache.
 	Env map[string]string
+	// Needs names the jobs in this workflow that must succeed before this one may
+	// be leased. A job without needs can start immediately.
+	Needs []string
+	// Inputs are the named artifact sets this job receives before its first step.
+	Inputs []Input
 	// Artifacts are the files this job publishes as the run's outputs.
 	Artifacts []Artifact
 	// Coverage, when set, names the coverage report this job publishes. The server
@@ -339,6 +368,10 @@ type EventContext struct {
 	Mentions       []string
 	ReplyToAuthor  string
 	AssigneesAdded []string
+	// Workflow, WorkflowName and Job describe the producer run for workflow_run.
+	Workflow     string
+	WorkflowName string
+	Job          string
 }
 
 // Schedule is one cron entry. Times are UTC, and the field syntax is the usual
@@ -362,6 +395,15 @@ type DispatchInput struct {
 // Dispatch declares that a workflow can be run by hand, with typed inputs.
 type Dispatch struct {
 	Inputs map[string]DispatchInput
+}
+
+// WorkflowRunTrigger fires when a job run finishes with one of Types and matches
+// the optional workflow and job filters. Succeeded is the default because the
+// common use is handing a successful build's artifacts to the next workflow.
+type WorkflowRunTrigger struct {
+	Types     []string
+	Workflows []string
+	Jobs      []string
 }
 
 type Workflow struct {
@@ -390,6 +432,7 @@ type Workflow struct {
 	ChangeRequest *EventTrigger
 	Issues        *EventTrigger
 	Comments      *EventTrigger
+	WorkflowsDone *WorkflowRunTrigger
 	Schedules     []Schedule
 	Dispatch      *Dispatch
 	Jobs          []Job
@@ -445,11 +488,45 @@ func (w *Workflow) AppliesToEvent(ev EventContext) bool {
 		return len(w.Schedules) > 0
 	case "workflow_dispatch":
 		return w.Dispatch != nil
+	case "workflow_run":
+		return w.WorkflowsDone != nil && w.WorkflowsDone.matches(ev)
 	}
 	if trigger == nil || !containsString(trigger.Types, ev.Action) {
 		return false
 	}
 	return trigger.matches(ev)
+}
+
+// matches applies a workflow-run trigger to a finished producer run.
+func (t *WorkflowRunTrigger) matches(ev EventContext) bool {
+	if !containsString(t.Types, ev.Action) {
+		return false
+	}
+	if len(t.Jobs) > 0 && !containsString(t.Jobs, ev.Job) {
+		return false
+	}
+	if len(t.Workflows) == 0 {
+		return true
+	}
+	for _, want := range t.Workflows {
+		if workflowRefMatches(want, ev.Workflow, ev.WorkflowName) {
+			return true
+		}
+	}
+	return false
+}
+
+func workflowRefMatches(want, wfPath, name string) bool {
+	want = strings.TrimSpace(want)
+	if want == "" {
+		return false
+	}
+	base := path.Base(wfPath)
+	stem := strings.TrimSuffix(strings.TrimSuffix(base, ".yaml"), ".yml")
+	wantBase := path.Base(want)
+	wantStem := strings.TrimSuffix(strings.TrimSuffix(wantBase, ".yaml"), ".yml")
+	return want == wfPath || want == name || want == base || want == stem ||
+		wantBase == base || wantStem == stem
 }
 
 // matches applies the filters to one event. Author and AssignedTo are requirements;
@@ -598,8 +675,15 @@ type rawStep struct {
 }
 
 type rawArtifact struct {
+	Name    string `yaml:"name"`
 	Path    string `yaml:"path"`
 	Release bool   `yaml:"release"`
+}
+
+type rawInput struct {
+	Artifact string `yaml:"artifact"`
+	From     string `yaml:"from"`
+	Path     string `yaml:"path"`
 }
 
 type rawCoverage struct {
@@ -835,6 +919,53 @@ func decodeDispatchInput(node *yaml.Node) (rawDispatchInput, error) {
 	return in, nil
 }
 
+// rawWorkflowRun accepts `workflow-run:` as an empty value or a mapping with
+// types, workflows and jobs. A custom unmarshaler keeps unknown keys refused, the
+// same rule the other event triggers follow.
+type rawWorkflowRun struct {
+	Set       bool
+	Types     *[]string
+	Workflows *[]string
+	Jobs      *[]string
+}
+
+func (t *rawWorkflowRun) UnmarshalYAML(node *yaml.Node) error {
+	t.Set = true
+	if node.Tag == "!!null" {
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("expects a mapping like {workflows: [build], types: [succeeded]} or an empty value")
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		value := node.Content[i+1]
+		switch key {
+		case "types":
+			var v []string
+			if err := value.Decode(&v); err != nil {
+				return err
+			}
+			t.Types = &v
+		case "workflows":
+			var v []string
+			if err := value.Decode(&v); err != nil {
+				return err
+			}
+			t.Workflows = &v
+		case "jobs":
+			var v []string
+			if err := value.Decode(&v); err != nil {
+				return err
+			}
+			t.Jobs = &v
+		default:
+			return fmt.Errorf("field %s is not a known key here", key)
+		}
+	}
+	return nil
+}
+
 type rawJob struct {
 	Name        string    `yaml:"name"`
 	Description string    `yaml:"description"`
@@ -853,6 +984,8 @@ type rawJob struct {
 	ActsAs    string            `yaml:"acts-as"`
 	Image     string            `yaml:"image"`
 	ImageFile string            `yaml:"image-file"`
+	Needs     rawLabels         `yaml:"needs"`
+	Inputs    []rawInput        `yaml:"inputs"`
 	Artifacts []rawArtifact     `yaml:"artifacts"`
 	Coverage  *rawCoverage      `yaml:"coverage"`
 	Pages     *rawPages         `yaml:"pages"`
@@ -925,6 +1058,7 @@ type rawWorkflow struct {
 		ChangeRequest    yaml.Node     `yaml:"change-request"`
 		Issue            yaml.Node     `yaml:"issue"`
 		Comment          yaml.Node     `yaml:"comment"`
+		WorkflowRun      yaml.Node     `yaml:"workflow-run"`
 		Schedule         []rawSchedule `yaml:"schedule"`
 		WorkflowDispatch yaml.Node     `yaml:"workflow-dispatch"`
 	} `yaml:"on"`
@@ -1065,6 +1199,18 @@ func Parse(file string, content string) (*Workflow, []string) {
 	} else {
 		wf.Comments = trigger
 	}
+	if rw.On.WorkflowRun.Kind != 0 {
+		var raw rawWorkflowRun
+		if err := raw.UnmarshalYAML(&rw.On.WorkflowRun); err != nil {
+			bad("on.workflow-run: %v", err)
+		} else if trigger, problems := parseWorkflowRun(raw); len(problems) > 0 {
+			for _, problem := range problems {
+				bad("%s", problem)
+			}
+		} else {
+			wf.WorkflowsDone = trigger
+		}
+	}
 	if len(rw.On.Schedule) > MaxSchedules {
 		bad("on.schedule: %d entries, limit %d", len(rw.On.Schedule), MaxSchedules)
 	}
@@ -1102,7 +1248,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 		// An empty push trigger means every branch, as it always has.
 		wf.Branches = []string{"*"}
 	case wf.ChangeRequest == nil && wf.Issues == nil && wf.Comments == nil &&
-		len(wf.Schedules) == 0 && wf.Dispatch == nil:
+		wf.WorkflowsDone == nil && len(wf.Schedules) == 0 && wf.Dispatch == nil:
 		// No trigger at all was declared, so this is an ordinary push ci.
 		wf.Branches = []string{"*"}
 	}
@@ -1125,10 +1271,13 @@ func Parse(file string, content string) (*Workflow, []string) {
 	// and the winner would depend on which runner finished last.
 	pagesJobs := 0
 	ids := make([]string, 0, len(rw.Jobs))
+	knownJobs := make(map[string]bool, len(rw.Jobs))
 	for id := range rw.Jobs {
 		ids = append(ids, id)
+		knownJobs[id] = true
 	}
 	sort.Strings(ids)
+	namedArtifacts := map[string]string{}
 	for _, id := range ids {
 		jr := rw.Jobs[id]
 		if !jobIDRE.MatchString(id) {
@@ -1151,6 +1300,26 @@ func Parse(file string, content string) (*Workflow, []string) {
 			bad("%s", problem)
 		} else {
 			job.Description = desc
+		}
+		if len(jr.Needs) > MaxNeeds {
+			bad("jobs.%s: %d needs, limit %d", id, len(jr.Needs), MaxNeeds)
+		}
+		seenNeeds := map[string]bool{}
+		for _, rawNeed := range jr.Needs {
+			need := strings.TrimSpace(rawNeed)
+			switch {
+			case need == "":
+				bad("jobs.%s.needs: an empty dependency names no job", id)
+			case need == id:
+				bad("jobs.%s.needs: a job cannot need itself", id)
+			case !knownJobs[need]:
+				bad("jobs.%s.needs: %q is not a job in this workflow", id, need)
+			case seenNeeds[need]:
+				continue
+			default:
+				seenNeeds[need] = true
+				job.Needs = append(job.Needs, need)
+			}
 		}
 		// Every job names the PacaFile it runs from under .vole/images.
 		image := strings.TrimSpace(jr.Image)
@@ -1309,12 +1478,71 @@ func Parse(file string, content string) (*Workflow, []string) {
 				bad("%s: %v", where, err)
 				continue
 			}
+			name := strings.TrimSpace(ar.Name)
+			if name != "" {
+				if err := ValidateArtifactName(name); err != nil {
+					bad("%s.name: %v", where, err)
+					continue
+				}
+				if prev, dup := namedArtifacts[name]; dup {
+					bad("%s.name: %q is already declared by jobs.%s; named artifacts are unique in a workflow", where, name, prev)
+					continue
+				}
+				namedArtifacts[name] = id
+			}
 			if ar.Release && len(wf.Tags) == 0 {
 				bad("%s: release artifacts need a tag trigger; add on.push.tags so the build "+
 					"knows which release it is publishing", where)
 				continue
 			}
-			job.Artifacts = append(job.Artifacts, Artifact{Path: p, Release: ar.Release})
+			job.Artifacts = append(job.Artifacts, Artifact{Name: name, Path: p, Release: ar.Release})
+		}
+		if len(jr.Inputs) > MaxInputs {
+			bad("jobs.%s: %d inputs, limit %d", id, len(jr.Inputs), MaxInputs)
+		}
+		seenInputs := map[string]bool{}
+		for i, in := range jr.Inputs {
+			where := fmt.Sprintf("jobs.%s.inputs[%d]", id, i)
+			artifact := strings.TrimSpace(in.Artifact)
+			from := strings.TrimSpace(in.From)
+			p := strings.TrimSpace(in.Path)
+			ok := true
+			if err := ValidateArtifactName(artifact); err != nil {
+				bad("%s.artifact: %v", where, err)
+				ok = false
+			}
+			switch {
+			case artifact != "" && seenInputs[artifact]:
+				bad("%s.artifact: %q is listed twice in this job", where, artifact)
+				ok = false
+			case artifact != "":
+				seenInputs[artifact] = true
+			}
+			if from == "" {
+				bad("%s.from: required; name a job in needs, or `run` for on.workflow-run", where)
+				ok = false
+			} else if from == "run" {
+				if wf.WorkflowsDone == nil {
+					bad("%s.from: \"run\" needs an on.workflow-run trigger", where)
+					ok = false
+				}
+			} else if err := ValidateJobID(from); err != nil {
+				bad("%s.from: %v", where, err)
+				ok = false
+			} else if !knownJobs[from] || from == id {
+				bad("%s.from: %q is not another job in this workflow", where, from)
+				ok = false
+			} else if !seenNeeds[from] {
+				bad("%s.from: job %q must also be listed in jobs.%s.needs", where, from, id)
+				ok = false
+			}
+			if err := ValidateInputPath(p); err != nil {
+				bad("%s.path: %v", where, err)
+				ok = false
+			}
+			if ok {
+				job.Inputs = append(job.Inputs, Input{Artifact: artifact, From: from, Path: p})
+			}
 		}
 		// Secrets are names. The value is the instance's, not the workflow's, so a
 		// name that is not stored is not a push error: the job runs without that
@@ -1410,10 +1638,138 @@ func Parse(file string, content string) (*Workflow, []string) {
 		}
 		wf.Jobs = append(wf.Jobs, job)
 	}
+	validateJobGraph(wf, bad)
 	if len(problems) > 0 {
 		return nil, problems
 	}
 	return wf, nil
+}
+
+// parseWorkflowRun validates the workflow-run trigger's actions and filters.
+func parseWorkflowRun(raw rawWorkflowRun) (*WorkflowRunTrigger, []string) {
+	var problems []string
+	t := &WorkflowRunTrigger{Types: defaultWorkflowRunActions}
+	if raw.Types != nil {
+		if len(*raw.Types) == 0 {
+			t.Types = defaultWorkflowRunActions
+		} else {
+			t.Types = nil
+		}
+		for _, rawType := range *raw.Types {
+			kind := strings.TrimSpace(rawType)
+			if !containsString(workflowRunActions, kind) {
+				problems = append(problems, fmt.Sprintf("on.workflow-run.types: %q is not a run result; use succeeded, failed or canceled", kind))
+				continue
+			}
+			if !containsString(t.Types, kind) {
+				t.Types = append(t.Types, kind)
+			}
+		}
+	}
+	appendItems := func(raw *[]string, field string, check func(string) error) []string {
+		if raw == nil {
+			return nil
+		}
+		if len(*raw) > MaxWorkflowTriggerItems {
+			problems = append(problems, fmt.Sprintf("on.workflow-run.%s: %d entries, limit %d", field, len(*raw), MaxWorkflowTriggerItems))
+		}
+		seen := map[string]bool{}
+		var out []string
+		for _, value := range *raw {
+			text := strings.TrimSpace(value)
+			if err := check(text); err != nil {
+				problems = append(problems, fmt.Sprintf("on.workflow-run.%s: %v", field, err))
+				continue
+			}
+			if !seen[text] {
+				seen[text] = true
+				out = append(out, text)
+			}
+		}
+		return out
+	}
+	t.Workflows = appendItems(raw.Workflows, "workflows", func(s string) error {
+		if s == "" || len(s) > 256 || strings.ContainsAny(s, "\x00\r\n") {
+			return fmt.Errorf("%q is not a workflow name or path", s)
+		}
+		return nil
+	})
+	t.Jobs = appendItems(raw.Jobs, "jobs", ValidateJobID)
+	if len(problems) > 0 {
+		return nil, problems
+	}
+	return t, nil
+}
+
+// validateJobGraph checks that dependencies exist, place named inputs on the
+// producer job, and contain no cycles.
+func validateJobGraph(wf *Workflow, bad func(string, ...any)) {
+	jobs := make(map[string]*Job, len(wf.Jobs))
+	for i := range wf.Jobs {
+		jobs[wf.Jobs[i].ID] = &wf.Jobs[i]
+	}
+	for i := range wf.Jobs {
+		job := &wf.Jobs[i]
+		for _, input := range job.Inputs {
+			if input.From == "run" {
+				continue
+			}
+			producer := jobs[input.From]
+			found := false
+			if producer != nil {
+				for _, art := range producer.Artifacts {
+					if art.Name == input.Artifact {
+						found = true
+						break
+					}
+				}
+			}
+			if !found {
+				bad("jobs.%s.inputs: job %s does not declare named artifact %q", job.ID, input.From, input.Artifact)
+			}
+		}
+	}
+	// Depth-first cycle check. Visiting tracks the current stack; done avoids
+	// re-walking a node already proven acyclic.
+	const (
+		white = iota
+		gray
+		black
+	)
+	state := map[string]int{}
+	var visit func(id string) []string
+	visit = func(id string) []string {
+		state[id] = gray
+		for _, need := range jobs[id].Needs {
+			if state[need] == gray {
+				return []string{id, need}
+			}
+			if state[need] == white {
+				if cycle := visit(need); cycle != nil {
+					if cycle[len(cycle)-1] == id {
+						return cycle
+					}
+					return append(cycle, id)
+				}
+			}
+		}
+		state[id] = black
+		return nil
+	}
+	ids := make([]string, 0, len(jobs))
+	for id := range jobs {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if state[id] != white {
+			continue
+		}
+		if cycle := visit(id); cycle != nil {
+			bad("jobs: dependency cycle: %s", strings.Join(cycle, " -> "))
+			return
+		}
+	}
 }
 
 // Check validates workflow files given as path to contents, e.g. a pushed tree. It
