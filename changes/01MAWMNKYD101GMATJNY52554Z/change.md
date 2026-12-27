@@ -1,11 +1,15 @@
 ---
 title: "Add pinned artifact handoff between jobs and workflows"
-state: open
+state: merged
 author: keenan
 base: main
 head: 076a76e1418f3a91d4d81568cc23cb230c25ae42
 head_ref: feature/artifact-handoff
 created: 2026-12-27T20:56:57Z
+merged_base: 67b862f4f4d4ca9972c5533097b46d2cfcfb416f
+merged_head: 076a76e1418f3a91d4d81568cc23cb230c25ae42
+merged_by: keenan
+merged_at: 2026-12-27T21:22:23Z
 ---
 Add named, immutable artifact sets and pinned inputs for CI handoff.
 
