@@ -2332,12 +2332,12 @@ func TestCrossReferencesLinksIssues(t *testing.T) {
 	}
 
 	_, body := f.get("/" + f.repo + "/issues/" + other)
-	if !strings.Contains(body, `href="/demo/issues/`+target+`"`) {
+	if !strings.Contains(body, `href="/demo/n/`+target+`"`) {
 		t.Fatalf("cross-reference not linked:\n%s", body)
 	}
 	// The reference inside a fenced block must stay literal, not become a link.
 	fence := body[strings.Index(body, "<pre>"):]
-	if strings.Contains(fence[:min(len(fence), 400)], `href="/demo/issues/`+target) {
+	if strings.Contains(fence[:min(len(fence), 400)], `href="/demo/n/`+target) {
 		t.Fatal("cross-reference inside a code fence was linked")
 	}
 
