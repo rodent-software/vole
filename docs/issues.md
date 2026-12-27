@@ -98,9 +98,10 @@ number written with `#` so the shell does not treat it as a comment:
 vole issue show '#1'
 ```
 
-Use `--remote <name>` when the clone has more than one Vole remote. The browser's
-issue list provides the same state, label, and assignee filters, plus search
-across titles and bodies.
+Use `--remote <name>` when the clone has more than one Vole remote. The browser
+redirects a unique ULID prefix in an issue or change-request URL to the
+canonical full-ID page. The browser's issue list provides the same state, label,
+and assignee filters, plus search across titles and bodies.
 
 ## Discuss an issue
 

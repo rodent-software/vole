@@ -145,6 +145,12 @@ func (s *Server) adminRoutes(mux *http.ServeMux) {
 // shape; the literal `-` prefix is more specific, so it always wins.
 func (s *Server) repoRoutes(mux *http.ServeMux) {
 	w := s.Web
+	issuePath := func(redirect bool, h http.HandlerFunc) http.HandlerFunc {
+		return w.IssueIDPath(redirect, h)
+	}
+	changePath := func(redirect bool, h http.HandlerFunc) http.HandlerFunc {
+		return w.ChangeIDPath(redirect, h)
+	}
 
 	// Repository summary and feed. The overview's recent runs poll their own
 	// rows.
@@ -178,47 +184,47 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/issues", w.Issues)
 	mux.HandleFunc("GET /{name}/issues/new", w.NewIssuePage)
 	mux.HandleFunc("POST /{name}/issues", w.CreateIssue)
-	mux.HandleFunc("GET /{name}/issues/{id}", w.IssueView)
-	mux.HandleFunc("GET /{name}/issues/{id}/edit", w.IssueEditPage)
-	mux.HandleFunc("POST /{name}/issues/{id}/edit", w.UpdateIssueDetails)
+	mux.HandleFunc("GET /{name}/issues/{id}", issuePath(true, w.IssueView))
+	mux.HandleFunc("GET /{name}/issues/{id}/edit", issuePath(true, w.IssueEditPage))
+	mux.HandleFunc("POST /{name}/issues/{id}/edit", issuePath(false, w.UpdateIssueDetails))
 	// One alias route for both kinds. `#42` in a body may name an issue or a
 	// change request, and the index is what knows which.
 	mux.HandleFunc("GET /{name}/n/{num}", w.NumberAlias)
-	mux.HandleFunc("POST /{name}/issues/{id}/comments", w.AddIssueComment)
-	mux.HandleFunc("POST /{name}/issues/{id}/comments/{comment}/edit", w.EditIssueComment)
-	mux.HandleFunc("POST /{name}/issues/{id}/comments/{comment}/delete", w.DeleteIssueComment)
-	mux.HandleFunc("POST /{name}/issues/{id}/state", w.ChangeIssueState)
-	mux.HandleFunc("POST /{name}/issues/{id}/labels", w.SetIssueLabels)
-	mux.HandleFunc("POST /{name}/issues/{id}/assignees", w.SetIssueAssignees)
-	mux.HandleFunc("GET /{name}/issues/{id}/attachments/{path...}", w.IssueAttachment)
-	mux.HandleFunc("GET /{name}/issues/{id}/comments/{comment}/attachments/{path...}", w.IssueAttachment)
+	mux.HandleFunc("POST /{name}/issues/{id}/comments", issuePath(false, w.AddIssueComment))
+	mux.HandleFunc("POST /{name}/issues/{id}/comments/{comment}/edit", issuePath(false, w.EditIssueComment))
+	mux.HandleFunc("POST /{name}/issues/{id}/comments/{comment}/delete", issuePath(false, w.DeleteIssueComment))
+	mux.HandleFunc("POST /{name}/issues/{id}/state", issuePath(false, w.ChangeIssueState))
+	mux.HandleFunc("POST /{name}/issues/{id}/labels", issuePath(false, w.SetIssueLabels))
+	mux.HandleFunc("POST /{name}/issues/{id}/assignees", issuePath(false, w.SetIssueAssignees))
+	mux.HandleFunc("GET /{name}/issues/{id}/attachments/{path...}", issuePath(true, w.IssueAttachment))
+	mux.HandleFunc("GET /{name}/issues/{id}/comments/{comment}/attachments/{path...}", issuePath(true, w.IssueAttachment))
 
 	// Change requests: conversation, the Commits, Files and Runs tabs, and the
 	// approval and comment writes.
 	mux.HandleFunc("GET /{name}/changes", w.Requests)
 	mux.HandleFunc("GET /{name}/changes/new", w.NewChangePage)
 	mux.HandleFunc("POST /{name}/changes", w.CreateChangeRequest)
-	mux.HandleFunc("GET /{name}/changes/{id}", w.RequestView)
-	mux.HandleFunc("GET /{name}/changes/{id}/edit", w.RequestEditPage)
-	mux.HandleFunc("POST /{name}/changes/{id}/edit", w.UpdateRequestDetails)
-	mux.HandleFunc("GET /{name}/changes/{id}/files", w.RequestFiles)
-	mux.HandleFunc("GET /{name}/changes/{id}/files/{path...}", w.RequestFiles)
-	mux.HandleFunc("GET /{name}/changes/{id}/commits", w.RequestCommits)
-	mux.HandleFunc("GET /{name}/changes/{id}/runs", w.RequestRuns)
-	mux.HandleFunc("GET /{name}/changes/{id}/live", w.RequestLive)
-	mux.HandleFunc("GET /{name}/changes/{id}/issues/search", w.SearchRequestIssues)
-	mux.HandleFunc("GET /{name}/changes/{id}/comment-form", w.RequestCommentForm)
-	mux.HandleFunc("POST /{name}/changes/{id}/approve", w.ApproveRequest)
-	mux.HandleFunc("POST /{name}/changes/{id}/merge", w.MergeRequest)
-	mux.HandleFunc("POST /{name}/changes/{id}/merge/cancel", w.CancelMerge)
-	mux.HandleFunc("POST /{name}/changes/{id}/comments", w.AddRequestComment)
-	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/edit", w.EditRequestComment)
-	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/delete", w.DeleteRequestComment)
-	mux.HandleFunc("GET /{name}/changes/{id}/attachments/{path...}", w.RequestAttachment)
-	mux.HandleFunc("GET /{name}/changes/{id}/comments/{comment}/attachments/{path...}", w.RequestAttachment)
-	mux.HandleFunc("POST /{name}/changes/{id}/state", w.ChangeRequestState)
-	mux.HandleFunc("POST /{name}/changes/{id}/target", w.UpdateRequestTarget)
-	mux.HandleFunc("POST /{name}/changes/{id}/issues", w.UpdateRequestIssues)
+	mux.HandleFunc("GET /{name}/changes/{id}", changePath(true, w.RequestView))
+	mux.HandleFunc("GET /{name}/changes/{id}/edit", changePath(true, w.RequestEditPage))
+	mux.HandleFunc("POST /{name}/changes/{id}/edit", changePath(false, w.UpdateRequestDetails))
+	mux.HandleFunc("GET /{name}/changes/{id}/files", changePath(true, w.RequestFiles))
+	mux.HandleFunc("GET /{name}/changes/{id}/files/{path...}", changePath(true, w.RequestFiles))
+	mux.HandleFunc("GET /{name}/changes/{id}/commits", changePath(true, w.RequestCommits))
+	mux.HandleFunc("GET /{name}/changes/{id}/runs", changePath(true, w.RequestRuns))
+	mux.HandleFunc("GET /{name}/changes/{id}/live", changePath(true, w.RequestLive))
+	mux.HandleFunc("GET /{name}/changes/{id}/issues/search", changePath(true, w.SearchRequestIssues))
+	mux.HandleFunc("GET /{name}/changes/{id}/comment-form", changePath(true, w.RequestCommentForm))
+	mux.HandleFunc("POST /{name}/changes/{id}/approve", changePath(false, w.ApproveRequest))
+	mux.HandleFunc("POST /{name}/changes/{id}/merge", changePath(false, w.MergeRequest))
+	mux.HandleFunc("POST /{name}/changes/{id}/merge/cancel", changePath(false, w.CancelMerge))
+	mux.HandleFunc("POST /{name}/changes/{id}/comments", changePath(false, w.AddRequestComment))
+	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/edit", changePath(false, w.EditRequestComment))
+	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/delete", changePath(false, w.DeleteRequestComment))
+	mux.HandleFunc("GET /{name}/changes/{id}/attachments/{path...}", changePath(true, w.RequestAttachment))
+	mux.HandleFunc("GET /{name}/changes/{id}/comments/{comment}/attachments/{path...}", changePath(true, w.RequestAttachment))
+	mux.HandleFunc("POST /{name}/changes/{id}/state", changePath(false, w.ChangeRequestState))
+	mux.HandleFunc("POST /{name}/changes/{id}/target", changePath(false, w.UpdateRequestTarget))
+	mux.HandleFunc("POST /{name}/changes/{id}/issues", changePath(false, w.UpdateRequestIssues))
 	mux.HandleFunc("POST /{name}/ci/allow", w.AllowContributorCI)
 
 	// Releases. A tag may contain "/", so the detail route takes the rest of the
