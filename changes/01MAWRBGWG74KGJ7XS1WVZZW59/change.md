@@ -1,11 +1,15 @@
 ---
 title: "Add workflow concurrency groups and interruptible jobs"
-state: open
+state: merged
 author: keenan
 base: main
 head: 4d6fd27b96cb3b1713398dd7003108f277f0aaa5
 head_ref: feature/concurrency-groups
 created: 2026-12-27T22:01:21Z
+merged_base: 076a76e1418f3a91d4d81568cc23cb230c25ae42
+merged_head: 4d6fd27b96cb3b1713398dd7003108f277f0aaa5
+merged_by: keenan
+merged_at: 2026-12-27T22:11:24Z
 ---
 Add explicit, typed concurrency groups for workflow runs and individual jobs.
 
