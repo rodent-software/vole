@@ -423,6 +423,82 @@ are GC roots alongside the producer's run artifacts. A local `vole workflow run`
 refuses a job that declares inputs because there is no instance-side manifest to
 resolve.
 
+## Serialize or supersede runs
+
+A `concurrency` block keeps matching runs from overlapping. It works at workflow
+level or on one job, where the job-level block overrides the workflow default:
+
+```yaml
+concurrency:
+  group: [workflow, branch]
+  policy: latest
+  cancel-in-progress: true
+jobs:
+  build:
+    guest: linux-amd64
+    image-file: go
+    steps:
+      - run: go test ./...
+
+  deploy:
+    guest: linux-amd64
+    image-file: release
+    interruptible: false
+    concurrency:
+      group: [workflow, literal:production]
+      policy: queue
+    steps:
+      - run: ./deploy
+```
+
+`group` is one selector or a list of selectors. Selectors are typed fields, not
+expressions:
+
+| Selector | Value |
+|---|---|
+| `ref` | Full ref, such as `refs/heads/main` or `refs/tags/v1.0.0`. |
+| `branch` | Branch name; unavailable to workflows with a tag trigger. |
+| `workflow` | Workflow path, such as `.vole/workflows/deploy.yaml`. |
+| `job` | Job ID. |
+| `trigger` | Trigger kind, such as `push`, `issue`, or `workflow_run`. |
+| `entity` | Issue or change-request ID for `issue`, `change-request`, and `comment` events. |
+| `issue` | Issue ID; only for an `issue` trigger. |
+| `change-request` | Change-request ID; only for a `change-request` trigger. |
+| `comment` | Comment ID; only for a `comment` trigger. |
+| `subject` | Event subject: the issue ID, change-request ID, or `entity:comment` pair. |
+| `workflow-run` | Triggering producer run ID; only for `workflow-run` triggers. |
+| `literal:<name>` | A static component shared by workflows that write the same name. |
+
+A selector must be available for every trigger declared by the workflow; a
+workflow that listens to both `push` and `issue` cannot use `issue` in a
+workflow-level group, for example. Put the group on the jobs that need it, or use
+`workflow`, `ref`, or a literal selector. The resolved key is pinned on the run
+and shown on the run page.
+
+`policy` has two values:
+
+- `queue` (the default) serializes matching runs. A queued run waits while another
+  run in the same group is running; independent groups still run in parallel.
+- `latest` retires older queued runs in the group when a newer run arrives. With
+  `cancel-in-progress: true`, an interruptible running job is also asked to stop;
+  the successor still waits until the old attempt releases its lease, so two jobs
+  never overlap in the group. Without it, the older running job finishes normally
+  and the successor waits.
+
+Jobs are interruptible by default. Set `interruptible: false` for a migration or
+deployment that must finish once started. A run retired by concurrency
+supersession keeps its place in the run history: its page and `vole run show`
+name the replacing run. Queued dependents of a superseded run are cancelled with
+it.
+
+A workflow-level group locks workflow occurrences: jobs within one occurrence may
+run in parallel and never cancel each other. A job-level group applies to the
+individual jobs that declare it; two jobs naming the same job-level group
+serialize unless their `needs` relationship already orders them.
+
+A local `vole workflow run` executes one job and ignores `concurrency`; the group
+is a server-side lease policy.
+
 ## Coverage reports
 
 Declare one coverage report beside `artifacts` to have Vole parse it, summarize
@@ -578,6 +654,9 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum `needs` per job | 20 |
 | Maximum `inputs` per job | 32 |
 | Maximum workflow-run workflow/job filters | 20 per list |
+| Maximum concurrency selectors per block | 8 |
+| Maximum concurrency literal name | 128 bytes |
+| Maximum resolved concurrency group key | 1024 bytes |
 | Maximum coverage report | 32 MiB, one declared report per job |
 | Maximum attempt log | 32 MiB (then truncated with a note) |
 | Maximum `runs-on` labels per job | 8 |
@@ -625,6 +704,10 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `on.workflow-run.jobs` | list of strings | no | any | Producer job IDs. |
 | `on.schedule` | list of mappings | no | none | Cron schedules, in UTC. |
 | `on.workflow-dispatch` | mapping or empty | no | none | A manual run, optionally with typed inputs. |
+| `concurrency` | mapping | no | none | Default concurrency group for every job in the workflow. |
+| `concurrency.group` | string or list of strings | yes | — | Typed selectors or `literal:<name>` that identify the group. |
+| `concurrency.policy` | `queue` or `latest` | no | `queue` | Serialize matching runs, or let the newest run supersede older queued work. |
+| `concurrency.cancel-in-progress` | boolean | no | `false` | With `policy: latest`, ask an interruptible running job to stop. |
 | `jobs` | mapping | yes | — | One or more jobs, keyed by job ID. |
 
 #### `version`
@@ -976,6 +1059,14 @@ carries `mentions`, `reply_to_author`, and `reply_to`. Long bodies are clipped a
 These variables are set by the runner and cannot be replaced by a workflow's
 `env:`, the same rule as `CI` and `HOME`.
 
+#### `concurrency`
+
+Sets a default concurrency group for every job. A job-level `concurrency` block
+replaces it for that job. See
+[Serialize or supersede runs](#serialize-or-supersede-runs) for selectors and
+cancellation semantics. `cancel-in-progress: true` is only valid with
+`policy: latest`.
+
 #### `jobs`
 
 A mapping of job IDs to job definitions. Job IDs must match:
@@ -1031,6 +1122,8 @@ local `--job` selection.
 | `timeout` | duration string | no | none | Wall clock the job's steps share. |
 | `needs` | string or list of strings | no | none | Jobs in this workflow that must succeed first. |
 | `inputs` | list | no | none | Named artifact sets materialized before the first step. |
+| `concurrency` | mapping | no | the workflow's block | Job-level concurrency selectors and policy. |
+| `interruptible` | boolean | no | `true` | Whether a newer run may stop this job while it is running. |
 | `steps` | list | yes | — | Commands the job runs. At least one is required. |
 | `artifacts` | list | no | none | Files the job publishes; a `name` makes a handoff artifact set. |
 | `coverage` | mapping | no | none | Coverage report the job publishes and Vole parses. |
@@ -1508,6 +1601,14 @@ the exact producer run, attempt, manifest digest, and file list; a requeue of th
 consumer reuses the pin. A destination is a new file or directory path and cannot
 collide with the checkout, a symlink, or another input.
 
+#### Job `concurrency` and `interruptible`
+
+`concurrency` takes the same `group`, `policy`, and `cancel-in-progress` fields as
+the workflow-level block and replaces the workflow default for this job.
+`interruptible: false` keeps a running job from being stopped by another run's
+`latest` policy; the successor waits for it to finish. Queued jobs can still be
+superseded before they start.
+
 #### `coverage`
 
 Declares one coverage report for the job:
@@ -1621,7 +1722,8 @@ It does not support:
   event file is the context. See [Context and expressions](#context-and-expressions).
 - cache keys, or arbitrary artifact downloads; handoff is only through declared
   named `inputs` (`from` a job or the triggering run)
-- concurrency groups, or cancel-in-progress
+- expression-built concurrency keys or cross-repository groups; concurrency uses
+  typed selectors or a literal name within one repository
 - sidecar services: `services:` was removed, so a workflow that still declares it
   fails validation. Start the server in a step and wait for it, or build it into
   the job's image
@@ -1649,8 +1751,9 @@ variables unset — with a note — where it cannot.
 - Unknown keys are errors; use the field names on this page.
 - `version` must be `1`.
 - The commit, workflow blob, image definition, display names, descriptions, steps,
-  environment, `needs`, inputs, and artifact declarations are pinned when a run
-  is queued. Later edits do not change that run.
+  environment, `needs`, inputs, artifact declarations, concurrency group/policy,
+  and `interruptible` flag are pinned when a run is queued. Later edits do not
+  change that run.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
   A local run executes in the job's image and skips `on.push` and `runs-on`; it does
   apply the job's `network:`, and refuses a `bridge` job when the run was started with

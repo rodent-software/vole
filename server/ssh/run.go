@@ -251,6 +251,22 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 	if t := run.TriggerTitle(); t != "" {
 		fmt.Fprintf(ch, "trigger:    %s\n", t)
 	}
+	if run.ConcurrencyGroup != "" {
+		mode := run.ConcurrencyPolicy
+		if run.ConcurrencyScope != "" {
+			mode = run.ConcurrencyScope + " " + mode
+		}
+		if run.ConcurrencyCancelInProgress {
+			mode += ", cancel-in-progress"
+		}
+		if run.NonInterruptible {
+			mode += ", non-interruptible"
+		}
+		fmt.Fprintf(ch, "concurrency: %s (%s)\n", run.ConcurrencyGroup, mode)
+	}
+	if run.SupersededBy != "" {
+		fmt.Fprintf(ch, "superseded: %s\n", run.SupersededBy)
+	}
 	fmt.Fprintf(ch, "attempt:    %d\n", run.Attempts)
 	fmt.Fprintf(ch, "created:    %s\n", run.Created.Format(time.RFC3339))
 	if !run.Started.IsZero() {

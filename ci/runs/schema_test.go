@@ -70,6 +70,10 @@ func TestOpenUpgradesAnUnversionedQueueOnce(t *testing.T) {
 	if old, err := s.Get("01OLD"); err != nil || old == nil || old.Status != StatusSuccess {
 		t.Fatalf("the existing run did not survive the upgrade: %+v (%v)", old, err)
 	}
+	if _, err := s.db.Exec(`SELECT concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel,
+		superseded_by, non_interruptible FROM runs LIMIT 0`); err != nil {
+		t.Fatalf("concurrency columns were not added: %v", err)
+	}
 
 	// The old key did not include occurrence, so a second event of the same job
 	// for the same commit could not be queued. The upgraded key admits it, and

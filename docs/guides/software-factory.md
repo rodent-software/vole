@@ -317,7 +317,31 @@ The run may finish before the CI result it triggered. The change request records
 both the work and the run the branch started; reviewers and the next event see
 the full state. A newer event for the same issue or comment cancels queued runs
 for the event it replaced, and a newer push cancels queued runs for the replaced
-commit. A running job is asked to stop at its next heartbeat.
+commit and asks a running job to stop at its next heartbeat.
+
+For single-flight work across trigger types, declare an explicit concurrency
+group. A workflow that listens only to `issue`, `comment`, and `change-request`
+events can keep one run per issue or change request with:
+
+```yaml
+concurrency:
+  group: [workflow, entity]
+  policy: latest
+  cancel-in-progress: true
+```
+
+The dispatch example above also accepts `workflow-dispatch`, where no issue or
+change-request entity exists. A selector must be available for every trigger of
+the workflow, so either split manual dispatch into its own workflow or use a
+selector the manual run also has, such as `[workflow]` or a `literal:` key. That
+choice serializes manual runs together with event runs; for per-issue keys keep
+the event workflow separate from the manual entry point.
+
+`latest` retires older queued runs, and `cancel-in-progress` asks an interruptible
+running job to stop; the newer run waits until the old lease is released, so two
+agent runs cannot overlap in the group. Use `policy: queue` instead when every
+run must execute in order, and `interruptible: false` on release or deployment
+jobs that must finish once started.
 
 ### Review and CI
 
@@ -428,9 +452,10 @@ must name a branch that exists. Both events use the same pinned event file and
   note; require it with `: "${NAME:?NAME is not set}"`. Values are mounted at
   `/run/vole/secrets.env` in the VM and masked in logs on a best-effort basis;
   transformed values and files published as artifacts or sites are not masked.
-- **Concurrency and isolation:** use separate runner labels and accounts for
-  pools, `--jobs` for slots, and `max_jobs_per_repo` on the instance to bound how
-  much work one repository can run at once. Each job gets its own VM, cache
+- **Concurrency and isolation:** use workflow or job `concurrency` groups to
+  serialize or supersede overlapping work, separate runner labels and accounts
+  for pools, `--jobs` for slots, and `max_jobs_per_repo` on the instance to bound
+  how much work one repository can run at once. Each job gets its own VM, cache
   namespace, checkout, and run directory.
 - **Time limits:** a job's `timeout:` is at most 4 hours, and each step defaults to
   10 minutes without a job budget. A worker that needs longer should split work

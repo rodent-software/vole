@@ -569,10 +569,17 @@ func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, c
 		return
 	}
 	event := eventContext(trigger, action, payload, acl)
+	entity, commentID := subject, ""
+	if trigger == "comment" {
+		if id, cid, ok := strings.Cut(subject, ":"); ok {
+			entity, commentID = id, cid
+		}
+	}
 	n := s.queue(m, m.Name, queueSpec{
 		ref: ref, branch: branch, tag: tag, commit: commit,
 		trigger: trigger, action: action, event: event,
-		payload: string(body), occurrence: occurrence, subject: subject, batch: batch,
+		payload: string(body), occurrence: occurrence, subject: subject,
+		entity: entity, commentID: commentID, batch: batch,
 	})
 	if n > 0 {
 		s.Log.Info("ci: queued an event run", "repo", m.Name, "trigger", trigger, "action", action, "runs", n)

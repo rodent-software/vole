@@ -305,6 +305,14 @@ type Job struct {
 	Needs []string
 	// Inputs are the named artifact sets this job receives before its first step.
 	Inputs []Input
+	// Concurrency overrides the workflow's concurrency block for this job. A job
+	// that needs its own single-flight key, or a protected deployment that must not
+	// be superseded, says so here.
+	Concurrency *Concurrency
+	// Interruptible says whether a newer run may ask this job to stop while it is
+	// running. Queued work is always supersedable; a deploy or migration that has
+	// started can set interruptible: false so it finishes before the successor runs.
+	Interruptible bool
 	// Artifacts are the files this job publishes as the run's outputs.
 	Artifacts []Artifact
 	// Coverage, when set, names the coverage report this job publishes. The server
@@ -435,6 +443,7 @@ type Workflow struct {
 	WorkflowsDone *WorkflowRunTrigger
 	Schedules     []Schedule
 	Dispatch      *Dispatch
+	Concurrency   *Concurrency
 	Jobs          []Job
 }
 
@@ -979,18 +988,20 @@ type rawJob struct {
 	Network      string    `yaml:"network"`
 	// Services is kept only so a workflow that still declares it gets the
 	// migration note instead of a bare unknown-key error. Nothing reads it.
-	Services  yaml.Node         `yaml:"services"`
-	Timeout   string            `yaml:"timeout"`
-	ActsAs    string            `yaml:"acts-as"`
-	Image     string            `yaml:"image"`
-	ImageFile string            `yaml:"image-file"`
-	Needs     rawLabels         `yaml:"needs"`
-	Inputs    []rawInput        `yaml:"inputs"`
-	Artifacts []rawArtifact     `yaml:"artifacts"`
-	Coverage  *rawCoverage      `yaml:"coverage"`
-	Pages     *rawPages         `yaml:"pages"`
-	Secrets   rawSecretNames    `yaml:"secrets"`
-	Env       map[string]string `yaml:"env"`
+	Services      yaml.Node         `yaml:"services"`
+	Timeout       string            `yaml:"timeout"`
+	ActsAs        string            `yaml:"acts-as"`
+	Image         string            `yaml:"image"`
+	ImageFile     string            `yaml:"image-file"`
+	Needs         rawLabels         `yaml:"needs"`
+	Inputs        []rawInput        `yaml:"inputs"`
+	Concurrency   yaml.Node         `yaml:"concurrency"`
+	Interruptible *bool             `yaml:"interruptible"`
+	Artifacts     []rawArtifact     `yaml:"artifacts"`
+	Coverage      *rawCoverage      `yaml:"coverage"`
+	Pages         *rawPages         `yaml:"pages"`
+	Secrets       rawSecretNames    `yaml:"secrets"`
+	Env           map[string]string `yaml:"env"`
 }
 
 // rawSecretNames accepts one name or a list, the same way runs-on takes one label
@@ -1062,7 +1073,8 @@ type rawWorkflow struct {
 		Schedule         []rawSchedule `yaml:"schedule"`
 		WorkflowDispatch yaml.Node     `yaml:"workflow-dispatch"`
 	} `yaml:"on"`
-	Jobs map[string]rawJob `yaml:"jobs"`
+	Concurrency yaml.Node         `yaml:"concurrency"`
+	Jobs        map[string]rawJob `yaml:"jobs"`
 }
 
 // rawPush records that the push key was present. A workflow with only event
@@ -1260,6 +1272,15 @@ func Parse(file string, content string) (*Workflow, []string) {
 		}
 	}
 
+	if rw.Concurrency.Kind != 0 {
+		var raw rawConcurrency
+		if err := raw.UnmarshalYAML(&rw.Concurrency); err != nil {
+			bad("concurrency: %v", err)
+		} else {
+			wf.Concurrency = parseConcurrency(raw, "concurrency", wf, bad)
+		}
+	}
+
 	if len(rw.Jobs) == 0 {
 		bad("at least one job is required")
 	}
@@ -1290,7 +1311,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 		if len(jr.Steps) > MaxSteps {
 			bad("jobs.%s: %d steps, limit %d", id, len(jr.Steps), MaxSteps)
 		}
-		job := Job{ID: id, Name: id}
+		job := Job{ID: id, Name: id, Interruptible: true}
 		if name, problem := displayText("jobs."+id+".name", jr.Name, MaxNameBytes); problem != "" {
 			bad("%s", problem)
 		} else if name != "" {
@@ -1319,6 +1340,17 @@ func Parse(file string, content string) (*Workflow, []string) {
 			default:
 				seenNeeds[need] = true
 				job.Needs = append(job.Needs, need)
+			}
+		}
+		if jr.Interruptible != nil {
+			job.Interruptible = *jr.Interruptible
+		}
+		if jr.Concurrency.Kind != 0 {
+			var raw rawConcurrency
+			if err := raw.UnmarshalYAML(&jr.Concurrency); err != nil {
+				bad("jobs.%s.concurrency: %v", id, err)
+			} else {
+				job.Concurrency = parseConcurrency(raw, fmt.Sprintf("jobs.%s.concurrency", id), wf, bad)
 			}
 		}
 		// Every job names the PacaFile it runs from under .vole/images.

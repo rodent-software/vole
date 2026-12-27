@@ -238,14 +238,24 @@ type Run struct {
 	// CancelActor names the account that asked, for a queued cancel as well. The page
 	// says who stopped the run; the audit log records the same decision.
 	CancelActor string
-	Status      string
-	Attempts    int
-	LeaseOwner  string
-	LeaseUntil  time.Time
-	Created     time.Time
-	Started     time.Time
-	Finished    time.Time
-	ExitCode    int
+	// ConcurrencyGroup is the canonical key of the workflow or job concurrency
+	// group this run belongs to, empty when it declares none. ConcurrencyPolicy is
+	// queue or latest; SupersededBy names the newer run that retired or stopped it.
+	// NonInterruptible protects a running job from a concurrency cancellation.
+	ConcurrencyGroup            string
+	ConcurrencyPolicy           string
+	ConcurrencyScope            string
+	ConcurrencyCancelInProgress bool
+	SupersededBy                string
+	NonInterruptible            bool
+	Status                      string
+	Attempts                    int
+	LeaseOwner                  string
+	LeaseUntil                  time.Time
+	Created                     time.Time
+	Started                     time.Time
+	Finished                    time.Time
+	ExitCode                    int
 	// Failure and FailureMessage mirror the newest attempt when it never reached the
 	// job's first step: FailureSetup, and the runner's own one-line reason. A page
 	// shows them so a reader does not have to open the log to learn whether the
@@ -284,6 +294,7 @@ type Run struct {
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
 	artifacts, release_artifacts, pages_path, coverage_path, coverage_format, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, platform, architecture, runtime, network, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
 	artifact_decls, needs, inputs, trigger_run_id,
+	concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
 
 // JobTitle is the job as a reader should see it: the declared display name, or the
@@ -471,7 +482,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 8
+const queueSchemaVersion = 9
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -564,6 +575,12 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runs ADD COLUMN needs TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE runs ADD COLUMN inputs TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE runs ADD COLUMN trigger_run_id TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN concurrency_group TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN concurrency_policy TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN concurrency_scope TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN concurrency_cancel INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE runs ADD COLUMN superseded_by TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN non_interruptible INTEGER NOT NULL DEFAULT 0`,
 		} {
 			if _, err := tx.Exec(alter); err != nil &&
 				!strings.Contains(err.Error(), "duplicate column name") {
@@ -581,6 +598,12 @@ func (s *Store) migrate() error {
 		// that finds them should not scan every run for the repository.
 		if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS runs_subject
 			ON runs(repo, trigger_kind, subject, status)`); err != nil {
+			return err
+		}
+		// Lease checks for another running job in the same concurrency group, and a
+		// newer latest-wins run retires queued rows by that key.
+		if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS runs_concurrency
+			ON runs(repo, concurrency_group, status)`); err != nil {
 			return err
 		}
 		// The unique key is what makes ingestion idempotent. A push has one
@@ -690,7 +713,13 @@ CREATE TABLE IF NOT EXISTS runs (
   artifact_decls   TEXT NOT NULL DEFAULT '[]',
   needs            TEXT NOT NULL DEFAULT '[]',
   inputs           TEXT NOT NULL DEFAULT '[]',
-  trigger_run_id   TEXT NOT NULL DEFAULT ''
+  trigger_run_id   TEXT NOT NULL DEFAULT '',
+  concurrency_group TEXT NOT NULL DEFAULT '',
+  concurrency_policy TEXT NOT NULL DEFAULT '',
+  concurrency_scope TEXT NOT NULL DEFAULT '',
+  concurrency_cancel INTEGER NOT NULL DEFAULT 0,
+  superseded_by    TEXT NOT NULL DEFAULT '',
+  non_interruptible INTEGER NOT NULL DEFAULT 0
 );
 -- runs_once is created after the column migrations below: an older database gains
 -- the occurrence column there, and the key has to be rebuilt to include it.
@@ -1104,8 +1133,9 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 			 trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
 			 image, image_file, image_definition, image_sha, platform, architecture,
 			 artifacts, artifact_decls, release_artifacts, pages_path, coverage_path, coverage_format,
-			 secrets, env, network, timeout, bot, status, created, needs, inputs, trigger_run_id)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 secrets, env, network, timeout, bot, status, created, needs, inputs, trigger_run_id,
+			 concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 			r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 			r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
@@ -1113,7 +1143,9 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA, r.Platform, r.Architecture,
 			string(arts), string(decls), string(rel), r.PagesPath, r.CoveragePath, r.CoverageFormat,
 			string(secrets), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix(),
-			string(needs), string(inputs), r.TriggerRunID)
+			string(needs), string(inputs), r.TriggerRunID,
+			r.ConcurrencyGroup, r.ConcurrencyPolicy, r.ConcurrencyScope,
+			boolInt(r.ConcurrencyCancelInProgress), r.SupersededBy, boolInt(r.NonInterruptible))
 		if err != nil {
 			return err
 		}
@@ -1138,6 +1170,9 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 				r.ID, need); err != nil {
 				return err
 			}
+		}
+		if err := applyConcurrencyTx(tx, r, r.Created); err != nil {
+			return err
 		}
 		created = true
 		return nil
@@ -1218,7 +1253,8 @@ func (s *Store) CancelRunning(id, repo, actor string, now time.Time) (bool, erro
 // attestations. Attempts is left alone so the cap still applies.
 func (s *Store) Requeue(id, repo string, now time.Time) (bool, error) {
 	res, err := s.db.Exec(`UPDATE runs SET status = ?, created = ?, started = 0, finished = 0,
-		exit_code = -1, lease_owner = '', lease_until = 0, cancel_requested = 0, cancel_actor = ''
+		exit_code = -1, lease_owner = '', lease_until = 0, cancel_requested = 0, cancel_actor = '',
+		superseded_by = ''
 		WHERE id = ? AND repo = ? AND status IN (?, ?, ?, ?)`,
 		StatusQueued, now.Unix(), id, repo, StatusSuccess, StatusFailed, StatusCanceled, StatusError)
 	if err != nil {
@@ -1791,6 +1827,16 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		                AND d.occurrence = r.occurrence AND d.status = 'success'
 		            )
 		        )
+		        AND (r.concurrency_group = '' OR NOT EXISTS (
+		          SELECT 1 FROM runs active
+		          WHERE active.repo = r.repo AND active.concurrency_group = r.concurrency_group
+		            AND active.status = ?
+		            AND NOT (
+		              r.concurrency_scope = 'workflow' AND active.concurrency_scope = 'workflow'
+		              AND active.workflow = r.workflow AND active.ref = r.ref
+		              AND active.sha = r.sha AND active.occurrence = r.occurrence
+		            )
+		        ))
 		      ORDER BY COALESCE(busy.n, 0), r.created, r.id LIMIT 1`
 		sel := make([]any, 0, len(req.Repos)+len(req.Labels)+len(guestArgs)+5)
 		sel = append(sel, StatusRunning, StatusQueued)
@@ -1803,6 +1849,7 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		}
 		sel = append(sel, guestArgs...)
 		sel = append(sel, req.Network)
+		sel = append(sel, StatusRunning)
 		if err := s.db.QueryRow(q, sel...).Scan(&id); err != nil {
 			if err == sql.ErrNoRows {
 				return nil, nil
@@ -2924,7 +2971,7 @@ func scanRun(row scannable) (*Run, error) {
 	var r Run
 	var steps, artifacts, releaseArtifacts string
 	var artifactDecls, needs, inputs string
-	var tagAnnotated, cancelRequested int
+	var tagAnnotated, cancelRequested, nonInterruptible, concurrencyCancel int
 	var leaseUntil, created, started, finished int64
 	var env, secrets string
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
@@ -2937,7 +2984,9 @@ func scanRun(row scannable) (*Run, error) {
 		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Platform, &r.Architecture,
 		&r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env,
 		&cancelRequested, &r.CancelActor, &r.Failure, &r.FailureMessage,
-		&artifactDecls, &needs, &inputs, &r.TriggerRunID, &r.HasLog); err != nil {
+		&artifactDecls, &needs, &inputs, &r.TriggerRunID,
+		&r.ConcurrencyGroup, &r.ConcurrencyPolicy, &r.ConcurrencyScope, &concurrencyCancel,
+		&r.SupersededBy, &nonInterruptible, &r.HasLog); err != nil {
 		return nil, err
 	}
 	if artifactDecls != "" {
@@ -2967,6 +3016,8 @@ func scanRun(row scannable) (*Run, error) {
 	}
 	r.TagAnnotated = tagAnnotated != 0
 	r.CancelRequested = cancelRequested != 0
+	r.ConcurrencyCancelInProgress = concurrencyCancel != 0
+	r.NonInterruptible = nonInterruptible != 0
 	if releaseArtifacts != "" {
 		if err := json.Unmarshal([]byte(releaseArtifacts), &r.ReleaseArtifacts); err != nil {
 			return nil, fmt.Errorf("runs: %s: bad release artifact list: %w", r.ID, err)

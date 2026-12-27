@@ -168,8 +168,12 @@ type queueSpec struct {
 	// subject is the entity whose event queued these runs: a change request, an
 	// issue, or one comment. Empty for a push, schedule, or manual dispatch. batch
 	// lists every occurrence this event queues, so its own actions do not supersede
-	// each other while an older event for the same subject is retired.
+	// each other while an older event for the same subject is retired. entity and
+	// commentID break a comment subject into the entity it belongs to and the comment
+	// id, which are the values concurrency selectors resolve against.
 	subject          string
+	entity           string
+	commentID        string
 	batch            []string
 	changed          []string
 	cancelSuperseded bool
@@ -242,47 +246,76 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 					continue
 				}
 			}
+			concurrency := job.Concurrency
+			if concurrency == nil {
+				concurrency = wf.Concurrency
+			}
+			concurrencyGroup, concurrencyPolicy, concurrencyScope := "", "", ""
+			concurrencyCancel := false
+			if concurrency != nil {
+				key, err := concurrency.Resolve(ci.ConcurrencyContext{
+					Ref: spec.ref, Branch: spec.branch, Workflow: wf.Path, Job: job.ID,
+					Trigger: spec.trigger, Subject: spec.subject, Entity: spec.entity,
+					CommentID: spec.commentID, TriggerRun: spec.triggerRun,
+				})
+				if err != nil {
+					s.Log.Warn("ci: cannot resolve a concurrency group", "repo", repoName,
+						"workflow", wf.Path, "job", job.ID, "err", err)
+					continue
+				}
+				concurrencyGroup, concurrencyPolicy = key, concurrency.Policy
+				concurrencyCancel = concurrency.CancelInProgress
+				concurrencyScope = ci.ConcurrencyScopeWorkflow
+				if job.Concurrency != nil {
+					concurrencyScope = ci.ConcurrencyScopeJob
+				}
+			}
 			run := runs.Run{
-				Repo:                repoName,
-				Ref:                 spec.ref,
-				Branch:              spec.branch,
-				Tag:                 spec.tag,
-				TagAnnotated:        spec.annotated,
-				SHA:                 spec.commit,
-				Workflow:            wf.Path,
-				WorkflowSHA:         wf.BlobSHA,
-				WorkflowName:        wf.Name,
-				WorkflowDescription: wf.Description,
-				Trigger:             spec.trigger,
-				TriggerAction:       spec.action,
-				EventPayload:        spec.payload,
-				Occurrence:          spec.occurrence,
-				Subject:             spec.subject,
-				Job:                 job.ID,
-				JobName:             job.Name,
-				JobDescription:      job.Description,
-				Steps:               steps(job),
-				Image:               job.Image,
-				ImageFile:           job.ImageFile,
-				ImageDefinition:     job.ImageDefinition,
-				ImageSHA:            job.ImageSHA,
-				Platform:            job.Platform,
-				Architecture:        job.Architecture,
-				Artifacts:           artifactPaths(job),
-				ArtifactDecls:       artifactDecls(job),
-				Needs:               job.Needs,
-				Inputs:              inputDecls(job),
-				Secrets:             job.Secrets,
-				Env:                 job.Env,
-				Network:             job.Network,
-				Timeout:             durationText(job.Timeout),
-				Bot:                 job.Bot,
-				ReleaseArtifacts:    releasePaths(job),
-				PagesPath:           site,
-				CoveragePath:        covPath,
-				CoverageFormat:      covFormat,
-				TriggerRunID:        spec.triggerRun,
-				Created:             time.Now().UTC(),
+				Repo:                        repoName,
+				Ref:                         spec.ref,
+				Branch:                      spec.branch,
+				Tag:                         spec.tag,
+				TagAnnotated:                spec.annotated,
+				SHA:                         spec.commit,
+				Workflow:                    wf.Path,
+				WorkflowSHA:                 wf.BlobSHA,
+				WorkflowName:                wf.Name,
+				WorkflowDescription:         wf.Description,
+				Trigger:                     spec.trigger,
+				TriggerAction:               spec.action,
+				EventPayload:                spec.payload,
+				Occurrence:                  spec.occurrence,
+				Subject:                     spec.subject,
+				Job:                         job.ID,
+				JobName:                     job.Name,
+				JobDescription:              job.Description,
+				Steps:                       steps(job),
+				Image:                       job.Image,
+				ImageFile:                   job.ImageFile,
+				ImageDefinition:             job.ImageDefinition,
+				ImageSHA:                    job.ImageSHA,
+				Platform:                    job.Platform,
+				Architecture:                job.Architecture,
+				Artifacts:                   artifactPaths(job),
+				ArtifactDecls:               artifactDecls(job),
+				Needs:                       job.Needs,
+				Inputs:                      inputDecls(job),
+				Secrets:                     job.Secrets,
+				Env:                         job.Env,
+				Network:                     job.Network,
+				Timeout:                     durationText(job.Timeout),
+				Bot:                         job.Bot,
+				ReleaseArtifacts:            releasePaths(job),
+				PagesPath:                   site,
+				CoveragePath:                covPath,
+				CoverageFormat:              covFormat,
+				TriggerRunID:                spec.triggerRun,
+				ConcurrencyGroup:            concurrencyGroup,
+				ConcurrencyPolicy:           concurrencyPolicy,
+				ConcurrencyScope:            concurrencyScope,
+				ConcurrencyCancelInProgress: concurrencyCancel,
+				NonInterruptible:            !job.Interruptible,
+				Created:                     time.Now().UTC(),
 			}
 			run.ID, _ = id.New(time.Now())
 			owing = append(owing, owedRun{run: run, labels: job.Labels})
