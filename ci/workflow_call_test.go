@@ -399,6 +399,144 @@ jobs:
 	}
 }
 
+func TestReusableWorkflowPropagatesResolutionFailuresBeforeInvariants(t *testing.T) {
+	t.Parallel()
+	withPages := strings.Replace(calledWorkflow("#!/bin/sh\n"),
+		"    steps:\n", "    pages:\n      path: dist\n    steps:\n", 1)
+	library := []LibraryFile{
+		{Path: ".vole/workflows/reviewer.yaml", Content: []byte(withPages), Mode: LibraryFileMode},
+		{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
+	}
+	res := callResolver{
+		files: map[string][]LibraryFile{callCommitA: library},
+		image: ImageResolverFunc(func(string, string, string) (string, error) {
+			return "", errString("image source is not accessible")
+		}),
+	}
+	verifyImage := strings.Replace(validScratchImage, "name: go", "name: verify", 1)
+	images := map[string]string{".vole/images/verify.yaml": verifyImage}
+	workflows := map[string]string{
+		".vole/workflows/ci.yaml": `version: 1
+jobs:
+  a:
+    image-file:
+      repo: factory
+      path: .vole/images/missing.yaml
+      ref: ` + callCommitA + `
+    guest: linux-amd64
+    steps:
+      - run: true
+  b:
+    needs: [a]
+    image-file: verify
+    guest: linux-amd64
+    pages:
+      path: dist
+    steps:
+      - run: true
+  c:
+    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+    secrets:
+      DEEPSEEK_API_KEY: KEY
+`,
+	}
+	wfs, problems := checkWithImagesOptions(workflows, images, res, checkOptions{perJobImageErrors: true})
+	if len(problems) > 0 {
+		t.Fatalf("per-job resolution problems leaked: %v", problems)
+	}
+	jobs := map[string]Job{}
+	for _, job := range wfs[0].Jobs {
+		jobs[job.ID] = job
+	}
+	if jobs["a"].ImageError == "" {
+		t.Fatalf("failed-image job a = %+v", jobs["a"])
+	}
+	if !strings.Contains(jobs["b"].ImageError, "dependency a was skipped") {
+		t.Fatalf("dependent job b = %+v, want dependency skip", jobs["b"])
+	}
+	if jobs["c"].CallError != "" || jobs["c"].Pages == nil {
+		t.Fatalf("independent called job c was suppressed: %+v", jobs["c"])
+	}
+}
+
+func TestValidateWorkflowInvariantsIgnoresRuntimeSkippedJobs(t *testing.T) {
+	t.Parallel()
+	withPages := strings.Replace(calledWorkflow("#!/bin/sh\n"),
+		"    steps:\n", "    pages:\n      path: dist\n    steps:\n", 1)
+	files := []LibraryFile{
+		{Path: ".vole/workflows/reviewer.yaml", Content: []byte(withPages), Mode: LibraryFileMode},
+		{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
+	}
+	res := callResolver{files: map[string][]LibraryFile{callCommitA: files}}
+	caller := `version: 1
+jobs:
+  first:
+    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+    secrets:
+      DEEPSEEK_API_KEY: KEY
+  second:
+    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+    secrets:
+      DEEPSEEK_API_KEY: KEY
+`
+	workflows := map[string]string{".vole/workflows/caller.yaml": caller}
+	deferred, problems := checkWithImagesOptions(workflows, nil, res,
+		checkOptions{perJobImageErrors: true, deferWorkflowInvariants: true})
+	if len(problems) > 0 {
+		t.Fatalf("deferred resolution problems: %v", problems)
+	}
+	for _, job := range deferred[0].Jobs {
+		if job.CallError != "" || job.Pages == nil {
+			t.Fatalf("deferred job %s = %+v, want unvalidated resolved job", job.ID, job)
+		}
+	}
+	ValidateWorkflowInvariants(deferred[0], map[string]bool{"first": true})
+	for _, job := range deferred[0].Jobs {
+		if job.CallError != "" {
+			t.Fatalf("job %s was skipped despite runtime skip of first: %q", job.ID, job.CallError)
+		}
+	}
+
+	// Without the runtime skip the pages collision still skips one of the two.
+	checked, problems := checkWithImagesOptions(workflows, nil, res, checkOptions{perJobImageErrors: true})
+	if len(problems) > 0 {
+		t.Fatalf("per-job resolution problems: %v", problems)
+	}
+	if checked[0].Jobs[1].CallError == "" {
+		t.Fatalf("pages collision did not skip second job: %+v", checked[0].Jobs)
+	}
+}
+
+func TestReusableWorkflowDefaultNameUsesCallerJobID(t *testing.T) {
+	t.Parallel()
+	called := strings.Replace(calledWorkflow("#!/bin/sh\n"), "    name: Review the change\n", "", 1)
+	files := []LibraryFile{
+		{Path: ".vole/workflows/reviewer.yaml", Content: []byte(called), Mode: LibraryFileMode},
+		{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
+	}
+	res := callResolver{files: map[string][]LibraryFile{callCommitA: files}}
+	caller := `version: 1
+jobs:
+  caller-review:
+    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+    secrets:
+      DEEPSEEK_API_KEY: KEY
+`
+	wfs, problems := CheckWithResolver(map[string]string{
+		".vole/workflows/caller.yaml": caller,
+	}, res)
+	if len(problems) > 0 {
+		t.Fatalf("resolution problems: %v", problems)
+	}
+	job := wfs[0].Jobs[0]
+	if job.ID != "caller-review" || job.Name != "caller-review" {
+		t.Fatalf("default name = %q for job %q, want the caller job id", job.Name, job.ID)
+	}
+	if job.NameSet {
+		t.Fatal("a default name should not be marked as explicitly declared")
+	}
+}
+
 func TestReusableWorkflowPreReceiveAcceptsUnresolvedSyntax(t *testing.T) {
 	t.Parallel()
 	_, problems := checkWithImages(

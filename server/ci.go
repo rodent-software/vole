@@ -204,7 +204,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 }
 
 func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec) queueOutcome {
-	wfs, problems := ci.AtWithResolver(m.Git(), spec.commit, s.imageResolver())
+	wfs, problems := ci.AtWithResolverDeferred(m.Git(), spec.commit, s.imageResolver())
 	s.Log.Debug("ci: examined commit", "repo", repoName, "ref", spec.ref, "commit", spec.commit, "workflows", len(wfs), "problems", len(problems))
 	out := queueOutcome{}
 	if len(problems) > 0 {
@@ -271,6 +271,13 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				}
 			}
 		}
+		skipped := make(map[string]bool, len(wf.Jobs))
+		for _, job := range wf.Jobs {
+			if job.SkipError() != "" || runtimeSkips[job.ID] != "" {
+				skipped[job.ID] = true
+			}
+		}
+		ci.ValidateWorkflowInvariants(wf, skipped)
 		for _, job := range wf.Jobs {
 			if skip := job.SkipError(); skip != "" {
 				s.Log.Warn("ci: skipping job with an unresolved reference",

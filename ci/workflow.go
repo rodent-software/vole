@@ -2393,8 +2393,9 @@ func CheckWithImagesAndResolver(files, images map[string]string, resolver ImageR
 
 // checkOptions tunes how checkWithImages reports cross-repository resolution.
 type checkOptions struct {
-	allowUnresolvedRemote bool
-	perJobImageErrors     bool
+	allowUnresolvedRemote   bool
+	perJobImageErrors       bool
+	deferWorkflowInvariants bool
 }
 
 func checkWithImages(files, images map[string]string, resolver ImageResolver, allowUnresolvedRemote bool) ([]*Workflow, []string) {
@@ -2542,12 +2543,15 @@ func resolveCallerJob(wf *Workflow, job *Job, resolver ImageResolver, opts check
 		return false
 	}
 	effective.ID = job.ID
-	if job.NameSet {
+	switch {
+	case job.NameSet:
 		effective.Name = job.Name
-	} else {
+	case called.Jobs[0].NameSet:
 		effective.Name = called.Jobs[0].Name
+	default:
+		effective.Name = job.ID
 	}
-	effective.NameSet = true
+	effective.NameSet = job.NameSet || called.Jobs[0].NameSet
 	effective.Library = &LibraryPin{
 		Repo: source.Repo, Path: source.Path, Ref: source.Ref,
 		WorkflowSHA:    GitBlobSHA([]byte(workflowContent)),
@@ -2791,7 +2795,15 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 			job.ImageDefinition = found.content
 			job.ImageSHA = ImageDigest(found.content)
 		}
-		validateResolvedWorkflow(wf, opts, &problems)
+		// Propagate resolution failures to dependent jobs before checking the
+		// workflow-wide invariants: a job that will never run must not claim the
+		// site publisher or a named artifact from a job that can still run.
+		propagateImageErrors(wf)
+		if opts.deferWorkflowInvariants {
+			continue
+		}
+		validateResolvedWorkflow(wf, opts, &problems, nil)
+		// A job skipped by a workflow-wide conflict also skips its dependents.
 		propagateImageErrors(wf)
 	}
 	return out, problems
@@ -2804,7 +2816,7 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 // the workflow has been resolved. With per-job errors a conflicting caller job
 // is skipped (and its dependents propagated) instead of suppressing unrelated
 // jobs.
-func validateResolvedWorkflow(wf *Workflow, opts checkOptions, problems *[]string) {
+func validateResolvedWorkflow(wf *Workflow, opts checkOptions, problems *[]string, skipped map[string]bool) {
 	order := make([]int, len(wf.Jobs))
 	for i := range wf.Jobs {
 		order[i] = i
@@ -2816,7 +2828,7 @@ func validateResolvedWorkflow(wf *Workflow, opts checkOptions, problems *[]strin
 	namedArtifacts := map[string]string{}
 	for _, idx := range order {
 		job := &wf.Jobs[idx]
-		if job.SkipError() != "" {
+		if job.SkipError() != "" || skipped[job.ID] {
 			continue
 		}
 		problem := func(format string, args ...any) {
@@ -2858,6 +2870,10 @@ func validateResolvedWorkflow(wf *Workflow, opts checkOptions, problems *[]strin
 // not be resolved. A skipped job has no run record, so a queued dependent would
 // wait forever for a dependency that will never succeed.
 func propagateImageErrors(wf *Workflow) {
+	propagateImageErrorsSkipping(wf, nil)
+}
+
+func propagateImageErrorsSkipping(wf *Workflow, skipped map[string]bool) {
 	jobs := make(map[string]*Job, len(wf.Jobs))
 	for i := range wf.Jobs {
 		jobs[wf.Jobs[i].ID] = &wf.Jobs[i]
@@ -2866,7 +2882,7 @@ func propagateImageErrors(wf *Workflow) {
 		changed = false
 		for i := range wf.Jobs {
 			job := &wf.Jobs[i]
-			if job.SkipError() != "" {
+			if job.SkipError() != "" || skipped[job.ID] {
 				continue
 			}
 			for _, need := range job.Needs {
@@ -2887,6 +2903,17 @@ func propagateImageErrors(wf *Workflow) {
 			}
 		}
 	}
+}
+
+// ValidateWorkflowInvariants re-checks the workflow-wide invariants Parse enforces
+// across jobs after reusable calls have been substituted. Jobs already skipped in
+// skipped, or carrying a SkipError, do not claim pages or named artifacts. With
+// per-job errors a conflicting job is marked CallError and its dependents are
+// propagated, so unrelated jobs in the same workflow still run.
+func ValidateWorkflowInvariants(wf *Workflow, skipped map[string]bool) {
+	var problems []string
+	validateResolvedWorkflow(wf, checkOptions{perJobImageErrors: true}, &problems, skipped)
+	propagateImageErrorsSkipping(wf, skipped)
 }
 
 // validPaths trims and validates a path-filter list. Path filters cannot climb out
@@ -3421,6 +3448,15 @@ func At(g *git.Repo, commit string) ([]*Workflow, []string) {
 // skips that job without suppressing unrelated jobs or workflows.
 func AtWithResolver(g *git.Repo, commit string, resolver ImageResolver) ([]*Workflow, []string) {
 	return at(g, commit, resolver, checkOptions{perJobImageErrors: true})
+}
+
+// AtWithResolverDeferred is AtWithResolver except workflow-wide invariant
+// validation is deferred until the caller knows which jobs runtime resolution
+// (such as a call's event payload limit) will skip. Call ValidateWorkflowInvariants
+// once those skips are known. Resolution failures and their dependents are already
+// propagated.
+func AtWithResolverDeferred(g *git.Repo, commit string, resolver ImageResolver) ([]*Workflow, []string) {
+	return at(g, commit, resolver, checkOptions{perJobImageErrors: true, deferWorkflowInvariants: true})
 }
 
 func at(g *git.Repo, commit string, resolver ImageResolver, opts checkOptions) ([]*Workflow, []string) {

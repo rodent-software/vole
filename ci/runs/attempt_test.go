@@ -268,6 +268,61 @@ func TestOlderRunnerRecordKeepsQueuedImageProvenance(t *testing.T) {
 	}
 }
 
+// A mapped reusable-workflow secret alias records which caller-repository secret
+// supplied it. An older or broken runner that omits the source cannot be treated as
+// an unmapped secret: the mapping is known, so the record must name it.
+func TestMappedSecretRecordRequiresSourceProvenance(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+
+	queued := run(mustID(t), "demo", now)
+	queued.Secrets = []string{"API_KEY"}
+	queued.SecretSources = map[string]string{"API_KEY": "MODEL_API_KEY"}
+	if _, err := s.Enqueue(queued, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease: %v %v", leased, err)
+	}
+	missingSource := recordFor(leased, "runner", 0, now)
+	missingSource.Secrets = []SecretRef{{Name: "API_KEY", Version: 1}}
+	if ok, err := s.RecordAttempt(leased.ID, "runner", missingSource, now); err == nil || ok {
+		t.Fatalf("mapped secret with empty source was accepted: ok=%v err=%v", ok, err)
+	} else if !strings.Contains(err.Error(), "source") {
+		t.Fatalf("error = %v, want it to name the missing source", err)
+	}
+	wrongSource := recordFor(leased, "runner", 0, now)
+	wrongSource.Secrets = []SecretRef{{Name: "API_KEY", Version: 1, Source: "API_KEY"}}
+	if ok, err := s.RecordAttempt(leased.ID, "runner", wrongSource, now); err == nil || ok {
+		t.Fatalf("mapped secret with wrong source was accepted: ok=%v err=%v", ok, err)
+	}
+	correct := recordFor(leased, "runner", 0, now)
+	correct.Secrets = []SecretRef{{Name: "API_KEY", Version: 1, Source: "MODEL_API_KEY"}}
+	if ok, err := s.RecordAttempt(leased.ID, "runner", correct, now); err != nil || !ok {
+		t.Fatalf("mapped secret with matching source was refused: ok=%v err=%v", ok, err)
+	}
+
+	// An ordinary job's secret is not mapped, so an empty source still works.
+	ordinary := run(mustID(t), "demo", now)
+	ordinary.Job = "ordinary"
+	ordinary.SHA = strings.Repeat("c", 40)
+	ordinary.Secrets = []string{"DEPLOY_KEY"}
+	if _, err := s.Enqueue(ordinary, nil); err != nil {
+		t.Fatal(err)
+	}
+	leasedOrdinary, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leasedOrdinary == nil {
+		t.Fatalf("lease ordinary: %v %v", leasedOrdinary, err)
+	}
+	ordinaryRec := recordFor(leasedOrdinary, "runner", 0, now)
+	ordinaryRec.Secrets = []SecretRef{{Name: "DEPLOY_KEY", Version: 1}}
+	if ok, err := s.RecordAttempt(leasedOrdinary.ID, "runner", ordinaryRec, now); err != nil || !ok {
+		t.Fatalf("ordinary secret with empty source was refused: ok=%v err=%v", ok, err)
+	}
+}
+
 // A runner that predates reusable-workflow library fields ignores them and never
 // materializes the pinned tree or sets VOLE_LIBRARY_ROOT. Its empty library
 // provenance must not be backfilled from the queued pin into a successful record.

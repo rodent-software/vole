@@ -2507,12 +2507,14 @@ func checkRecord(rec Record, repoName, ref, sha, workflow, workflowSHA, job, ste
 		if !pinned[ref.Name] {
 			return fmt.Errorf("runs: the record names %s, which was not a secret this run declared", ref.Name)
 		}
-		expected := ref.Name
 		if source, ok := secretSources[ref.Name]; ok && source != "" {
-			expected = source
+			if ref.Source != source {
+				return fmt.Errorf("runs: the record names source %s for %s, not %s", ref.Source, ref.Name, source)
+			}
+			continue
 		}
-		if ref.Source != "" && ref.Source != expected {
-			return fmt.Errorf("runs: the record names source %s for %s, not %s", ref.Source, ref.Name, expected)
+		if ref.Source != "" && ref.Source != ref.Name {
+			return fmt.Errorf("runs: the record names source %s for %s, not %s", ref.Source, ref.Name, ref.Name)
 		}
 	}
 	return nil
