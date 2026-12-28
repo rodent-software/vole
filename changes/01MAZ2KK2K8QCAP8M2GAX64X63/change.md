@@ -11,40 +11,38 @@ created: 2026-12-28T19:39:00Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZ1T9AAWC319PH66HW6KGSC`.
 
-Run: `01MAZ6G8S2824A1VHXKYT00P3B`
+Run: `01MAZ73GVZCQEQ900K40S05WD8`
 
 ### Summary
 
-Implemented the third-review fixes on the existing branch.
+Implemented the three review fixes on the existing branch.
 
 ### Changes
+- **Landing gate image-skip handling**
+  - Added `Images ci.ImageResolver` to `landing.Gate`.
+  - `CheckSummary` now resolves remote image references via `ci.AtWithResolver`.
+  - A required job with no run and an `ImageError` now produces a **non-wait** gap naming the image error instead of waiting for a nonexistent run.
+  - Wired the public-only resolver into all production gate constructors: pre-receive hook, web merge gate, SSH merge/status, and auto-merge.
+  - Added unit coverage in `forge/landing/image_gate_test.go` and integration coverage in `server/integration_test.go` for a protected branch whose required job was skipped due to an inaccessible remote image.
+  - Updated `docs/workflows.md` to document the landing gate/merge-when-ready behavior.
 
-- **Dependent jobs on skipped remote images** (`ci/workflow.go`)
-  - After per-job image resolution, image failures now propagate transitively through `needs:` to every dependent job.
-  - Skipped dependents carry a clear `ImageError` pointing at the skipped dependency, so `queueWithOutcome` skips them and logs the underlying problem.
-  - `dispatchWorkflow`’s runnable count now naturally excludes these dependent jobs because they receive `ImageError`.
-  - Added `TestCrossRepoImageFailurePropagatesToDependentJobs` in `ci/image_ref_test.go`.
-  - Added `TestReferencedImageFailureSkipsDependentJobs` in `server/integration_test.go` covering a failing remote image feeding a dependent, a transitive dependent, and an unrelated local job.
-  - Extended `TestWorkflowDispatchSkipsOnlyAffectedImageJob` to include a dependent on the failing remote job.
-  - Documented dependent skipping in `docs/workflows.md`.
+- **Windows `file:///C:/...` handling**
+  - Added `normalizeFileURLPath` in `client/image.go` to strip the URL leading slash from a Windows drive path before `filepath.IsAbs`.
+  - Added cross-platform tests for Windows drive normalization and real `file://` remote resolution.
 
-- **`BlobSize` error no longer ignored** (`forge/images/resolver.go`)
-  - A failed size probe now returns an error immediately instead of falling through to `BlobAt`.
-  - Added `TestResolverRejectsOversizedDefinition` in `forge/images/resolver_test.go`.
-
-- **Local sibling repository size enforcement** (`client/image.go`)
-  - Local image resolution now checks `ci.MaxImageFileBytes` with `BlobSize` before reading the blob, and also enforces the limit on the returned bytes.
-  - Added `TestResolveImageRejectsOversizedLocalSibling` in `client/image_test.go`.
+- **Windows test portability**
+  - Rewrote `TestResolveImageRejectsOversizedLocalSibling` to use a real temp path rendered as a `file://` URL instead of a POSIX-only fake `C:` directory.
+  - Kept the Windows skip only on the test that intentionally builds a POSIX directory named `C:`.
 
 ### Checks run
-
 - `gofmt -l .` — clean
 - `git diff --check` — clean
 - `go vet ./...` — passed
 - `GOOS=windows GOARCH=amd64 go vet ./...` — passed
-- `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...` — `0 issues`
-- `go test ./ci -run 'TestCrossRepoImageFailurePropagatesToDependentJobs|TestCrossRepoImage|TestLocalImageBehaviorUnchanged' -count=1` — passed
-- `go test ./client -run 'TestResolveImage' -count=1` — passed
-- `go test ./forge/images -count=1` — passed
-- `go test ./server -run 'TestReferencedImageFailureSkipsDependentJobs|TestReferencedImageFailureSkipsOnlyAffectedJob|TestWorkflowDispatchSkipsOnlyAffectedImageJob|TestWorkflowUsesAReferencedImage|TestCombinedResultRejectsPrivateImageSource|TestAllowCIRejectsPrivateImageSource|TestReconcileRejectsPrivateImageSourceAndQueuesOtherJobs|TestReferencedImageRejectsPrivateSourceEvenForOwner|TestEventTriggeredReferencedImageUsesPublicSourcesOnly' -count=1` — passed
-- `go test ./... -count=1` — all packages passed except the known unrelated `server/TestAdminCLIForwardsToRemote` SSH public-key failure (`Permission denied (publickey)`).
+- `GOOS=windows GOARCH=amd64 go test -c ./client` — passed
+- `golangci-lint run ./...` — `0 issues`
+- Targeted tests passed:
+  - `go test ./forge/landing ./client ./server/hook ./forge/images -count=1`
+  - New landing/ integration tests
+  - Relevant protected-branch/referenced-image server tests
+- `go test ./... -count=1` — all packages passed except the known unrelated existing `server/TestAdminCLIForwardsToRemote` SSH public-key failure (`Permission denied (publickey)`).
