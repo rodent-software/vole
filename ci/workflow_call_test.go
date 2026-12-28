@@ -489,6 +489,53 @@ func TestLibraryPathAndLimitValidation(t *testing.T) {
 	}
 }
 
+func TestLibraryRejectsAliasingPaths(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		files []LibraryFile
+	}{
+		{"case file collision", []LibraryFile{
+			{Path: ".vole/agents/Review.sh", Content: []byte("a"), Mode: LibraryFileMode},
+			{Path: ".vole/agents/review.sh", Content: []byte("b"), Mode: LibraryFileMode},
+		}},
+		{"case directory collision", []LibraryFile{
+			{Path: ".vole/Agents/review.sh", Content: []byte("a"), Mode: LibraryFileMode},
+			{Path: ".vole/agents/other.sh", Content: []byte("b"), Mode: LibraryFileMode},
+		}},
+		{"file collides with directory ancestor", []LibraryFile{
+			{Path: ".vole/Agents", Content: []byte("a"), Mode: LibraryFileMode},
+			{Path: ".vole/agents/review.sh", Content: []byte("b"), Mode: LibraryFileMode},
+		}},
+		{"file collides with directory descendant", []LibraryFile{
+			{Path: ".vole/agents/review.sh", Content: []byte("a"), Mode: LibraryFileMode},
+			{Path: ".vole/Agents", Content: []byte("b"), Mode: LibraryFileMode},
+		}},
+		{"unicode normalization file collision", []LibraryFile{
+			{Path: ".vole/caf\u00e9.sh", Content: []byte("a"), Mode: LibraryFileMode},
+			{Path: ".vole/cafe\u0301.sh", Content: []byte("b"), Mode: LibraryFileMode},
+		}},
+		{"unicode normalization and case directory collision", []LibraryFile{
+			{Path: ".vole/Caf\u00e9/review.sh", Content: []byte("a"), Mode: LibraryFileMode},
+			{Path: ".vole/cafe\u0301/other.sh", Content: []byte("b"), Mode: LibraryFileMode},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ValidateLibraryFiles(tc.files); err == nil || !strings.Contains(err.Error(), "collide") {
+				t.Fatalf("ValidateLibraryFiles error = %v, want collision", err)
+			}
+			dir := filepath.Join(t.TempDir(), "library")
+			if err := MaterializeLibrary(dir, tc.files); err == nil || !strings.Contains(err.Error(), "collide") {
+				t.Fatalf("MaterializeLibrary error = %v, want collision", err)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("colliding library was partially materialized: %v", err)
+			}
+		})
+	}
+}
+
 func TestLegacyWorkflowStillHasNoLibraryFields(t *testing.T) {
 	t.Parallel()
 	wfs, problems := CheckWithImages(map[string]string{

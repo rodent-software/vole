@@ -23,6 +23,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
+
 	"rodent.software/vole/core/git"
 )
 
@@ -247,13 +250,59 @@ func LibraryMode(mode uint32) (uint32, error) {
 	}
 }
 
-// ValidateLibraryFiles enforces the file-count, total-byte, path, duplicate and
-// mode rules and returns the canonical digest of the tree.
+// libraryPathKey is the comparison key for a path on a host filesystem that
+// folds case and Unicode normalization. Two pinned paths with the same key can
+// alias to one host path on Windows or default macOS filesystems.
+func libraryPathKey(p string) string {
+	return norm.NFC.String(cases.Fold().String(norm.NFD.String(p)))
+}
+
+type libraryPathAlias struct {
+	path string
+	dir  bool
+}
+
+// checkLibraryPathAliases records every path component and ancestor of p and
+// rejects a second spelling that aliases an existing file or directory. This
+// catches file/file, directory/directory and file/directory collisions such as
+// .vole/agents/Review.sh vs .vole/agents/review.sh or .vole/Agents/x vs
+// .vole/agents/y.
+func checkLibraryPathAliases(aliases map[string]libraryPathAlias, p string) error {
+	parts := strings.Split(p, "/")
+	for i := range parts {
+		prefix := strings.Join(parts[:i+1], "/")
+		isDir := i < len(parts)-1
+		key := libraryPathKey(prefix)
+		prev, ok := aliases[key]
+		if !ok {
+			aliases[key] = libraryPathAlias{path: prefix, dir: isDir}
+			continue
+		}
+		if prev.path == prefix && prev.dir == isDir {
+			continue
+		}
+		switch {
+		case !prev.dir && !isDir:
+			return fmt.Errorf("library files %q and %q collide under case-insensitive or Unicode-normalization comparison", prev.path, prefix)
+		case prev.dir && isDir:
+			return fmt.Errorf("library directories %q and %q collide under case-insensitive or Unicode-normalization comparison", prev.path, prefix)
+		case !prev.dir && isDir:
+			return fmt.Errorf("library file %q collides with directory %q under case-insensitive or Unicode-normalization comparison", prev.path, prefix)
+		default:
+			return fmt.Errorf("library file %q collides with directory %q under case-insensitive or Unicode-normalization comparison", prefix, prev.path)
+		}
+	}
+	return nil
+}
+
+// ValidateLibraryFiles enforces the file-count, total-byte, path, duplicate,
+// alias-collision and mode rules and returns the canonical digest of the tree.
 func ValidateLibraryFiles(files []LibraryFile) (string, error) {
 	if len(files) > MaxLibraryFiles {
 		return "", fmt.Errorf("%d library files, limit %d", len(files), MaxLibraryFiles)
 	}
 	seen := make(map[string]bool, len(files))
+	aliases := make(map[string]libraryPathAlias, len(files)*2)
 	var total int64
 	normalized := make([]LibraryFile, 0, len(files))
 	for _, file := range files {
@@ -264,6 +313,9 @@ func ValidateLibraryFiles(files []LibraryFile) (string, error) {
 			return "", fmt.Errorf("library file %q is listed twice", file.Path)
 		}
 		seen[file.Path] = true
+		if err := checkLibraryPathAliases(aliases, file.Path); err != nil {
+			return "", err
+		}
 		mode, err := LibraryMode(file.Mode)
 		if err != nil {
 			return "", fmt.Errorf("library file %q: %w", file.Path, err)
@@ -403,6 +455,9 @@ func ReadLibraryTree(g *git.Repo, commit string) ([]LibraryFile, error) {
 		files = append(files, LibraryFile{Path: p.name, Content: copied, Mode: p.mode})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	if _, err := ValidateLibraryFiles(files); err != nil {
+		return nil, err
+	}
 	return files, nil
 }
 

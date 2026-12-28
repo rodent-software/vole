@@ -242,3 +242,37 @@ func TestResolverRejectsMalformedAndOversizedLibraries(t *testing.T) {
 		t.Fatalf("control-character path error = %v", err)
 	}
 }
+
+func TestResolverRejectsAliasingLibraryPaths(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		files map[string]treeFile
+	}{
+		{"case file collision", map[string]treeFile{
+			".vole/agents/Review.sh": {content: "a"},
+			".vole/agents/review.sh": {content: "b"},
+		}},
+		{"case directory collision", map[string]treeFile{
+			".vole/Agents/review.sh": {content: "a"},
+			".vole/agents/other.sh":  {content: "b"},
+		}},
+		{"file directory collision", map[string]treeFile{
+			".vole/Agents":           {content: "a"},
+			".vole/agents/review.sh": {content: "b"},
+		}},
+		{"unicode normalization collision", map[string]treeFile{
+			".vole/caf\u00e9.sh":  {content: "a"},
+			".vole/cafe\u0301.sh": {content: "b"},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st, _, commit := newLibraryRepo(t, "factory", func(a *access.ACL) { a.Default = access.Read.String() }, tc.files)
+			r := Resolver{Repos: st}
+			if _, err := r.ResolveLibrary("factory", commit); err == nil || !strings.Contains(err.Error(), "collide") {
+				t.Fatalf("ResolveLibrary error = %v, want collision rejection", err)
+			}
+		})
+	}
+}

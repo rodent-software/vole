@@ -358,8 +358,10 @@ bits are preserved; the tree has no git metadata or credentials, and the runner
 mounts it read-only. `VOLE_LIBRARY_ROOT` is reserved and cannot be overridden by
 a workflow's `env:` or `secrets:`. The library tree is capped at 256 files and
 1 MiB total, with traversal, control characters, Windows-reserved characters and
-device names, and trailing dots or spaces rejected in paths. Jobs that do not use
-`uses:` do not get `VOLE_LIBRARY_ROOT` or a library share.
+device names, trailing dots or spaces, and paths that collide under
+case-insensitive or Unicode-normalization comparison (including file/directory
+ancestor collisions) rejected in paths. Jobs that do not use `uses:` do not get
+`VOLE_LIBRARY_ROOT` or a library share.
 
 **Reusable workflow sources must be public in this version.** Server-side
 resolution is anonymous and public-only in every queue path, including pushes,
