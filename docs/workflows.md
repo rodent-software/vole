@@ -358,12 +358,14 @@ bits are preserved; the tree has no git metadata or credentials, and the runner
 mounts it read-only. `VOLE_LIBRARY_ROOT` is reserved and cannot be overridden by
 a workflow's `env:` or `secrets:`. The library tree is capped at 256 files and
 1 MiB total, with traversal, control characters, Windows-reserved characters and
-device names, trailing dots or spaces, case-variant `.git` metadata, and paths
-that collide under ASCII case-insensitive comparison (including file/directory
-ancestor collisions) rejected in paths. Library paths are ASCII-only in v1: each
-path component may contain only ASCII letters, digits, `.`, `_`, and `-`;
-non-ASCII filenames and directories are rejected. Jobs that do not use `uses:`
-do not get `VOLE_LIBRARY_ROOT` or a library share.
+device names, trailing dots or spaces, case-variant `.git` metadata, overlong
+paths, and paths that collide under ASCII case-insensitive comparison (including
+file/directory ancestor collisions) rejected in paths. Library paths are
+ASCII-only in v1: each path component may contain only ASCII letters, digits,
+`.`, `_`, and `-`; non-ASCII filenames and directories are rejected. Each path
+component is limited to 255 bytes and a complete relative path to 240 bytes, so
+the materialized guest path stays within Windows' legacy `MAX_PATH` limit. Jobs
+that do not use `uses:` do not get `VOLE_LIBRARY_ROOT` or a library share.
 
 **Reusable workflow sources must be public in this version.** Server-side
 resolution is anonymous and public-only in every queue path, including pushes,
@@ -793,6 +795,8 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum workflow-call secrets | 20 |
 | Maximum reusable library files | 256 |
 | Maximum reusable library bytes | 1 MiB total |
+| Maximum reusable library path component | 255 bytes |
+| Maximum reusable library relative path | 240 bytes |
 | Maximum event payload | 64 KiB |
 | Default step timeout | 10 minutes, when the job has no budget |
 | Maximum step timeout | 4 hours |

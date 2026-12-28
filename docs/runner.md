@@ -488,10 +488,13 @@ path. The caller repository remains the normal checkout at `/workspace`
 from `.vole/`: no `.git` metadata, no library credentials, and no caller secret
 values. The server applies strict caps before pinning (256 files and 1 MiB total)
 and rejects traversal, control characters, Windows-unsafe names, case-variant
-`.git` metadata, and paths that collide under ASCII case-insensitive comparison
-(including file/directory ancestor collisions). Library paths are ASCII-only in
-v1 and each component is limited to ASCII letters, digits, `.`, `_`, and `-`;
-the runner revalidates the digests and file list before writing anything.
+`.git` metadata, overlong paths, and paths that collide under ASCII
+case-insensitive comparison (including file/directory ancestor collisions).
+Library paths are ASCII-only in v1 and each component is limited to ASCII
+letters, digits, `.`, `_`, and `-`; each path component is at most 255 bytes and
+a complete relative path is at most 240 bytes, keeping the materialized Windows
+guest path within the legacy `MAX_PATH` limit. The runner revalidates the digests
+and file list before writing anything.
 
 Jobs that do not use `uses:` do not get a library share, do not get
 `VOLE_LIBRARY_ROOT`, and keep the same environment, records, caches, and log
@@ -554,7 +557,7 @@ installation media; see the [image reference](workflows.md#image-reference).
 | VMs | `--memory` and `--cpus` apply per VM, so parallel jobs multiply them |
 | Checkout disk | `--disk-reserve` checks free space once per second and stops a job below the reserve |
 | Images | `--image-max-age` prunes unused images older than the age (default `168h`; `0` keeps every image) |
-| Reusable workflow library | Only `.vole/` files, at most 256 files and 1 MiB total, with ASCII-only portable paths free of traversal, unsafe characters, case-variant `.git` metadata and ASCII case aliases, materialized read-only and revalidated against pinned paths, modes, and digests |
+| Reusable workflow library | Only `.vole/` files, at most 256 files and 1 MiB total, with ASCII-only portable paths (components at most 255 bytes, relative path at most 240 bytes) free of traversal, unsafe characters, case-variant `.git` metadata and ASCII case aliases, materialized read-only and revalidated against pinned paths, modes, and digests |
 
 Set an explicit memory limit; Paca's image default is 2 GiB. The disk reserve is
 a detected threshold, not a hard filesystem quota. Put `--dir` on a dedicated

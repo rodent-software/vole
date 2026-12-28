@@ -243,6 +243,22 @@ func TestResolverRejectsMalformedAndOversizedLibraries(t *testing.T) {
 	}
 }
 
+func TestResolverAcceptsLibraryPathAtLengthBoundary(t *testing.T) {
+	t.Parallel()
+	path := ".vole/" + strings.Repeat("a", ci.MaxLibraryPathBytes-len(".vole/"))
+	st, _, commit := newLibraryRepo(t, "factory", func(a *access.ACL) { a.Default = access.Read.String() }, map[string]treeFile{
+		path: {content: "x"},
+	})
+	r := Resolver{Repos: st}
+	got, err := r.ResolveLibrary("factory", commit)
+	if err != nil {
+		t.Fatalf("ResolveLibrary at path boundary: %v", err)
+	}
+	if len(got) != 1 || got[0].Path != path {
+		t.Fatalf("resolved files = %+v", got)
+	}
+}
+
 func TestResolverRejectsAliasingLibraryPaths(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -290,6 +306,8 @@ func TestResolverRejectsNonPortableLibraryPaths(t *testing.T) {
 		{"trailing dot component", ".vole/dir./file.sh", "dot or space"},
 		{"trailing space component", ".vole/dir /file.sh", "dot or space"},
 		{"non-allowlisted character", ".vole/agents/a$b.sh", "allowlist"},
+		{"overlong path component", ".vole/" + strings.Repeat("a", ci.MaxLibraryPathComponentBytes+1), "component"},
+		{"overlong relative path", ".vole/" + strings.Repeat("a", ci.MaxLibraryPathBytes-len(".vole/")+1), "limit"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

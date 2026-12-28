@@ -497,6 +497,69 @@ func TestLibraryPathAndLimitValidation(t *testing.T) {
 	}
 }
 
+func TestLibraryPathLengthBoundaries(t *testing.T) {
+	t.Parallel()
+	prefix := ".vole/"
+	maxPath := prefix + strings.Repeat("a", MaxLibraryPathBytes-len(prefix))
+	if len(maxPath) != MaxLibraryPathBytes {
+		t.Fatalf("max path length = %d, want %d", len(maxPath), MaxLibraryPathBytes)
+	}
+	if err := ValidateLibraryPath(maxPath); err != nil {
+		t.Fatalf("path at total boundary rejected: %v", err)
+	}
+	dir := filepath.Join(t.TempDir(), "library")
+	if err := MaterializeLibrary(dir, []LibraryFile{{Path: maxPath, Content: []byte("x"), Mode: LibraryFileMode}}); err != nil {
+		t.Fatalf("materialize path at total boundary: %v", err)
+	}
+	if err := RemoveLibrary(dir); err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
+
+	// Nested components each stay below both bounds while the total sits at the limit.
+	nested := ".vole/" + strings.Repeat("a", 110) + "/" + strings.Repeat("b", MaxLibraryPathBytes-len(prefix)-111)
+	if err := ValidateLibraryPath(nested); err != nil {
+		t.Fatalf("nested path at total boundary rejected: %v", err)
+	}
+	overTotal := prefix + strings.Repeat("a", MaxLibraryPathBytes-len(prefix)+1)
+	if err := ValidateLibraryPath(overTotal); err == nil || !strings.Contains(err.Error(), "limit") {
+		t.Fatalf("path over total boundary error = %v, want limit", err)
+	}
+	// A component over 255 bytes is reported as a component failure even though
+	// the total path is also over its own bound.
+	overComponent := prefix + strings.Repeat("a", MaxLibraryPathComponentBytes+1)
+	if err := ValidateLibraryPath(overComponent); err == nil || !strings.Contains(err.Error(), "component") {
+		t.Fatalf("path with overlong component error = %v, want component", err)
+	}
+	exactComponent := prefix + strings.Repeat("a", MaxLibraryPathComponentBytes)
+	if err := ValidateLibraryPath(exactComponent); err == nil || strings.Contains(err.Error(), "component") || !strings.Contains(err.Error(), "limit") {
+		t.Fatalf("path with component exactly at component limit error = %v, want total limit", err)
+	}
+
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"overlong total", overTotal, "limit"},
+		{"overlong component", overComponent, "component"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := []LibraryFile{{Path: tc.path, Content: []byte("x"), Mode: LibraryFileMode}}
+			if _, err := ValidateLibraryFiles(files); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ValidateLibraryFiles error = %v, want %q", err, tc.want)
+			}
+			dir := filepath.Join(t.TempDir(), "library")
+			if err := MaterializeLibrary(dir, files); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("MaterializeLibrary error = %v, want %q", err, tc.want)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("overlong library was partially materialized: %v", err)
+			}
+		})
+	}
+}
+
 func TestLibraryRejectsAliasingPaths(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

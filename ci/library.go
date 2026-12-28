@@ -35,6 +35,16 @@ const (
 	// pinned set of small scripts and definitions; a large repository belongs in
 	// the job's checkout, not the read-only library share.
 	MaxLibraryBytes = 1 << 20
+	// MaxLibraryPathComponentBytes is the common filesystem filename limit
+	// (NAME_MAX on POSIX, 255 UTF-16 units on NTFS). Library paths are ASCII-only,
+	// so bytes and UTF-16 units are the same here.
+	MaxLibraryPathComponentBytes = 255
+	// MaxLibraryPathBytes bounds a library-relative path so that its materialized
+	// guest path fits under Windows' legacy MAX_PATH (260 characters including
+	// the terminator). The Windows library root is C:\vole-library (15 chars),
+	// plus a separator (1), leaving a conservative 240 bytes for the relative
+	// path below the 243-byte hard limit.
+	MaxLibraryPathBytes = 240
 )
 
 // Library file modes are the only two a git blob can represent in this policy:
@@ -185,8 +195,6 @@ func ValidateLibraryPath(p string) error {
 	switch {
 	case p == "":
 		return fmt.Errorf("a library file path is required")
-	case len(p) > 512:
-		return fmt.Errorf("library file path is %d bytes, limit 512", len(p))
 	case strings.ContainsAny(p, "\\\x00\r\n"):
 		return fmt.Errorf("%q is not a library file path", p)
 	case !utf8.ValidString(p):
@@ -199,6 +207,9 @@ func ValidateLibraryPath(p string) error {
 	for _, part := range strings.Split(p, "/") {
 		if part == "" || part == "." || part == ".." {
 			return fmt.Errorf("%q contains an empty or traversal path component", p)
+		}
+		if len(part) > MaxLibraryPathComponentBytes {
+			return fmt.Errorf("%q contains a path component of %d bytes, limit %d", p, len(part), MaxLibraryPathComponentBytes)
 		}
 		if !isASCII(part) {
 			return fmt.Errorf("%q contains non-ASCII characters; library paths are ASCII-only", p)
@@ -222,6 +233,9 @@ func ValidateLibraryPath(p string) error {
 				return fmt.Errorf("%q contains characters outside the portable ASCII library path allowlist (letters, digits, '.', '_' and '-')", p)
 			}
 		}
+	}
+	if len(p) > MaxLibraryPathBytes {
+		return fmt.Errorf("library file path is %d bytes, limit %d", len(p), MaxLibraryPathBytes)
 	}
 	return nil
 }
@@ -561,7 +575,7 @@ func RemoveLibrary(dir string) error {
 	}
 	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // relaxing permissions is best-effort; os.RemoveAll reports the outcome
 		}
 		if d.IsDir() {
 			_ = os.Chmod(p, 0o755)
