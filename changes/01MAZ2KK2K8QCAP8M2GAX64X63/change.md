@@ -11,43 +11,37 @@ created: 2026-12-28T19:39:00Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZ1T9AAWC319PH66HW6KGSC`.
 
-Run: `01MAZ30PHJVK26XGZ2NG8QGVFZ`
+Run: `01MAZ4CT3GT373XQ9JS6AGV3AZ`
 
 ### Summary
 
-Implemented all reviewer fixes on the existing issue branch:
+Implemented the second-review fixes on the existing branch.
 
-1. **Event image authorization**
-   - Removed `payload.Sender` as the image-resolution actor for event-triggered queueing.
-   - Event runs now resolve cross-repository images anonymously, so only public source repositories are usable.
-   - Documented this in `docs/workflows.md` and `docs/runner.md`.
+### Changes
+- **Allow CI attribution** (`server/ci.go`, `server/candidates.go`)
+  - Contributor branch-tip runs now resolve images as the contributor branch owner from `access.ContributorRefName(ref)`, never the approving maintainer.
+  - Combined results for contributor branches likewise attribute resolution to the branch owner; other combined results keep the immutable request author.
+  - Updated docs to match.
 
-2. **Mutable change-request author**
-   - Made `change.md`'s author immutable after creation at the pre-receive boundary in `server/hook/scope.go`.
-   - Added a hook test proving a contributor cannot rewrite the author to inherit another account’s private-image access.
+- **Per-job image resolution failures** (`ci/workflow.go`, `server/ci.go`, `server/events.go`)
+  - `AtWithResolver` now stores remote resolution/validation failures on the affected job’s `ImageError` instead of returning tree-wide problems.
+  - Queueing skips only affected jobs while unrelated jobs and local-image workflows still run.
+  - Actual resolution problems are logged clearly per skipped job; structural validation problems include their full messages.
+  - Manual dispatch reports selected-workflow image errors clearly.
 
-3. **Private repository existence oracle**
-   - `forge/images.Resolver` now returns the same error for missing and unreadable repositories: `repository "<name>" does not exist or is not accessible`.
-   - Added resolver assertions and updated docs.
+- **Reconciliation identity/cursor handling** (`server/ci.go`)
+  - When reconciliation encounters an unresolved remote image without an actor, it recovers the pusher from the durable push audit log and retries.
+  - If the identity cannot be recovered, the ref cursor is left unadvanced instead of permanently skipping private-source jobs.
 
-4. **Windows colon local remotes**
-   - `ParseSSHRemote` now rejects Windows drive paths, and `IsRemoteURL` recognizes them as local locations.
-   - Added client tests for both parsing and local image resolution of a `C:/...` remote.
+- **Tests**
+  - Added integration coverage that an inaccessible remote image skips only that job while a local job still queues.
+  - Added integration coverage that Allow CI does not resolve a private image source using the approver’s access.
+  - Added reconciliation coverage proving the cursor stays unadvanced without an actor and recovers the pusher from the audit log.
 
-5. **Old runner record compatibility**
-   - When a runner record omits `ImageRepo`/`ImagePath`/`ImageRef`, the queue now fills them from the pinned run before validation and storage.
-   - Partial or mismatched provenance is still rejected.
-   - Added a `ci/runs` regression test.
-
-6. **Flaky negative assertion**
-   - Replaced the fixed 600ms sleep in the private-image access integration test with polling until the push spool is consumed.
-   - Added a new integration test covering event-triggered private-image denial with the same settled-spool wait helper.
-
-Checks run:
+### Checks run
 - `gofmt -l .` — clean
 - `go vet ./...` — passed
 - `GOOS=windows GOARCH=amd64 go vet ./...` — passed
-- `golangci-lint run ./...` (v2.16.0) — 0 issues
-- `go test ./... -count=1` — all packages passed except the unrelated existing `server/TestAdminCLIForwardsToRemote` SSH public-key failure (`Permission denied (publickey)`), as expected in this VM.
-- Targeted tests also passed for `forge/images`, `client`, `ci/runs`, `ci`, `server/hook`, and relevant `server` integration tests.
-- `mkdocs` is not installed in the VM, so the docs site build was not run.
+- `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...` — 0 issues
+- `go test ./... -count=1` — all packages passed except the unrelated existing `server/TestAdminCLIForwardsToRemote` SSH public-key failure (`Permission denied (publickey)`), as anticipated in this VM.
+- Targeted tests passed for `ci`, `ci/runs`, `forge/images`, `client`, `cmd/vole`, `server/hook`, and the new/existing referenced-image, Allow CI, concurrency, and reconciliation tests.
