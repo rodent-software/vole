@@ -1,6 +1,6 @@
 ---
 title: "Address #647: Shared image definitions from pinned repository references"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: d94be1c8de4f8e0bddd171cf1a2850b8977dea26
@@ -8,6 +8,10 @@ head_ref: contrib/rodent-coder/issue-01MAZ1T9AAWC319PH66HW6KGSC
 closes:
   - 01MAZ1T9AAWC319PH66HW6KGSC
 created: 2026-12-28T19:39:00Z
+merged_base: 5ebd4fbf818100661be09f5c7f343467f6df2f91
+merged_head: d94be1c8de4f8e0bddd171cf1a2850b8977dea26
+merged_by: keenan
+merged_at: 2026-12-28T21:18:56Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZ1T9AAWC319PH66HW6KGSC`.
 

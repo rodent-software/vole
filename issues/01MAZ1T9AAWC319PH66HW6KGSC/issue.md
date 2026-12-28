@@ -1,6 +1,6 @@
 ---
 title: "Shared image definitions from pinned repository references"
-state: open
+state: closed
 author: keenan
 created: 2026-12-28T19:25:10Z
 assignees:
