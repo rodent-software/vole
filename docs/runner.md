@@ -446,7 +446,10 @@ The step carries the machine's own output and how long it took, so a job that
 stops there shows its error where the build output is, and a running job shows
 the image build as it happens. For a reusable workflow call the setup log also
 names the pinned library repository, workflow path, commit, workflow digest,
-materialized files digest, and secret alias/source names (never values).
+materialized files digest, and secret alias/source names (never values). A
+runner that does not report that library provenance for a library-pinned job is
+refused rather than having its record backfilled by the server, so an older
+runner cannot record a call it never materialized as successful.
 
 ## Network
 

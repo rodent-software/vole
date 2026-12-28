@@ -2180,11 +2180,11 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 	if rec.ImageRepo == "" && rec.ImagePath == "" && rec.ImageRef == "" {
 		rec.ImageRepo, rec.ImagePath, rec.ImageRef = imageRepo, imagePath, imageRef
 	}
-	if rec.LibraryRepo == "" && rec.LibraryPath == "" && rec.LibraryRef == "" &&
-		rec.LibraryWorkflowSHA == "" && rec.LibraryWorkflowDigest == "" && rec.LibraryDigest == "" {
-		rec.LibraryRepo, rec.LibraryPath, rec.LibraryRef = libRepo, libPath, libRef
-		rec.LibraryWorkflowSHA, rec.LibraryWorkflowDigest, rec.LibraryDigest = libWorkflowSHA, libWorkflowDigest, libDigest
-	}
+	// Unlike the image provenance above, the library fields are never inferred
+	// when a runner omits them. A runner that does not understand the library
+	// lease fields never materialized LibraryFiles or set VOLE_LIBRARY_ROOT, so
+	// filling them in would record a pinned library as if it had run. checkRecord
+	// below refuses such a record.
 	digest := recordDigest(rec)
 	already := storedErr == nil && stored == digest
 

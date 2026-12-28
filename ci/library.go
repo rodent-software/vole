@@ -194,13 +194,39 @@ func ValidateLibraryPath(p string) error {
 		if part == ".git" {
 			return fmt.Errorf("%q contains git metadata", p)
 		}
-		if strings.ContainsAny(part, ":") || strings.ContainsFunc(part, func(r rune) bool {
+		if strings.ContainsAny(part, `<>:"|?*`) || strings.ContainsFunc(part, func(r rune) bool {
 			return r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029'
 		}) {
 			return fmt.Errorf("%q contains a control or reserved character", p)
 		}
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			return fmt.Errorf("%q contains a path component ending in a dot or space", p)
+		}
+		if isWindowsReservedPathComponent(part) {
+			return fmt.Errorf("%q contains a reserved Windows device name", p)
+		}
 	}
 	return nil
+}
+
+// isWindowsReservedPathComponent reports whether a path component names a
+// Windows device, with or without an extension. Pinned libraries must resolve
+// identically on every guest instead of failing only when materialized on
+// Windows.
+func isWindowsReservedPathComponent(part string) bool {
+	base := part
+	if i := strings.IndexByte(base, '.'); i >= 0 {
+		base = base[:i]
+	}
+	base = strings.ToUpper(strings.TrimRight(base, " "))
+	switch base {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$":
+		return true
+	}
+	if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) {
+		return base[3] >= '1' && base[3] <= '9'
+	}
+	return false
 }
 
 // LibraryMode normalizes a file mode to the two regular modes Vole materializes.

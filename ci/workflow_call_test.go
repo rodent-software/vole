@@ -455,13 +455,22 @@ func TestLibraryMaterializationIsReadOnlyAndPreservesExecutableBits(t *testing.T
 
 func TestLibraryPathAndLimitValidation(t *testing.T) {
 	t.Parallel()
-	if err := ValidateLibraryPath(".vole/agents/review.sh"); err != nil {
-		t.Fatalf("valid path rejected: %v", err)
+	for _, good := range []string{
+		".vole/agents/review.sh", ".vole/console.sh", ".vole/nul-helpers.sh",
+		".vole/agents/COM10.sh", ".vole/a.b",
+	} {
+		if err := ValidateLibraryPath(good); err != nil {
+			t.Errorf("valid path %q rejected: %v", good, err)
+		}
 	}
 	for _, bad := range []string{
 		"", ".vole/../escape", ".vole/agents/../../escape", "/etc/passwd", "README.md",
 		".vole/.git/config", ".vole/a\x00b", ".vole/a\nb", ".vole\\agents\\x", ".vole/agents/",
 		".vole/C:/x", ".vole/a:b", ".vole/agents/\xff.sh",
+		".vole/CON", ".vole/con.txt", ".vole/sub/NUL", ".vole/prn.yaml", ".vole/AUX",
+		".vole/COM1", ".vole/sub/LPT9.log", ".vole/CONIN$", ".vole/trailing.",
+		".vole/trailing ", ".vole/a*b", ".vole/a?b", ".vole/a\"b", ".vole/a<b",
+		".vole/a>b", ".vole/a|b",
 	} {
 		if err := ValidateLibraryPath(bad); err == nil {
 			t.Errorf("accepted library path %q", bad)

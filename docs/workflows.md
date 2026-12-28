@@ -328,6 +328,10 @@ called job through the pinned event payload's `inputs` object (read it from
 The event and resolved call inputs share the 64 KiB event payload limit. If
 merging them would exceed it, the caller job and its `needs:` dependents are
 skipped rather than queued, and the landing gate reports them as non-wait gaps.
+A local `vole workflow run` of a `uses:` job also writes the event payload with
+its resolved inputs, sets `VOLE_EVENT`, `VOLE_EVENT_ACTION`, and
+`VOLE_EVENT_PATH`, and fails before running the job when the payload exceeds the
+same limit.
 
 `secrets:` on a caller job is a mapping of `CALL_SECRET_NAME: SOURCE_SECRET_NAME`.
 The called workflow declares which names exist and whether each is required, and
@@ -353,8 +357,9 @@ stays the normal working directory (`/workspace` or `C:\workspace`). Executable
 bits are preserved; the tree has no git metadata or credentials, and the runner
 mounts it read-only. `VOLE_LIBRARY_ROOT` is reserved and cannot be overridden by
 a workflow's `env:` or `secrets:`. The library tree is capped at 256 files and
-1 MiB total, with traversal and control characters rejected in paths. Jobs that
-do not use `uses:` do not get `VOLE_LIBRARY_ROOT` or a library share.
+1 MiB total, with traversal, control characters, Windows-reserved characters and
+device names, and trailing dots or spaces rejected in paths. Jobs that do not use
+`uses:` do not get `VOLE_LIBRARY_ROOT` or a library share.
 
 **Reusable workflow sources must be public in this version.** Server-side
 resolution is anonymous and public-only in every queue path, including pushes,
@@ -2031,16 +2036,16 @@ It does not support:
 Combined results for a commit under review are still produced automatically by the
 server; `on.change-request` is the event trigger, not the combined-result scheduler.
 A local `vole workflow run` skips triggers and `runs-on`, publishes no artifacts,
-does not resolve artifact inputs, deploys no site, and has no event payload. It
-applies a job's `network:` request, so a
-`bridge` job needs `--network bridge` here too. It refuses a job whose
-`guest` this machine does not offer, unless `--guest <os>-<arch>` names one
-deliberately. It reads the secrets
-its jobs declare from the instance the checkout's remote names, and leaves the
-variables unset — with a note — where it cannot. A `uses:` call is resolved
-through the checkout's remote or `--remote` before running and materializes the
-same read-only library root; when no remote can provide the library it fails
-clearly instead of ignoring `uses:`.
+does not resolve artifact inputs, deploys no site, and has no event payload for
+ordinary jobs. A `uses:` call writes the resolved-input event payload described
+in [Reusable workflows](#reusable-workflows). It applies a job's `network:`
+request, so a `bridge` job needs `--network bridge` here too. It refuses a job
+whose `guest` this machine does not offer, unless `--guest <os>-<arch>` names
+one deliberately. It reads the secrets its jobs declare from the instance the
+checkout's remote names, and leaves the variables unset — with a note — where it
+cannot. A `uses:` call is resolved through the checkout's remote or `--remote`
+before running and materializes the same read-only library root; when no remote
+can provide the library it fails clearly instead of ignoring `uses:`.
 
 ### Validation and pinning
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -313,6 +314,44 @@ func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executo
 	return nil
 }
 
+const (
+	localCallEventKind   = "workflow_dispatch"
+	localCallEventAction = "dispatched"
+)
+
+// localEventPayload is the event file a locally called reusable workflow reads
+// at VOLE_EVENT_PATH. A local run has no triggering event of its own, so it uses
+// the manual-run kind and pins the resolved with/default inputs exactly as a
+// queued call does.
+type localEventPayload struct {
+	Event      string            `json:"event"`
+	Action     string            `json:"action"`
+	Repository string            `json:"repository,omitempty"`
+	Workflow   string            `json:"workflow,omitempty"`
+	Job        string            `json:"job,omitempty"`
+	Inputs     map[string]string `json:"inputs"`
+}
+
+func localCallEventPayload(root string, target workflowJob) (string, error) {
+	inputs := target.job.InputValues
+	if inputs == nil {
+		inputs = map[string]string{}
+	}
+	body, err := json.Marshal(localEventPayload{
+		Event: localCallEventKind, Action: localCallEventAction,
+		Repository: filepath.Base(root), Workflow: target.workflow.Path, Job: target.job.ID,
+		Inputs: inputs,
+	})
+	if err != nil {
+		return "", fmt.Errorf("job %q: cannot build the event payload: %w", target.job.ID, err)
+	}
+	if len(body) > ci.MaxEventPayloadBytes {
+		return "", fmt.Errorf("job %q: event payload is %d bytes, limit %d",
+			target.job.ID, len(body), ci.MaxEventPayloadBytes)
+	}
+	return string(body), nil
+}
+
 // runJobLocally runs the job's steps in the environment the workflow names. The
 // working tree is bound in, so the run sees uncommitted edits and leaves its
 // outputs where the steps would have put them.
@@ -321,6 +360,13 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 	network, err := localNetwork(defaultNetwork, target.job)
 	if err != nil {
 		return err
+	}
+	callEvent := ""
+	if target.job.Library != nil {
+		callEvent, err = localCallEventPayload(root, target)
+		if err != nil {
+			return err
+		}
 	}
 	if target.job.ImageRepo != "" {
 		fmt.Fprintf(os.Stderr, "image source: %s:%s@%s (sha256 %s)\n",
@@ -373,6 +419,25 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		shares = append(shares, execute.Share{Host: libraryDir, Path: paths.Library, ReadOnly: true})
 	}
 	env := target.job.Env
+	if callEvent != "" {
+		runDir, err := os.MkdirTemp("", "vole-workflow-event-*")
+		if err != nil {
+			return fmt.Errorf("prepare the event payload: %w", err)
+		}
+		defer os.RemoveAll(runDir)
+		if err := os.WriteFile(filepath.Join(runDir, "event.json"), []byte(callEvent), 0o600); err != nil {
+			return fmt.Errorf("write the event payload: %w", err)
+		}
+		copied := make(map[string]string, len(env)+3)
+		for name, value := range env {
+			copied[name] = value
+		}
+		copied["VOLE_EVENT"] = localCallEventKind
+		copied["VOLE_EVENT_ACTION"] = localCallEventAction
+		copied["VOLE_EVENT_PATH"] = paths.Event
+		env = copied
+		shares = append(shares, execute.Share{Host: runDir, Path: paths.Run})
+	}
 	if target.job.Library != nil {
 		copied := make(map[string]string, len(env)+1)
 		for name, value := range env {

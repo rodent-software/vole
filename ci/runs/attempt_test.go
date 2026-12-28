@@ -268,6 +268,49 @@ func TestOlderRunnerRecordKeepsQueuedImageProvenance(t *testing.T) {
 	}
 }
 
+// A runner that predates reusable-workflow library fields ignores them and never
+// materializes the pinned tree or sets VOLE_LIBRARY_ROOT. Its empty library
+// provenance must not be backfilled from the queued pin into a successful record.
+func TestLibraryPinnedRunRejectsRecordWithoutLibraryProvenance(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	queued := run(mustID(t), "demo", now)
+	queued.Image = "file:agent"
+	queued.ImageFile = "agent"
+	queued.ImageDefinition = "version: v1alpha3\nname: agent\n"
+	queued.ImageSHA = strings.Repeat("a", 64)
+	queued.LibraryRepo = "factory"
+	queued.LibraryPath = ".vole/workflows/reviewer.yaml"
+	queued.LibraryRef = strings.Repeat("b", 40)
+	queued.LibraryWorkflowSHA = strings.Repeat("c", 40)
+	queued.LibraryWorkflowDigest = strings.Repeat("d", 64)
+	queued.LibraryDigest = strings.Repeat("e", 64)
+	if _, err := s.Enqueue(queued, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease: %v %v", leased, err)
+	}
+	rec := recordFor(leased, "runner", 0, now)
+	rec.Image, rec.ImageFile, rec.ImageSHA = leased.Image, leased.ImageFile, leased.ImageSHA
+	// Deliberately leave every library field empty as an older runner would.
+	ok, err := s.RecordAttempt(leased.ID, "runner", rec, now)
+	if err == nil || ok {
+		t.Fatalf("a library-pinned run stored an empty library record: ok=%v err=%v", ok, err)
+	}
+	if !strings.Contains(err.Error(), "library") {
+		t.Fatalf("error = %v, want it to name the missing library provenance", err)
+	}
+	if got, _ := s.Get(leased.ID); got.Status != StatusRunning || got.Attempts != leased.Attempts {
+		t.Fatalf("a refused library record changed the run: %+v", got)
+	}
+	if stored, _ := s.Attempt(leased.ID, leased.Attempts); stored != nil {
+		t.Fatalf("a refused library record was stored: %+v", stored)
+	}
+}
+
 // freshLeased queues and leases a run that is distinct from every other one in the
 // store. The queue's unique key is the commit, workflow and job, so a second run of
 // the same job has to name a different one.

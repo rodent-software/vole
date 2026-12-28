@@ -202,7 +202,25 @@ exec)
 	fi
 	record "exec $name $cwd"
 	out="$state/out.$name"
-	if ( cd "$host" && set -a && { [ ! -f "$state/env.$name" ] || . "$state/env.$name"; } && set +a && sh -c "$script" ) >"$out" 2>&1; then
+	run_env="$state/env.$name"
+	if [ -f "$run_env" ] && [ -f "$state/map.$name" ]; then
+		while IFS='=' read -r guest host_path; do
+			[ "$guest" = "/run/vole" ] || continue
+			mapped="$state/mapped-env.$name"
+			: > "$mapped"
+			while IFS= read -r line || [ -n "$line" ]; do
+				case "$line" in
+				VOLE_EVENT_PATH="/run/vole"/*)
+					rest="${line#VOLE_EVENT_PATH=/run/vole/}"
+					line="VOLE_EVENT_PATH=$host_path/$rest"
+					;;
+				esac
+				printf '%s\n' "$line" >> "$mapped"
+			done < "$run_env"
+			run_env="$mapped"
+		done < "$state/map.$name"
+	fi
+	if ( cd "$host" && set -a && { [ ! -f "$run_env" ] || . "$run_env"; } && set +a && sh -c "$script" ) >"$out" 2>&1; then
 		:
 	else
 		code=$?
