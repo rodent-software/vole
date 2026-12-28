@@ -11,21 +11,35 @@ created: 2026-12-28T21:41:48Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZ8BFQJHC8JP5HHYGAZHCHF`.
 
-Run: `01MAZC3HSXSXRBXYAMDB6N5H5E`
+Run: `01MAZCSFC36EVBPVM4JVXHY7AS`
 
 ### Summary
 
-Implemented the three review follow-ups:
+Implemented the case-insensitive and Unicode-normalization collision check for reusable workflow libraries.
 
-- **Local `vole workflow run` call payload**: library jobs now build and mount `event.json`, set `VOLE_EVENT`, `VOLE_EVENT_ACTION`, and `VOLE_EVENT_PATH`, expose resolved `with`/default inputs under `.inputs`, and fail before starting when the payload exceeds the 64 KiB limit.
-- **Library provenance enforcement**: removed the server-side fallback that backfilled empty library provenance from queued runs. Library-pinned jobs now reject attempt records that omit library fields instead of falsely recording success.
-- **Windows-safe library paths**: `ValidateLibraryPath` now rejects `* ? " < > |`, trailing dots/spaces, and reserved Windows device names including extensions (`CON`, `NUL`, `COM1`, `LPT9`, etc.).
-- **Tests/docs**: added coverage for local call inputs/event payload and payload limits, missing library provenance records, Windows-unsafe paths; updated `docs/workflows.md` and `docs/runner.md`. Also taught the local fake runtime test helper to map `$VOLE_EVENT_PATH` so tests exercise the documented path variable.
+### Changes
+- **`ci/library.go`**
+  - Added canonical path aliasing under Unicode case folding and NFC/NFD normalization.
+  - `ValidateLibraryFiles` now rejects:
+    - case-only file/file collisions,
+    - case-only directory/directory collisions,
+    - file vs. directory ancestor/descendant collisions,
+    - Unicode normalization collisions (with or without case differences).
+  - `ReadLibraryTree` now validates assembled library files before returning, so resolution/pinning fails early.
+  - `MaterializeLibrary` inherits the same checks via `ValidateLibraryFiles`, rejecting before writing.
+- **`go.mod`**
+  - Promoted existing `golang.org/x/text` dependency to direct for `cases.Fold` and `unicode/norm`.
+- **Tests**
+  - Added `TestLibraryRejectsAliasingPaths` in `ci/workflow_call_test.go`.
+  - Added `TestResolverRejectsAliasingLibraryPaths` in `forge/workflows/resolver_test.go`.
+- **Docs**
+  - Updated `docs/workflows.md` and `docs/runner.md` to document rejection of case/normalization-aliasing paths.
 
-Checks run:
-- `gofmt -l ci server client cmd forge`
-- `go vet ./ci/... ./forge/... ./client ./cmd/vole ./server/...`
-- `go test ./ci/... ./forge/... ./client ./cmd/vole -count=1`
-- `env -u GIT_SSH_COMMAND -u VOLE_SSH_COMMAND go test ./server -count=1`
-- `GOOS=windows GOARCH=amd64 go vet ./ci/... ./cmd/vole ./client ./forge/... ./server/...`
-- Windows test-binary cross-compile for `./ci` and `./cmd/vole` (before the final test-helper-only change), plus reran `go test ./cmd/vole ./ci/runs ./ci -count=1` after.
+### Checks run
+- `gofmt -l ci server client cmd forge` — clean
+- `go test ./ci ./ci/agent ./forge/workflows ./forge/landing ./client ./cmd/vole -count=1` — passed
+- `go vet ./ci/... ./forge/... ./client ./cmd/vole ./server/...` — passed
+- `GOOS=windows GOARCH=amd64 go vet ./ci/... ./forge/... ./client ./cmd/vole ./server/...` — passed
+- Windows test-binary cross-compile for `./ci` and `./cmd/vole` — passed
+- `env -u GIT_SSH_COMMAND -u VOLE_SSH_COMMAND go test ./server -count=1` — passed
+- `go mod tidy -diff` — clean
