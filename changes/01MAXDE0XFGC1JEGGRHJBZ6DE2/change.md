@@ -1,11 +1,15 @@
 ---
 title: "Mount job secrets outside the writable run share"
-state: open
+state: merged
 author: keenan
 base: main
 head: 0cdd56f42bafaba2c05d44f92d18a20d81426d75
 head_ref: fix/secret-mount-path
 created: 2026-12-28T04:09:43Z
+merged_base: 9287c9289a484dcfad674669ec8b3488226cc9ac
+merged_head: 0cdd56f42bafaba2c05d44f92d18a20d81426d75
+merged_by: keenan
+merged_at: 2026-12-28T04:18:49Z
 ---
 Fix the agent job failure during VM creation:
 
