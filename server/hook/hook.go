@@ -830,11 +830,12 @@ func PostReceive(cfg Config) int {
 			continue
 		}
 		event := runs.Event{
-			Repo: repo,
-			Ref:  ref,
-			Old:  old,
-			New:  next,
-			At:   time.Now().UTC().Format(time.RFC3339Nano),
+			Repo:  repo,
+			Ref:   ref,
+			Old:   old,
+			New:   next,
+			At:    time.Now().UTC().Format(time.RFC3339Nano),
+			Actor: actor,
 		}
 		if err := runs.WriteSpool(cfg.SpoolDir, event); err != nil {
 			fmt.Fprintf(cfg.Out, "vole: could not queue CI for %s: %v\n", ref, err)

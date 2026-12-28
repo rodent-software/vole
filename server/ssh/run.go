@@ -248,6 +248,10 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 	fmt.Fprintf(ch, "workflow:   %s\n", nameAndPath(run.WorkflowTitle(), run.Workflow))
 	fmt.Fprintf(ch, "job:        %s\n", nameAndPath(run.JobTitle(), run.Job))
 	fmt.Fprintf(ch, "commit:     %s\n", commitLine(run))
+	if run.ImageRepo != "" {
+		fmt.Fprintf(ch, "image:      %s:%s@%s (sha256 %s)\n",
+			run.ImageRepo, run.ImagePath, run.ImageRef, run.ImageSHA)
+	}
 	if t := run.TriggerTitle(); t != "" {
 		fmt.Fprintf(ch, "trigger:    %s\n", t)
 	}

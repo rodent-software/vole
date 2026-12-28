@@ -12,6 +12,7 @@ import (
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/images"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/metadata"
 )
@@ -133,7 +134,7 @@ func (s *Server) enqueue(ev runs.Event) {
 	s.queue(m, ev.Repo, queueSpec{
 		ref: ev.Ref, branch: branch, tag: tag, commit: commit, annotated: annotated,
 		deployPages: true, push: true, cancelSuperseded: true,
-		trigger: "push", action: "pushed", changed: changed,
+		trigger: "push", action: "pushed", changed: changed, actor: ev.Actor,
 	})
 }
 
@@ -180,13 +181,25 @@ type queueSpec struct {
 	// triggerRun is the producer run for a workflow_run trigger. It is pinned on
 	// the consumer so a `from: run` input resolves to the successful triggering run.
 	triggerRun string
+	// actor is the account whose action queued this run. Cross-repository image
+	// references are resolved with its read access; empty means anonymous, which
+	// can only read public source repositories.
+	actor string
+}
+
+// imageResolver returns a cross-repository image resolver acting as actor.
+func (s *Server) imageResolver(actor string) ci.ImageResolver {
+	return images.Resolver{
+		Repos: s.Repos, Actor: actor,
+		IsAdmin: func(name string) bool { return s.Identity != nil && s.Identity.IsAdmin(name) },
+	}
 }
 
 // queue pins and enqueues the jobs a commit owes. The callers are a push, the
 // combined-result reconciler, and the event triggers; they differ in what selects a
 // workflow and in the event pinned with the run.
 func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
-	wfs, problems := ci.At(m.Git(), spec.commit)
+	wfs, problems := ci.AtWithResolver(m.Git(), spec.commit, s.imageResolver(spec.actor))
 	s.Log.Debug("ci: examined commit", "repo", repoName, "ref", spec.ref, "commit", spec.commit, "workflows", len(wfs), "problems", len(problems))
 	if len(problems) > 0 {
 		// pre-receive rejects these, so reaching here means a workflow was already
@@ -300,6 +313,9 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				ImageFile:                   job.ImageFile,
 				ImageDefinition:             job.ImageDefinition,
 				ImageSHA:                    job.ImageSHA,
+				ImageRepo:                   job.ImageRepo,
+				ImagePath:                   job.ImagePath,
+				ImageRef:                    job.ImageRef,
 				Platform:                    job.Platform,
 				Architecture:                job.Architecture,
 				Artifacts:                   artifactPaths(job),
@@ -670,6 +686,6 @@ func (s *Server) allowContributorCI(repo, ref, sha, approver string) error {
 	if err := s.Runs.DropCursor(repo, ref); err != nil {
 		s.Log.Warn("ci: cannot clear a contributor ref cursor", "repo", repo, "ref", ref, "err", err)
 	}
-	s.enqueue(runs.Event{Repo: repo, Ref: ref, New: sha, At: now.Format(time.RFC3339Nano)})
+	s.enqueue(runs.Event{Repo: repo, Ref: ref, New: sha, At: now.Format(time.RFC3339Nano), Actor: approver})
 	return nil
 }

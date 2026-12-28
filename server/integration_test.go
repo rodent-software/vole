@@ -3787,6 +3787,179 @@ jobs:
 	}
 }
 
+// A workflow can reference an image definition from another repository at an
+// immutable commit. Queueing resolves and pins the exact bytes and digest, the
+// runner executes the pinned definition, and provenance is visible on the run
+// page and in the setup log.
+func TestWorkflowUsesAReferencedImage(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.publish(f.repo)
+	factory, err := f.srv.Repos.Create("factory", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(factory); err != nil {
+		t.Fatal(err)
+	}
+
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  network: nat
+  steps:
+    - run: echo referenced-image-built
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push factory: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  test:
+    image-file:
+      repo: factory
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - name: say hello
+        run: echo "hello from a referenced image"
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	queued := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	wantSHA := ci.ImageDigest(definition)
+	if queued.Image != "file:agent" || queued.ImageFile != "agent" || queued.ImageSHA != wantSHA ||
+		queued.ImageDefinition != definition || queued.ImageRepo != "factory" ||
+		queued.ImagePath != ".vole/images/agent.yaml" || queued.ImageRef != commit {
+		t.Fatalf("queued image = %+v, want factory reference with digest %s", queued, wantSHA)
+	}
+	provenance := "factory:.vole/images/agent.yaml@" + commit
+	if code, page := f.get("/" + f.repo + "/runs/" + queued.ID); code != 200 ||
+		!strings.Contains(page, provenance) || !strings.Contains(page, wantSHA) {
+		t.Fatalf("queued run page lacks provenance %q or digest: %d\n%s", provenance, code, page)
+	}
+
+	// `vole workflow check` resolves the same reference through the instance.
+	clone := filepath.Join(t.TempDir(), "check-clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %v\n%s", err, errs)
+	}
+	if out, errs, err := f.cli(clone, "workflow", "check"); err != nil {
+		t.Fatalf("workflow check: %v\n%s\n%s", err, out, errs)
+	} else if !strings.Contains(out, "ok: 1 workflow") {
+		t.Fatalf("workflow check output = %q", out)
+	}
+
+	cmd := f.runnerCmd(t, "--once", "--dir", t.TempDir())
+	cmd.Env = f.ciEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runner: %v\n%s", err, out)
+	}
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess || done.ImageSHA != wantSHA ||
+		done.ImageRepo != "factory" || done.ImagePath != ".vole/images/agent.yaml" || done.ImageRef != commit {
+		t.Fatalf("finished run = %+v", done)
+	}
+	rec, err := f.srv.Runs.Attempt(done.ID, done.Attempts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec == nil || rec.ImageSHA != wantSHA || rec.ImageRepo != "factory" ||
+		rec.ImagePath != ".vole/images/agent.yaml" || rec.ImageRef != commit {
+		t.Fatalf("record = %+v", rec)
+	}
+	if code, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log?attempt=1&setup=1"); code != 200 ||
+		!strings.Contains(log, provenance) || !strings.Contains(log, wantSHA) {
+		t.Fatalf("setup log lacks provenance %q or digest: %d\n%s", provenance, code, log)
+	}
+}
+
+// A public caller cannot use an inaccessible private repository as an image
+// source, and the refusal never exposes the private definition's bytes.
+func TestReferencedImageEnforcesSourceReadAccess(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = secretRepo
+
+	const marker = "PRIVATE-IMAGE-MARKER-DO-NOT-LEAK"
+	secretDefinition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo ` + marker + `
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": secretDefinition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+	writerKey := f.addWriter(t)
+
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  test:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo ok
+`, commit),
+	})
+	if _, errs, err := f.gitWithKey(writerKey, work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push by writer: %s", errs)
+	}
+	// Pre-receive accepts the cross-repo syntax; queue resolution refuses the
+	// inaccessible source and queues nothing.
+	time.Sleep(600 * time.Millisecond)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("inaccessible private image still queued runs: %+v", list)
+	}
+	// The CLI check run as the same writer reports the refusal without the bytes.
+	clone := filepath.Join(t.TempDir(), "writer-clone")
+	if _, errs, err := f.gitWithKey(writerKey, "", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %v\n%s", err, errs)
+	}
+	out, errs, err := f.cliWithKey(writerKey, clone, "workflow", "check")
+	if err == nil {
+		t.Fatalf("workflow check as writer succeeded: %s", out)
+	}
+	combined := out + errs
+	if !strings.Contains(combined, "not accessible") {
+		t.Fatalf("refusal does not explain access: %s", combined)
+	}
+	if strings.Contains(combined, marker) {
+		t.Fatalf("refusal leaked private definition contents: %s", combined)
+	}
+}
+
 // A runner started with --repos for something its account may not run refuses at
 // startup. That is the whole point of checking it before the loop: a filter that
 // matches nothing looks exactly like a quiet instance, so a runner that started

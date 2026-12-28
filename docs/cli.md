@@ -753,9 +753,9 @@ See [Workflows](workflows.md), [Runners](runner.md).
 ### workflow
 
 ```sh
-vole workflow check [--dir <path>]
-vole workflow list [--dir <path>]
-vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]
+vole workflow check [--dir <path>] [--remote <name|url>]
+vole workflow list [--dir <path>] [--remote <name|url>]
+vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache] [--remote <name|url>]
 vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
 ```
 
@@ -783,7 +783,7 @@ a tool at /cache; --no-cache mounts it and empties it after every job.
 |---|---|---|
 | `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
 | `-C, --dir <path>` | all | the working tree to read .vole/workflows from (default the current directory) |
-| `--remote <name\|url>` | dispatch | the remote naming the instance |
+| `--remote <name\|url>` | all | the remote naming the instance |
 | `--workflow <path>` | dispatch | the workflow file to queue |
 | `--ref <branch>` | dispatch | the branch to run it on; default the default branch |
 | `--input <k=v>` | dispatch | a declared input; repeatable |

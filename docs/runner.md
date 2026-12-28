@@ -464,16 +464,21 @@ network, but it can still publish declared artifacts or sites.
 
 ## Images and image builds
 
-Every job names a PacaFile under `.vole/images`. Vole stores no images: the
-runner receives the pinned Pacafile text and its digest, builds it with
-`paca build` on the first job that needs it, and Paca writes the host-local image
+Every job names a PacaFile under `.vole/images`, either locally or through a
+cross-repository `image-file: {repo, path, ref}` reference pinned to a full commit
+SHA. Vole stores no images: the server resolves and validates the definition at
+queue time (enforcing read access to the source repository), then hands the
+runner the pinned Pacafile text and its digest. The runner never resolves a
+referenced commit or fetches a mutable ref; it builds the pinned text with
+`paca build` on the first job that needs it and Paca writes the host-local image
 named from a structural digest of the build-affecting fields. Later jobs with
 the same fields reuse that image; comments, formatting, and the definition name
-do not force a rebuild. A definition downloads its catalog
-source media into `<PACA_HOME>/cache/bootstrap/` (resuming interrupted transfers)
-and verifies its SHA-256 before installing. Runners need a Paca binary with
-catalog and scratch bootstrap support; `paca source list` / `paca source prune`
-manage the media cache on the runner.
+do not force a rebuild. Referenced images show provenance as `repo:path@commit`
+alongside the digest on run pages and in setup logs. A definition downloads its
+catalog source media into `<PACA_HOME>/cache/bootstrap/` (resuming interrupted
+transfers) and verifies its SHA-256 before installing. Runners need a Paca
+binary with catalog and scratch bootstrap support; `paca source list` /
+`paca source prune` manage the media cache on the runner.
 
 Concurrent jobs needing the same definition share one build. Waiting jobs keep
 their leases alive, and all waiting jobs receive the same build error if it

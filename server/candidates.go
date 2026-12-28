@@ -182,6 +182,7 @@ func (s *Server) ensureRequestCandidate(m *repo.Meta, acl *access.ACL, req *meta
 	n := s.queue(m, m.Name, queueSpec{
 		ref: cand.Ref, branch: req.Base, commit: cand.SHA, changed: changed,
 		deployPages: false, push: true, trigger: "push", action: "combined",
+		actor: req.Author,
 	})
 	// A combined result derived from a contributor head reuses that head's allow
 	// decision. Recording it against the derived ref says both things the checklist

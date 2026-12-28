@@ -303,6 +303,12 @@ type Job struct {
 	ImageDefinition string
 	// ImageSHA is the digest of ImageDefinition.
 	ImageSHA string
+	// ImageRepo, ImagePath, and ImageRef name the repository, source path, and
+	// exact commit a referenced image-file came from. They are empty for a local
+	// image-file, leaving local definitions and their records unchanged.
+	ImageRepo string
+	ImagePath string
+	ImageRef  string
 	// Secrets are the repository secrets this job reads, by name. Each name is
 	// also the variable a step finds it in, and the workflow carries names only:
 	// the instance delivers the values when the job is leased. A declared name the
@@ -988,6 +994,58 @@ func (t *rawWorkflowRun) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
+// rawImageFile accepts the original scalar image-file name or the cross-repository
+// mapping form. A mapping is checked against its exact known keys here, the same
+// strict rule the outer workflow decoder applies.
+type rawImageFile struct {
+	Set     bool
+	Mapping bool
+	Local   string
+	Repo    string
+	Path    string
+	Ref     string
+}
+
+func (r *rawImageFile) UnmarshalYAML(node *yaml.Node) error {
+	r.Set = true
+	if node.Tag == "!!null" {
+		return nil
+	}
+	switch node.Kind {
+	case yaml.ScalarNode:
+		if node.Tag != "!!str" && node.Tag != "!!int" && node.Tag != "!!float" && node.Tag != "!!bool" {
+			return fmt.Errorf("image-file expects a name or a mapping like {repo: factory, path: .vole/images/agent.yaml, ref: <commit>}")
+		}
+		r.Local = node.Value
+		return nil
+	case yaml.MappingNode:
+		r.Mapping = true
+		for i := 0; i < len(node.Content); i += 2 {
+			key := node.Content[i].Value
+			value := node.Content[i+1]
+			switch key {
+			case "repo", "path", "ref":
+				if value.Kind != yaml.ScalarNode || value.Tag == "!!null" {
+					return fmt.Errorf("image-file.%s expects a string", key)
+				}
+				text := value.Value
+				switch key {
+				case "repo":
+					r.Repo = text
+				case "path":
+					r.Path = text
+				case "ref":
+					r.Ref = text
+				}
+			default:
+				return fmt.Errorf("field %s is not a known key here", key)
+			}
+		}
+		return nil
+	}
+	return fmt.Errorf("image-file expects a name or a mapping like {repo: factory, path: .vole/images/agent.yaml, ref: <commit>}")
+}
+
 type rawJob struct {
 	Name        string    `yaml:"name"`
 	Description string    `yaml:"description"`
@@ -1006,7 +1064,7 @@ type rawJob struct {
 	Retry         yaml.Node         `yaml:"retry"`
 	ActsAs        string            `yaml:"acts-as"`
 	Image         string            `yaml:"image"`
-	ImageFile     string            `yaml:"image-file"`
+	ImageFile     rawImageFile      `yaml:"image-file"`
 	Needs         rawLabels         `yaml:"needs"`
 	Inputs        []rawInput        `yaml:"inputs"`
 	Concurrency   yaml.Node         `yaml:"concurrency"`
@@ -1367,17 +1425,66 @@ func Parse(file string, content string) (*Workflow, []string) {
 				job.Concurrency = parseConcurrency(raw, fmt.Sprintf("jobs.%s.concurrency", id), wf, bad)
 			}
 		}
-		// Every job names the PacaFile it runs from under .vole/images.
+		// Every job names the PacaFile it runs from under .vole/images, either by
+		// local name or by another repository's image at an immutable commit.
 		image := strings.TrimSpace(jr.Image)
-		imageFile := strings.TrimSpace(jr.ImageFile)
 		switch {
 		case image != "":
 			bad("jobs.%s: image was removed; define the image in a PacaFile under .vole/images and use image-file: <name>", id)
-		case imageFile == "":
+		case !jr.ImageFile.Set || (!jr.ImageFile.Mapping && strings.TrimSpace(jr.ImageFile.Local) == ""):
 			bad("jobs.%s: image-file is required", id)
+		case jr.ImageFile.Mapping:
+			repo := strings.TrimSpace(jr.ImageFile.Repo)
+			imagePath := strings.TrimSpace(jr.ImageFile.Path)
+			ref := strings.TrimSpace(jr.ImageFile.Ref)
+			sourceOK := true
+			switch repo {
+			case "":
+				bad("jobs.%s.image-file.repo: a repository name is required", id)
+				sourceOK = false
+			default:
+				if err := ValidateImageRepo(repo); err != nil {
+					bad("jobs.%s.image-file.repo: %v", id, err)
+					sourceOK = false
+				}
+			}
+			switch imagePath {
+			case "":
+				bad("jobs.%s.image-file.path: an image path is required", id)
+				sourceOK = false
+			default:
+				if err := ValidateImagePath(imagePath); err != nil {
+					bad("jobs.%s.image-file.path: %v", id, err)
+					sourceOK = false
+				}
+			}
+			switch ref {
+			case "":
+				bad("jobs.%s.image-file.ref: a commit ref is required", id)
+				sourceOK = false
+			default:
+				if err := ValidateImageRef(ref); err != nil {
+					bad("jobs.%s.image-file.ref: %v", id, err)
+					sourceOK = false
+				}
+			}
+			if sourceOK {
+				name, err := ImageName(path.Base(imagePath))
+				if err != nil {
+					bad("jobs.%s.image-file.path: %v", id, err)
+				} else {
+					job.ImageFile = name
+					job.Image = "file:" + name
+					job.ImageRepo = repo
+					job.ImagePath = imagePath
+					job.ImageRef = ref
+				}
+			}
 		default:
-			name, err := ImageName(imageFile)
-			if err != nil {
+			imageFile := strings.TrimSpace(jr.ImageFile.Local)
+			if imageFile == "" {
+				bad("jobs.%s: image-file is required", id)
+			} else if name, err := ImageName(imageFile); err != nil {
 				bad("jobs.%s.image-file: %v", id, err)
 			} else {
 				job.ImageFile = name
@@ -1827,16 +1934,33 @@ func validateJobGraph(wf *Workflow, bad func(string, ...any)) {
 }
 
 // Check validates workflow files given as path to contents, e.g. a pushed tree. It
-// has no image definitions to resolve, so a workflow that uses image-file is
-// reported as missing its definition. Callers with a tree use CheckWithImages.
+// has no image definitions to resolve, so a workflow that uses local image-file is
+// reported as missing its definition. Callers with a tree use CheckWithImages;
+// callers that can resolve cross-repository references use CheckWithResolver.
 func Check(files map[string]string) ([]*Workflow, []string) {
 	return CheckWithImages(files, nil)
+}
+
+// CheckWithResolver validates workflows, resolving remote image-file references
+// through resolver. Local image definitions still need CheckWithImages.
+func CheckWithResolver(files map[string]string, resolver ImageResolver) ([]*Workflow, []string) {
+	return checkWithImages(files, nil, resolver, false)
 }
 
 // CheckWithImages validates workflows and the .vole/images definitions they
 // reference. Every image file is parsed, even when unreferenced, so a broken
 // definition fails the push that introduced it rather than a later build.
 func CheckWithImages(files, images map[string]string) ([]*Workflow, []string) {
+	return checkWithImages(files, images, nil, false)
+}
+
+// CheckWithImagesAndResolver is CheckWithImages plus cross-repository image
+// resolution. Local definitions stay in images; remote references call resolver.
+func CheckWithImagesAndResolver(files, images map[string]string, resolver ImageResolver) ([]*Workflow, []string) {
+	return checkWithImages(files, images, resolver, false)
+}
+
+func checkWithImages(files, images map[string]string, resolver ImageResolver, allowUnresolvedRemote bool) ([]*Workflow, []string) {
 	var out []*Workflow
 	var problems []string
 
@@ -1917,6 +2041,42 @@ func CheckWithImages(files, images map[string]string) ([]*Workflow, []string) {
 		for i := range wf.Jobs {
 			job := &wf.Jobs[i]
 			if job.ImageFile == "" {
+				continue
+			}
+			if job.ImageRepo != "" {
+				source := ImageSource{Repo: job.ImageRepo, Path: job.ImagePath, Ref: job.ImageRef}
+				if resolver == nil {
+					if !allowUnresolvedRemote {
+						problems = append(problems, fmt.Sprintf(
+							"%s: jobs.%s.image-file: cannot resolve %s: no repository resolver is configured",
+							wf.Path, job.ID, source))
+					}
+					continue
+				}
+				content, err := resolver.ResolveImage(source.Repo, source.Path, source.Ref)
+				if err != nil {
+					problems = append(problems, fmt.Sprintf(
+						"%s: jobs.%s.image-file: cannot resolve %s: %v",
+						wf.Path, job.ID, source, err))
+					continue
+				}
+				def, probs := ParseImage(source.Path, content)
+				if len(probs) > 0 {
+					for _, p := range probs {
+						problems = append(problems, fmt.Sprintf(
+							"%s: jobs.%s.image-file: %s: %s", wf.Path, job.ID, source, p))
+					}
+					continue
+				}
+				if job.Platform != def.Platform.OS || job.Architecture != def.Platform.Arch {
+					problems = append(problems, fmt.Sprintf(
+						"%s: jobs.%s: platform %s/%s does not match %s, which builds %s/%s",
+						wf.Path, job.ID, job.Platform, job.Architecture, source,
+						def.Platform.OS, def.Platform.Arch))
+					continue
+				}
+				job.ImageDefinition = content
+				job.ImageSHA = ImageDigest(content)
 				continue
 			}
 			found, ok := byName[job.ImageFile]
@@ -2412,8 +2572,19 @@ func firstLine(s string) string {
 }
 
 // At loads and validates the workflows in a git tree, with the blob id of each
-// file so a run can be pinned to the version it was queued from.
+// file so a run can be pinned to the version it was queued from. Cross-repository
+// references are left unresolved because a git handle alone has no access to other
+// repositories; callers that can resolve them use AtWithResolver.
 func At(g *git.Repo, commit string) ([]*Workflow, []string) {
+	return at(g, commit, nil, true)
+}
+
+// AtWithResolver is At plus resolution of cross-repository image references.
+func AtWithResolver(g *git.Repo, commit string, resolver ImageResolver) ([]*Workflow, []string) {
+	return at(g, commit, resolver, false)
+}
+
+func at(g *git.Repo, commit string, resolver ImageResolver, allowUnresolvedRemote bool) ([]*Workflow, []string) {
 	if commit == "" || commit == git.ZeroSHA {
 		return nil, nil
 	}
@@ -2441,7 +2612,7 @@ func At(g *git.Repo, commit string) ([]*Workflow, []string) {
 			images[e.Name] = string(data)
 		}
 	}
-	wfs, problems := CheckWithImages(files, images)
+	wfs, problems := checkWithImages(files, images, resolver, allowUnresolvedRemote)
 	for _, wf := range wfs {
 		wf.BlobSHA = shas[wf.Path]
 	}
@@ -2449,7 +2620,9 @@ func At(g *git.Repo, commit string) ([]*Workflow, []string) {
 }
 
 // ValidateTree checks the workflows in a git tree. Called from pre-receive, so a
-// bad workflow fails the push that introduced it.
+// bad workflow fails the push that introduced it. Cross-repository references are
+// syntax-checked here but resolved when the job is queued, because pre-receive has
+// no reliable repository access or actor context.
 func ValidateTree(g *git.Repo, commit string) []string {
 	if commit == "" || commit == git.ZeroSHA {
 		return nil
@@ -2476,12 +2649,18 @@ func ValidateTree(g *git.Repo, commit string) []string {
 			images[e.Name] = string(data)
 		}
 	}
-	_, problems := CheckWithImages(files, images)
+	_, problems := checkWithImages(files, images, nil, true)
 	return problems
 }
 
 // CheckDir validates the workflows in a working tree, for `vole workflow check`.
 func CheckDir(root string) ([]*Workflow, []string, error) {
+	return CheckDirWithResolver(root, nil)
+}
+
+// CheckDirWithResolver validates the workflows in a working tree and resolves
+// cross-repository image references when resolver is available.
+func CheckDirWithResolver(root string, resolver ImageResolver) ([]*Workflow, []string, error) {
 	read := func(dir string, into map[string]string) error {
 		return filepath.WalkDir(filepath.Join(root, filepath.FromSlash(dir)), func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -2516,6 +2695,6 @@ func CheckDir(root string) ([]*Workflow, []string, error) {
 	if err := read(ImageDir, images); err != nil {
 		return nil, nil, err
 	}
-	wfs, problems := CheckWithImages(files, images)
+	wfs, problems := checkWithImages(files, images, resolver, false)
 	return wfs, problems, nil
 }

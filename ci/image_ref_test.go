@@ -1,0 +1,182 @@
+package ci
+
+import (
+	"strings"
+	"testing"
+)
+
+const refImageA = `version: v1alpha3
+name: agent
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo image-a
+`
+
+const refImageB = `version: v1alpha3
+name: agent
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo image-b
+`
+
+const commitA = "0123456789abcdef0123456789abcdef01234567"
+const commitB = "89abcdef0123456789abcdef0123456789abcdef"
+
+func refWorkflow(ref string) string {
+	return "version: 1\njobs:\n  test:\n    image-file:\n      repo: factory\n      path: .vole/images/agent.yaml\n      ref: " + ref + "\n    guest: linux-amd64\n    steps:\n      - run: true\n"
+}
+
+func TestCrossRepoImageParsesAndResolves(t *testing.T) {
+	t.Parallel()
+	wf, problems := Parse(".vole/workflows/ci.yaml", refWorkflow(commitA))
+	if len(problems) > 0 {
+		t.Fatalf("parse problems: %v", problems)
+	}
+	job := wf.Jobs[0]
+	if job.ImageRepo != "factory" || job.ImagePath != ".vole/images/agent.yaml" || job.ImageRef != commitA {
+		t.Fatalf("source = %+v", job)
+	}
+	if job.ImageFile != "agent" || job.Image != "file:agent" {
+		t.Fatalf("image = %q file = %q", job.Image, job.ImageFile)
+	}
+
+	resolver := ImageResolverFunc(func(repo, imagePath, ref string) (string, error) {
+		if repo != "factory" || imagePath != ".vole/images/agent.yaml" {
+			t.Fatalf("resolved %s:%s", repo, imagePath)
+		}
+		if ref == commitA {
+			return refImageA, nil
+		}
+		return refImageB, nil
+	})
+	wfs, problems := CheckWithResolver(map[string]string{".vole/workflows/ci.yaml": refWorkflow(commitA)}, resolver)
+	if len(problems) > 0 {
+		t.Fatalf("resolution problems: %v", problems)
+	}
+	got := wfs[0].Jobs[0]
+	if got.ImageDefinition != refImageA || got.ImageSHA != ImageDigest(refImageA) {
+		t.Fatalf("not pinned: %+v", got)
+	}
+	if got.ImageRepo != "factory" || got.ImagePath != ".vole/images/agent.yaml" || got.ImageRef != commitA {
+		t.Fatalf("provenance lost: %+v", got)
+	}
+
+	wfsB, problems := CheckWithResolver(map[string]string{".vole/workflows/ci.yaml": refWorkflow(commitB)}, resolver)
+	if len(problems) > 0 {
+		t.Fatalf("second resolution problems: %v", problems)
+	}
+	other := wfsB[0].Jobs[0]
+	if other.ImageDefinition == got.ImageDefinition || other.ImageSHA == got.ImageSHA {
+		t.Fatal("different commit bytes did not produce a different pinned definition/digest")
+	}
+}
+
+func TestCrossRepoImageRejectsBadSyntax(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"branch ref", refWorkflow("main"), "not an immutable full-length commit SHA"},
+		{"tag ref", refWorkflow("v1.2.3"), "not an immutable full-length commit SHA"},
+		{"short sha", refWorkflow("0123456789abcdef"), "not an immutable full-length commit SHA"},
+		{"uppercase sha", refWorkflow(strings.ToUpper(commitA)), "not an immutable full-length commit SHA"},
+		{"unknown key", "version: 1\njobs:\n  test:\n    image-file:\n      repo: factory\n      path: .vole/images/agent.yaml\n      ref: " + commitA + "\n      branch: main\n    guest: linux-amd64\n    steps:\n      - run: true\n", "not a known key"},
+		{"missing repo", "version: 1\njobs:\n  test:\n    image-file:\n      path: .vole/images/agent.yaml\n      ref: " + commitA + "\n    guest: linux-amd64\n    steps:\n      - run: true\n", "repository name is required"},
+		{"missing path", "version: 1\njobs:\n  test:\n    image-file:\n      repo: factory\n      ref: " + commitA + "\n    guest: linux-amd64\n    steps:\n      - run: true\n", "image path is required"},
+		{"missing ref", "version: 1\njobs:\n  test:\n    image-file:\n      repo: factory\n      path: .vole/images/agent.yaml\n    guest: linux-amd64\n    steps:\n      - run: true\n", "commit ref is required"},
+		{"repo path", "version: 1\njobs:\n  test:\n    image-file:\n      repo: ../../etc\n      path: .vole/images/agent.yaml\n      ref: " + commitA + "\n    guest: linux-amd64\n    steps:\n      - run: true\n", "not a repository name"},
+		{"repo url", "version: 1\njobs:\n  test:\n    image-file:\n      repo: https://forge.test/factory\n      path: .vole/images/agent.yaml\n      ref: " + commitA + "\n    guest: linux-amd64\n    steps:\n      - run: true\n", "not a repository name"},
+		{"traversal path", "version: 1\njobs:\n  test:\n    image-file:\n      repo: factory\n      path: .vole/images/../agent.yaml\n      ref: " + commitA + "\n    guest: linux-amd64\n    steps:\n      - run: true\n", "relative path directly under"},
+		{"subdirectory path", "version: 1\njobs:\n  test:\n    image-file:\n      repo: factory\n      path: .vole/images/sub/agent.yaml\n      ref: " + commitA + "\n    guest: linux-amd64\n    steps:\n      - run: true\n", "not a subdirectory"},
+		{"non-image path", "version: 1\njobs:\n  test:\n    image-file:\n      repo: factory\n      path: README.md\n      ref: " + commitA + "\n    guest: linux-amd64\n    steps:\n      - run: true\n", "directly under .vole/images"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems := Parse(".vole/workflows/ci.yaml", tc.src)
+			if len(problems) == 0 {
+				t.Fatalf("accepted invalid mapping:\n%s", tc.src)
+			}
+			if joined := strings.Join(problems, "\n"); !strings.Contains(joined, tc.want) {
+				t.Fatalf("problems = %v, want %q", problems, tc.want)
+			}
+		})
+	}
+}
+
+func TestCrossRepoImageResolutionRejectsSourceErrors(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".vole/workflows/ci.yaml": refWorkflow(commitA)}
+	for _, tc := range []struct {
+		name string
+		res  ImageResolverFunc
+		want string
+	}{
+		{"missing repo", func(string, string, string) (string, error) {
+			return "", errString("repository \"factory\" does not exist")
+		}, "does not exist"},
+		{"missing commit", func(string, string, string) (string, error) { return "", errString("commit missing") }, "commit missing"},
+		{"missing file", func(string, string, string) (string, error) {
+			return "", errString(".vole/images/agent.yaml does not exist")
+		}, "does not exist"},
+		{"invalid definition", func(string, string, string) (string, error) {
+			return "version: v1alpha3\nname: wrong\nbootstrap: ubuntu-24.04.5-amd64\n", nil
+		}, "must match the definition name"},
+		{"guest mismatch", func(string, string, string) (string, error) {
+			return strings.Replace(refImageA, "ubuntu-24.04.5-amd64", "ubuntu-24.04.5-arm64", 1), nil
+		}, "does not match"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems := CheckWithResolver(files, tc.res)
+			if len(problems) == 0 {
+				t.Fatal("resolution error was accepted")
+			}
+			if joined := strings.Join(problems, "\n"); !strings.Contains(joined, tc.want) {
+				t.Fatalf("problems = %v, want %q", problems, tc.want)
+			}
+		})
+	}
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func TestPreReceiveAcceptsValidRemoteSyntaxWithoutResolver(t *testing.T) {
+	t.Parallel()
+	_, problems := checkWithImages(
+		map[string]string{".vole/workflows/ci.yaml": refWorkflow(commitA)},
+		nil, nil, true)
+	if len(problems) > 0 {
+		t.Fatalf("valid remote syntax rejected at push: %v", problems)
+	}
+	// Malformed syntax is still refused locally.
+	_, problems = checkWithImages(
+		map[string]string{".vole/workflows/ci.yaml": refWorkflow("main")},
+		nil, nil, true)
+	if len(problems) == 0 {
+		t.Fatal("mutable ref accepted at push")
+	}
+}
+
+func TestLocalImageBehaviorUnchanged(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{".vole/workflows/ci.yaml": "version: 1\njobs:\n  test:\n    image-file: go\n    guest: linux-amd64\n    steps:\n      - run: true\n"}
+	images := map[string]string{".vole/images/go.yaml": validScratchImage}
+	wfs, problems := CheckWithImages(files, images)
+	if len(problems) > 0 {
+		t.Fatalf("local image problems: %v", problems)
+	}
+	job := wfs[0].Jobs[0]
+	if job.ImageFile != "go" || job.Image != "file:go" || job.ImageDefinition != validScratchImage || job.ImageSHA != ImageDigest(validScratchImage) {
+		t.Fatalf("local image changed: %+v", job)
+	}
+	if job.ImageRepo != "" || job.ImagePath != "" || job.ImageRef != "" {
+		t.Fatalf("local image gained provenance: %+v", job)
+	}
+}

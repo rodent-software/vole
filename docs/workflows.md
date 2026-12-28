@@ -1112,7 +1112,7 @@ local `--job` selection.
 |---|---|---|---|---|
 | `name` | string | no | the job ID | Display name on the run page. |
 | `description` | string | no | none | One-line summary of what the job does. |
-| `image-file` | string | yes | — | Name of a self-contained PacaFile under `.vole/images/`. |
+| `image-file` | string or mapping | yes | — | Name of a self-contained PacaFile under `.vole/images/`, or `{repo, path, ref}` naming one in another repository at an exact commit. |
 | `guest` | string | yes | — | Guest the job runs in, as `<os>-<arch>`: `linux-amd64`, `linux-arm64`, or `macos-arm64`. |
 | `runs-on` | string or list of strings | no | any runner of the right guest | Machine or pool labels the job requires, such as `gpu`. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
@@ -1164,7 +1164,7 @@ The description is trimmed and must be one line of text, at most 500 bytes.
 
 #### `image-file`
 
-The name of a PacaFile under `.vole/images/`:
+The name of a PacaFile under `.vole/images/` in the same repository:
 
 ```yaml
 jobs:
@@ -1181,7 +1181,50 @@ with a letter or digit. A definition must live directly under `.vole/images/`, n
 in a subdirectory. Two files for the same name (`go.yaml` and `go.yml`) are
 rejected as ambiguous.
 
-The definition is validated and pinned when the run is queued. A Pacafile
+A job can instead name another repository's image definition at an immutable
+commit, so repositories can share images such as a factory agent image without
+copying the PacaFile:
+
+```yaml
+jobs:
+  agent:
+    guest: linux-amd64
+    image-file:
+      repo: factory
+      path: .vole/images/agent.yaml
+      ref: 0123456789abcdef0123456789abcdef01234567
+    steps:
+      - run: vole issue list
+```
+
+The mapping has exactly three keys:
+
+- `repo` is a repository name on the instance, not a URL or a path. Path
+  separators, traversal and characters a repository name cannot contain are
+  rejected.
+- `path` is a flat `.yaml` or `.yml` file directly under `.vole/images/` in the
+  source repository. Traversal, subdirectories, and non-image paths are rejected.
+- `ref` is a full-length lowercase commit SHA (40 hex characters). Branches,
+  tags, short SHAs, and any other mutable ref are rejected.
+- Unknown keys are errors, like any other field in a workflow.
+
+The definition is resolved from the exact commit when the job is queued, and in
+`vole workflow check` when the checkout's remote or configured forge can resolve
+it. Resolution fails clearly for a missing repository, inaccessible repository,
+missing commit, missing file, invalid PacaFile, or a definition whose
+platform/architecture does not match the job's `guest`. The source repository's
+read rule is enforced for the account acting; a private repository the caller
+cannot read is refused without exposing its definition. Error messages never
+include the definition's contents.
+
+The resolved text and its SHA-256 digest are pinned into the queued job exactly
+like a local image definition. The runner executes those pinned bytes and never
+re-resolves `ref` or fetches a branch or tag. Run pages and setup logs show the
+provenance as `repo:path@commit` alongside the resolved digest. Local
+`image-file: <name>` references keep their existing resolution, digest, cache,
+record, and provenance behavior unchanged.
+
+A definition is validated and pinned when the run is queued. A Pacafile
 declares its own platform and architecture (or inherits them from a catalog
 bootstrap), and they must match the job's `guest`, so a definition cannot build
 on a runner of the wrong guest. Every definition carries a `bootstrap` source
@@ -1900,7 +1943,7 @@ optional, so a base image can be defined by `name` and `bootstrap` alone.
 |---|---|
 | Location | Directly under `.vole/images/`; subdirectories are rejected |
 | Extension | `.yaml` or `.yml`, as for a workflow |
-| Reference | `image-file: <name>`; the extension is optional |
+| Reference | `image-file: <name>` (extension optional), or `{repo, path, ref}` for a pinned cross-repository definition |
 | Name | `name` must equal the file's base name |
 | Maximum file size | 64 KiB |
 | Maximum build steps | 100 |
@@ -2008,10 +2051,16 @@ a contributor tip that changes a definition also approves that build.
 ### Validation and pinning
 
 - Paca's parser validates the whole document; unknown keys are errors.
-- Vole's policy checks run at push time, for every definition under
-  `.vole/images/`, even if no job references it.
+- Vole's policy checks run at push time, for every local definition under
+  `.vole/images/`, even if no job references it. Cross-repository reference
+  syntax is checked at push time; resolution happens at queue time and in
+  `vole workflow check`.
 - The exact definition text and its digest are pinned with each run; the runner
-  builds the pinned text, not what the checkout says later.
+  builds the pinned text, not what the checkout or source repository says later.
+- A cross-repository reference is resolved at its full commit SHA with the
+  acting account's read access, validated with the same PacaFile and guest
+  checks, and recorded with `repo:path@commit` provenance. The runner never
+  resolves the reference again.
 
 ### Image complete example
 

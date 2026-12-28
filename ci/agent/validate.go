@@ -123,6 +123,14 @@ func validateJob(job *runnerJob) error {
 		if !isDigest(job.ImageSHA) {
 			add("image file %q has no pinned digest", job.ImageFile)
 		}
+		if job.ImageDefinition != "" && ci.ImageDigest(job.ImageDefinition) != job.ImageSHA {
+			add("image file %q has a definition that does not match its pinned digest", job.ImageFile)
+		}
+		if job.ImageRepo != "" || job.ImagePath != "" || job.ImageRef != "" {
+			if _, err := ci.ValidateImageSource(job.ImageRepo, job.ImagePath, job.ImageRef); err != nil {
+				add("image source: %v", err)
+			}
+		}
 	} else {
 		add("image %q is not a file: definition; Vole builds every image from .vole/images", job.Image)
 	}

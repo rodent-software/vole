@@ -216,6 +216,9 @@ type runnerJob struct {
 	ImageFile       string `json:"image_file,omitempty"`
 	ImageDefinition string `json:"image_definition,omitempty"`
 	ImageSHA        string `json:"image_sha,omitempty"`
+	ImageRepo       string `json:"image_repo,omitempty"`
+	ImagePath       string `json:"image_path,omitempty"`
+	ImageRef        string `json:"image_ref,omitempty"`
 	// Platform and Architecture are the guest the run asked for, pinned when it was
 	// queued. The runner refuses the lease if its executor cannot boot the pair, and
 	// the paca executor checks the image against it before a VM starts.
@@ -449,7 +452,7 @@ func (s *Server) serveRunner(ch Session, user string) {
 				CoveragePath: run.CoveragePath, CoverageFormat: run.CoverageFormat,
 				Trigger: run.Trigger, TriggerAction: run.TriggerAction, EventPayload: run.EventPayload,
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
-				ImageSHA:     run.ImageSHA,
+				ImageSHA: run.ImageSHA, ImageRepo: run.ImageRepo, ImagePath: run.ImagePath, ImageRef: run.ImageRef,
 				Platform:     run.Platform,
 				Architecture: run.Architecture,
 				Network:      run.Network,

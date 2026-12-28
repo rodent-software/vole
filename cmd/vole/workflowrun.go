@@ -44,7 +44,7 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	if err != nil {
 		return err
 	}
-	wfs, problems, err := ci.CheckDir(root)
+	wfs, problems, err := ci.CheckDirWithResolver(root, newWorkflowImageResolver(root, f.one("remote")))
 	if err != nil {
 		return err
 	}
@@ -321,6 +321,10 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 	network, err := localNetwork(defaultNetwork, target.job)
 	if err != nil {
 		return err
+	}
+	if target.job.ImageRepo != "" {
+		fmt.Fprintf(os.Stderr, "image source: %s:%s@%s (sha256 %s)\n",
+			target.job.ImageRepo, target.job.ImagePath, target.job.ImageRef, target.job.ImageSHA)
 	}
 	wanted := execute.Image{
 		File:         target.job.ImageFile,

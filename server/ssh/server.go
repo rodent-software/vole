@@ -677,6 +677,13 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		ch.Exit(s.serveWorkflowDispatch(ch, argv, user))
 		return
 	}
+	// `vole workflow check` reads cross-repository image definitions through the
+	// instance, which owns repository access and can read exact commits.
+	if len(argv) >= 1 && argv[0] == "vole-workflow-image" {
+		s.acceptSession(ch, user)
+		ch.Exit(s.serveWorkflowImage(ch, argv, user))
+		return
+	}
 	// Repository secrets are a server-side store, so the CLI asks the instance for
 	// them over the same key it pushes with: reading, writing and deleting are all
 	// maintainer capabilities, re-checked here rather than trusted from the client.
@@ -767,7 +774,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch and vole-channel are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch, vole-workflow-image and vole-channel are available")
 		return
 	}
 	verb := argv[0]

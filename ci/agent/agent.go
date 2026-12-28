@@ -131,6 +131,9 @@ type runnerJob struct {
 	ImageFile       string `json:"image_file,omitempty"`
 	ImageDefinition string `json:"image_definition,omitempty"`
 	ImageSHA        string `json:"image_sha,omitempty"`
+	ImageRepo       string `json:"image_repo,omitempty"`
+	ImagePath       string `json:"image_path,omitempty"`
+	ImageRef        string `json:"image_ref,omitempty"`
 	// Platform and Architecture are the guest the run declared. The runner refuses
 	// a pair it does not advertise, and the executor checks the image's own guest
 	// against it before a VM starts.
@@ -1123,6 +1126,10 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	} else {
 		fmt.Fprintf(log, "environment: %s via %s, guest %s, network %s\n", job.Image, box.caps.Backend, guest, network)
 	}
+	if job.ImageRepo != "" {
+		fmt.Fprintf(log, "image source: %s:%s@%s (sha256 %s)\n",
+			job.ImageRepo, job.ImagePath, job.ImageRef, job.ImageSHA)
+	}
 	// A declared secret the repository does not have is not a failure: the variable
 	// is left unset and the log says which one, because a workflow is allowed an
 	// optional secret and a required one is ${NAME:?} in the step.
@@ -1561,6 +1568,7 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		OS: runtime.GOOS, Arch: runtime.GOARCH,
 	}
 	rec.Image, rec.ImageFile, rec.ImageSHA = job.Image, job.ImageFile, job.ImageSHA
+	rec.ImageRepo, rec.ImagePath, rec.ImageRef = job.ImageRepo, job.ImagePath, job.ImageRef
 	rec.Runtime = box.caps.Backend
 	// The record says which version of each secret the job ran with, never the value.
 	// The names are sorted so the same attempt reported twice produces the same bytes.

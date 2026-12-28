@@ -580,6 +580,7 @@ func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, c
 		trigger: trigger, action: action, event: event,
 		payload: string(body), occurrence: occurrence, subject: subject,
 		entity: entity, commentID: commentID, batch: batch,
+		actor: payload.Sender,
 	})
 	if n > 0 {
 		s.Log.Info("ci: queued an event run", "repo", m.Name, "trigger", trigger, "action", action, "runs", n)
@@ -695,9 +696,9 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	if err != nil || commit == "" {
 		return 0, fmt.Errorf("%s does not exist", ref)
 	}
-	wfs, problems := ci.At(m.Git(), commit)
+	wfs, problems := ci.AtWithResolver(m.Git(), commit, s.imageResolver(actor))
 	if len(problems) > 0 {
-		return 0, fmt.Errorf("the workflows at %s do not validate", refName)
+		return 0, fmt.Errorf("the workflows at %s do not validate: %s", refName, strings.Join(problems, "; "))
 	}
 	var wf *ci.Workflow
 	for _, candidate := range wfs {
@@ -727,7 +728,7 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	n := s.queue(m, m.Name, queueSpec{
 		ref: ref, branch: refName, commit: commit, deployPages: true,
 		trigger: "workflow_dispatch", action: "dispatched", payload: mustJSON(payload),
-		occurrence: "dispatch:" + runID, workflow: workflowPath,
+		occurrence: "dispatch:" + runID, workflow: workflowPath, actor: actor,
 	})
 	return n, nil
 }

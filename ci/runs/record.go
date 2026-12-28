@@ -119,6 +119,12 @@ type Record struct {
 	Image     string
 	ImageFile string
 	ImageSHA  string
+	// ImageRepo, ImagePath, and ImageRef are the provenance of a referenced image.
+	// They are empty for a local .vole/images definition, so older records keep the
+	// same digest bytes.
+	ImageRepo string `json:"image_repo,omitempty"`
+	ImagePath string `json:"image_path,omitempty"`
+	ImageRef  string `json:"image_ref,omitempty"`
 	Runtime   string
 	// Secrets are the secrets the job actually ran with, and which version of each.
 	// The value is never part of a record: this says which value a result used, not

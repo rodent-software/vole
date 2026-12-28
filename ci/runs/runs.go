@@ -286,6 +286,11 @@ type Run struct {
 	ImageFile       string
 	ImageDefinition string
 	ImageSHA        string
+	// ImageRepo, ImagePath, and ImageRef record which repository, path, and commit
+	// supplied a referenced image definition. Empty for local image-file definitions.
+	ImageRepo string
+	ImagePath string
+	ImageRef  string
 	// Platform and Architecture are the guest the job asked for, pinned when the run
 	// was queued. The lease only hands the run to a runner advertising the pair, and
 	// the executor checks the image's own guest against it before the VM starts.
@@ -303,7 +308,7 @@ type Run struct {
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
-	artifacts, release_artifacts, pages_path, coverage_path, coverage_format, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, platform, architecture, runtime, network, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
+	artifacts, release_artifacts, pages_path, coverage_path, coverage_format, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, image_repo, image_path, image_ref, platform, architecture, runtime, network, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
 	artifact_decls, needs, inputs, trigger_run_id,
 	concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
 	retry_max_attempts, retry_backoff, next_attempt_at,
@@ -500,7 +505,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 10
+const queueSchemaVersion = 11
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -553,6 +558,12 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runs ADD COLUMN image_file TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN image_definition TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN image_sha TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN image_repo TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN image_path TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN image_ref TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE run_attempts ADD COLUMN image_repo TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE run_attempts ADD COLUMN image_path TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE run_attempts ADD COLUMN image_ref TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN platform TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN architecture TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
@@ -718,6 +729,9 @@ CREATE TABLE IF NOT EXISTS runs (
   image_file       TEXT NOT NULL DEFAULT '',
   image_definition TEXT NOT NULL DEFAULT '',
   image_sha        TEXT NOT NULL DEFAULT '',
+  image_repo       TEXT NOT NULL DEFAULT '',
+  image_path       TEXT NOT NULL DEFAULT '',
+  image_ref        TEXT NOT NULL DEFAULT '',
   platform         TEXT NOT NULL DEFAULT '',
   architecture     TEXT NOT NULL DEFAULT '',
   runtime          TEXT NOT NULL DEFAULT '',
@@ -871,6 +885,9 @@ CREATE TABLE IF NOT EXISTS run_attempts (
   image        TEXT NOT NULL DEFAULT '',
   image_file   TEXT NOT NULL DEFAULT '',
   image_sha    TEXT NOT NULL DEFAULT '',
+  image_repo   TEXT NOT NULL DEFAULT '',
+  image_path   TEXT NOT NULL DEFAULT '',
+  image_ref    TEXT NOT NULL DEFAULT '',
   runtime      TEXT NOT NULL DEFAULT '',
   secrets      TEXT NOT NULL DEFAULT '[]',
   log_size     INTEGER NOT NULL DEFAULT 0,
@@ -1159,17 +1176,17 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 			(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha,
 			 workflow_name, workflow_description, job, job_name, job_description,
 			 trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
-			 image, image_file, image_definition, image_sha, platform, architecture,
+			 image, image_file, image_definition, image_sha, image_repo, image_path, image_ref, platform, architecture,
 			 artifacts, artifact_decls, release_artifacts, pages_path, coverage_path, coverage_format,
 			 secrets, env, network, timeout, bot, status, created, needs, inputs, trigger_run_id,
 			 concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
 			 retry_max_attempts, retry_backoff, next_attempt_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 			r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 			r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
 			string(steps), r.StepsSHA,
-			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA, r.Platform, r.Architecture,
+			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA, r.ImageRepo, r.ImagePath, r.ImageRef, r.Platform, r.Architecture,
 			string(arts), string(decls), string(rel), r.PagesPath, r.CoveragePath, r.CoverageFormat,
 			string(secrets), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix(),
 			string(needs), string(inputs), r.TriggerRunID,
@@ -2013,15 +2030,15 @@ func (s *Store) RecordAttemptWithCoverage(id, owner string, rec Record, cov *Cov
 // one commit.
 func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResult, digest string, now time.Time) (bool, error) {
 	var repoName, ref, sha, workflow, workflowSHA, job, stepsSHA, occurrence string
-	var image, imageFile, imageSHA, status, leaseOwner, pinnedSecrets string
+	var image, imageFile, imageSHA, imageRepo, imagePath, imageRef, status, leaseOwner, pinnedSecrets string
 	var coveragePath, coverageFormat string
 	var attempts, cancelRequested, retryMaxAttempts, retryBackoffSeconds int
 	err := tx.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha, occurrence,
-		image, image_file, image_sha, status, lease_owner, attempts, secrets, cancel_requested,
+		image, image_file, image_sha, image_repo, image_path, image_ref, status, lease_owner, attempts, secrets, cancel_requested,
 		coverage_path, coverage_format, retry_max_attempts, retry_backoff
 		FROM runs WHERE id = ?`, id).
 		Scan(&repoName, &ref, &sha, &workflow, &workflowSHA, &job, &stepsSHA, &occurrence,
-			&image, &imageFile, &imageSHA, &status, &leaseOwner, &attempts, &pinnedSecrets,
+			&image, &imageFile, &imageSHA, &imageRepo, &imagePath, &imageRef, &status, &leaseOwner, &attempts, &pinnedSecrets,
 			&cancelRequested, &coveragePath, &coverageFormat, &retryMaxAttempts, &retryBackoffSeconds)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("runs: no run %s", id)
@@ -2062,7 +2079,7 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 		return false, nil
 	}
 	if err := checkRecord(rec, repoName, ref, sha, workflow, workflowSHA, job, stepsSHA,
-		image, imageFile, imageSHA, owner, runSecrets, coveragePath, coverageFormat); err != nil {
+		image, imageFile, imageSHA, imageRepo, imagePath, imageRef, owner, runSecrets, coveragePath, coverageFormat); err != nil {
 		return false, err
 	}
 	if storedErr == nil && !already {
@@ -2096,12 +2113,14 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 		}
 		if _, err := tx.Exec(`INSERT INTO run_attempts
 			(run_id, attempt, repo, ref, sha, workflow, workflow_sha, job, steps_sha,
-			 exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
+			 exit, finished, signer, os, arch, image, image_file, image_sha,
+			 image_repo, image_path, image_ref, runtime,
 			 secrets, log_size, failure, failure_message, digest, created)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			id, rec.Attempt, rec.Repo, rec.Ref, rec.SHA, rec.Workflow, rec.WorkflowSHA,
 			rec.Job, rec.StepsSHA, rec.Exit, rec.Finished.Unix(), rec.Signer,
-			rec.OS, rec.Arch, rec.Image, rec.ImageFile, rec.ImageSHA, rec.Runtime,
+			rec.OS, rec.Arch, rec.Image, rec.ImageFile, rec.ImageSHA,
+			rec.ImageRepo, rec.ImagePath, rec.ImageRef, rec.Runtime,
 			string(secrets), rec.LogSize, rec.Failure, rec.FailureMessage, digest, now.Unix()); err != nil {
 			return false, err
 		}
@@ -2206,10 +2225,12 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 	res, err := tx.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?,
 		lease_owner = '', lease_until = 0, next_attempt_at = ?,
 		os = ?, arch = ?, image = ?, image_file = ?, image_sha = ?,
+		image_repo = ?, image_path = ?, image_ref = ?,
 		runtime = ?, failure = ?, failure_message = ?
 		WHERE id = ? AND attempts = ? AND lease_owner = ? AND status IN (?, ?)`,
 		result, rec.Exit, now.Unix(), nextAttemptAt, rec.OS, rec.Arch, rec.Image,
-		rec.ImageFile, rec.ImageSHA, rec.Runtime, rec.Failure, rec.FailureMessage,
+		rec.ImageFile, rec.ImageSHA, rec.ImageRepo, rec.ImagePath, rec.ImageRef,
+		rec.Runtime, rec.Failure, rec.FailureMessage,
 		id, rec.Attempt, owner, StatusRunning, StatusQueued)
 	if err != nil {
 		return false, err
@@ -2303,7 +2324,7 @@ func cancelDependentsTx(tx *sql.Tx, repo, ref, sha, workflow, occurrence, failed
 // checkRecord keeps an attempt from describing a different job than the one the
 // queue handed out, or a different account than the one holding the lease.
 func checkRecord(rec Record, repoName, ref, sha, workflow, workflowSHA, job, stepsSHA,
-	image, imageFile, imageSHA, owner string, secrets []string, coveragePath, coverageFormat string) error {
+	image, imageFile, imageSHA, imageRepo, imagePath, imageRef, owner string, secrets []string, coveragePath, coverageFormat string) error {
 	switch {
 	case rec.Repo != repoName:
 		return fmt.Errorf("runs: the record says it ran in %q, not %s", rec.Repo, repoName)
@@ -2322,7 +2343,8 @@ func checkRecord(rec Record, repoName, ref, sha, workflow, workflowSHA, job, ste
 	case rec.Signer != owner:
 		return fmt.Errorf("runs: the record names %s as the reporter, but %s reported it",
 			rec.Signer, owner)
-	case image != "" && (rec.Image != image || rec.ImageFile != imageFile || rec.ImageSHA != imageSHA):
+	case image != "" && (rec.Image != image || rec.ImageFile != imageFile || rec.ImageSHA != imageSHA ||
+		rec.ImageRepo != imageRepo || rec.ImagePath != imagePath || rec.ImageRef != imageRef):
 		return fmt.Errorf("runs: the record describes a different image than the one queued")
 	}
 	if rec.Coverage != nil {
@@ -2360,11 +2382,13 @@ func (s *Store) Attempt(id string, attempt int) (*Record, error) {
 	var finished int64
 	var secrets string
 	err := s.db.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
-		exit, finished, signer, os, arch, image, image_file, image_sha, runtime,
+		exit, finished, signer, os, arch, image, image_file, image_sha,
+		image_repo, image_path, image_ref, runtime,
 		secrets, log_size, failure, failure_message FROM run_attempts WHERE run_id = ? AND attempt = ?`,
 		id, attempt).Scan(&rec.Repo, &rec.Ref, &rec.SHA, &rec.Workflow, &rec.WorkflowSHA,
 		&rec.Job, &rec.StepsSHA, &rec.Exit, &finished, &rec.Signer, &rec.OS, &rec.Arch,
-		&rec.Image, &rec.ImageFile, &rec.ImageSHA, &rec.Runtime, &secrets, &rec.LogSize,
+		&rec.Image, &rec.ImageFile, &rec.ImageSHA,
+		&rec.ImageRepo, &rec.ImagePath, &rec.ImageRef, &rec.Runtime, &secrets, &rec.LogSize,
 		&rec.Failure, &rec.FailureMessage)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -3045,7 +3069,8 @@ func scanRun(row scannable) (*Run, error) {
 		&r.CoveragePath, &r.CoverageFormat, &r.Tag, &tagAnnotated,
 		&secrets, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
-		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Platform, &r.Architecture,
+		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA,
+		&r.ImageRepo, &r.ImagePath, &r.ImageRef, &r.Platform, &r.Architecture,
 		&r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env,
 		&cancelRequested, &r.CancelActor, &r.Failure, &r.FailureMessage,
 		&artifactDecls, &needs, &inputs, &r.TriggerRunID,
