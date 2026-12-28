@@ -262,6 +262,10 @@ func (g Gate) CheckSummary(sha, branch string) ([]string, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("cannot read run results: %w", err)
 	}
+	skips, err := store.Skips(g.Name, sha)
+	if err != nil {
+		return nil, false, fmt.Errorf("cannot read skipped jobs: %w", err)
+	}
 
 	var gaps []string
 	pending := true
@@ -282,6 +286,13 @@ func (g Gate) CheckSummary(sha, branch string) ([]string, bool, error) {
 				add(fmt.Sprintf("%s: job %q was skipped for %s because %s: %s",
 					wf.Path, job.ID, format.SHA(sha), what, job.SkipError()), false)
 				continue
+			}
+			if run == nil {
+				if reason, ok := skips[runs.Key(wf.Path, job.ID)]; ok {
+					add(fmt.Sprintf("%s: job %q was skipped for %s: %s",
+						wf.Path, job.ID, format.SHA(sha), reason), false)
+					continue
+				}
 			}
 			if problem, wait, gap := checkGap(wf, job, sha, run); gap {
 				add(problem, wait)

@@ -325,6 +325,9 @@ They use the same input schema and limits as `workflow-dispatch`. Defaults fill
 omitted inputs, unknown inputs are rejected, and the resolved values reach the
 called job through the pinned event payload's `inputs` object (read it from
 `$VOLE_EVENT_PATH` as data, never shell interpolation).
+The event and resolved call inputs share the 64 KiB event payload limit. If
+merging them would exceed it, the caller job and its `needs:` dependents are
+skipped rather than queued, and the landing gate reports them as non-wait gaps.
 
 `secrets:` on a caller job is a mapping of `CALL_SECRET_NAME: SOURCE_SECRET_NAME`.
 The called workflow declares which names exist and whether each is required, and
@@ -1430,10 +1433,7 @@ record, and provenance behavior unchanged.
 A definition is validated and pinned when the run is queued. A Pacafile
 declares its own platform and architecture (or inherits them from a catalog
 bootstrap), and they must match the job's `guest`, so a definition cannot build
-on a runner of the wrong guest. Non-blocking follow-ups accepted from the shared
-images work remain: `file://host/...` URLs with a non-local host are not given
-special remote-host handling, and outside a checkout `vole workflow check` asks
-for `--remote` rather than reading an instance configuration fallback. Every definition carries a `bootstrap` source
+on a runner of the wrong guest. Every definition carries a `bootstrap` source
 and builds from installation media without any image store. Source media is
 pinned by SHA-256 and cached by Paca under `<PACA_HOME>/cache/bootstrap/`.
 See [Image reference](#image-reference) for Vole's policy.

@@ -4149,6 +4149,114 @@ jobs:
 	}
 }
 
+// A call whose inputs push the pinned event payload over the limit skips the
+// caller job and its transitive dependents rather than leaving them queued. The
+// landing gate reports the skip as a non-wait gap instead of waiting for runs
+// that will never appear.
+func TestReusableWorkflowPayloadLimitSkipsDependentsAndGateDoesNotWait(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"readme.md": "v1\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	factory, err := f.srv.Repos.Create("factory", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(factory); err != nil {
+		t.Fatal(err)
+	}
+	const libraryImage = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo factory-image
+`
+	var inputs strings.Builder
+	for i := 0; i < ci.MaxDispatchInputs; i++ {
+		fmt.Fprintf(&inputs, "      in%d:\n        type: string\n", i)
+	}
+	called := fmt.Sprintf(`version: 1
+on:
+  workflow-call:
+    inputs:
+%sjobs:
+  review:
+    guest: linux-amd64
+    image-file: agent
+    steps:
+      - run: echo ok
+`, inputs.String())
+	libraryWork := workRepo(t, map[string]string{
+		".vole/workflows/reviewer.yaml": called,
+		".vole/images/agent.yaml":       libraryImage,
+	})
+	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push factory: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, libraryWork, "rev-parse", "HEAD"))
+
+	// Each literal is at the per-input limit; ten quoted strings double in JSON
+	// escaping and push the pinned event payload past MaxEventPayloadBytes.
+	big := strings.Repeat(`"`, ci.MaxDispatchValueBytes)
+	var with strings.Builder
+	for i := 0; i < ci.MaxDispatchInputs; i++ {
+		fmt.Fprintf(&with, "      in%d: '%s'\n", i, big)
+	}
+	workflow := fmt.Sprintf(`version: 1
+jobs:
+  review:
+    uses: factory/.vole/workflows/reviewer.yaml@%s
+    with:
+%s  dependent:
+    needs: [review]
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo dependent
+`, commit, with.String())
+	feature, head := f.cloneWithChange(t, map[string]string{".vole/workflows/ci.yaml": workflow}, "ci")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("payload-limited call and dependent queued runs: %+v", list)
+	}
+
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+	f.openAndApprove(t, head, "wilbur")
+	_, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main")
+	if err == nil {
+		t.Fatal("a payload-limited call landed on a protected branch")
+	}
+	if !strings.Contains(errs, "event payload") || !strings.Contains(errs, "limit") ||
+		!strings.Contains(errs, "dependent") {
+		t.Fatalf("rejection does not name the payload skip and dependent:\n%s", errs)
+	}
+	if strings.Contains(errs, "has no run for") || strings.Contains(errs, "push the branch and let CI run") {
+		t.Fatalf("rejection waits for a run that cannot appear:\n%s", errs)
+	}
+}
+
 // A private repository is never a usable cross-repository image source, even
 // when the pusher owns it, and the refusal never exposes the private
 // definition's bytes.

@@ -1787,6 +1787,9 @@ func Parse(file string, content string) (*Workflow, []string) {
 			wf.Jobs = append(wf.Jobs, job)
 			continue
 		}
+		if keys["with"] || jr.With != nil {
+			bad("jobs.%s.with: only a job using uses may declare with", id)
+		}
 		if len(jr.Steps) == 0 {
 			bad("jobs.%s: at least one step is required", id)
 			continue

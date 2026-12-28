@@ -209,6 +209,7 @@ func TestReusableWorkflowSyntaxValidation(t *testing.T) {
 		{"caller with expression", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/r.yaml@" + callCommitA + "\n    with:\n      model:\n        nested: x\n", "literal string"},
 		{"caller secret bad name", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/r.yaml@" + callCommitA + "\n    secrets:\n      KEY: lower\n", "secret name"},
 		{"caller reserved env secret", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/r.yaml@" + callCommitA + "\n    secrets:\n      VOLE_LIBRARY_ROOT: KEY\n", "set by the runner"},
+		{"ordinary with", "version: 1\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    with:\n      model: x\n    steps:\n      - run: true\n", "only a job using uses"},
 	}
 	for _, tc := range parseCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -460,7 +461,7 @@ func TestLibraryPathAndLimitValidation(t *testing.T) {
 	for _, bad := range []string{
 		"", ".vole/../escape", ".vole/agents/../../escape", "/etc/passwd", "README.md",
 		".vole/.git/config", ".vole/a\x00b", ".vole/a\nb", ".vole\\agents\\x", ".vole/agents/",
-		".vole/C:/x", ".vole/a:b",
+		".vole/C:/x", ".vole/a:b", ".vole/agents/\xff.sh",
 	} {
 		if err := ValidateLibraryPath(bad); err == nil {
 			t.Errorf("accepted library path %q", bad)

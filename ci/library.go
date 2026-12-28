@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"rodent.software/vole/core/git"
 )
@@ -178,6 +179,8 @@ func ValidateLibraryPath(p string) error {
 		return fmt.Errorf("library file path is %d bytes, limit 512", len(p))
 	case strings.ContainsAny(p, "\\\x00\r\n"):
 		return fmt.Errorf("%q is not a library file path", p)
+	case !utf8.ValidString(p):
+		return fmt.Errorf("%q is not a valid UTF-8 library file path", p)
 	case strings.HasPrefix(p, "/") || path.Clean(p) != p:
 		return fmt.Errorf("%q is not a clean relative library path", p)
 	case !strings.HasPrefix(p, ".vole/"):

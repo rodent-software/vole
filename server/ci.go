@@ -241,6 +241,36 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				continue
 			}
 		}
+		// Resolve call inputs before queueing any job in this workflow so a payload
+		// failure can mark its job and every transitive dependent as skipped.
+		runtimeSkips := map[string]string{}
+		callPayloads := map[string]string{}
+		for _, job := range wf.Jobs {
+			if job.SkipError() != "" || job.Library == nil || len(job.InputValues) == 0 {
+				continue
+			}
+			merged, err := callInputPayload(repoName, spec, job.InputValues, spec.payload)
+			if err != nil {
+				runtimeSkips[job.ID] = fmt.Sprintf("event payload with call inputs cannot be queued: %v", err)
+				continue
+			}
+			callPayloads[job.ID] = merged
+		}
+		for changed := true; changed; {
+			changed = false
+			for _, job := range wf.Jobs {
+				if job.SkipError() != "" || runtimeSkips[job.ID] != "" {
+					continue
+				}
+				for _, need := range job.Needs {
+					if reason := runtimeSkips[need]; reason != "" {
+						runtimeSkips[job.ID] = fmt.Sprintf("dependency %s was skipped: %s", need, reason)
+						changed = true
+						break
+					}
+				}
+			}
+		}
 		for _, job := range wf.Jobs {
 			if skip := job.SkipError(); skip != "" {
 				s.Log.Warn("ci: skipping job with an unresolved reference",
@@ -248,14 +278,19 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 					"problem", skip)
 				continue
 			}
-			payload := spec.payload
-			if job.Library != nil && len(job.InputValues) > 0 {
-				merged, err := callInputPayload(repoName, spec, job.InputValues, spec.payload)
-				if err != nil {
-					s.Log.Warn("ci: skipping a job whose call inputs make its event payload too large",
-						"repo", repoName, "ref", spec.ref, "workflow", wf.Path, "job", job.ID, "err", err)
-					continue
+			if reason := runtimeSkips[job.ID]; reason != "" {
+				s.Log.Warn("ci: skipping a job whose call inputs cannot be queued",
+					"repo", repoName, "ref", spec.ref, "workflow", wf.Path, "job", job.ID,
+					"problem", reason)
+				if err := s.Runs.RecordSkip(repoName, spec.ref, spec.commit, wf.Path, job.ID,
+					spec.occurrence, reason, time.Now().UTC()); err != nil {
+					s.Log.Warn("ci: cannot record a skipped job", "repo", repoName,
+						"workflow", wf.Path, "job", job.ID, "err", err)
 				}
+				continue
+			}
+			payload := spec.payload
+			if merged, ok := callPayloads[job.ID]; ok {
 				payload = merged
 			}
 			site := ""

@@ -544,7 +544,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 12
+const queueSchemaVersion = 13
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -859,6 +859,21 @@ CREATE TABLE IF NOT EXISTS run_needs (
   run_id TEXT NOT NULL,
   job    TEXT NOT NULL,
   PRIMARY KEY (run_id, job)
+);
+-- run_skips records a job that was skipped at queue time for a reason that cannot
+-- be recomputed from the repository alone, such as a reusable workflow call whose
+-- resolved inputs push the event payload over the limit. The landing gate reads it
+-- so a skipped required job is a non-wait gap instead of a run that never appears.
+CREATE TABLE IF NOT EXISTS run_skips (
+  repo       TEXT NOT NULL,
+  ref        TEXT NOT NULL,
+  sha        TEXT NOT NULL,
+  workflow   TEXT NOT NULL,
+  job        TEXT NOT NULL,
+  occurrence TEXT NOT NULL DEFAULT '',
+  reason     TEXT NOT NULL,
+  created    INTEGER NOT NULL,
+  PRIMARY KEY (repo, ref, sha, workflow, job, occurrence)
 );
 -- run_artifact_sets is the manifest of a named artifact published by one attempt.
 -- Files point at the same object-store bytes as run_artifacts; the source of truth
@@ -2955,6 +2970,40 @@ func (s *Store) CombinedResultPassed(repo, branch, sha, workflow, job string) (b
 
 // Key identifies a run within a commit.
 func Key(workflow, job string) string { return workflow + "\x00" + job }
+
+// RecordSkip records why a job was not queued for a commit occurrence. Repeating
+// the same queue pass updates the reason rather than adding another row.
+func (s *Store) RecordSkip(repo, ref, sha, workflow, job, occurrence, reason string, now time.Time) error {
+	if reason == "" {
+		return nil
+	}
+	_, err := s.db.Exec(`INSERT INTO run_skips
+		(repo, ref, sha, workflow, job, occurrence, reason, created)
+		VALUES (?,?,?,?,?,?,?,?)
+		ON CONFLICT(repo, ref, sha, workflow, job, occurrence) DO UPDATE SET
+			reason = excluded.reason, created = excluded.created`,
+		repo, ref, sha, workflow, job, occurrence, reason, now.Unix())
+	return err
+}
+
+// Skips returns the newest recorded skip reason per workflow job for a commit.
+func (s *Store) Skips(repo, sha string) (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT workflow, job, reason FROM run_skips
+		WHERE repo = ? AND sha = ? ORDER BY created`, repo, sha)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var workflow, job, reason string
+		if err := rows.Scan(&workflow, &job, &reason); err != nil {
+			return nil, err
+		}
+		out[Key(workflow, job)] = reason
+	}
+	return out, rows.Err()
+}
 
 // AutoMerge is one merger's request to land a change as soon as its combined result
 // is green. It records who asked, because that account is the one the landing runs
