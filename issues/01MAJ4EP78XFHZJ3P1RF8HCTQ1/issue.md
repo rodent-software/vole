@@ -1,6 +1,6 @@
 ---
 title: "Update runner Paca binaries to v0.3.1 so macOS runners can build Linux images"
-state: open
+state: closed
 author: keenan
 created: 2026-12-23T19:01:08Z
 labels:
