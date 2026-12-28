@@ -1025,11 +1025,16 @@ func (r *rawImageFile) UnmarshalYAML(node *yaml.Node) error {
 		return nil
 	case yaml.MappingNode:
 		r.Mapping = true
+		seen := make(map[string]bool, len(node.Content)/2)
 		for i := 0; i < len(node.Content); i += 2 {
 			key := node.Content[i].Value
 			value := node.Content[i+1]
 			switch key {
 			case "repo", "path", "ref":
+				if seen[key] {
+					return fmt.Errorf("image-file.%s is specified more than once", key)
+				}
+				seen[key] = true
 				if value.Kind != yaml.ScalarNode || value.Tag == "!!null" {
 					return fmt.Errorf("image-file.%s expects a string", key)
 				}

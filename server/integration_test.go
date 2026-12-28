@@ -4086,6 +4086,74 @@ jobs:
 	}
 }
 
+// Manual dispatch of a workflow with one inaccessible remote-image job and one
+// local-image job skips only the affected job, matching the push/queue behavior.
+func TestWorkflowDispatchSkipsOnlyAffectedImageJob(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo secret-dispatch
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+on:
+  workflow-dispatch:
+jobs:
+  local:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo local
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo remote
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push workflow: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+	out, errs, err := f.cli(work, "workflow", "dispatch", "--remote", f.sshURL(f.repo),
+		"--workflow", ".vole/workflows/ci.yaml")
+	if err != nil {
+		t.Fatalf("dispatch: %v\n%s\n%s", err, out, errs)
+	}
+	if !strings.Contains(out, "queued 1 run") {
+		t.Fatalf("dispatch output = %q", out)
+	}
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Job != "local" || list[0].Trigger != "workflow_dispatch" {
+		t.Fatalf("runs = %+v, want only the local-image dispatch job", list)
+	}
+}
+
 // Allow CI rejects a private cross-repository image source regardless of the
 // approving maintainer's or contributor branch owner's access.
 func TestAllowCIRejectsPrivateImageSource(t *testing.T) {
