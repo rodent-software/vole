@@ -6,8 +6,6 @@ created: 2026-12-18T23:09:11Z
 labels:
   - ci
   - security
-assignees:
-  - keenan
 ---
 Paca now has host-enforced L3/L4 egress network policy (`--network nat --policy
 <preset-or-file>`, layered policy sources, `closed`/`open` presets, and
