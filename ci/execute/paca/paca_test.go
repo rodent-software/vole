@@ -474,7 +474,7 @@ func TestStartExecAndCleanup(t *testing.T) {
 	cmd := sandbox.Exec(ctx, "echo hi")
 	args := strings.Join(cmd.Args, " ")
 	for _, want := range []string{
-		"exec vole-job-1", "--cwd /workspace", "--user admin",
+		"exec vole-job-1", "--cwd /workspace", "--user admin", "--timeout 0",
 		"--env FOO=bar", "-- /bin/sh -c echo hi",
 	} {
 		if !strings.Contains(args, want) {
@@ -792,6 +792,7 @@ func TestStartWindowsGuestUsesWindowsPathsAndShell(t *testing.T) {
 	args := strings.Join(sandbox.Exec(ctx, "Write-Output hi").Args, " ")
 	for _, want := range []string{
 		`exec vole-win-1 --cwd C:\workspace`,
+		`--timeout 0`,
 		`powershell.exe -NoProfile -NonInteractive -Command`,
 		`. 'C:\run\vole-secrets.env'`,
 		"Write-Output hi",

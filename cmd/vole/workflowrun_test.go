@@ -173,6 +173,7 @@ exec)
 		case "$1" in
 		--cwd) cwd="$2"; shift 2 ;;
 		--user) shift 2 ;;
+		--timeout) shift 2 ;;
 		--env) printf '%s\n' "$2" >> "$state/env.$name"; shift 2 ;;
 		--) shift; break ;;
 		*) break ;;

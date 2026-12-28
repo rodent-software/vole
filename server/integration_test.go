@@ -188,6 +188,9 @@ exec)
 			export "$2"
 			shift 2
 			;;
+		--timeout)
+			shift 2
+			;;
 		--)
 			shift
 			break
