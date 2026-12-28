@@ -1,11 +1,15 @@
 ---
 title: "Let Paca exec honor Vole step timeouts"
-state: open
+state: merged
 author: keenan
 base: main
 head: b8e73f2031453ffe96a93e62a44fc0452bf705b7
 head_ref: fix/paca-exec-timeout
 created: 2026-12-28T04:32:26Z
+merged_base: 0cdd56f42bafaba2c05d44f92d18a20d81426d75
+merged_head: b8e73f2031453ffe96a93e62a44fc0452bf705b7
+merged_by: keenan
+merged_at: 2026-12-28T04:43:08Z
 ---
 The agent job failed after ten minutes with:
 
