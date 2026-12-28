@@ -111,6 +111,13 @@ type runnerJob struct {
 	// workflow did not say. The runner applies it to the container it starts, so the
 	// job's request decides and the machine's default is what an unspecified job gets.
 	Network string `json:"network,omitempty"`
+	// Policy, PolicyFile, PolicyDefinition and PolicySHA are the job's pinned egress
+	// policy declaration. The runner validates it, refuses it when the machine cannot
+	// enforce policy, and passes the pinned document or preset to Paca.
+	Policy           string `json:"policy,omitempty"`
+	PolicyFile       string `json:"policy_file,omitempty"`
+	PolicyDefinition string `json:"policy_definition,omitempty"`
+	PolicySHA        string `json:"policy_sha,omitempty"`
 	// Timeout is the job's budget as a duration string, or empty when it has none.
 	// The runner starts the clock with the first step and cuts every later step short
 	// when the budget runs out.
@@ -262,6 +269,9 @@ type runnerRequest struct {
 	// server can match it against a job's `network:`. A runner started without
 	// --network bridge says none, which is the truth: it cannot provide one.
 	Network string `json:"network,omitempty"`
+	// Policy reports that this machine can enforce a host-side egress policy. A job
+	// that declares a policy is only leased to a runner that can enforce one.
+	Policy bool `json:"policy,omitempty"`
 	// Version is the binary version, and Host/HostPlatform name the machine, sent
 	// with ping and leases so the admin page can tell sessions apart and spot an
 	// old runner.
@@ -324,6 +334,11 @@ type Options struct {
 	// Network is the default a job gets when its workflow does not name one:
 	// none (the default) or bridge.
 	Network string
+	// Policies are operator-level egress policy layers (Paca preset names or host
+	// policy file paths) applied to every networked job this runner takes. They layer
+	// with the job's own policy and cannot be widened by it. Empty leaves the
+	// pre-policy behavior.
+	Policies []string
 	// Version is the binary version this runner reports to the instance. The CLI
 	// fills it from `vole version`; an empty value leaves the instance saying it
 	// does not know rather than claiming a version.
@@ -562,13 +577,14 @@ func (sl *slot) connect() error {
 		return err
 	}
 	guests, network := ci.GuestStrings(sl.box.guests), sl.box.cfg.Network
+	policy := sl.box.capabilityPolicy()
 	host, _ := os.Hostname()
 	hostPlatform := runtime.GOOS + "/" + runtime.GOARCH
 	// Announce what this slot can take with the identity query, so the admin page
 	// shows the real capabilities and build from the moment it connects, even if
 	// the first thing it does is take a job and stay busy.
 	who, err := sess.call(runnerRequest{
-		Op: "ping", Repos: sl.opts.Repos, Labels: sl.opts.Labels, Guests: guests, Network: network,
+		Op: "ping", Repos: sl.opts.Repos, Labels: sl.opts.Labels, Guests: guests, Network: network, Policy: policy,
 		Version: sl.opts.Version, Host: host, HostPlatform: hostPlatform,
 	})
 	if err != nil {
@@ -581,7 +597,7 @@ func (sl *slot) connect() error {
 	}
 	sess.name = who.Name
 	sess.repos, sess.labels = sl.opts.Repos, sl.opts.Labels
-	sess.guests, sess.network = guests, network
+	sess.guests, sess.network, sess.policy = guests, network, policy
 	sess.version, sess.host, sess.hostPlatform = sl.opts.Version, host, hostPlatform
 	sess.cacheRoot, sess.cacheReuse = sl.cacheRoot, !sl.opts.NoCache
 	sess.diskRoot, sess.diskReserve = sl.cache, sl.opts.DiskReserve
@@ -670,7 +686,7 @@ func (sl *slot) serve(ctx context.Context) error {
 		// instead of a query every couple of seconds. A one-shot runner asks once and
 		// leaves.
 		req := runnerRequest{
-			Op: "lease", Repos: s.repos, Labels: s.labels, Guests: s.guests, Network: s.network,
+			Op: "lease", Repos: s.repos, Labels: s.labels, Guests: s.guests, Network: s.network, Policy: s.policy,
 			Version: s.version, Host: s.host, HostPlatform: s.hostPlatform,
 		}
 		if !sl.opts.Once {
@@ -812,6 +828,9 @@ type runnerSession struct {
 	// network is the network this runner can give, sent with every lease so the server
 	// only hands it a job whose `network:` it can satisfy.
 	network string
+	// policy is whether this runner can enforce a host-side egress policy, sent with
+	// every lease so a job that declares a policy waits for a capable machine.
+	policy bool
 	// version, host, and hostPlatform are what the admin page uses to tell this
 	// runner apart from the others sharing its account.
 	version, host, hostPlatform string
@@ -839,6 +858,9 @@ func (s *runnerSession) describe(name string, jobs int) string {
 	}
 	if s.network == ci.NetworkBridge {
 		out += ", able to give a job the network"
+	}
+	if s.policy {
+		out += ", able to enforce an egress policy"
 	}
 	if jobs > 1 {
 		out += fmt.Sprintf(", running %d jobs at a time", jobs)
@@ -1110,6 +1132,14 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fail("%s", err)
 		return
 	}
+	// The job's egress policy is validated and resolved before the image is touched,
+	// for the same reason the network is: a job whose policy is invalid or cannot be
+	// enforced must fail clearly rather than fall back to unrestricted NAT.
+	policies, err := box.policiesFor(job, network)
+	if err != nil {
+		fail("%s", err)
+		return
+	}
 	// The platform contract is checked before the image is touched. A job the
 	// scheduler should not have handed this runner is refused with the pair it
 	// wanted and the pairs this runner offers, not a boot failure later.
@@ -1122,6 +1152,11 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fmt.Fprintf(log, "environment: %s via %s, network %s\n", job.Image, box.caps.Backend, network)
 	} else {
 		fmt.Fprintf(log, "environment: %s via %s, guest %s, network %s\n", job.Image, box.caps.Backend, guest, network)
+	}
+	envName := jobName(box, job)
+	if len(policies) > 0 {
+		fmt.Fprintf(log, "network policy: %s; decisions: paca network log %s (network.jsonl in the run directory)\n",
+			box.policyDescription(job), envName)
 	}
 	// A declared secret the repository does not have is not a failure: the variable
 	// is left unset and the log says which one, because a workflow is allowed an
@@ -1273,7 +1308,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	// itself — because what those are is a property of the backend and not of the
 	// workflow.
 	started, err := box.exec.Start(ctx, execute.Spec{
-		Name:          jobName(box, job),
+		Name:          envName,
 		Image:         image,
 		Work:          execute.Share{Host: co.Work, Path: paths.Work},
 		Shares:        shares,
@@ -1281,6 +1316,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		SecretsFile:   secretsFile,
 		SecretsSource: secretsSource,
 		Network:       network,
+		Policies:      policies,
 		Memory:        box.cfg.Memory,
 		CPUs:          box.cfg.CPUs,
 		Labels:        box.labels(job),

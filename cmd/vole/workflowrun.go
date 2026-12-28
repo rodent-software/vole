@@ -82,6 +82,15 @@ func cmdWorkflowRun(dir string, f *flags) error {
 		// tools. A job that says network: none still withholds it per job.
 		network = ci.NetworkBridge
 	}
+	adminPolicies := append([]string{}, f.all("policy")...)
+	adminPolicies = append(adminPolicies, f.all("network-policy")...)
+	adminLayers, err := localAdminPolicies(adminPolicies)
+	if err != nil {
+		return err
+	}
+	if len(adminLayers) > 0 && network != ci.NetworkBridge {
+		return fmt.Errorf("--policy requires --network bridge; this local run offers network %q", network)
+	}
 	memory := f.one("memory")
 	if memory == "" {
 		memory = f.one("container-memory")
@@ -107,7 +116,7 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	if err != nil {
 		return err
 	}
-	return runWorkflowJobs(root, targets, backend, cacheRoot, reuse, guests, network, memory, cpus)
+	return runWorkflowJobs(root, targets, backend, cacheRoot, reuse, guests, network, memory, cpus, adminLayers)
 }
 
 // localGuests is the guest set this local run accepts. With no flag it is
@@ -289,7 +298,7 @@ func jobMatches(job ci.Job, filters []string) bool {
 // runWorkflowJobs runs the selected jobs in declaration order. It stops at the
 // first failing step: a local run is for finding the problem, not for collecting
 // every failure.
-func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executor, cacheRoot string, cacheReuse bool, guests []ci.Guest, network, memory, cpus string) error {
+func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executor, cacheRoot string, cacheReuse bool, guests []ci.Guest, network, memory, cpus string, adminLayers []execute.PolicyLayer) error {
 	for _, target := range targets {
 		if len(target.job.Inputs) > 0 {
 			return fmt.Errorf("job %q declares artifact inputs; a local run cannot resolve pinned artifacts from the instance — run it on a runner",
@@ -299,7 +308,7 @@ func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executo
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "=== %s · %s\n", target.workflow.Path, target.job.ID)
-		if err := runJobLocally(root, target, backend, cacheRoot, cacheReuse, network, memory, cpus); err != nil {
+		if err := runJobLocally(root, target, backend, cacheRoot, cacheReuse, network, memory, cpus, adminLayers); err != nil {
 			return err
 		}
 		if len(target.job.Artifacts) > 0 {
@@ -316,9 +325,13 @@ func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executo
 // runJobLocally runs the job's steps in the environment the workflow names. The
 // working tree is bound in, so the run sees uncommitted edits and leaves its
 // outputs where the steps would have put them.
-func runJobLocally(root string, target workflowJob, backend execute.Executor, cacheRoot string, cacheReuse bool, defaultNetwork, memory, cpus string) error {
+func runJobLocally(root string, target workflowJob, backend execute.Executor, cacheRoot string, cacheReuse bool, defaultNetwork, memory, cpus string, adminLayers []execute.PolicyLayer) error {
 	paths := ci.PathsFor(target.job.Platform)
 	network, err := localNetwork(defaultNetwork, target.job)
+	if err != nil {
+		return err
+	}
+	policies, err := localPolicies(network, target.job, adminLayers)
 	if err != nil {
 		return err
 	}
@@ -404,6 +417,10 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		}
 		secretsFile = paths.Secrets
 	}
+	if len(policies) > 0 {
+		fmt.Fprintf(os.Stderr, "network policy: %s; decisions: paca network log %s (network.jsonl in the run directory)\n",
+			localPolicyDescription(target.job, adminLayers), name)
+	}
 	sandbox, err := backend.Start(context.Background(), execute.Spec{
 		Name:          name,
 		Image:         image,
@@ -413,6 +430,7 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		SecretsFile:   secretsFile,
 		SecretsSource: secretsSource,
 		Network:       network,
+		Policies:      policies,
 		Memory:        memory,
 		CPUs:          cpus,
 		Labels:        map[string]string{"vole.workflowrun": "1"},
@@ -501,6 +519,81 @@ func localSecrets(root string, job ci.Job) (map[string]string, []string) {
 		values[name] = value
 	}
 	return values, notes
+}
+
+// localAdminPolicies validates operator --policy layers once for a local run and
+// turns file sources into pinned documents so the same layer is used for every job.
+func localAdminPolicies(sources []string) ([]execute.PolicyLayer, error) {
+	var layers []execute.PolicyLayer
+	for _, raw := range sources {
+		source := strings.TrimSpace(raw)
+		if source == "" {
+			continue
+		}
+		if ci.IsPolicyPreset(source) {
+			layers = append(layers, execute.PolicyLayer{Source: source})
+			continue
+		}
+		data, err := os.ReadFile(source)
+		if err != nil {
+			return nil, fmt.Errorf("--policy %q: %w", source, err)
+		}
+		if err := ci.ValidatePolicy(source, string(data)); err != nil {
+			return nil, fmt.Errorf("--policy %q: %w", source, err)
+		}
+		layers = append(layers, execute.PolicyLayer{Document: string(data)})
+	}
+	return layers, nil
+}
+
+// localPolicies resolves the job's pinned policy plus the operator layers the way
+// a runner does: job policy requires bridge networking, and none has no network to
+// filter so no policy flags are passed.
+func localPolicies(network string, job ci.Job, adminLayers []execute.PolicyLayer) ([]execute.PolicyLayer, error) {
+	hasJobPolicy := ci.HasPolicyDeclaration(job.Policy, job.PolicyFile, job.PolicyDefinition)
+	if hasJobPolicy {
+		if err := ci.ValidatePolicyDeclaration(job.Policy, job.PolicyFile, job.PolicyDefinition, job.PolicySHA); err != nil {
+			return nil, fmt.Errorf("%s.policy: %w", job.ID, err)
+		}
+		if network != ci.NetworkBridge {
+			return nil, fmt.Errorf("%s declares an egress policy, but this run offers network %q; use --network bridge", job.ID, network)
+		}
+	}
+	if network != ci.NetworkBridge {
+		return nil, nil
+	}
+	layers := append([]execute.PolicyLayer{}, adminLayers...)
+	if job.Policy != "" {
+		layers = append(layers, execute.PolicyLayer{Source: job.Policy})
+	} else if job.PolicyDefinition != "" {
+		layers = append(layers, execute.PolicyLayer{Document: job.PolicyDefinition})
+	}
+	return layers, nil
+}
+
+func localPolicyDescription(job ci.Job, adminLayers []execute.PolicyLayer) string {
+	var parts []string
+	for _, layer := range adminLayers {
+		if layer.Source != "" {
+			parts = append(parts, "runner:"+layer.Source)
+			continue
+		}
+		parts = append(parts, "runner:file")
+	}
+	switch {
+	case job.Policy != "":
+		parts = append(parts, "job:"+job.Policy)
+	case job.PolicyDefinition != "":
+		label := "job:inline"
+		if job.PolicyFile != "" {
+			label = "job:file:" + job.PolicyFile
+		}
+		if len(job.PolicySHA) >= 12 {
+			label += " (sha256:" + job.PolicySHA[:12] + ")"
+		}
+		parts = append(parts, label)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // localCache is the mount one local job gets, mirroring what a runner does: one

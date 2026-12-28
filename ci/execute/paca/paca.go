@@ -115,7 +115,10 @@ func (e *Executor) Capabilities() execute.Capabilities {
 	return execute.Capabilities{
 		Backend: "paca",
 		Network: true,
-		Limits:  true,
+		// Paca enforces v1 egress policies on the host for every supported guest
+		// cell (via its netstack gateway or Windows HCN endpoint ACLs).
+		Policy: true,
+		Limits: true,
 		// A Linux agent runs as root, so the step's environment is writable by
 		// the job. A macOS agent runs as admin. The warning is advisory.
 		Root:   runtime.GOOS == "linux",
@@ -378,6 +381,64 @@ func networkArg(guestOS, network string) string {
 	return network
 }
 
+// policyLayers validates the job's policy layers and turns pinned documents into
+// private scratch files Paca can read for the create call. Paca snapshots the
+// effective layered policy into the run directory before boot, so the scratch
+// files only need to live for the create command.
+func policyLayers(layers []execute.PolicyLayer) ([]string, func(), error) {
+	if len(layers) == 0 {
+		return nil, func() {}, nil
+	}
+	var dir string
+	cleanup := func() {
+		if dir != "" {
+			_ = os.RemoveAll(dir)
+		}
+	}
+	sources := make([]string, 0, len(layers))
+	for i, layer := range layers {
+		source := strings.TrimSpace(layer.Source)
+		document := layer.Document
+		switch {
+		case source != "" && document != "":
+			cleanup()
+			return nil, func() {}, fmt.Errorf("paca executor: policy layer %d sets both a source and a document", i+1)
+		case document != "":
+			if err := ci.ValidatePolicy("policy", document); err != nil {
+				cleanup()
+				return nil, func() {}, fmt.Errorf("paca executor: %w", err)
+			}
+			if dir == "" {
+				var err error
+				dir, err = os.MkdirTemp("", "vole-policy-*")
+				if err != nil {
+					return nil, func() {}, fmt.Errorf("paca executor: policy temp dir: %w", err)
+				}
+				if err := os.Chmod(dir, 0o700); err != nil {
+					cleanup()
+					return nil, func() {}, fmt.Errorf("paca executor: policy temp dir: %w", err)
+				}
+			}
+			path := filepath.Join(dir, fmt.Sprintf("policy-%d.yaml", i+1))
+			if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
+				cleanup()
+				return nil, func() {}, fmt.Errorf("paca executor: write policy: %w", err)
+			}
+			sources = append(sources, path)
+		case source != "":
+			if err := ci.ValidatePolicySource(source); err != nil {
+				cleanup()
+				return nil, func() {}, fmt.Errorf("paca executor: %w", err)
+			}
+			sources = append(sources, source)
+		default:
+			cleanup()
+			return nil, func() {}, fmt.Errorf("paca executor: policy layer %d is empty", i+1)
+		}
+	}
+	return sources, cleanup, nil
+}
+
 // Start creates one prepared VM, makes the job tree and shares available at the
 // paths Vole's steps expect, and mounts declared secrets read-only when the job
 // has delivered values. The checkout on macOS is copy-in, not a live virtiofs
@@ -400,6 +461,14 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	if network != "none" && network != "bridge" {
 		return nil, fmt.Errorf("paca executor: network %q is not none or bridge", spec.Network)
 	}
+	if len(spec.Policies) > 0 && network != "bridge" {
+		return nil, fmt.Errorf("paca executor: an egress policy requires network bridge; network %q has no network to filter", network)
+	}
+	policyArgs, cleanupPolicies, err := policyLayers(spec.Policies)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanupPolicies()
 	if facts.OS == "linux" {
 		if err := e.checkLinuxAssets(); err != nil {
 			return nil, err
@@ -407,6 +476,9 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	}
 	args := []string{"create", spec.Image, "--name", spec.Name,
 		"--boot-timeout", defaultBootTimeout, "--network", networkArg(facts.OS, network)}
+	for _, source := range policyArgs {
+		args = append(args, "--policy", source)
+	}
 	if spec.SecretsSource != "" {
 		args = append(args, "--secret", secretsMountID+"=file:"+spec.SecretsSource+",target="+spec.SecretsFile)
 	}

@@ -133,6 +133,11 @@ create)
 		case "$1" in
 		--name) name="$2"; shift 2 ;;
 		--network) network="$2"; shift 2 ;;
+		--policy)
+			policy="$2"; shift 2
+			record "policy $policy"
+			if [ -f "$policy" ]; then cp "$policy" "$state/policy.content"; fi
+			;;
 		--secret) secret_spec="$2"; shift 2 ;;
 		--share)
 			share="$2"; shift 2

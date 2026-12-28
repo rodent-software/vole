@@ -101,6 +101,11 @@ type Capabilities struct {
 	// Network reports whether a job that asks for network: bridge can be served. A
 	// job that asks for none is always servable.
 	Network bool
+	// Policy reports whether the executor can enforce a host-side egress policy on
+	// a networked job. A job that declares a policy is only leased to a runner that
+	// reports this, and an executor that cannot honour it must refuse the job rather
+	// than run it with unrestricted NAT.
+	Policy bool
 	// Limits reports whether Memory and CPU are enforced per job. When false the
 	// caller must not present them as a bound.
 	Limits bool
@@ -246,6 +251,11 @@ type Spec struct {
 	// Network is the network mode this job gets, already resolved against the
 	// executor's own default: ci.NetworkNone or ci.NetworkBridge.
 	Network string
+	// Policies are the ordered host-enforced egress policy layers for this job,
+	// from lowest to highest as Paca records them (the merge itself is monotonic:
+	// explicit deny wins and every layer must allow). Empty keeps an unrestricted
+	// NAT network for a bridge job, which is the behaviour before policies existed.
+	Policies []PolicyLayer
 	// Memory and CPUs are per-job resource limits. They are honoured only when
 	// Capabilities reports Limits.
 	Memory string
@@ -253,6 +263,15 @@ type Spec struct {
 	// Labels are how the backend's own tooling finds what this attempt created,
 	// including after a killed runner. A backend that has no labels may ignore them.
 	Labels map[string]string
+}
+
+// PolicyLayer is one egress policy source for a job. Source is a Paca preset
+// name or a host file path; Document is a pinned policy YAML document that the
+// backend writes to a private scratch file for the create call. Exactly one is
+// set; a policy requires a networked (bridge/NAT) job.
+type PolicyLayer struct {
+	Source   string
+	Document string
 }
 
 // Share is one directory the runner makes visible inside the environment. A

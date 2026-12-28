@@ -222,6 +222,13 @@ type Run struct {
 	// to a runner that can provide the network; an empty or none run is leased to any
 	// runner, and the runner decides what "empty" means for it.
 	Network string
+	// Policy, PolicyFile, PolicyDefinition and PolicySHA are the job's pinned egress
+	// policy declaration. A run with a policy is only leased to a runner that can
+	// enforce one, and the runner passes the pinned declaration to Paca.
+	Policy           string
+	PolicyFile       string
+	PolicyDefinition string
+	PolicySHA        string
 	// Timeout is the job's budget as a duration string (`2h`), pinned when the run was
 	// queued, or empty when the job does not budget one. It is the clock the steps
 	// share: an edit to the workflow after enqueue cannot lengthen or shorten a
@@ -303,7 +310,7 @@ type Run struct {
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
-	artifacts, release_artifacts, pages_path, coverage_path, coverage_format, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, platform, architecture, runtime, network, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
+	artifacts, release_artifacts, pages_path, coverage_path, coverage_format, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, platform, architecture, runtime, network, policy, policy_file, policy_definition, policy_sha, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
 	artifact_decls, needs, inputs, trigger_run_id,
 	concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
 	retry_max_attempts, retry_backoff, next_attempt_at,
@@ -500,7 +507,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 10
+const queueSchemaVersion = 11
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -557,6 +564,10 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runs ADD COLUMN architecture TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN runtime TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN policy TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN policy_file TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN policy_definition TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN policy_sha TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN timeout TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN bot TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN env TEXT NOT NULL DEFAULT '{}'`,
@@ -722,6 +733,10 @@ CREATE TABLE IF NOT EXISTS runs (
   architecture     TEXT NOT NULL DEFAULT '',
   runtime          TEXT NOT NULL DEFAULT '',
   network          TEXT NOT NULL DEFAULT '',
+  policy           TEXT NOT NULL DEFAULT '',
+  policy_file      TEXT NOT NULL DEFAULT '',
+  policy_definition TEXT NOT NULL DEFAULT '',
+  policy_sha       TEXT NOT NULL DEFAULT '',
   timeout          TEXT NOT NULL DEFAULT '',
   bot              TEXT NOT NULL DEFAULT '',
   env              TEXT NOT NULL DEFAULT '{}',
@@ -1161,17 +1176,19 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 			 trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
 			 image, image_file, image_definition, image_sha, platform, architecture,
 			 artifacts, artifact_decls, release_artifacts, pages_path, coverage_path, coverage_format,
-			 secrets, env, network, timeout, bot, status, created, needs, inputs, trigger_run_id,
+			 secrets, env, network, policy, policy_file, policy_definition, policy_sha,
+			 timeout, bot, status, created, needs, inputs, trigger_run_id,
 			 concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
 			 retry_max_attempts, retry_backoff, next_attempt_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 			r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 			r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
 			string(steps), r.StepsSHA,
 			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA, r.Platform, r.Architecture,
 			string(arts), string(decls), string(rel), r.PagesPath, r.CoveragePath, r.CoverageFormat,
-			string(secrets), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix(),
+			string(secrets), string(env), r.Network, r.Policy, r.PolicyFile, r.PolicyDefinition, r.PolicySHA,
+			r.Timeout, r.Bot, r.Status, r.Created.Unix(),
 			string(needs), string(inputs), r.TriggerRunID,
 			r.ConcurrencyGroup, r.ConcurrencyPolicy, r.ConcurrencyScope,
 			boolInt(r.ConcurrencyCancelInProgress), r.SupersededBy, boolInt(r.NonInterruptible),
@@ -1776,6 +1793,11 @@ type LeaseRequest struct {
 	// setting, because the job is what decides: a bridge job is only leased to a
 	// runner that can bridge, and a job that asks for none gets none from either.
 	Network string
+	// Policy reports that this runner can enforce a host-side egress policy. A job
+	// that declares a policy is only leased to a runner with this capability, so it
+	// waits for a machine that can enforce it instead of running with unrestricted
+	// NAT or failing on a machine that cannot.
+	Policy bool
 	// MaxPerRepo bounds how many jobs one repository may have running at once; zero
 	// means no bound. A repository at its cap is skipped rather than blocking the
 	// lease, so the other repositories a runner may take are still served, and nil
@@ -1848,6 +1870,7 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		        ` + labelCond + `
 		        ` + guestCond + `
 		        AND (r.network <> 'bridge' OR ? = 'bridge')
+		        AND ((r.policy = '' AND r.policy_definition = '') OR ?)
 		        AND NOT EXISTS (
 		          SELECT 1 FROM run_needs need
 		          WHERE need.run_id = r.id
@@ -1881,6 +1904,7 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		}
 		sel = append(sel, guestArgs...)
 		sel = append(sel, req.Network)
+		sel = append(sel, boolInt(req.Policy))
 		sel = append(sel, StatusRunning)
 		sel = append(sel, now.Unix())
 		if err := s.db.QueryRow(q, sel...).Scan(&id); err != nil {
@@ -3046,7 +3070,8 @@ func scanRun(row scannable) (*Run, error) {
 		&secrets, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
 		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA, &r.Platform, &r.Architecture,
-		&r.Runtime, &r.Network, &r.Timeout, &r.Bot, &env,
+		&r.Runtime, &r.Network, &r.Policy, &r.PolicyFile, &r.PolicyDefinition, &r.PolicySHA,
+		&r.Timeout, &r.Bot, &env,
 		&cancelRequested, &r.CancelActor, &r.Failure, &r.FailureMessage,
 		&artifactDecls, &needs, &inputs, &r.TriggerRunID,
 		&r.ConcurrencyGroup, &r.ConcurrencyPolicy, &r.ConcurrencyScope, &concurrencyCancel,

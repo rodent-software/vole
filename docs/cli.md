@@ -370,6 +370,8 @@ that exits after one job would restart in a loop.
 | `--jobs <n>` | install | how many jobs to run at once (default 1) |
 | `--executor <name>` | install | accepted for compatibility; the only backend is paca |
 | `--network <mode>` | install | none (default) or bridge: the most this machine offers a job |
+| `--policy <preset\|file>` | install | egress policy layer for networked jobs (closed, open, or a policy file); repeatable |
+| `--network-policy <preset\|file>` | install | alias for --policy |
 | `--memory <size>` | install | memory limit per job (for example 4G); empty uses the image's default |
 | `--cpus <n>` | install | CPU limit per job; empty uses the image's default |
 | `--container-network <mode>` | install | deprecated alias for --network |
@@ -631,7 +633,7 @@ See [Sites](sites.md).
 ### runner
 
 ```sh
-vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--log-file <path>] [--repos <name>]... [--label <name>]... [--guest <platform>/<arch>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
+vole runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--log-file <path>] [--repos <name>]... [--label <name>]... [--guest <platform>/<arch>]... [--network <mode>] [--policy <preset|file>]... [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]
 ```
 
 Leases CI jobs from a Vole instance and runs them. Authentication is the SSH
@@ -656,7 +658,9 @@ silicon.
 A workflow's image-file: names a PacaFile under .vole/images; the runner
 builds it on this host with Paca and caches the local image by definition
 digest. Vole stores no images. Network none withholds the VM
-network device; network bridge uses the VM's NAT. Memory and CPU limits become
+network device; network bridge uses the VM's NAT. A job's network policy is
+a host-enforced L3/L4 IP/CIDR filter; --policy adds operator layers that a
+repository policy cannot widen. Memory and CPU limits become
 VM settings. Service containers are not available, so a job that declares one
 is refused before it starts. POSIX guest paths are /workspace, /cache and
 /run/vole; Windows guest paths are C:\workspace, C:\cache and
@@ -694,6 +698,8 @@ is what a service uses instead of a console. See `vole service -h`.
 | `--jobs <n>` | — | how many jobs to run at once (default 1) |
 | `--executor <name>` | — | accepted for compatibility; the only backend is paca |
 | `--network <mode>` | — | none (default) or bridge: the most this machine offers a job |
+| `--policy <preset\|file>` | — | egress policy layer for networked jobs (closed, open, or a policy file); repeatable |
+| `--network-policy <preset\|file>` | — | alias for --policy |
 | `--memory <size>` | — | memory limit per job (for example 4G); empty uses the image's default |
 | `--cpus <n>` | — | CPU limit per job; empty uses the image's default |
 | `--container-network <mode>` | — | deprecated alias for --network |
@@ -755,7 +761,7 @@ See [Workflows](workflows.md), [Runners](runner.md).
 ```sh
 vole workflow check [--dir <path>]
 vole workflow list [--dir <path>]
-vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]
+vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--policy <preset|file>]... [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]
 vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
 ```
 
@@ -791,6 +797,8 @@ a tool at /cache; --no-cache mounts it and empties it after every job.
 | `--executor <name>` | run | accepted for compatibility; the only backend is paca |
 | `--guest <os>-<arch>` | run | the guest this local run offers, such as linux-amd64 |
 | `--network <mode>` | run | none, or bridge (the default for a local run) |
+| `--policy <preset\|file>` | run | operator egress policy layer for networked jobs (closed, open, or a policy file); repeatable |
+| `--network-policy <preset\|file>` | run | alias for --policy |
 | `--memory <size>` | run | memory limit per VM (for example 4G) |
 | `--cpus <n>` | run | CPU count per VM |
 | `--container-network <mode>` | run | deprecated alias for --network |

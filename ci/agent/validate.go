@@ -107,6 +107,14 @@ func validateJob(job *runnerJob) error {
 			add("event payload is not JSON")
 		}
 	}
+	if ci.HasPolicyDeclaration(job.Policy, job.PolicyFile, job.PolicyDefinition) || job.PolicySHA != "" {
+		if err := ci.ValidatePolicyDeclaration(job.Policy, job.PolicyFile, job.PolicyDefinition, job.PolicySHA); err != nil {
+			add("policy: %v", err)
+		}
+		if job.Network == ci.NetworkNone {
+			add("policy: an egress policy requires network bridge, not network none")
+		}
+	}
 
 	if job.Image == "" {
 		add("the job names no image")
