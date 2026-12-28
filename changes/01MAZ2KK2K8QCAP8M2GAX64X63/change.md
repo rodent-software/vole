@@ -11,28 +11,40 @@ created: 2026-12-28T19:39:00Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZ1T9AAWC319PH66HW6KGSC`.
 
-Run: `01MAZ5W4DP1J2RXMJZ0TXWG57Z`
+Run: `01MAZ6G8S2824A1VHXKYT00P3B`
 
 ### Summary
 
-Addressed both review findings on the existing branch.
+Implemented the third-review fixes on the existing branch.
 
 ### Changes
-- **Manual dispatch per-job image failures** (`server/events.go`)
-  - `dispatchWorkflow` no longer rejects the whole workflow when any job has an `ImageError`.
-  - It lets `s.queue` skip only affected jobs; it still returns a clear error when no job in the workflow can run.
-- **Duplicate `image-file` mapping keys** (`ci/workflow.go`)
-  - `rawImageFile.UnmarshalYAML` now tracks seen keys and rejects duplicate `repo`, `path`, or `ref` entries.
-- **Tests**
-  - Added `TestWorkflowDispatchSkipsOnlyAffectedImageJob` in `server/integration_test.go`: mixed inaccessible remote-image + local-image workflow dispatches only the local job.
-  - Expanded `ci/image_ref_test.go` duplicate-key rejection cases for `repo`, `path`, and `ref`.
+
+- **Dependent jobs on skipped remote images** (`ci/workflow.go`)
+  - After per-job image resolution, image failures now propagate transitively through `needs:` to every dependent job.
+  - Skipped dependents carry a clear `ImageError` pointing at the skipped dependency, so `queueWithOutcome` skips them and logs the underlying problem.
+  - `dispatchWorkflow`’s runnable count now naturally excludes these dependent jobs because they receive `ImageError`.
+  - Added `TestCrossRepoImageFailurePropagatesToDependentJobs` in `ci/image_ref_test.go`.
+  - Added `TestReferencedImageFailureSkipsDependentJobs` in `server/integration_test.go` covering a failing remote image feeding a dependent, a transitive dependent, and an unrelated local job.
+  - Extended `TestWorkflowDispatchSkipsOnlyAffectedImageJob` to include a dependent on the failing remote job.
+  - Documented dependent skipping in `docs/workflows.md`.
+
+- **`BlobSize` error no longer ignored** (`forge/images/resolver.go`)
+  - A failed size probe now returns an error immediately instead of falling through to `BlobAt`.
+  - Added `TestResolverRejectsOversizedDefinition` in `forge/images/resolver_test.go`.
+
+- **Local sibling repository size enforcement** (`client/image.go`)
+  - Local image resolution now checks `ci.MaxImageFileBytes` with `BlobSize` before reading the blob, and also enforces the limit on the returned bytes.
+  - Added `TestResolveImageRejectsOversizedLocalSibling` in `client/image_test.go`.
 
 ### Checks run
-- `gofmt` on changed Go files
+
+- `gofmt -l .` — clean
+- `git diff --check` — clean
 - `go vet ./...` — passed
 - `GOOS=windows GOARCH=amd64 go vet ./...` — passed
-- `golangci-lint run ./...` — 0 issues
-- Targeted tests:
-  - `go test ./ci -run 'TestCrossRepoImage|TestPreReceiveAcceptsValidRemoteSyntax|TestLocalImageBehaviorUnchanged' -count=1` — passed
-  - `go test ./server -run 'TestWorkflowDispatchSkipsOnlyAffectedImageJob|TestWorkflowDispatchCarriesInputs|TestWorkflowDispatchQueuesOnlyTheNamedWorkflow|TestReferencedImageFailureSkipsOnlyAffectedJob|TestWorkflowDispatchConcurrencyResolvesAndSupersedes|TestQueuePinsRetryPolicy' -count=1` — passed
-- `go test ./... -count=1` — all packages passed except the unrelated existing `server/TestAdminCLIForwardsToRemote` SSH public-key failure (`Permission denied (publickey)`).
+- `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...` — `0 issues`
+- `go test ./ci -run 'TestCrossRepoImageFailurePropagatesToDependentJobs|TestCrossRepoImage|TestLocalImageBehaviorUnchanged' -count=1` — passed
+- `go test ./client -run 'TestResolveImage' -count=1` — passed
+- `go test ./forge/images -count=1` — passed
+- `go test ./server -run 'TestReferencedImageFailureSkipsDependentJobs|TestReferencedImageFailureSkipsOnlyAffectedJob|TestWorkflowDispatchSkipsOnlyAffectedImageJob|TestWorkflowUsesAReferencedImage|TestCombinedResultRejectsPrivateImageSource|TestAllowCIRejectsPrivateImageSource|TestReconcileRejectsPrivateImageSourceAndQueuesOtherJobs|TestReferencedImageRejectsPrivateSourceEvenForOwner|TestEventTriggeredReferencedImageUsesPublicSourcesOnly' -count=1` — passed
+- `go test ./... -count=1` — all packages passed except the known unrelated `server/TestAdminCLIForwardsToRemote` SSH public-key failure (`Permission denied (publickey)`).
