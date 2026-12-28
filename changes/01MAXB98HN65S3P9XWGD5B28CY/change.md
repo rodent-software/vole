@@ -1,11 +1,15 @@
 ---
 title: "Add software factory pilot workflows and agent image"
-state: open
+state: merged
 author: keenan
 base: main
 head: 9287c9289a484dcfad674669ec8b3488226cc9ac
 head_ref: feature/factory-pilot
 created: 2026-12-28T03:32:09Z
+merged_base: 1bc5d053d38cc9d72678ffce6a8cc28dbbcbb4b2
+merged_head: 9287c9289a484dcfad674669ec8b3488226cc9ac
+merged_by: keenan
+merged_at: 2026-12-28T03:52:11Z
 ---
 Add the first software-factory pilot configuration for Vole.
 
