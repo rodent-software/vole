@@ -11,24 +11,25 @@ created: 2026-12-28T21:41:48Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZ8BFQJHC8JP5HHYGAZHCHF`.
 
-Run: `01MAZ8BV6J2TAN37Z4D9GWR72E`
+Run: `01MAZA698PPRXNV7QYG2ERH9VM`
 
 ### Summary
 
-Implemented reusable workflows from pinned public library repositories.
+Implemented the review follow-ups:
 
-### What changed
-- **Workflow schema/parser**: added `uses:`, `with:`, `secrets: ALIAS: SOURCE` caller jobs, `on.workflow-call` inputs/secrets, callable-workflow constraints, strict caller-key validation, and reserved `VOLE_LIBRARY_ROOT`.
-- **Resolution/pinning**: added `ci.LibraryPin`, exact commit/path/blob/digest/library-tree pinning, library-local image resolution, public-only `forge/workflows.Resolver`, and SSH/client library resolution verbs.
-- **Execution**: added read-only library share support (`execute.Share.ReadOnly` and Paca `:ro`), runner-side materialization with executable-bit preservation and cleanup, `$VOLE_LIBRARY_ROOT`, validation, setup-log provenance, and local `vole workflow run`/`vole workflow check` resolution.
-- **Secrets/provenance**: mapped caller secrets are delivered only under declared aliases; records/UI/`vole run show` show alias/source names without values. Library provenance is pinned in queued runs, attempt records, setup logs, run pages, and CLI output.
-- **Failure behavior**: private/missing library errors are non-disclosing; resolution failures skip only affected jobs and dependents and appear as non-wait landing gaps.
-- **Docs**: updated `docs/workflows.md`, `docs/runner.md`, and `docs/guides/software-factory.md`.
-- **Tests**: added parser/resolution, resolver/public-source, materialization/read-only/exec bits, runner validation, CLI check/run, landing-gate, and server integration coverage.
+- **Payload-limit skip handling**: Call input payload failures now:
+  - record a per-job skip reason in the new `run_skips` store/table,
+  - propagate skip reasons transitively to `needs:` dependents,
+  - skip queueing those jobs,
+  - surface as non-wait gaps in the landing gate instead of permanent waits.
+- **Caller `with:` validation**: ordinary jobs (and callable jobs without `uses:`) now reject `with:`.
+- **Library path validation**: `ValidateLibraryPath` now rejects invalid UTF-8 paths.
+- **Docs cleanup**: removed the stale internal follow-up note from the image reference section and documented payload-limit skip behavior.
+- **Tests**: added coverage for the payload-limit failure with dependent jobs and landing gate, `with:` rejection, and invalid UTF-8 library paths.
 
-### Checks run
+Checks run:
 - `gofmt -l ci server client cmd forge` — clean
 - `go vet ./ci/... ./forge/... ./client ./cmd/vole ./server/...` — passed
-- `go test ./ci/... ./forge/workflows ./forge/landing ./cmd/vole ./client -count=1` — passed
-- `go test ./server -count=1` with inherited `GIT_SSH_COMMAND`/`VOLE_SSH_COMMAND` unset — passed
-- Full `go test ./... -count=1` passed all packages except the pre-existing environment-dependent `TestAdminCLIForwardsToRemote` (inherited `GIT_SSH_COMMAND` overrides the test key); that package passes with those variables unset.
+- `go test ./ci/... ./forge/landing ./forge/workflows -count=1` — passed
+- `env -u GIT_SSH_COMMAND -u VOLE_SSH_COMMAND go test ./server -count=1` — passed
+- `go test ./cmd/vole ./client -count=1` — passed
