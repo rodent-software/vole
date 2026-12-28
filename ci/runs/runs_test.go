@@ -1302,6 +1302,55 @@ func TestCIApprovalIsPerTipAndFollowsRepositoryRename(t *testing.T) {
 	}
 }
 
+// Skip records carry the repository name in their primary key. A rename must
+// move them and replace stale rows left under the target name, and deleting a
+// repository must drop them so a recreated repository does not inherit old skips.
+func TestRunSkipsFollowRenameAndAreDroppedOnForget(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	sha := strings.Repeat("c", 40)
+	if err := s.RecordSkip("demo", "refs/heads/main", sha, ".vole/workflows/ci.yaml",
+		"review", "", "payload with call inputs is too large", now); err != nil {
+		t.Fatal(err)
+	}
+	// A colliding stale row under the target name and a separate stale row it
+	// should not leak into the renamed repository.
+	if err := s.RecordSkip("renamed", "refs/heads/main", sha, ".vole/workflows/ci.yaml",
+		"review", "", "stale collision", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordSkip("renamed", "refs/heads/main", sha, ".vole/workflows/ci.yaml",
+		"stale-job", "", "stale row", now); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.RenameRepo("demo", "renamed"); err != nil {
+		t.Fatalf("rename with colliding skip rows: %v", err)
+	}
+	if old, err := s.Skips("demo", sha); err != nil || len(old) != 0 {
+		t.Fatalf("old skips = %v, %v; want none after rename", old, err)
+	}
+	skips, err := s.Skips("renamed", sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := Key(".vole/workflows/ci.yaml", "review")
+	if skips[key] != "payload with call inputs is too large" {
+		t.Fatalf("renamed skip = %q, want the old repository's reason", skips[key])
+	}
+	if _, ok := skips[Key(".vole/workflows/ci.yaml", "stale-job")]; ok {
+		t.Fatalf("stale skip leaked into the renamed repository: %v", skips)
+	}
+
+	if err := s.ForgetRepo("renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := s.Skips("renamed", sha); err != nil || len(left) != 0 {
+		t.Fatalf("skips after forget = %v, %v; want none", left, err)
+	}
+}
+
 func TestCancelQueuedOnlyTouchesWaitingWork(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

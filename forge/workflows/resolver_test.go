@@ -153,6 +153,31 @@ func TestResolverReadsPublicExactCommitWithModes(t *testing.T) {
 	}
 }
 
+func TestResolverScopesListingToVoleTree(t *testing.T) {
+	t.Parallel()
+	files := map[string]treeFile{
+		".vole/agents/review.sh": {content: "#!/bin/sh\necho ok\n", mode: "100755"},
+		"huge.txt":               {content: strings.Repeat("x", ci.MaxLibraryBytes+1)},
+	}
+	st, m, commit := newLibraryRepo(t, "factory", func(a *access.ACL) { a.Default = access.Read.String() }, files)
+	r := Resolver{Repos: st}
+	got, err := r.ResolveLibrary("factory", commit)
+	if err != nil {
+		t.Fatalf("resolve with large non-library file: %v", err)
+	}
+	if len(got) != 1 || got[0].Path != ".vole/agents/review.sh" {
+		t.Fatalf("resolved files = %+v, want only the .vole tree", got)
+	}
+
+	withoutVole := writeTestTree(t, m.Git(), map[string]treeFile{
+		"README.md": {content: "no library here\n"},
+	})
+	none, err := ci.ReadLibraryTree(m.Git(), withoutVole)
+	if err != nil || len(none) != 0 {
+		t.Fatalf("library without .vole tree = %+v, %v; want empty without error", none, err)
+	}
+}
+
 func TestResolverRejectsPrivateAndMissingWithoutLeaking(t *testing.T) {
 	t.Parallel()
 	const marker = "PRIVATE-LIBRARY-MARKER"

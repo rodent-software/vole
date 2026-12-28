@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -4146,6 +4147,94 @@ jobs:
 	}
 	if strings.Contains(combined, marker) {
 		t.Fatalf("refusal leaked private library contents: %s", combined)
+	}
+}
+
+// A called workflow that declares no inputs runs with an empty inputs object,
+// not the caller's workflow-dispatch inputs: the caller's dispatch values belong
+// to the caller workflow and must not leak into the called job's event payload.
+func TestReusableWorkflowReplacesCallerDispatchInputsWhenCallHasNone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	factory, err := f.srv.Repos.Create("factory", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(factory); err != nil {
+		t.Fatal(err)
+	}
+	const libraryImage = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo factory-image
+`
+	called := `version: 1
+on:
+  workflow-call:
+jobs:
+  review:
+    guest: linux-amd64
+    image-file: agent
+    steps:
+      - run: echo ok
+`
+	libraryWork := workRepo(t, map[string]string{
+		".vole/workflows/reviewer.yaml": called,
+		".vole/images/agent.yaml":       libraryImage,
+	})
+	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push factory: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, libraryWork, "rev-parse", "HEAD"))
+
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+on:
+  workflow-dispatch:
+    inputs:
+      caller-input:
+        type: string
+        required: true
+jobs:
+  review:
+    uses: factory/.vole/workflows/reviewer.yaml@%s
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push caller: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+
+	const callerValue = "caller-dispatch-secret-value"
+	out, errs, err := f.cli(work, "workflow", "dispatch", "--remote", f.sshURL(f.repo),
+		"--workflow", ".vole/workflows/ci.yaml", "--input", "caller-input="+callerValue)
+	if err != nil {
+		t.Fatalf("dispatch: %v\n%s\n%s", err, out, errs)
+	}
+	queued := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Job == "review" && r.Trigger == "workflow_dispatch"
+	})
+	if strings.Contains(queued.EventPayload, callerValue) || strings.Contains(queued.EventPayload, "caller-input") {
+		t.Fatalf("caller dispatch input leaked into called job payload: %s", queued.EventPayload)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(queued.EventPayload), &payload); err != nil {
+		t.Fatalf("queued payload is not JSON: %v: %s", err, queued.EventPayload)
+	}
+	if inputs, ok := payload["inputs"]; ok {
+		object, isObject := inputs.(map[string]any)
+		if !isObject || len(object) != 0 {
+			t.Fatalf("called job payload inputs = %#v, want an empty object", inputs)
+		}
+	}
+	if payload["event"] != "workflow_dispatch" || payload["repository"] != f.repo ||
+		payload["branch"] != "main" {
+		t.Fatalf("called job payload lost non-input event fields: %s", queued.EventPayload)
 	}
 }
 

@@ -43,6 +43,7 @@ const (
 	LibraryFileMode    uint32 = 0o644
 	LibraryFileExec    uint32 = 0o755
 	LibraryWorkflowDir        = Dir
+	libraryRootDir            = ".vole"
 )
 
 // WorkflowCallRef names one callable workflow in another repository at an exact
@@ -295,25 +296,45 @@ func GitBlobSHA(content []byte) string {
 // enforcing the same limits and path rules the server and runner validate. It is
 // shared by the server resolver and local sibling resolution.
 func ReadLibraryTree(g *git.Repo, commit string) ([]LibraryFile, error) {
-	entries, err := g.LsTreeR(commit)
+	// Scope the listing to the .vole/ tree before recursing. Listing the whole
+	// commit would make a huge public repository walk every path outside the
+	// library, and the file-count and byte caps could only reject it afterwards.
+	root, err := g.LsTree(commit)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read .vole/ tree: %w", err)
+	}
+	voleTree := ""
+	for _, entry := range root {
+		if entry.Name != libraryRootDir {
+			continue
+		}
+		if entry.Type != "tree" {
+			return []LibraryFile{}, nil
+		}
+		voleTree = entry.SHA
+		break
+	}
+	if voleTree == "" {
+		return []LibraryFile{}, nil
+	}
+	entries, err := g.LsTreeR(voleTree)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read .vole/ tree: %w", err)
 	}
 	type selected struct {
-		entry git.Entry
-		mode  uint32
+		name string
+		sha  string
+		mode uint32
 	}
 	var picked []selected
 	var total int64
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name, ".vole/") {
-			continue
-		}
-		if err := ValidateLibraryPath(entry.Name); err != nil {
+		name := libraryRootDir + "/" + entry.Name
+		if err := ValidateLibraryPath(name); err != nil {
 			return nil, err
 		}
 		if entry.Type != "blob" || (entry.Mode != "100644" && entry.Mode != "100755") {
-			return nil, fmt.Errorf("library path %q is not a regular file", entry.Name)
+			return nil, fmt.Errorf("library path %q is not a regular file", name)
 		}
 		mode := LibraryFileMode
 		if entry.Mode == "100755" {
@@ -322,21 +343,21 @@ func ReadLibraryTree(g *git.Repo, commit string) ([]LibraryFile, error) {
 		if len(picked) >= MaxLibraryFiles {
 			return nil, fmt.Errorf("library files exceed the limit of %d", MaxLibraryFiles)
 		}
-		picked = append(picked, selected{entry: entry, mode: mode})
+		picked = append(picked, selected{name: name, sha: entry.SHA, mode: mode})
 	}
 	if len(picked) == 0 {
 		return []LibraryFile{}, nil
 	}
 	shas := make([]string, 0, len(picked))
 	for _, p := range picked {
-		shas = append(shas, p.entry.SHA)
+		shas = append(shas, p.sha)
 	}
 	sizes, err := g.BlobSizes(shas)
 	if err != nil {
 		return nil, fmt.Errorf("cannot size .vole/ files: %w", err)
 	}
 	for _, p := range picked {
-		total += sizes[p.entry.SHA]
+		total += sizes[p.sha]
 		if total > MaxLibraryBytes {
 			return nil, fmt.Errorf("library files total more than %d bytes", MaxLibraryBytes)
 		}
@@ -347,13 +368,13 @@ func ReadLibraryTree(g *git.Repo, commit string) ([]LibraryFile, error) {
 	}
 	files := make([]LibraryFile, 0, len(picked))
 	for _, p := range picked {
-		content, ok := blobs[p.entry.SHA]
+		content, ok := blobs[p.sha]
 		if !ok {
-			return nil, fmt.Errorf("library file %q has no content", p.entry.Name)
+			return nil, fmt.Errorf("library file %q has no content", p.name)
 		}
 		// Copy: BlobsBySHA shares one backing buffer across returns.
 		copied := append([]byte(nil), content...)
-		files = append(files, LibraryFile{Path: p.entry.Name, Content: copied, Mode: p.mode})
+		files = append(files, LibraryFile{Path: p.name, Content: copied, Mode: p.mode})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil

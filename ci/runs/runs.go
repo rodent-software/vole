@@ -1333,13 +1333,24 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 // behind so the next reconciliation queues the current tips a second time. A rename
 // refuses a name that is already taken, so the unique index cannot collide.
 func (s *Store) RenameRepo(oldName, newName string) error {
+	if oldName == newName {
+		return nil
+	}
 	return s.writeTx(func(tx *sql.Tx) error {
+		// run_skips carries the repository name in its primary key. A row left
+		// under the target name from a deleted repository would collide with a
+		// renamed row or misreport a skip for the renamed repository, so drop
+		// stale target rows before moving the old repository's rows over them.
+		if _, err := tx.Exec(`DELETE FROM run_skips WHERE repo = ?`, newName); err != nil {
+			return err
+		}
 		for _, stmt := range []string{
 			`UPDATE runs SET repo = ? WHERE repo = ?`,
 			`UPDATE ref_cursors SET repo = ? WHERE repo = ?`,
 			`UPDATE runner_sessions SET repo = ? WHERE repo = ?`,
 			`UPDATE ci_approvals SET repo = ? WHERE repo = ?`,
 			`UPDATE auto_merges SET repo = ? WHERE repo = ?`,
+			`UPDATE run_skips SET repo = ? WHERE repo = ?`,
 		} {
 			if _, err := tx.Exec(stmt, newName, oldName); err != nil {
 				return err
@@ -1847,6 +1858,9 @@ func (s *Store) ForgetRepo(repo string) error {
 		return err
 	}
 	if _, err := s.db.Exec(`DELETE FROM auto_merges WHERE repo = ?`, repo); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM run_skips WHERE repo = ?`, repo); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`DELETE FROM ref_cursors WHERE repo = ?`, repo)

@@ -246,7 +246,7 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 		runtimeSkips := map[string]string{}
 		callPayloads := map[string]string{}
 		for _, job := range wf.Jobs {
-			if job.SkipError() != "" || job.Library == nil || len(job.InputValues) == 0 {
+			if job.SkipError() != "" || job.Library == nil {
 				continue
 			}
 			merged, err := callInputPayload(repoName, spec, job.InputValues, spec.payload)
@@ -461,12 +461,30 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 }
 
 func callInputPayload(repoName string, spec queueSpec, inputs map[string]string, base string) (string, error) {
+	if inputs == nil {
+		inputs = map[string]string{}
+	}
 	if base == "" {
 		payload := eventPayload{
 			Event: spec.trigger, Action: spec.action, Repository: repoName,
 			Ref: spec.ref, Branch: spec.branch, Commit: spec.commit, Inputs: inputs,
 		}
 		body := mustJSON(payload)
+		if len(inputs) == 0 {
+			// eventPayload omits an empty inputs map; a reused job still pins an
+			// explicit empty object, matching the replacement of a non-empty
+			// caller payload below.
+			var object map[string]any
+			if err := json.Unmarshal([]byte(body), &object); err != nil {
+				return "", err
+			}
+			object["inputs"] = map[string]string{}
+			raw, err := json.Marshal(object)
+			if err != nil {
+				return "", err
+			}
+			body = string(raw)
+		}
 		if len(body) > ci.MaxEventPayloadBytes {
 			return "", fmt.Errorf("event payload is %d bytes, limit %d", len(body), ci.MaxEventPayloadBytes)
 		}
