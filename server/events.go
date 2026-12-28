@@ -717,6 +717,15 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	if wf.Dispatch == nil {
 		return 0, fmt.Errorf("%s does not declare workflow-dispatch", workflowPath)
 	}
+	var imageProblems []string
+	for _, job := range wf.Jobs {
+		if job.ImageError != "" {
+			imageProblems = append(imageProblems, job.ImageError)
+		}
+	}
+	if len(imageProblems) > 0 {
+		return 0, fmt.Errorf("the workflow at %s cannot run: %s", refName, strings.Join(imageProblems, "; "))
+	}
 	resolved, problems := wf.ResolveDispatchInputs(inputs)
 	if len(problems) > 0 {
 		return 0, fmt.Errorf("%s", strings.Join(problems, "; "))

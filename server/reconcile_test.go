@@ -16,8 +16,11 @@ import (
 	"rodent.software/vole/core/git"
 	voleid "rodent.software/vole/core/id"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/config"
 	"rodent.software/vole/forge/identity"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/audit"
+	"rodent.software/vole/internal/format"
 )
 
 // reconcileHarness is the smallest server that can reconcile: the refs and the
@@ -114,6 +117,21 @@ func (h *reconcileHarness) commit(t *testing.T, ref, workflow string) string {
 	if err := g.UpdateRef(ref, commit); err != nil {
 		t.Fatal(err)
 	}
+	return commit
+}
+
+func (h *reconcileHarness) commitFiles(t *testing.T, ref string, files map[string]string) string {
+	t.Helper()
+	commit, err := git.CommitFiles(h.repo.Git(), ref, func(tree map[string][]byte) error {
+		for k, v := range files {
+			tree[k] = []byte(v)
+		}
+		return nil
+	}, fmt.Sprintf("work %d", h.n), "owner-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.n++
 	return commit
 }
 
@@ -433,3 +451,91 @@ jobs:
     steps:
       - run: printf 'ok\n'
 `
+
+// A private image source cannot be resolved during reconciliation without the
+// pushing identity. The cursor stays unadvanced so the job is not permanently
+// skipped; when the push log records the pusher, reconciliation recovers it and
+// queues the job.
+func TestReconcilePrivateImageNeedsPusherAndRecoversFromAudit(t *testing.T) {
+	t.Parallel()
+	h := newReconcileHarness(t)
+	source, err := h.s.Repos.Create("source", repo.CreateOptions{Owner: "maintainer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const definition = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo agent
+`
+	if _, err := git.CommitFiles(source.Git(), "refs/heads/main", func(tree map[string][]byte) error {
+		tree[".vole/images/agent.yaml"] = []byte(definition)
+		return nil
+	}, "image", "maintainer"); err != nil {
+		t.Fatal(err)
+	}
+	imageCommit, err := source.Git().RevParse("refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := fmt.Sprintf(`version: 1
+jobs:
+  agent:
+    image-file:
+      repo: source
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo run
+`, imageCommit)
+	commit := h.commitFiles(t, "refs/heads/main", map[string]string{
+		".vole/workflows/ci.yaml": workflow,
+	})
+
+	h.s.reconcileRefs()
+	if n := h.queued(t); n != 0 {
+		t.Fatalf("private source resolved without an actor: %d run(s)", n)
+	}
+	cursors, err := h.runs.Cursors("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := cursors["refs/heads/main"]; ok {
+		t.Fatalf("cursor advanced past an unresolved private image: %q", got)
+	}
+
+	// The push log records who pushed the tip. Reconciliation recovers it and
+	// queues the job with the exact source definition pinned.
+	h.s.Cfg = &config.Config{DataDir: h.dir}
+	if err := audit.Append(h.s.Cfg.AuditLog(), audit.Record{
+		Action: "push", Actor: "maintainer", Subject: "demo",
+		Detail: "refs/heads/main none -> " + format.SHA(commit),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.s.reconcileRefs()
+	list, err := h.runs.Recent("demo", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("queued %d run(s) after recovering the pusher, want 1", len(list))
+	}
+	run := list[0]
+	if run.ImageDefinition != definition || run.ImageSHA == "" ||
+		run.ImageRepo != "source" || run.ImageRef != imageCommit {
+		t.Fatalf("recovered run image = %+v", run)
+	}
+	cursors, err = h.runs.Cursors("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cursors["refs/heads/main"] != commit {
+		t.Fatalf("cursor = %q, want %q after recovery", cursors["refs/heads/main"], commit)
+	}
+}

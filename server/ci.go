@@ -14,6 +14,8 @@ import (
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/images"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/internal/audit"
+	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
 )
 
@@ -64,16 +66,27 @@ func (s *Server) drainSpool() {
 	}
 }
 
+// queueOutcome is what one queue pass did beyond the count of new runs: the
+// structural problems that stopped the whole pass and the per-job resolution
+// failures that skipped individual jobs. needsActor records that a remote image
+// could not be resolved because the caller supplied no authenticated identity;
+// reconciliation holds the ref cursor rather than treating that as permanent.
+type queueOutcome struct {
+	queued     int
+	unresolved []string
+	needsActor bool
+}
+
 // enqueue creates one run per job of every workflow that matches the pushed branch
 // or tag, pinned to the commit and the workflow blob that were pushed.
 //
 // A tag push is a release build: the tag names what is being released, so a workflow
 // opts into it with on.push.tags. A tag has no branch, and a branch has no tag, which
 // is why the two are carried separately rather than as one "ref".
-func (s *Server) enqueue(ev runs.Event) {
+func (s *Server) enqueue(ev runs.Event) queueOutcome {
 	if ev.Ref == metadata.Ref {
 		s.processMetadataRange(ev.Repo, ev.Old, ev.New)
-		return
+		return queueOutcome{}
 	}
 	var branch, tag string
 	switch {
@@ -82,10 +95,10 @@ func (s *Server) enqueue(ev runs.Event) {
 	case strings.HasPrefix(ev.Ref, "refs/tags/"):
 		tag = strings.TrimPrefix(ev.Ref, "refs/tags/")
 	default:
-		return // the metadata ref(s) and refs/vole/* do not run CI
+		return queueOutcome{} // the metadata ref(s) and refs/vole/* do not run CI
 	}
 	if ev.New == "" || strings.HasPrefix(ev.New, "0000000000000000000000000000000000000000") {
-		return // a deletion
+		return queueOutcome{} // a deletion
 	}
 	// A contributor branch is untrusted code. It does not reach a runner until a
 	// writer has allowed this exact tip; the approval is keyed by SHA, so a new
@@ -94,17 +107,17 @@ func (s *Server) enqueue(ev runs.Event) {
 		allowed, err := s.Runs.CIAllowed(ev.Repo, ev.Ref, ev.New)
 		if err != nil {
 			s.Log.Warn("ci: cannot read contributor approval", "repo", ev.Repo, "ref", ev.Ref, "err", err)
-			return
+			return queueOutcome{}
 		}
 		if !allowed {
 			s.Log.Debug("ci: contributor branch is waiting for a maintainer to allow it", "repo", ev.Repo, "ref", ev.Ref)
-			return
+			return queueOutcome{}
 		}
 	}
 	m, err := s.Repos.Open(ev.Repo)
 	if err != nil {
 		s.Log.Warn("ci: cannot open the pushed repository", "repo", ev.Repo, "err", err)
-		return
+		return queueOutcome{}
 	}
 	// Trust the ref, not the spool: a push that lost a race may have left an event
 	// whose new object never became the tip. For a tag that object is the tag, so the
@@ -112,13 +125,13 @@ func (s *Server) enqueue(ev runs.Event) {
 	tip, err := m.Git().RevParseRaw(ev.Ref)
 	if err != nil || tip != ev.New {
 		s.Log.Debug("ci: skipping a spool entry whose ref has moved", "repo", ev.Repo, "ref", ev.Ref)
-		return
+		return queueOutcome{}
 	}
 	// A run checks out a commit; a tag object is not one.
 	commit, err := m.Git().RevParse(ev.Ref)
 	if err != nil || commit == "" {
 		s.Log.Warn("ci: cannot resolve the pushed ref to a commit", "repo", ev.Repo, "ref", ev.Ref, "err", err)
-		return
+		return queueOutcome{}
 	}
 	annotated := false
 	if tag != "" {
@@ -129,9 +142,9 @@ func (s *Server) enqueue(ev runs.Event) {
 	changed, err := changedPaths(m.Git(), ev.Old, commit)
 	if err != nil {
 		s.Log.Warn("ci: cannot read the paths a push changed", "repo", ev.Repo, "ref", ev.Ref, "err", err)
-		return
+		return queueOutcome{}
 	}
-	s.queue(m, ev.Repo, queueSpec{
+	return s.queueWithOutcome(m, ev.Repo, queueSpec{
 		ref: ev.Ref, branch: branch, tag: tag, commit: commit, annotated: annotated,
 		deployPages: true, push: true, cancelSuperseded: true,
 		trigger: "push", action: "pushed", changed: changed, actor: ev.Actor,
@@ -201,13 +214,20 @@ func (s *Server) imageResolver(actor string) ci.ImageResolver {
 // combined-result reconciler, and the event triggers; they differ in what selects a
 // workflow and in the event pinned with the run.
 func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
+	return s.queueWithOutcome(m, repoName, spec).queued
+}
+
+func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec) queueOutcome {
 	wfs, problems := ci.AtWithResolver(m.Git(), spec.commit, s.imageResolver(spec.actor))
 	s.Log.Debug("ci: examined commit", "repo", repoName, "ref", spec.ref, "commit", spec.commit, "workflows", len(wfs), "problems", len(problems))
+	out := queueOutcome{}
 	if len(problems) > 0 {
-		// pre-receive rejects these, so reaching here means a workflow was already
-		// broken: queue nothing rather than guess.
-		s.Log.Warn("ci: workflows in a pushed commit do not validate", "repo", repoName, "problems", len(problems))
-		return 0
+		// Structural validation is still fatal: pre-receive rejects it, so reaching
+		// here means the tree itself is broken. Resolution failures are per job and
+		// handled below so one bad remote source cannot suppress unrelated CI.
+		s.Log.Warn("ci: workflows in a pushed commit do not validate", "repo", repoName,
+			"problems", strings.Join(problems, "; "))
+		return out
 	}
 	// What this event owes: one run per job of every workflow that applies to it. The
 	// list is built before anything is queued, because an event that owes nothing must
@@ -236,6 +256,16 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 			}
 		}
 		for _, job := range wf.Jobs {
+			if job.ImageError != "" {
+				out.unresolved = append(out.unresolved, job.ImageError)
+				if spec.actor == "" {
+					out.needsActor = true
+				}
+				s.Log.Warn("ci: skipping job with an unresolved image reference",
+					"repo", repoName, "ref", spec.ref, "workflow", wf.Path, "job", job.ID,
+					"problem", job.ImageError)
+				continue
+			}
 			site := ""
 			if spec.deployPages {
 				site = pagesPath(job)
@@ -348,7 +378,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 		}
 	}
 	if len(owing) == 0 {
-		return 0
+		return out
 	}
 	// An event supersedes by subject rather than by ref: a newer change, issue, or
 	// comment event retires the queued runs of the event it replaced, while another
@@ -389,7 +419,8 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 			s.Log.Info("ci: queued", "repo", repoName, "job", run.Job, "sha", run.SHA[:8], "run", run.ID, "trigger", run.Trigger)
 		}
 	}
-	return queued
+	out.queued = queued
+	return out
 }
 
 // changedPaths lists the paths a ref update touched. A new ref has no old tree, so
@@ -503,10 +534,28 @@ func (s *Server) reconcileRefs() {
 			}
 			// enqueue re-checks the tip against the ref, so an event that raced with
 			// another push is dropped there rather than trusted here.
-			s.enqueue(runs.Event{
+			event := runs.Event{
 				Repo: m.Name, Ref: ref, Old: cursors[ref], New: tip,
 				At: now.Format(time.RFC3339Nano),
-			})
+			}
+			out := s.enqueue(event)
+			// Reconciliation has no spool identity. When a job needs an
+			// authenticated reader and none was supplied, recover the pushing
+			// account from the durable push log and retry. If it cannot be
+			// recovered, leave the cursor where it is rather than permanently
+			// skipping the private-source jobs.
+			if out.needsActor && event.Actor == "" {
+				if actor := s.pushActorFromAudit(m.Name, ref, tip); actor != "" {
+					event.Actor = actor
+					out = s.enqueue(event)
+				}
+			}
+			if out.needsActor {
+				s.Log.Warn("ci: leaving a ref cursor unadvanced because image resolution needs the pushing account",
+					"repo", m.Name, "ref", ref, "sha", tip,
+					"problems", strings.Join(out.unresolved, "; "))
+				continue
+			}
 			// The cursor moves after the work is queued: it is a note that a tip was
 			// handled, not a claim about work that is about to be attempted.
 			if err := s.Runs.SetCursor(m.Name, ref, tip, now); err != nil {
@@ -524,6 +573,41 @@ func (s *Server) reconcileRefs() {
 	}
 	if reconciled > 0 {
 		s.Log.Info("ci: reconciled refs with the queue", "refs", reconciled)
+	}
+}
+
+// pushActorFromAudit recovers the authenticated account that pushed a ref to a
+// commit, from the append-only push log. Reconciliation uses it when the spool entry
+// carrying the same identity was lost and the ref's workflows reference a private
+// image source. The newest matching push wins; a missing log simply returns "".
+func (s *Server) pushActorFromAudit(repo, ref, sha string) string {
+	if s.Cfg == nil {
+		return ""
+	}
+	path := s.Cfg.AuditLog()
+	if path == "" {
+		return ""
+	}
+	prefix := ref + " "
+	suffix := " -> " + format.SHA(sha)
+	const page = 256
+	for offset := 0; ; {
+		entries, more, err := audit.Tail(path, offset, page)
+		if err != nil || len(entries) == 0 {
+			return ""
+		}
+		for _, e := range entries {
+			if e.Action == "push" && e.Subject == repo &&
+				strings.HasPrefix(e.Detail, prefix) && strings.HasSuffix(e.Detail, suffix) {
+				if e.Actor != "" && e.Actor != "-" {
+					return e.Actor
+				}
+			}
+		}
+		if !more {
+			return ""
+		}
+		offset += len(entries)
 	}
 }
 
@@ -664,7 +748,8 @@ func (s *Server) watchLeases(ctx context.Context) {
 // still the contributor branch tip that was approved, records the decision, and
 // queues it. The approval is keyed by SHA, so the next push waits again.
 func (s *Server) allowContributorCI(repo, ref, sha, approver string) error {
-	if _, ok := access.ContributorRefName(ref); !ok {
+	owner, ok := access.ContributorRefName(ref)
+	if !ok {
 		return fmt.Errorf("ci: %s is not a contributor branch", ref)
 	}
 	m, err := s.Repos.Open(repo)
@@ -688,6 +773,11 @@ func (s *Server) allowContributorCI(repo, ref, sha, approver string) error {
 	if err := s.Runs.DropCursor(repo, ref); err != nil {
 		s.Log.Warn("ci: cannot clear a contributor ref cursor", "repo", repo, "ref", ref, "err", err)
 	}
-	s.enqueue(runs.Event{Repo: repo, Ref: ref, New: sha, At: now.Format(time.RFC3339Nano), Actor: approver})
+	// The branch was pushed by its owner, not by the maintainer clicking Allow CI.
+	// Resolving a referenced image with the approver's access would let contributor
+	// workflow code probe or read private repositories the approver can see, so the
+	// branch-tip event keeps the push attribution: the contributor branch owner.
+	// (The approver is still recorded on the allow decision above.)
+	s.enqueue(runs.Event{Repo: repo, Ref: ref, New: sha, At: now.Format(time.RFC3339Nano), Actor: owner})
 	return nil
 }

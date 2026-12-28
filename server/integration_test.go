@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -4036,6 +4037,146 @@ jobs:
 		if r.Trigger == "issue" {
 			t.Fatalf("issue event used a private image source: %+v", r)
 		}
+	}
+}
+
+// An inaccessible remote image skips only the job that named it. Other jobs in
+// the same commit, including local-image jobs, still queue.
+func TestReferencedImageFailureSkipsOnlyAffectedJob(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo secret
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+	writerKey := f.addWriter(t)
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  local:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo local
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo remote
+`, commit),
+	})
+	if _, errs, err := f.gitWithKey(writerKey, work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push workflow: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Job != "local" {
+		t.Fatalf("runs = %+v, want only the local-image job to be queued", list)
+	}
+}
+
+// Allow CI releases a contributor branch tip, but the referenced image is resolved
+// with the contributor branch owner's access, never the approving maintainer's.
+func TestAllowCIAttributesContributorBranchImageToOwner(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo approver-only
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+
+	pub, contribKey := keypair(t, filepath.Join(f.cfg.DataDir, "id_contrib"))
+	alice, err := f.srv.Identity.Create("alice", pub, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetEntry(alice.Name, "contribute"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+	ref := "contrib/" + alice.Name + "/private-image"
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo run
+`, commit),
+	})
+	if _, errs, err := f.gitWithKey(contribKey, work, "push", f.sshURL(f.repo), "HEAD:refs/heads/"+ref); err != nil {
+		t.Fatalf("push contributor branch: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserPost(t, "/"+f.repo+"/ci/allow", cookie, url.Values{
+		"csrf": {sess.CSRF}, "ref": {"refs/heads/" + ref},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("allow: status=%d body=%s", resp.StatusCode, body)
+	}
+	// allowContributorCI queues synchronously; if the approver's identity had been
+	// used the private source would have resolved and a run would exist already.
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("allow CI resolved the private source with the approver: %+v", list)
 	}
 }
 

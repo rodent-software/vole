@@ -1215,14 +1215,23 @@ missing commit, missing file, invalid PacaFile, or a definition whose
 platform/architecture does not match the job's `guest`. The source repository's
 read rule is enforced for the authenticated account acting: a push uses the
 pushing account, a manual dispatch uses the dispatching account, and a combined
-result uses the change request's author, which is set when it is opened and
-cannot be changed by later metadata pushes. Event-triggered runs (`issue`,
-`comment`, `change-request`, `schedule`, and `workflow-run`) carry no
-authenticated sender, so they resolve as an anonymous reader and may only use
-public source repositories. A missing repository and a private repository the
-caller cannot read return the same error, so image resolution cannot be used to
-probe private repository names. Error messages never include the definition's
-contents.
+result uses the contributor branch owner when its head is a contributor branch,
+otherwise the change request's author, which is set when it is opened and cannot
+be changed by later metadata pushes. A contributor branch tip released by
+**Allow CI** also uses the contributor branch owner, never the approving
+maintainer. Event-triggered runs (`issue`, `comment`, `change-request`,
+`schedule`, and `workflow-run`) carry no authenticated sender, so they resolve as
+an anonymous reader and may only use public source repositories. A missing
+repository and a private repository the caller cannot read return the same error,
+so image resolution cannot be used to probe private repository names. Error
+messages never include the definition's contents.
+
+A resolution failure skips only the affected job and is logged with the actual
+problem; other jobs and workflows in the same commit still queue. If the push
+spool entry for a maintainer push is lost, reconciliation recovers the pushing
+account from the push audit log before resolving; when that identity is
+unavailable it leaves the ref cursor unadvanced instead of permanently skipping
+the private-source jobs.
 
 The resolved text and its SHA-256 digest are pinned into the queued job exactly
 like a local image definition. The runner executes those pinned bytes and never
@@ -2065,11 +2074,14 @@ a contributor tip that changes a definition also approves that build.
 - The exact definition text and its digest are pinned with each run; the runner
   builds the pinned text, not what the checkout or source repository says later.
 - A cross-repository reference is resolved at its full commit SHA with the
-  authenticated acting account's read access (or anonymously for event-triggered
-  runs, which can only read public sources), validated with the same PacaFile and
-  guest checks, and recorded with `repo:path@commit` provenance. A missing or
-  unreadable source repository returns the same error. The runner never resolves
-  the reference again.
+  authenticated acting account's read access (the pushing account, the
+  dispatching account, the contributor branch owner for an allowed contributor
+  tip or combined result, or anonymously for event-triggered runs, which can only
+  read public sources), validated with the same PacaFile and guest checks, and
+  recorded with `repo:path@commit` provenance. A missing or unreadable source
+  repository returns the same error. A failure skips only that job and names the
+  actual problem in the server log; unrelated jobs still run. The runner never
+  resolves the reference again.
 
 ### Image complete example
 

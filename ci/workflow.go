@@ -309,6 +309,11 @@ type Job struct {
 	ImageRepo string
 	ImagePath string
 	ImageRef  string
+	// ImageError names why this job's cross-repository image reference could not
+	// be resolved or validated when a caller kept resolution failures per job
+	// (AtWithResolver). The job is skipped when queueing; other jobs in the same
+	// workflow still run. Empty for a local image or a resolved reference.
+	ImageError string
 	// Secrets are the repository secrets this job reads, by name. Each name is
 	// also the variable a step finds it in, and the workflow carries names only:
 	// the instance delivers the values when the job is leased. A declared name the
@@ -1960,7 +1965,17 @@ func CheckWithImagesAndResolver(files, images map[string]string, resolver ImageR
 	return checkWithImages(files, images, resolver, false)
 }
 
+// checkOptions tunes how checkWithImages reports cross-repository resolution.
+type checkOptions struct {
+	allowUnresolvedRemote bool
+	perJobImageErrors     bool
+}
+
 func checkWithImages(files, images map[string]string, resolver ImageResolver, allowUnresolvedRemote bool) ([]*Workflow, []string) {
+	return checkWithImagesOptions(files, images, resolver, checkOptions{allowUnresolvedRemote: allowUnresolvedRemote})
+}
+
+func checkWithImagesOptions(files, images map[string]string, resolver ImageResolver, opts checkOptions) ([]*Workflow, []string) {
 	var out []*Workflow
 	var problems []string
 
@@ -2045,34 +2060,46 @@ func checkWithImages(files, images map[string]string, resolver ImageResolver, al
 			}
 			if job.ImageRepo != "" {
 				source := ImageSource{Repo: job.ImageRepo, Path: job.ImagePath, Ref: job.ImageRef}
+				remoteProblem := func(format string, args ...any) {
+					message := fmt.Sprintf(format, args...)
+					if opts.perJobImageErrors {
+						if job.ImageError == "" {
+							job.ImageError = message
+						} else {
+							job.ImageError += "; " + message
+						}
+						return
+					}
+					problems = append(problems, message)
+				}
 				if resolver == nil {
-					if !allowUnresolvedRemote {
-						problems = append(problems, fmt.Sprintf(
+					if !opts.allowUnresolvedRemote {
+						remoteProblem(
 							"%s: jobs.%s.image-file: cannot resolve %s: no repository resolver is configured",
-							wf.Path, job.ID, source))
+							wf.Path, job.ID, source)
 					}
 					continue
 				}
 				content, err := resolver.ResolveImage(source.Repo, source.Path, source.Ref)
 				if err != nil {
-					problems = append(problems, fmt.Sprintf(
+					remoteProblem(
 						"%s: jobs.%s.image-file: cannot resolve %s: %v",
-						wf.Path, job.ID, source, err))
+						wf.Path, job.ID, source, err)
 					continue
 				}
 				def, probs := ParseImage(source.Path, content)
 				if len(probs) > 0 {
 					for _, p := range probs {
-						problems = append(problems, fmt.Sprintf(
-							"%s: jobs.%s.image-file: %s: %s", wf.Path, job.ID, source, p))
+						remoteProblem(
+							"%s: jobs.%s.image-file: %s: %s", wf.Path, job.ID, source, p)
 					}
 					continue
 				}
 				if job.Platform != def.Platform.OS || job.Architecture != def.Platform.Arch {
-					problems = append(problems, fmt.Sprintf(
+					remoteProblem(
 						"%s: jobs.%s: platform %s/%s does not match %s, which builds %s/%s",
 						wf.Path, job.ID, job.Platform, job.Architecture, source,
-						def.Platform.OS, def.Platform.Arch))
+						def.Platform.OS, def.Platform.Arch)
 					continue
 				}
 				job.ImageDefinition = content
@@ -2576,15 +2603,18 @@ func firstLine(s string) string {
 // references are left unresolved because a git handle alone has no access to other
 // repositories; callers that can resolve them use AtWithResolver.
 func At(g *git.Repo, commit string) ([]*Workflow, []string) {
-	return at(g, commit, nil, true)
+	return at(g, commit, nil, checkOptions{allowUnresolvedRemote: true})
 }
 
 // AtWithResolver is At plus resolution of cross-repository image references.
+// Resolution failures are kept on the affected job's ImageError rather than
+// returned as tree-wide problems, so one inaccessible or broken remote reference
+// skips that job without suppressing unrelated jobs or workflows.
 func AtWithResolver(g *git.Repo, commit string, resolver ImageResolver) ([]*Workflow, []string) {
-	return at(g, commit, resolver, false)
+	return at(g, commit, resolver, checkOptions{perJobImageErrors: true})
 }
 
-func at(g *git.Repo, commit string, resolver ImageResolver, allowUnresolvedRemote bool) ([]*Workflow, []string) {
+func at(g *git.Repo, commit string, resolver ImageResolver, opts checkOptions) ([]*Workflow, []string) {
 	if commit == "" || commit == git.ZeroSHA {
 		return nil, nil
 	}
@@ -2612,7 +2642,7 @@ func at(g *git.Repo, commit string, resolver ImageResolver, allowUnresolvedRemot
 			images[e.Name] = string(data)
 		}
 	}
-	wfs, problems := checkWithImages(files, images, resolver, allowUnresolvedRemote)
+	wfs, problems := checkWithImagesOptions(files, images, resolver, opts)
 	for _, wf := range wfs {
 		wf.BlobSHA = shas[wf.Path]
 	}
