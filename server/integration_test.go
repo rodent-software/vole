@@ -3888,9 +3888,10 @@ jobs:
 	}
 }
 
-// A public caller cannot use an inaccessible private repository as an image
-// source, and the refusal never exposes the private definition's bytes.
-func TestReferencedImageEnforcesSourceReadAccess(t *testing.T) {
+// A private repository is never a usable cross-repository image source, even
+// when the pusher owns it, and the refusal never exposes the private
+// definition's bytes.
+func TestReferencedImageRejectsPrivateSourceEvenForOwner(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -3915,7 +3916,6 @@ build:
 		t.Fatalf("push secretimg: %v\n%s", err, errs)
 	}
 	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
-	writerKey := f.addWriter(t)
 
 	work := workRepo(t, map[string]string{
 		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
@@ -3930,42 +3930,30 @@ jobs:
       - run: echo ok
 `, commit),
 	})
-	if _, errs, err := f.gitWithKey(writerKey, work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
-		t.Fatalf("push by writer: %s", errs)
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push workflow: %s", errs)
 	}
 	// Pre-receive accepts the cross-repo syntax; queue resolution refuses the
-	// inaccessible source and queues nothing. Wait until the spool entry has been
+	// private source and queues nothing. Wait until the spool entry has been
 	// consumed, which happens after enqueue finished; only then is "no run" a
 	// settled fact rather than a race with the spool ticker.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		entries, err := runs.Next(f.cfg.SpoolDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(entries) == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("push spool entry was not consumed: %d remaining", len(entries))
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitSpoolEmpty(t, f)
 	list, err := f.srv.Runs.Recent(f.repo, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(list) != 0 {
-		t.Fatalf("inaccessible private image still queued runs: %+v", list)
+		t.Fatalf("private image source still queued runs: %+v", list)
 	}
-	// The CLI check run as the same writer reports the refusal without the bytes.
-	clone := filepath.Join(t.TempDir(), "writer-clone")
-	if _, errs, err := f.gitWithKey(writerKey, "", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+	// The CLI check reports the refusal without the bytes, even for the owner of
+	// the private source repository.
+	clone := filepath.Join(t.TempDir(), "owner-clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
 		t.Fatalf("clone: %v\n%s", err, errs)
 	}
-	out, errs, err := f.cliWithKey(writerKey, clone, "workflow", "check")
+	out, errs, err := f.cli(clone, "workflow", "check")
 	if err == nil {
-		t.Fatalf("workflow check as writer succeeded: %s", out)
+		t.Fatalf("workflow check succeeded with a private image source: %s", out)
 	}
 	combined := out + errs
 	if !strings.Contains(combined, "not accessible") {
@@ -3976,9 +3964,8 @@ jobs:
 	}
 }
 
-// Event-triggered runs resolve cross-repository images as an anonymous reader,
-// because an event payload's sender is authored metadata rather than an
-// authenticated identity. Even when the acting account can read a private source
+// Cross-repository image references resolve from public sources only in event
+// paths too. Even when an event sender is the owner of a private source
 // repository, an issue event must not use that access.
 func TestEventTriggeredReferencedImageUsesPublicSourcesOnly(t *testing.T) {
 	t.Parallel()
@@ -4099,9 +4086,9 @@ jobs:
 	}
 }
 
-// Allow CI releases a contributor branch tip, but the referenced image is resolved
-// with the contributor branch owner's access, never the approving maintainer's.
-func TestAllowCIAttributesContributorBranchImageToOwner(t *testing.T) {
+// Allow CI rejects a private cross-repository image source regardless of the
+// approving maintainer's or contributor branch owner's access.
+func TestAllowCIRejectsPrivateImageSource(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -4143,6 +4130,22 @@ build:
 	if err := m.SetACL(a, "test"); err != nil {
 		t.Fatal(err)
 	}
+	// Give the contributor branch owner read access too, so the test rejects the
+	// private source even if resolution were attributed to either side.
+	secret, err := f.srv.Repos.Open("secretimg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sac, err := secret.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sac.SetEntry(alice.Name, "read"); err != nil {
+		t.Fatal(err)
+	}
+	if err := secret.SetACL(sac, "test"); err != nil {
+		t.Fatal(err)
+	}
 	ref := "contrib/" + alice.Name + "/private-image"
 	work := workRepo(t, map[string]string{
 		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
@@ -4169,14 +4172,14 @@ jobs:
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("allow: status=%d body=%s", resp.StatusCode, body)
 	}
-	// allowContributorCI queues synchronously; if the approver's identity had been
-	// used the private source would have resolved and a run would exist already.
+	// allowContributorCI queues synchronously. The source is public-only, so even
+	// accounts with read access to secretimg cannot make the job run.
 	list, err := f.srv.Runs.Recent(f.repo, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(list) != 0 {
-		t.Fatalf("allow CI resolved the private source with the approver: %+v", list)
+		t.Fatalf("allow CI resolved a private image source: %+v", list)
 	}
 }
 

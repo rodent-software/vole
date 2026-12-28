@@ -4,12 +4,14 @@ package server_test
 // have to click twice while that test runs.
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/forge/config"
+	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/metadata"
 )
 
@@ -123,4 +125,115 @@ func runSucceeded(f *fixture, sha string) bool {
 		}
 	}
 	return false
+}
+
+// A combined result resolves cross-repository images from public sources only.
+// Even when the change request's author owns the private source repository, only
+// the unrelated local-image job is queued and the remote job is skipped.
+func TestCombinedResultRejectsPrivateImageSource(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	_ = f.addWriter(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	const definition = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo combined-private-image
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	imageCommit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+
+	initial := workRepo(t, map[string]string{"readme.md": "v1\n"})
+	if _, errs, err := f.git(initial, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	workflow := fmt.Sprintf(`version: 1
+on:
+  push:
+jobs:
+  local:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo local
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo remote
+`, imageCommit)
+	feature, head := f.cloneWithChange(t, map[string]string{".vole/workflows/ci.yaml": workflow}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	waitSpoolEmpty(t, f)
+
+	// Move the base so the request needs a combined-result merge commit.
+	moved, _ := f.cloneWithChange(t, map[string]string{"b.md": "base\n"}, "base move")
+	if _, errs, err := f.git(moved, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
+		t.Fatalf("base move: %s", errs)
+	}
+	waitSpoolEmpty(t, f)
+
+	// The request author owns the private source; combined-result resolution
+	// must still ignore that identity and only read public sources.
+	meta := f.newMetaRepo(t)
+	if err := meta.apply(map[string]string{
+		"changes/" + reqID + "/change.md": requestMeta("main", head, "keenan"),
+	}, "request"); err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	waitSpoolEmpty(t, f)
+
+	// Loading the change page queues the combined result synchronously.
+	_, cookie := f.browserSession(t, f.writerID)
+	if resp, page := f.browserGet(t, "/"+f.repo+"/changes/"+reqID, cookie); resp.StatusCode != 200 {
+		t.Fatalf("change page: status=%d body=%s", resp.StatusCode, page)
+	}
+	candidate := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return strings.HasPrefix(r.Ref, "refs/vole/candidates/")
+	})
+	if candidate.Job != "local" {
+		t.Fatalf("first combined-result run = %+v, want local job", candidate)
+	}
+	list, err := f.srv.Runs.Recent(f.repo, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var candidateJobs []string
+	for _, r := range list {
+		if strings.HasPrefix(r.Ref, "refs/vole/candidates/") {
+			candidateJobs = append(candidateJobs, r.Job)
+		}
+	}
+	if len(candidateJobs) != 1 || candidateJobs[0] != "local" {
+		t.Fatalf("combined-result jobs = %v, want only local", candidateJobs)
+	}
 }

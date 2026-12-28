@@ -71,23 +71,18 @@ func newImageRepo(t *testing.T, name string, acl func(*access.ACL)) (*repo.Store
 	return st, m, commit
 }
 
-func TestResolverReadsExactCommitWithReadAccess(t *testing.T) {
+func TestResolverReadsPublicExactCommit(t *testing.T) {
 	t.Parallel()
 	st, _, commit := newImageRepo(t, "factory", func(a *access.ACL) {
 		a.Default = access.Read.String()
 	})
-	r := Resolver{Repos: st, Actor: "alice"}
+	r := Resolver{Repos: st}
 	got, err := r.ResolveImage("factory", ".vole/images/agent.yaml", commit)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 	if got != testDefinition {
 		t.Fatalf("content mismatch: %q", got)
-	}
-	// An anonymous reader can still resolve a public source repository, which is
-	// what event-triggered runs use.
-	if got, err := (Resolver{Repos: st}).ResolveImage("factory", ".vole/images/agent.yaml", commit); err != nil || got != testDefinition {
-		t.Fatalf("anonymous public resolve = %q, %v", got, err)
 	}
 	// A commit that does not exist is refused at the exact commit.
 	if _, err := r.ResolveImage("factory", ".vole/images/agent.yaml", strings.Repeat("a", 40)); err == nil || !strings.Contains(err.Error(), "does not exist") {
@@ -101,13 +96,13 @@ func TestResolverReadsExactCommitWithReadAccess(t *testing.T) {
 	}
 }
 
-func TestResolverEnforcesReadAccessAndDoesNotLeakContents(t *testing.T) {
+func TestResolverRejectsPrivateAndMissingSourcesWithoutLeakingContents(t *testing.T) {
 	t.Parallel()
 	st, _, commit := newImageRepo(t, "private", nil)
-	r := Resolver{Repos: st, Actor: "outsider"}
+	r := Resolver{Repos: st}
 	_, err := r.ResolveImage("private", ".vole/images/agent.yaml", commit)
 	if err == nil || err.Error() != `repository "private" does not exist or is not accessible` {
-		t.Fatalf("private access error = %v", err)
+		t.Fatalf("private source error = %v", err)
 	}
 	_, missingErr := r.ResolveImage("missing", ".vole/images/agent.yaml", commit)
 	if missingErr == nil || missingErr.Error() != `repository "missing" does not exist or is not accessible` {
@@ -120,18 +115,12 @@ func TestResolverEnforcesReadAccessAndDoesNotLeakContents(t *testing.T) {
 	if strings.Contains(err.Error(), "echo hello") || strings.Contains(err.Error(), "bootstrap") {
 		t.Fatalf("error leaked file contents: %v", err)
 	}
-	// An instance admin can read a private repository and gets its bytes.
-	admin := Resolver{Repos: st, Actor: "root", IsAdmin: func(string) bool { return true }}
-	got, err := admin.ResolveImage("private", ".vole/images/agent.yaml", commit)
-	if err != nil || got != testDefinition {
-		t.Fatalf("admin resolve = %q, %v", got, err)
-	}
 }
 
 func TestResolverRejectsMalformedReferences(t *testing.T) {
 	t.Parallel()
 	st, _, commit := newImageRepo(t, "factory", func(a *access.ACL) { a.Default = access.Read.String() })
-	r := Resolver{Repos: st, Actor: "alice"}
+	r := Resolver{Repos: st}
 	for _, tc := range []struct{ repo, path, ref string }{
 		{"factory", ".vole/images/agent.yaml", "main"},
 		{"factory", ".vole/images/../agent.yaml", commit},

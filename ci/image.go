@@ -84,7 +84,8 @@ func (s ImageSource) String() string {
 }
 
 // ImageResolver reads one image definition from another repository at an exact
-// commit. Implementations enforce repository read access before returning bytes.
+// commit. Implementations only read public source repositories and must answer
+// missing and inaccessible sources with the same non-disclosing error.
 type ImageResolver interface {
 	ResolveImage(repo, path, ref string) (string, error)
 }

@@ -12,10 +12,9 @@ import (
 )
 
 // ResolveImage reads one cross-repository image definition at an exact commit
-// using the instance behind remote. SSH remotes ask the server verb, which
-// enforces the source repository's read rule; a local-path remote reads the
-// sibling bare repository directly, which is useful for offline checks and
-// tests.
+// using the instance behind remote. SSH remotes ask the server verb, which only
+// reads public source repositories; a local-path remote reads the sibling bare
+// repository directly, which is useful for offline checks and tests.
 func ResolveImage(gitDir, remote, repoName, imagePath, ref string) (string, error) {
 	if remote == "" {
 		remote = "origin"

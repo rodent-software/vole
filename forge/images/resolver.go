@@ -1,29 +1,28 @@
 // Package images resolves cross-repository image-file references from the
 // instance's repository store.
 //
-// Resolution reads one file at an exact commit and enforces the source
-// repository's read rule for the acting account before touching its objects.
-// Errors never include file contents: a caller may be a public workflow author
-// naming a private repository they cannot read.
+// Resolution reads one file at an exact commit from a public source repository.
+// Cross-repository image sources are public-only in this version: resolution is
+// anonymous and never uses the triggering account's repository access. Errors
+// never include file contents.
 package images
 
 import (
 	"fmt"
 
 	"rodent.software/vole/ci"
-	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/repo"
 )
 
-// Resolver reads definitions from a repository store as one acting account.
+// Resolver reads definitions from a public repository in the repository store.
 type Resolver struct {
-	Repos   *repo.Store
-	Actor   string
-	IsAdmin func(string) bool
+	Repos *repo.Store
 }
 
 // ResolveImage implements ci.ImageResolver. It validates the reference again so
-// an SSH caller cannot bypass the workflow parser's rules.
+// an SSH caller cannot bypass the workflow parser's rules. Missing, private, and
+// otherwise inaccessible repositories answer with the same error so resolution
+// cannot be used to probe private repository names.
 func (r Resolver) ResolveImage(repoName, imagePath, commit string) (string, error) {
 	if _, err := ci.ValidateImageSource(repoName, imagePath, commit); err != nil {
 		return "", err
@@ -31,9 +30,6 @@ func (r Resolver) ResolveImage(repoName, imagePath, commit string) (string, erro
 	if r.Repos == nil {
 		return "", fmt.Errorf("no repository store is configured")
 	}
-	// A missing repository and a private repository the actor cannot read answer
-	// with the same error. Otherwise any authenticated account could probe which
-	// private repository names exist by comparing the two messages.
 	notAccessible := func() error {
 		return fmt.Errorf("repository %q does not exist or is not accessible", repoName)
 	}
@@ -42,11 +38,7 @@ func (r Resolver) ResolveImage(repoName, imagePath, commit string) (string, erro
 		return "", notAccessible()
 	}
 	acl, err := m.ACL()
-	if err != nil || acl == nil {
-		return "", notAccessible()
-	}
-	admin := r.IsAdmin != nil && r.IsAdmin(r.Actor)
-	if !acl.EffectiveRole(r.Actor, admin).AtLeast(access.Read) {
+	if err != nil || acl == nil || !acl.Public() {
 		return "", notAccessible()
 	}
 	g := m.Git()

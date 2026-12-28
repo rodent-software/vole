@@ -19,9 +19,6 @@ type Event struct {
 	Old  string `json:"old"`
 	New  string `json:"new"`
 	At   string `json:"at"`
-	// Actor is the account whose push produced this event, when known. It is the
-	// identity cross-repository image references are read with at queue time.
-	Actor string `json:"actor,omitempty"`
 }
 
 // Entry pairs a spooled event with the file it came from, so a caller can remove

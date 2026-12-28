@@ -179,19 +179,9 @@ func (s *Server) ensureRequestCandidate(m *repo.Meta, acl *access.ACL, req *meta
 	if err != nil {
 		s.Log.Warn("ci: cannot read a combined result's paths", "repo", m.Name, "request", req.ID, "err", err)
 	}
-	// A combined result executes the head's workflow. When that head is a
-	// contributor branch, attribute the resolution to the branch owner rather than
-	// to whoever opened the request, matching the push-identity rule.
-	actor := req.Author
-	if headRef := strings.TrimPrefix(req.HeadRef, "refs/heads/"); headRef != "" {
-		if owner, ok := access.ContributorRefName("refs/heads/" + headRef); ok {
-			actor = owner
-		}
-	}
 	n := s.queue(m, m.Name, queueSpec{
 		ref: cand.Ref, branch: req.Base, commit: cand.SHA, changed: changed,
 		deployPages: false, push: true, trigger: "push", action: "combined",
-		actor: actor,
 	})
 	// A combined result derived from a contributor head reuses that head's allow
 	// decision. Recording it against the derived ref says both things the checklist

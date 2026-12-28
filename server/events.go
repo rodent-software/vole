@@ -575,11 +575,9 @@ func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, c
 			entity, commentID = id, cid
 		}
 	}
-	// The event's Sender is authored metadata, not an authenticated identity: a
-	// push can put any name in the commit author or issue/comment file. Event
-	// triggers therefore resolve cross-repository images as an anonymous reader,
-	// which can only use public source repositories. Authenticated push and
-	// dispatch paths pass their account separately.
+	// Cross-repository image references resolve from public sources only and
+	// anonymously in every queue path; the event's Sender is authored metadata,
+	// not an authenticated identity.
 	n := s.queue(m, m.Name, queueSpec{
 		ref: ref, branch: branch, tag: tag, commit: commit,
 		trigger: trigger, action: action, event: event,
@@ -700,7 +698,7 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	if err != nil || commit == "" {
 		return 0, fmt.Errorf("%s does not exist", ref)
 	}
-	wfs, problems := ci.AtWithResolver(m.Git(), commit, s.imageResolver(actor))
+	wfs, problems := ci.AtWithResolver(m.Git(), commit, s.imageResolver())
 	if len(problems) > 0 {
 		return 0, fmt.Errorf("the workflows at %s do not validate: %s", refName, strings.Join(problems, "; "))
 	}
@@ -741,7 +739,7 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	n := s.queue(m, m.Name, queueSpec{
 		ref: ref, branch: refName, commit: commit, deployPages: true,
 		trigger: "workflow_dispatch", action: "dispatched", payload: mustJSON(payload),
-		occurrence: "dispatch:" + runID, workflow: workflowPath, actor: actor,
+		occurrence: "dispatch:" + runID, workflow: workflowPath,
 	})
 	return n, nil
 }

@@ -108,10 +108,9 @@ func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []st
 	var problems []string
 	for _, path := range paths {
 		change := status[path]
-		// A change request's author is the account private image references are
-		// resolved with when its combined result is built. Letting it change after
-		// creation would let a contributor inherit another account's read access,
-		// so it is immutable once the request exists.
+		// A change request's author is fixed when the request is opened. Letting it
+		// change afterwards would let a later metadata push rewrite who authored the
+		// request, so it is immutable once the request exists.
 		if isRequestFile(path) && change == "M" {
 			id, _ := metadata.RequestIDFromPath(path)
 			oldReq, _, _ := metadata.LoadRequestAt(g, c.old, id)

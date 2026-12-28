@@ -677,11 +677,11 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		ch.Exit(s.serveWorkflowDispatch(ch, argv, user))
 		return
 	}
-	// `vole workflow check` reads cross-repository image definitions through the
-	// instance, which owns repository access and can read exact commits.
+	// `vole workflow check` reads public cross-repository image definitions through
+	// the instance, which can read exact commits without asking for private access.
 	if len(argv) >= 1 && argv[0] == "vole-workflow-image" {
 		s.acceptSession(ch, user)
-		ch.Exit(s.serveWorkflowImage(ch, argv, user))
+		ch.Exit(s.serveWorkflowImage(ch, argv))
 		return
 	}
 	// Repository secrets are a server-side store, so the CLI asks the instance for

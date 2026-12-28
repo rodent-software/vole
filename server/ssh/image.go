@@ -12,10 +12,11 @@ import (
 //
 //	vole-workflow-image <repository> <path> <commit>
 //
-// The source repository's read rule is enforced for the account that
-// authenticated the channel. Contents are written only on success; errors name
-// the repository, path, or commit and never include the file's bytes.
-func (s *Server) serveWorkflowImage(ch Session, argv []string, user string) int {
+// Cross-repository image sources are public-only in this version: resolution is
+// anonymous and never uses the channel account's repository access. Contents are
+// written only on success; errors name the repository, path, or commit and never
+// include the file's bytes.
+func (s *Server) serveWorkflowImage(ch Session, argv []string) int {
 	if len(argv) != 4 {
 		fmt.Fprint(ch, "vole: usage: vole-workflow-image <repository> <path> <commit>\n")
 		return 129
@@ -33,12 +34,7 @@ func (s *Server) serveWorkflowImage(ch Session, argv []string, user string) int 
 		return 1
 	}
 	defer release()
-	resolver := images.Resolver{
-		Repos: s.cfg.Repos, Actor: user,
-		IsAdmin: func(account string) bool {
-			return s.cfg.Identity != nil && s.cfg.Identity.IsAdmin(account)
-		},
-	}
+	resolver := images.Resolver{Repos: s.cfg.Repos}
 	content, err := resolver.ResolveImage(name, imagePath, ref)
 	if err != nil {
 		fmt.Fprintf(ch, "vole: %v\n", err)

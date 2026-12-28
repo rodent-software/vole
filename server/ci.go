@@ -14,8 +14,6 @@ import (
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/images"
 	"rodent.software/vole/forge/repo"
-	"rodent.software/vole/internal/audit"
-	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
 )
 
@@ -66,15 +64,9 @@ func (s *Server) drainSpool() {
 	}
 }
 
-// queueOutcome is what one queue pass did beyond the count of new runs: the
-// structural problems that stopped the whole pass and the per-job resolution
-// failures that skipped individual jobs. needsActor records that a remote image
-// could not be resolved because the caller supplied no authenticated identity;
-// reconciliation holds the ref cursor rather than treating that as permanent.
+// queueOutcome is what one queue pass did beyond the count of new runs.
 type queueOutcome struct {
-	queued     int
-	unresolved []string
-	needsActor bool
+	queued int
 }
 
 // enqueue creates one run per job of every workflow that matches the pushed branch
@@ -147,7 +139,7 @@ func (s *Server) enqueue(ev runs.Event) queueOutcome {
 	return s.queueWithOutcome(m, ev.Repo, queueSpec{
 		ref: ev.Ref, branch: branch, tag: tag, commit: commit, annotated: annotated,
 		deployPages: true, push: true, cancelSuperseded: true,
-		trigger: "push", action: "pushed", changed: changed, actor: ev.Actor,
+		trigger: "push", action: "pushed", changed: changed,
 	})
 }
 
@@ -194,20 +186,11 @@ type queueSpec struct {
 	// triggerRun is the producer run for a workflow_run trigger. It is pinned on
 	// the consumer so a `from: run` input resolves to the successful triggering run.
 	triggerRun string
-	// actor is the authenticated account whose action queued this run.
-	// Cross-repository image references are resolved with its read access; empty
-	// means anonymous, which can only read public source repositories. Event
-	// triggers deliberately leave this empty because their payload sender is not
-	// authenticated.
-	actor string
 }
 
-// imageResolver returns a cross-repository image resolver acting as actor.
-func (s *Server) imageResolver(actor string) ci.ImageResolver {
-	return images.Resolver{
-		Repos: s.Repos, Actor: actor,
-		IsAdmin: func(name string) bool { return s.Identity != nil && s.Identity.IsAdmin(name) },
-	}
+// imageResolver returns the anonymous public-only cross-repository image resolver.
+func (s *Server) imageResolver() ci.ImageResolver {
+	return images.Resolver{Repos: s.Repos}
 }
 
 // queue pins and enqueues the jobs a commit owes. The callers are a push, the
@@ -218,7 +201,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 }
 
 func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec) queueOutcome {
-	wfs, problems := ci.AtWithResolver(m.Git(), spec.commit, s.imageResolver(spec.actor))
+	wfs, problems := ci.AtWithResolver(m.Git(), spec.commit, s.imageResolver())
 	s.Log.Debug("ci: examined commit", "repo", repoName, "ref", spec.ref, "commit", spec.commit, "workflows", len(wfs), "problems", len(problems))
 	out := queueOutcome{}
 	if len(problems) > 0 {
@@ -257,10 +240,6 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 		}
 		for _, job := range wf.Jobs {
 			if job.ImageError != "" {
-				out.unresolved = append(out.unresolved, job.ImageError)
-				if spec.actor == "" {
-					out.needsActor = true
-				}
 				s.Log.Warn("ci: skipping job with an unresolved image reference",
 					"repo", repoName, "ref", spec.ref, "workflow", wf.Path, "job", job.ID,
 					"problem", job.ImageError)
@@ -538,24 +517,7 @@ func (s *Server) reconcileRefs() {
 				Repo: m.Name, Ref: ref, Old: cursors[ref], New: tip,
 				At: now.Format(time.RFC3339Nano),
 			}
-			out := s.enqueue(event)
-			// Reconciliation has no spool identity. When a job needs an
-			// authenticated reader and none was supplied, recover the pushing
-			// account from the durable push log and retry. If it cannot be
-			// recovered, leave the cursor where it is rather than permanently
-			// skipping the private-source jobs.
-			if out.needsActor && event.Actor == "" {
-				if actor := s.pushActorFromAudit(m.Name, ref, tip); actor != "" {
-					event.Actor = actor
-					out = s.enqueue(event)
-				}
-			}
-			if out.needsActor {
-				s.Log.Warn("ci: leaving a ref cursor unadvanced because image resolution needs the pushing account",
-					"repo", m.Name, "ref", ref, "sha", tip,
-					"problems", strings.Join(out.unresolved, "; "))
-				continue
-			}
+			s.enqueue(event)
 			// The cursor moves after the work is queued: it is a note that a tip was
 			// handled, not a claim about work that is about to be attempted.
 			if err := s.Runs.SetCursor(m.Name, ref, tip, now); err != nil {
@@ -573,41 +535,6 @@ func (s *Server) reconcileRefs() {
 	}
 	if reconciled > 0 {
 		s.Log.Info("ci: reconciled refs with the queue", "refs", reconciled)
-	}
-}
-
-// pushActorFromAudit recovers the authenticated account that pushed a ref to a
-// commit, from the append-only push log. Reconciliation uses it when the spool entry
-// carrying the same identity was lost and the ref's workflows reference a private
-// image source. The newest matching push wins; a missing log simply returns "".
-func (s *Server) pushActorFromAudit(repo, ref, sha string) string {
-	if s.Cfg == nil {
-		return ""
-	}
-	path := s.Cfg.AuditLog()
-	if path == "" {
-		return ""
-	}
-	prefix := ref + " "
-	suffix := " -> " + format.SHA(sha)
-	const page = 256
-	for offset := 0; ; {
-		entries, more, err := audit.Tail(path, offset, page)
-		if err != nil || len(entries) == 0 {
-			return ""
-		}
-		for _, e := range entries {
-			if e.Action == "push" && e.Subject == repo &&
-				strings.HasPrefix(e.Detail, prefix) && strings.HasSuffix(e.Detail, suffix) {
-				if e.Actor != "" && e.Actor != "-" {
-					return e.Actor
-				}
-			}
-		}
-		if !more {
-			return ""
-		}
-		offset += len(entries)
 	}
 }
 
@@ -748,8 +675,7 @@ func (s *Server) watchLeases(ctx context.Context) {
 // still the contributor branch tip that was approved, records the decision, and
 // queues it. The approval is keyed by SHA, so the next push waits again.
 func (s *Server) allowContributorCI(repo, ref, sha, approver string) error {
-	owner, ok := access.ContributorRefName(ref)
-	if !ok {
+	if _, ok := access.ContributorRefName(ref); !ok {
 		return fmt.Errorf("ci: %s is not a contributor branch", ref)
 	}
 	m, err := s.Repos.Open(repo)
@@ -773,11 +699,8 @@ func (s *Server) allowContributorCI(repo, ref, sha, approver string) error {
 	if err := s.Runs.DropCursor(repo, ref); err != nil {
 		s.Log.Warn("ci: cannot clear a contributor ref cursor", "repo", repo, "ref", ref, "err", err)
 	}
-	// The branch was pushed by its owner, not by the maintainer clicking Allow CI.
-	// Resolving a referenced image with the approver's access would let contributor
-	// workflow code probe or read private repositories the approver can see, so the
-	// branch-tip event keeps the push attribution: the contributor branch owner.
-	// (The approver is still recorded on the allow decision above.)
-	s.enqueue(runs.Event{Repo: repo, Ref: ref, New: sha, At: now.Format(time.RFC3339Nano), Actor: owner})
+	// Cross-repository image references resolve from public sources only, so the
+	// branch-tip event does not carry the approver or branch owner as a reader.
+	s.enqueue(runs.Event{Repo: repo, Ref: ref, New: sha, At: now.Format(time.RFC3339Nano)})
 	return nil
 }

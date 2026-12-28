@@ -541,9 +541,8 @@ func TestAContributorKeyOpensAChangeForItsBranch(t *testing.T) {
 	}
 }
 
-// A change request's author is used as an authorization identity when a combined
-// result resolves cross-repository images. It is set by the authenticated opener
-// and must not be editable afterwards.
+// A change request's author is set by the authenticated opener and must not be
+// editable afterwards.
 func TestAChangeRequestAuthorIsImmutable(t *testing.T) {
 	t.Parallel()
 	s := newScopedFixture(t)
@@ -555,8 +554,7 @@ func TestAChangeRequestAuthorIsImmutable(t *testing.T) {
 	if err := metadata.CreateRequest(s.m.Git(), req, "contributor"); err != nil {
 		t.Fatal(err)
 	}
-	// A follow-up metadata push tries to rewrite the author to a maintainer so the
-	// combined result would use that account's private-image read access.
+	// A follow-up metadata push tries to rewrite the author to another account.
 	d := metadata.NewDoc()
 	d.Text("title", req.Title)
 	d.Word("state", "open")
