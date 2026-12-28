@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -12,8 +13,8 @@ import (
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/forge/access"
-	"rodent.software/vole/forge/images"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/forge/workflows"
 	"rodent.software/vole/metadata"
 )
 
@@ -188,9 +189,11 @@ type queueSpec struct {
 	triggerRun string
 }
 
-// imageResolver returns the anonymous public-only cross-repository image resolver.
+// imageResolver returns the anonymous public-only resolver for cross-repository
+// images and reusable workflow libraries. Every queue and landing path uses it so
+// private sources are treated the same way everywhere.
 func (s *Server) imageResolver() ci.ImageResolver {
-	return images.Resolver{Repos: s.Repos}
+	return workflows.Resolver{Repos: s.Repos}
 }
 
 // queue pins and enqueues the jobs a commit owes. The callers are a push, the
@@ -239,11 +242,21 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 			}
 		}
 		for _, job := range wf.Jobs {
-			if job.ImageError != "" {
-				s.Log.Warn("ci: skipping job with an unresolved image reference",
+			if skip := job.SkipError(); skip != "" {
+				s.Log.Warn("ci: skipping job with an unresolved reference",
 					"repo", repoName, "ref", spec.ref, "workflow", wf.Path, "job", job.ID,
-					"problem", job.ImageError)
+					"problem", skip)
 				continue
+			}
+			payload := spec.payload
+			if job.Library != nil && len(job.InputValues) > 0 {
+				merged, err := callInputPayload(repoName, spec, job.InputValues, spec.payload)
+				if err != nil {
+					s.Log.Warn("ci: skipping a job whose call inputs make its event payload too large",
+						"repo", repoName, "ref", spec.ref, "workflow", wf.Path, "job", job.ID, "err", err)
+					continue
+				}
+				payload = merged
 			}
 			site := ""
 			if spec.deployPages {
@@ -313,7 +326,7 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				WorkflowDescription:         wf.Description,
 				Trigger:                     spec.trigger,
 				TriggerAction:               spec.action,
-				EventPayload:                spec.payload,
+				EventPayload:                payload,
 				Occurrence:                  spec.occurrence,
 				Subject:                     spec.subject,
 				Job:                         job.ID,
@@ -327,6 +340,7 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				ImageRepo:                   job.ImageRepo,
 				ImagePath:                   job.ImagePath,
 				ImageRef:                    job.ImageRef,
+				SecretSources:               job.SecretSources,
 				Platform:                    job.Platform,
 				Architecture:                job.Architecture,
 				Artifacts:                   artifactPaths(job),
@@ -351,6 +365,15 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				ConcurrencyCancelInProgress: concurrencyCancel,
 				NonInterruptible:            !job.Interruptible,
 				Created:                     time.Now().UTC(),
+			}
+			if job.Library != nil {
+				run.LibraryRepo = job.Library.Repo
+				run.LibraryPath = job.Library.Path
+				run.LibraryRef = job.Library.Ref
+				run.LibraryWorkflowSHA = job.Library.WorkflowSHA
+				run.LibraryWorkflowDigest = job.Library.WorkflowDigest
+				run.LibraryDigest = job.Library.Digest
+				run.LibraryFiles = job.Library.Files
 			}
 			run.ID, _ = id.New(time.Now())
 			owing = append(owing, owedRun{run: run, labels: job.Labels})
@@ -400,6 +423,33 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 	}
 	out.queued = queued
 	return out
+}
+
+func callInputPayload(repoName string, spec queueSpec, inputs map[string]string, base string) (string, error) {
+	if base == "" {
+		payload := eventPayload{
+			Event: spec.trigger, Action: spec.action, Repository: repoName,
+			Ref: spec.ref, Branch: spec.branch, Commit: spec.commit, Inputs: inputs,
+		}
+		body := mustJSON(payload)
+		if len(body) > ci.MaxEventPayloadBytes {
+			return "", fmt.Errorf("event payload is %d bytes, limit %d", len(body), ci.MaxEventPayloadBytes)
+		}
+		return body, nil
+	}
+	var object map[string]any
+	if err := json.Unmarshal([]byte(base), &object); err != nil {
+		return "", fmt.Errorf("the event payload is not a JSON object: %w", err)
+	}
+	object["inputs"] = inputs
+	body, err := json.Marshal(object)
+	if err != nil {
+		return "", err
+	}
+	if len(body) > ci.MaxEventPayloadBytes {
+		return "", fmt.Errorf("event payload is %d bytes, limit %d", len(body), ci.MaxEventPayloadBytes)
+	}
+	return string(body), nil
 }
 
 // changedPaths lists the paths a ref update touched. A new ref has no old tree, so

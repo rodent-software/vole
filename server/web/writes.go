@@ -20,10 +20,10 @@ import (
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/forge/access"
-	"rodent.software/vole/forge/images"
 	"rodent.software/vole/forge/index"
 	"rodent.software/vole/forge/landing"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/forge/workflows"
 	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
 )
@@ -558,7 +558,7 @@ func (w *Web) UpdateRequestIssues(rw http.ResponseWriter, r *http.Request) {
 func (w *Web) landGate(m *repo.Meta, acl *access.ACL, actor string) landing.Gate {
 	return landing.Gate{
 		Repo: m.Git(), Name: m.Name, ACL: acl, Actor: actor, Role: acl.RoleFor(actor),
-		Images: images.Resolver{Repos: w.Repos},
+		Images: workflows.Resolver{Repos: w.Repos},
 		Runs:   func() (*runs.Store, error) { return w.Runs, nil },
 		Audit: func(action, actor, subject, detail string) {
 			w.audit("web."+action, actor, subject, detail)

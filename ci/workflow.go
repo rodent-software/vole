@@ -63,8 +63,11 @@ const (
 	// MaxSchedules bounds the cron entries on one workflow. A schedule is an
 	// expectation the runner pool has to meet, not a place to keep a list.
 	MaxSchedules = 5
-	// MaxDispatchInputs bounds the inputs a manual run may declare.
+	// MaxDispatchInputs bounds the inputs a manual run may declare. Callable
+	// workflows reuse the same schema and bound for their on.workflow-call inputs.
 	MaxDispatchInputs = 10
+	// MaxCallSecrets bounds the secret names a callable workflow may declare.
+	MaxCallSecrets = 20
 	// MaxDispatchValueBytes bounds one manual input value.
 	MaxDispatchValueBytes = 4 << 10
 	// MaxFilterAccounts bounds one event filter. A filter naming more accounts than
@@ -129,6 +132,7 @@ var (
 		"VOLE_EVENT":          true,
 		"VOLE_EVENT_ACTION":   true,
 		"VOLE_EVENT_PATH":     true,
+		"VOLE_LIBRARY_ROOT":   true,
 		"GIT_TERMINAL_PROMPT": true,
 		"HOME":                true,
 		"TMPDIR":              true,
@@ -314,6 +318,30 @@ type Job struct {
 	// (AtWithResolver). The job is skipped when queueing; other jobs in the same
 	// workflow still run. Empty for a local image or a resolved reference.
 	ImageError string
+	// CallError names why this job's reusable workflow reference could not be
+	// resolved or validated. Like ImageError it skips only this job (and its
+	// dependents) when resolution failures are kept per job.
+	CallError string
+	// Uses is the parsed reusable workflow reference on a caller job, before
+	// resolution. Empty for an ordinary job or after resolution.
+	Uses *WorkflowCallRef
+	// With is the caller's literal input map from a `uses:` job.
+	With map[string]string
+	// SecretMapping maps a called workflow's declared secret alias to the source
+	// secret name in the caller repository. Nil for ordinary jobs.
+	SecretMapping map[string]string
+	// InputValues are the resolved call inputs exposed to the job in the event
+	// payload's inputs object. Nil for ordinary jobs.
+	InputValues map[string]string
+	// SecretSources maps each delivered secret name to the caller-repository
+	// secret it reads. Nil for ordinary jobs, where a secret reads itself.
+	SecretSources map[string]string
+	// Library is the pinned callable workflow and materialized .vole/ tree. Nil
+	// when this job does not call a reusable workflow.
+	Library *LibraryPin
+	// NameSet says the job declared its own display name, so a call's own name
+	// does not replace it.
+	NameSet bool
 	// Secrets are the repository secrets this job reads, by name. Each name is
 	// also the variable a step finds it in, and the workflow carries names only:
 	// the instance delivers the values when the job is leased. A declared name the
@@ -345,6 +373,15 @@ type Job struct {
 	// Pages, when set, publishes a directory as the repository's site. It is on the
 	// job because a site is a build, and the job is the thing that builds.
 	Pages *Pages
+}
+
+// SkipError names why this job cannot be queued because a resolved reference was
+// inaccessible or invalid. Empty means the job is runnable.
+func (j Job) SkipError() string {
+	if j.ImageError != "" {
+		return j.ImageError
+	}
+	return j.CallError
 }
 
 // Coverage declares one coverage report: a literal file in the checkout and the
@@ -429,6 +466,20 @@ type Dispatch struct {
 	Inputs map[string]DispatchInput
 }
 
+// WorkflowCallSecret is one secret a callable workflow accepts from its caller.
+// The name is the alias the called workflow's job sees; the caller supplies an
+// explicit source secret name in its own repository.
+type WorkflowCallSecret struct {
+	Required bool
+}
+
+// WorkflowCall is the on.workflow-call interface of a callable workflow: typed
+// literal inputs (same schema as manual dispatch) and declared secret names.
+type WorkflowCall struct {
+	Inputs  map[string]DispatchInput
+	Secrets map[string]WorkflowCallSecret
+}
+
 // WorkflowRunTrigger fires when a job run finishes with one of Types and matches
 // the optional workflow and job filters. Succeeded is the default because the
 // common use is handing a successful build's artifacts to the next workflow.
@@ -467,6 +518,7 @@ type Workflow struct {
 	WorkflowsDone *WorkflowRunTrigger
 	Schedules     []Schedule
 	Dispatch      *Dispatch
+	WorkflowCall  *WorkflowCall
 	Concurrency   *Concurrency
 	Jobs          []Job
 }
@@ -952,6 +1004,98 @@ func decodeDispatchInput(node *yaml.Node) (rawDispatchInput, error) {
 	return in, nil
 }
 
+// rawWorkflowCall accepts `workflow-call:` as an empty value or a mapping with
+// inputs and secrets. Its keys and nested declarations are checked strictly here,
+// like the other custom trigger unmarshalers.
+type rawWorkflowCall struct {
+	Set     bool
+	Inputs  map[string]rawDispatchInput
+	Secrets map[string]rawWorkflowCallSecret
+}
+
+type rawWorkflowCallSecret struct {
+	Required bool
+}
+
+func (c *rawWorkflowCall) UnmarshalYAML(node *yaml.Node) error {
+	c.Set = true
+	if node.Tag == "!!null" {
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("expects a mapping like {inputs: {...}, secrets: {...}} or an empty value")
+	}
+	seenTop := map[string]bool{}
+	for i := 0; i < len(node.Content); i += 2 {
+		key := node.Content[i].Value
+		if seenTop[key] {
+			return fmt.Errorf("field %s is specified more than once", key)
+		}
+		seenTop[key] = true
+		value := node.Content[i+1]
+		switch key {
+		case "inputs":
+			if value.Tag == "!!null" {
+				continue
+			}
+			if value.Kind != yaml.MappingNode {
+				return fmt.Errorf("inputs expects a mapping of names to input definitions")
+			}
+			c.Inputs = map[string]rawDispatchInput{}
+			for j := 0; j < len(value.Content); j += 2 {
+				name := value.Content[j].Value
+				if _, dup := c.Inputs[name]; dup {
+					return fmt.Errorf("inputs.%s is specified more than once", name)
+				}
+				in, err := decodeDispatchInput(value.Content[j+1])
+				if err != nil {
+					return fmt.Errorf("inputs.%s: %w", name, err)
+				}
+				c.Inputs[name] = in
+			}
+		case "secrets":
+			if value.Tag == "!!null" {
+				continue
+			}
+			if value.Kind != yaml.MappingNode {
+				return fmt.Errorf("secrets expects a mapping of names to declarations like {required: true}")
+			}
+			c.Secrets = map[string]rawWorkflowCallSecret{}
+			for j := 0; j < len(value.Content); j += 2 {
+				name := value.Content[j].Value
+				if _, dup := c.Secrets[name]; dup {
+					return fmt.Errorf("secrets.%s is specified more than once", name)
+				}
+				declNode := value.Content[j+1]
+				decl := rawWorkflowCallSecret{}
+				if declNode.Tag != "!!null" {
+					if declNode.Kind != yaml.MappingNode {
+						return fmt.Errorf("secrets.%s expects a mapping like {required: true}", name)
+					}
+					seen := map[string]bool{}
+					for k := 0; k < len(declNode.Content); k += 2 {
+						field := declNode.Content[k].Value
+						if seen[field] {
+							return fmt.Errorf("secrets.%s.%s is specified more than once", name, field)
+						}
+						seen[field] = true
+						if field != "required" {
+							return fmt.Errorf("field %s is not a known key here", field)
+						}
+						if err := declNode.Content[k+1].Decode(&decl.Required); err != nil {
+							return fmt.Errorf("secrets.%s.required: %w", name, err)
+						}
+					}
+				}
+				c.Secrets[name] = decl
+			}
+		default:
+			return fmt.Errorf("field %s is not a known key here", key)
+		}
+	}
+	return nil
+}
+
 // rawWorkflowRun accepts `workflow-run:` as an empty value or a mapping with
 // types, workflows and jobs. A custom unmarshaler keeps unknown keys refused, the
 // same rule the other event triggers follow.
@@ -1056,6 +1200,97 @@ func (r *rawImageFile) UnmarshalYAML(node *yaml.Node) error {
 	return fmt.Errorf("image-file expects a name or a mapping like {repo: factory, path: .vole/images/agent.yaml, ref: <commit>}")
 }
 
+// rawJobWith accepts literal scalar values for a caller's `with:` mapping.
+// Expressions are not part of the format; mappings, lists and null are refused.
+type rawJobWith map[string]string
+
+func (w *rawJobWith) UnmarshalYAML(node *yaml.Node) error {
+	if node.Tag == "!!null" {
+		*w = nil
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("with expects a mapping of input names to literal values")
+	}
+	out := map[string]string{}
+	for i := 0; i < len(node.Content); i += 2 {
+		name := node.Content[i].Value
+		if _, dup := out[name]; dup {
+			return fmt.Errorf("with.%s is specified more than once", name)
+		}
+		value := node.Content[i+1]
+		if value.Kind != yaml.ScalarNode || value.Tag == "!!null" {
+			return fmt.Errorf("with.%s expects a literal string, number or boolean value", name)
+		}
+		out[name] = value.Value
+	}
+	*w = out
+	return nil
+}
+
+// rawJobSecrets accepts the ordinary job's one name or list of secret names, and
+// the caller job's alias: SOURCE_SECRET_NAME mapping. The caller job validation
+// chooses which shape is legal for the job it belongs to.
+type jobSecretShape int
+
+const (
+	secretShapeNone jobSecretShape = iota
+	secretShapeList
+	secretShapeMapping
+)
+
+type rawJobSecrets struct {
+	Shape      jobSecretShape
+	Names      []string
+	Mapping    map[string]string
+	MappingSet bool
+}
+
+func (s *rawJobSecrets) UnmarshalYAML(node *yaml.Node) error {
+	if node.Tag == "!!null" {
+		return nil
+	}
+	switch node.Kind {
+	case yaml.ScalarNode:
+		var one string
+		if err := node.Decode(&one); err != nil {
+			return err
+		}
+		s.Shape = secretShapeList
+		s.Names = []string{one}
+		return nil
+	case yaml.SequenceNode:
+		var list []string
+		if err := node.Decode(&list); err != nil {
+			return err
+		}
+		s.Shape = secretShapeList
+		s.Names = list
+		return nil
+	case yaml.MappingNode:
+		s.Shape = secretShapeMapping
+		s.Mapping = map[string]string{}
+		s.MappingSet = true
+		for i := 0; i < len(node.Content); i += 2 {
+			alias := node.Content[i].Value
+			if _, dup := s.Mapping[alias]; dup {
+				return fmt.Errorf("secrets.%s is specified more than once", alias)
+			}
+			value := node.Content[i+1]
+			if value.Kind != yaml.ScalarNode || value.Tag == "!!null" {
+				return fmt.Errorf("secrets.%s expects a source secret name", alias)
+			}
+			var source string
+			if err := value.Decode(&source); err != nil {
+				return fmt.Errorf("secrets.%s: %w", alias, err)
+			}
+			s.Mapping[alias] = source
+		}
+		return nil
+	}
+	return fmt.Errorf("secrets takes a name, a list of names, or an alias: SOURCE_SECRET_NAME mapping")
+}
+
 type rawJob struct {
 	Name        string    `yaml:"name"`
 	Description string    `yaml:"description"`
@@ -1075,6 +1310,8 @@ type rawJob struct {
 	ActsAs        string            `yaml:"acts-as"`
 	Image         string            `yaml:"image"`
 	ImageFile     rawImageFile      `yaml:"image-file"`
+	Uses          string            `yaml:"uses"`
+	With          rawJobWith        `yaml:"with"`
 	Needs         rawLabels         `yaml:"needs"`
 	Inputs        []rawInput        `yaml:"inputs"`
 	Concurrency   yaml.Node         `yaml:"concurrency"`
@@ -1082,37 +1319,8 @@ type rawJob struct {
 	Artifacts     []rawArtifact     `yaml:"artifacts"`
 	Coverage      *rawCoverage      `yaml:"coverage"`
 	Pages         *rawPages         `yaml:"pages"`
-	Secrets       rawSecretNames    `yaml:"secrets"`
+	Secrets       rawJobSecrets     `yaml:"secrets"`
 	Env           map[string]string `yaml:"env"`
-}
-
-// rawSecretNames accepts one name or a list, the same way runs-on takes one label
-// or a list: `secrets: DEPLOY_KEY` when there is one is the obvious thing to write.
-// Only names are accepted here, so a value in a workflow file is a parse error
-// rather than a secret that quietly ends up in Git.
-type rawSecretNames []string
-
-func (s *rawSecretNames) UnmarshalYAML(node *yaml.Node) error {
-	if node.Tag == "!!null" {
-		return nil
-	}
-	switch node.Kind {
-	case yaml.ScalarNode:
-		var one string
-		if err := node.Decode(&one); err != nil {
-			return err
-		}
-		*s = []string{one}
-		return nil
-	case yaml.SequenceNode:
-		var list []string
-		if err := node.Decode(&list); err != nil {
-			return err
-		}
-		*s = list
-		return nil
-	}
-	return fmt.Errorf("secrets takes a name or a list of names (secrets: DEPLOY_KEY, or secrets: [DEPLOY_KEY, TOKEN])")
 }
 
 // rawLabels accepts both spellings of runs-on, because both are the obvious way to
@@ -1154,6 +1362,7 @@ type rawWorkflow struct {
 		WorkflowRun      yaml.Node     `yaml:"workflow-run"`
 		Schedule         []rawSchedule `yaml:"schedule"`
 		WorkflowDispatch yaml.Node     `yaml:"workflow-dispatch"`
+		WorkflowCall     yaml.Node     `yaml:"workflow-call"`
 	} `yaml:"on"`
 	Concurrency yaml.Node         `yaml:"concurrency"`
 	Jobs        map[string]rawJob `yaml:"jobs"`
@@ -1213,6 +1422,164 @@ func (p *rawPush) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
+// jobKeyPresence records which keys each job mapping names explicitly. The
+// outer decoder already rejects unknown keys; this is how a caller job is told
+// apart from an ordinary one and refused keys that are valid on an ordinary job.
+func jobKeyPresence(content string) map[string]map[string]bool {
+	var root yaml.Node
+	if err := yaml.Unmarshal([]byte(content), &root); err != nil || len(root.Content) == 0 {
+		return nil
+	}
+	doc := root.Content[0]
+	if doc.Kind != yaml.MappingNode {
+		return nil
+	}
+	var jobs *yaml.Node
+	for i := 0; i < len(doc.Content); i += 2 {
+		if doc.Content[i].Value == "jobs" {
+			jobs = doc.Content[i+1]
+			break
+		}
+	}
+	if jobs == nil || jobs.Kind != yaml.MappingNode {
+		return nil
+	}
+	out := map[string]map[string]bool{}
+	for i := 0; i < len(jobs.Content); i += 2 {
+		id := jobs.Content[i].Value
+		node := jobs.Content[i+1]
+		if node.Kind != yaml.MappingNode {
+			continue
+		}
+		keys := map[string]bool{}
+		for j := 0; j < len(node.Content); j += 2 {
+			keys[node.Content[j].Value] = true
+		}
+		out[id] = keys
+	}
+	return out
+}
+
+// mappingKeysUnder returns the explicit keys of a top-level mapping (for
+// example the keys directly under `on`). It exists to tell a present empty
+// schedule or other trigger apart from an absent key.
+func mappingKeysUnder(content, top string) []string {
+	var root yaml.Node
+	if err := yaml.Unmarshal([]byte(content), &root); err != nil || len(root.Content) == 0 {
+		return nil
+	}
+	doc := root.Content[0]
+	if doc.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i < len(doc.Content); i += 2 {
+		if doc.Content[i].Value != top {
+			continue
+		}
+		node := doc.Content[i+1]
+		if node.Kind != yaml.MappingNode {
+			return nil
+		}
+		var keys []string
+		for j := 0; j < len(node.Content); j += 2 {
+			keys = append(keys, node.Content[j].Value)
+		}
+		sort.Strings(keys)
+		return keys
+	}
+	return nil
+}
+
+func parseCallerJob(id string, jr rawJob, callable bool, keys map[string]bool, bad func(string, ...any)) Job {
+	job := Job{ID: id, Name: id, Interruptible: true}
+	allowed := map[string]bool{"name": true, "uses": true, "with": true, "secrets": true}
+	var present []string
+	for key := range keys {
+		present = append(present, key)
+	}
+	sort.Strings(present)
+	for _, key := range present {
+		if !allowed[key] {
+			bad("jobs.%s.%s: a job using uses may not declare %s; only name, uses, with and secrets are allowed", id, key, key)
+		}
+	}
+	if name, problem := displayText("jobs."+id+".name", jr.Name, MaxNameBytes); problem != "" {
+		bad("%s", problem)
+	} else if name != "" {
+		job.Name = name
+		job.NameSet = true
+	}
+	uses := strings.TrimSpace(jr.Uses)
+	switch {
+	case uses == "":
+		bad("jobs.%s.uses: a reusable workflow reference is required", id)
+	case callable:
+		bad("jobs.%s.uses: a callable workflow may not call another workflow", id)
+	default:
+		ref, err := ParseWorkflowUse(jr.Uses)
+		if err != nil {
+			bad("jobs.%s.uses: %v", id, err)
+		} else {
+			job.Uses = &ref
+		}
+	}
+	if jr.With != nil {
+		job.With = make(map[string]string, len(jr.With))
+		names := make([]string, 0, len(jr.With))
+		for name := range jr.With {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			value := jr.With[name]
+			switch {
+			case !dispatchInputRE.MatchString(name):
+				bad("jobs.%s.with.%s: names are 1-32 characters, letters, digits, _ and -, starting with a letter or _", id, name)
+				continue
+			case len(value) > MaxDispatchValueBytes:
+				bad("jobs.%s.with.%s: %d bytes, limit %d", id, name, len(value), MaxDispatchValueBytes)
+				continue
+			case strings.ContainsAny(value, "\r\n\x00"):
+				bad("jobs.%s.with.%s: must be one line", id, name)
+				continue
+			}
+			job.With[name] = value
+		}
+	}
+	switch jr.Secrets.Shape {
+	case secretShapeList:
+		bad("jobs.%s.secrets: a job using uses must map secrets as alias: SOURCE_SECRET_NAME", id)
+	case secretShapeMapping:
+		job.SecretMapping = make(map[string]string, len(jr.Secrets.Mapping))
+		aliases := make([]string, 0, len(jr.Secrets.Mapping))
+		for alias := range jr.Secrets.Mapping {
+			aliases = append(aliases, alias)
+		}
+		sort.Strings(aliases)
+		for _, alias := range aliases {
+			source := jr.Secrets.Mapping[alias]
+			if err := ValidateSecretName(alias); err != nil {
+				bad("jobs.%s.secrets.%s: %v", id, alias, err)
+				continue
+			}
+			if reservedEnv[alias] {
+				bad("jobs.%s.secrets.%s: %s is set by the runner, so a secret cannot replace it", id, alias, alias)
+				continue
+			}
+			if err := ValidateSecretName(source); err != nil {
+				bad("jobs.%s.secrets.%s: source %v", id, alias, err)
+				continue
+			}
+			if reservedEnv[source] {
+				bad("jobs.%s.secrets.%s: source %s is set by the runner, so it cannot be a repository secret", id, alias, source)
+				continue
+			}
+			job.SecretMapping[alias] = source
+		}
+	}
+	return job
+}
+
 // Parse validates one workflow file. Every problem is reported, not just the first.
 func Parse(file string, content string) (*Workflow, []string) {
 	var problems []string
@@ -1236,6 +1603,9 @@ func Parse(file string, content string) (*Workflow, []string) {
 		bad("%s", tidyYAMLError(err))
 		return nil, problems
 	}
+
+	jobKeys := jobKeyPresence(content)
+	callable := rw.On.WorkflowCall.Kind != 0
 
 	if rw.Version == 0 {
 		bad("version is required (currently %d)", Version)
@@ -1332,8 +1702,30 @@ func Parse(file string, content string) (*Workflow, []string) {
 			wf.Dispatch = dispatch
 		}
 	}
+	if callable {
+		var raw rawWorkflowCall
+		if err := raw.UnmarshalYAML(&rw.On.WorkflowCall); err != nil {
+			bad("on.workflow-call: %v", err)
+		} else if call, problems := parseWorkflowCall(raw); len(problems) > 0 {
+			for _, problem := range problems {
+				bad("%s", problem)
+			}
+		} else {
+			wf.WorkflowCall = call
+		}
+		for _, key := range mappingKeysUnder(content, "on") {
+			if key != "workflow-call" {
+				bad("on.%s: a callable workflow may only declare on.workflow-call; remove the other triggers", key)
+			}
+		}
+		if rw.Concurrency.Kind != 0 {
+			bad("concurrency: a callable workflow may not declare concurrency")
+		}
+	}
 
 	switch {
+	case callable:
+		// A callable workflow is invoked by another workflow, not by a repository event.
 	case rw.On.Push.Branches != nil:
 		wf.Branches = *rw.On.Push.Branches
 	case rw.On.Push.Tags != nil:
@@ -1369,6 +1761,9 @@ func Parse(file string, content string) (*Workflow, []string) {
 	if len(rw.Jobs) > MaxJobs {
 		bad("%d jobs, limit %d", len(rw.Jobs), MaxJobs)
 	}
+	if callable && len(rw.Jobs) != 1 {
+		bad("jobs: a callable workflow must define exactly one job")
+	}
 
 	// One site, one publisher: a second job declaring pages would race the first,
 	// and the winner would depend on which runner finished last.
@@ -1386,6 +1781,12 @@ func Parse(file string, content string) (*Workflow, []string) {
 		if !jobIDRE.MatchString(id) {
 			bad("jobs.%s: job names are 1-32 characters, lowercase letters, digits, - and _, starting with a letter", id)
 		}
+		keys := jobKeys[id]
+		if keys["uses"] || strings.TrimSpace(jr.Uses) != "" {
+			job := parseCallerJob(id, jr, callable, keys, bad)
+			wf.Jobs = append(wf.Jobs, job)
+			continue
+		}
 		if len(jr.Steps) == 0 {
 			bad("jobs.%s: at least one step is required", id)
 			continue
@@ -1398,6 +1799,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 			bad("%s", problem)
 		} else if name != "" {
 			job.Name = name
+			job.NameSet = true
 		}
 		if desc, problem := displayText("jobs."+id+".description", jr.Description, MaxDescriptionBytes); problem != "" {
 			bad("%s", problem)
@@ -1426,6 +1828,9 @@ func Parse(file string, content string) (*Workflow, []string) {
 		}
 		if jr.Interruptible != nil {
 			job.Interruptible = *jr.Interruptible
+		}
+		if callable && jr.Concurrency.Kind != 0 {
+			bad("jobs.%s.concurrency: a callable workflow may not declare concurrency", id)
 		}
 		if jr.Concurrency.Kind != 0 {
 			var raw rawConcurrency
@@ -1718,8 +2123,11 @@ func Parse(file string, content string) (*Workflow, []string) {
 		// Secrets are names. The value is the instance's, not the workflow's, so a
 		// name that is not stored is not a push error: the job runs without that
 		// variable and its log says which one was missing.
+		if jr.Secrets.Shape == secretShapeMapping {
+			bad("jobs.%s.secrets: secrets takes a name or a list of names on a job that does not use a reusable workflow", id)
+		}
 		seenSecrets := map[string]bool{}
-		for _, raw := range jr.Secrets {
+		for _, raw := range jr.Secrets.Names {
 			name := strings.TrimSpace(raw)
 			if err := ValidateSecretName(name); err != nil {
 				bad("jobs.%s.secrets: %v", id, err)
@@ -1735,6 +2143,16 @@ func Parse(file string, content string) (*Workflow, []string) {
 			}
 			seenSecrets[name] = true
 			job.Secrets = append(job.Secrets, name)
+		}
+		if callable {
+			for _, name := range job.Secrets {
+				if wf.WorkflowCall == nil {
+					continue
+				}
+				if _, ok := wf.WorkflowCall.Secrets[name]; !ok {
+					bad("jobs.%s.secrets: %s is not declared under on.workflow-call.secrets", id, name)
+				}
+			}
 		}
 		// The job's own environment. The runner sets a small fixed set (CI,
 		// VOLE_CI, HOME, TMPDIR, GIT_TERMINAL_PROMPT) that the sandbox depends on,
@@ -1980,6 +2398,226 @@ func checkWithImages(files, images map[string]string, resolver ImageResolver, al
 	return checkWithImagesOptions(files, images, resolver, checkOptions{allowUnresolvedRemote: allowUnresolvedRemote})
 }
 
+type libraryImage struct {
+	path    string
+	content string
+	def     *ImageDef
+}
+
+func libraryImagesFromFiles(files []LibraryFile) (map[string]libraryImage, []string) {
+	byName := map[string]libraryImage{}
+	var problems []string
+	paths := make([]string, 0, len(files))
+	byPath := map[string]LibraryFile{}
+	for _, file := range files {
+		byPath[file.Path] = file
+		if strings.HasPrefix(file.Path, ImageDir+"/") {
+			paths = append(paths, file.Path)
+		}
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		file := byPath[p]
+		rel := strings.TrimPrefix(p, ImageDir+"/")
+		if strings.Contains(rel, "/") {
+			problems = append(problems, fmt.Sprintf(
+				"%s: image definitions live directly in %s, not in subdirectories", p, ImageDir))
+			continue
+		}
+		if !strings.HasSuffix(rel, ".yaml") && !strings.HasSuffix(rel, ".yml") {
+			problems = append(problems, fmt.Sprintf(
+				"%s: an image definition must end in .yaml or .yml", p))
+			continue
+		}
+		name, err := ImageName(rel)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", p, err))
+			continue
+		}
+		def, probs := ParseImage(p, string(file.Content))
+		problems = append(problems, probs...)
+		if prev, exists := byName[name]; exists {
+			problems = append(problems, fmt.Sprintf(
+				"%s: image name %q is already defined by %s", p, name, prev.path))
+			continue
+		}
+		byName[name] = libraryImage{path: p, content: string(file.Content), def: def}
+	}
+	return byName, problems
+}
+
+func resolveCallerJob(wf *Workflow, job *Job, resolver ImageResolver, opts checkOptions, problem func(string, ...any)) bool {
+	source := *job.Uses
+	libraryResolver, _ := resolver.(LibraryResolver)
+	if libraryResolver == nil {
+		if opts.allowUnresolvedRemote {
+			return false
+		}
+		problem("%s: jobs.%s.uses: cannot resolve %s: no repository resolver is configured", wf.Path, job.ID, source)
+		return false
+	}
+	files, err := libraryResolver.ResolveLibrary(source.Repo, source.Ref)
+	if err != nil {
+		problem("%s: jobs.%s.uses: cannot resolve %s: %v", wf.Path, job.ID, source, err)
+		return false
+	}
+	digest, err := ValidateLibraryFiles(files)
+	if err != nil {
+		problem("%s: jobs.%s.uses: cannot resolve %s: invalid library: %v", wf.Path, job.ID, source, err)
+		return false
+	}
+	var workflowContent string
+	found := false
+	for _, file := range files {
+		if file.Path == source.Path {
+			workflowContent = string(file.Content)
+			found = true
+			break
+		}
+	}
+	if !found {
+		problem("%s: jobs.%s.uses: cannot resolve %s: %s does not exist at commit %s", wf.Path, job.ID, source, source.Path, source.Ref)
+		return false
+	}
+	called, probs := Parse(source.Path, workflowContent)
+	if len(probs) > 0 {
+		for _, p := range probs {
+			problem("%s: jobs.%s.uses: %s: %s", wf.Path, job.ID, source, p)
+		}
+		return false
+	}
+	if called.WorkflowCall == nil {
+		problem("%s: jobs.%s.uses: %s is not a callable workflow: it does not declare on.workflow-call", wf.Path, job.ID, source)
+		return false
+	}
+	if len(called.Jobs) != 1 {
+		problem("%s: jobs.%s.uses: %s must define exactly one job", wf.Path, job.ID, source)
+		return false
+	}
+	values, inputProblems := called.ResolveCallInputs(job.With)
+	if len(inputProblems) > 0 {
+		for _, p := range inputProblems {
+			problem("%s: jobs.%s.with: %s: %s", wf.Path, job.ID, source, p)
+		}
+		return false
+	}
+	aliases := make([]string, 0, len(job.SecretMapping))
+	for alias := range job.SecretMapping {
+		aliases = append(aliases, alias)
+	}
+	sort.Strings(aliases)
+	for _, alias := range aliases {
+		if _, ok := called.WorkflowCall.Secrets[alias]; !ok {
+			problem("%s: jobs.%s.secrets.%s: %s is not declared under on.workflow-call.secrets in %s", wf.Path, job.ID, alias, alias, source)
+			return false
+		}
+	}
+	required := make([]string, 0, len(called.WorkflowCall.Secrets))
+	for name, decl := range called.WorkflowCall.Secrets {
+		if decl.Required {
+			required = append(required, name)
+		}
+	}
+	sort.Strings(required)
+	for _, name := range required {
+		if _, ok := job.SecretMapping[name]; !ok {
+			problem("%s: jobs.%s.secrets.%s: required secret is missing; map %s to a source secret name", wf.Path, job.ID, name, name)
+			return false
+		}
+	}
+	libImages, imageProbs := libraryImagesFromFiles(files)
+	if len(imageProbs) > 0 {
+		for _, p := range imageProbs {
+			problem("%s: jobs.%s.uses: %s: %s", wf.Path, job.ID, source, p)
+		}
+		return false
+	}
+	effective := called.Jobs[0]
+	if !resolveCalledImage(&effective, source, libImages, resolver, func(msg string) {
+		problem("%s: jobs.%s.uses: %s: %s", wf.Path, job.ID, source, msg)
+	}) {
+		return false
+	}
+	effective.ID = job.ID
+	if job.NameSet {
+		effective.Name = job.Name
+	} else {
+		effective.Name = called.Jobs[0].Name
+	}
+	effective.NameSet = true
+	effective.Library = &LibraryPin{
+		Repo: source.Repo, Path: source.Path, Ref: source.Ref,
+		WorkflowSHA:    GitBlobSHA([]byte(workflowContent)),
+		WorkflowDigest: ContentDigest([]byte(workflowContent)),
+		Digest:         digest, Files: files,
+	}
+	effective.InputValues = values
+	effective.SecretSources = map[string]string{}
+	effective.Secrets = nil
+	for _, name := range called.Jobs[0].Secrets {
+		if sourceSecret, ok := job.SecretMapping[name]; ok {
+			effective.Secrets = append(effective.Secrets, name)
+			effective.SecretSources[name] = sourceSecret
+		}
+	}
+	effective.Uses = nil
+	effective.With = nil
+	effective.SecretMapping = nil
+	effective.CallError = ""
+	*job = effective
+	return true
+}
+
+func resolveCalledImage(job *Job, source WorkflowCallRef, libImages map[string]libraryImage, resolver ImageResolver, problem func(string)) bool {
+	if job.ImageRepo != "" {
+		imageSource := ImageSource{Repo: job.ImageRepo, Path: job.ImagePath, Ref: job.ImageRef}
+		if resolver == nil {
+			problem(fmt.Sprintf("cannot resolve image-file %s: no repository resolver is configured", imageSource))
+			return false
+		}
+		content, err := resolver.ResolveImage(imageSource.Repo, imageSource.Path, imageSource.Ref)
+		if err != nil {
+			problem(fmt.Sprintf("cannot resolve image-file %s: %v", imageSource, err))
+			return false
+		}
+		def, probs := ParseImage(imageSource.Path, content)
+		if len(probs) > 0 {
+			for _, p := range probs {
+				problem(fmt.Sprintf("image-file %s: %s", imageSource, p))
+			}
+			return false
+		}
+		if job.Platform != def.Platform.OS || job.Architecture != def.Platform.Arch {
+			problem(fmt.Sprintf("platform %s/%s does not match %s, which builds %s/%s",
+				job.Platform, job.Architecture, imageSource, def.Platform.OS, def.Platform.Arch))
+			return false
+		}
+		job.ImageDefinition = content
+		job.ImageSHA = ImageDigest(content)
+		return true
+	}
+	found, ok := libImages[job.ImageFile]
+	if !ok {
+		problem(fmt.Sprintf("image-file %q has no %s in library %s", job.ImageFile, ImagePath(job.ImageFile), source))
+		return false
+	}
+	if found.def == nil {
+		problem(fmt.Sprintf("image-file %q in library %s is not a valid PacaFile", job.ImageFile, source))
+		return false
+	}
+	if job.Platform != found.def.Platform.OS || job.Architecture != found.def.Platform.Arch {
+		problem(fmt.Sprintf("platform %s/%s does not match %s, which builds %s/%s",
+			job.Platform, job.Architecture, found.path, found.def.Platform.OS, found.def.Platform.Arch))
+		return false
+	}
+	job.ImageDefinition = found.content
+	job.ImageSHA = ImageDigest(found.content)
+	job.ImageRepo = source.Repo
+	job.ImagePath = found.path
+	job.ImageRef = source.Ref
+	return true
+}
+
 func checkWithImagesOptions(files, images map[string]string, resolver ImageResolver, opts checkOptions) ([]*Workflow, []string) {
 	var out []*Workflow
 	var problems []string
@@ -2060,6 +2698,22 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 	for _, wf := range out {
 		for i := range wf.Jobs {
 			job := &wf.Jobs[i]
+			if job.Uses != nil {
+				callProblem := func(format string, args ...any) {
+					message := fmt.Sprintf(format, args...)
+					if opts.perJobImageErrors {
+						if job.CallError == "" {
+							job.CallError = message
+						} else {
+							job.CallError += "; " + message
+						}
+						return
+					}
+					problems = append(problems, message)
+				}
+				resolveCallerJob(wf, job, resolver, opts, callProblem)
+				continue
+			}
 			if job.ImageFile == "" {
 				continue
 			}
@@ -2140,9 +2794,9 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 }
 
 // propagateImageErrors marks every job that depends, directly or transitively,
-// on a job whose cross-repository image could not be resolved. A skipped job has
-// no run record, so a queued dependent would wait forever for a dependency that
-// will never succeed.
+// on a job skipped because a cross-repository image or reusable workflow could
+// not be resolved. A skipped job has no run record, so a queued dependent would
+// wait forever for a dependency that will never succeed.
 func propagateImageErrors(wf *Workflow) {
 	jobs := make(map[string]*Job, len(wf.Jobs))
 	for i := range wf.Jobs {
@@ -2152,17 +2806,22 @@ func propagateImageErrors(wf *Workflow) {
 		changed = false
 		for i := range wf.Jobs {
 			job := &wf.Jobs[i]
-			if job.ImageError != "" {
+			if job.SkipError() != "" {
 				continue
 			}
 			for _, need := range job.Needs {
 				dep := jobs[need]
-				if dep == nil || dep.ImageError == "" {
+				if dep == nil || dep.SkipError() == "" {
 					continue
 				}
-				job.ImageError = fmt.Sprintf(
+				message := fmt.Sprintf(
 					"%s: jobs.%s: cannot run because dependency %s was skipped: %s",
-					wf.Path, job.ID, need, dep.ImageError)
+					wf.Path, job.ID, need, dep.SkipError())
+				if dep.ImageError != "" {
+					job.ImageError = message
+				} else {
+					job.CallError = message
+				}
 				changed = true
 				break
 			}
@@ -2312,20 +2971,60 @@ func parseAccountFilter(where string, values []string) ([]string, string) {
 }
 
 func parseDispatch(raw rawDispatch) (*Dispatch, []string) {
-	var problems []string
-	dispatch := &Dispatch{Inputs: map[string]DispatchInput{}}
-	if len(raw.Inputs) > MaxDispatchInputs {
-		problems = append(problems, fmt.Sprintf("on.workflow-dispatch.inputs: %d inputs, limit %d",
-			len(raw.Inputs), MaxDispatchInputs))
+	inputs, problems := parseInputMap("on.workflow-dispatch.inputs", raw.Inputs)
+	if len(problems) > 0 {
+		return nil, problems
 	}
-	names := make([]string, 0, len(raw.Inputs))
-	for name := range raw.Inputs {
+	return &Dispatch{Inputs: inputs}, nil
+}
+
+func parseWorkflowCall(raw rawWorkflowCall) (*WorkflowCall, []string) {
+	var problems []string
+	inputs, inputProblems := parseInputMap("on.workflow-call.inputs", raw.Inputs)
+	problems = append(problems, inputProblems...)
+	call := &WorkflowCall{Inputs: inputs, Secrets: map[string]WorkflowCallSecret{}}
+	if len(raw.Secrets) > MaxCallSecrets {
+		problems = append(problems, fmt.Sprintf("on.workflow-call.secrets: %d secrets, limit %d",
+			len(raw.Secrets), MaxCallSecrets))
+	}
+	names := make([]string, 0, len(raw.Secrets))
+	for name := range raw.Secrets {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		where := "on.workflow-dispatch.inputs." + name
-		rawInput := raw.Inputs[name]
+		where := "on.workflow-call.secrets." + name
+		if err := ValidateSecretName(name); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", where, err))
+			continue
+		}
+		if reservedEnv[name] {
+			problems = append(problems, fmt.Sprintf("%s: %s is set by the runner, so a call secret cannot replace it", where, name))
+			continue
+		}
+		call.Secrets[name] = WorkflowCallSecret{Required: raw.Secrets[name].Required}
+	}
+	if len(problems) > 0 {
+		return nil, problems
+	}
+	return call, nil
+}
+
+func parseInputMap(prefix string, raw map[string]rawDispatchInput) (map[string]DispatchInput, []string) {
+	var problems []string
+	inputs := map[string]DispatchInput{}
+	if len(raw) > MaxDispatchInputs {
+		problems = append(problems, fmt.Sprintf("%s: %d inputs, limit %d",
+			prefix, len(raw), MaxDispatchInputs))
+	}
+	names := make([]string, 0, len(raw))
+	for name := range raw {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		where := prefix + "." + name
+		rawInput := raw[name]
 		if !dispatchInputRE.MatchString(name) {
 			problems = append(problems, fmt.Sprintf("%s: names are 1-32 characters, letters, digits, _ and -, starting with a letter or _", where))
 			continue
@@ -2382,7 +3081,7 @@ func parseDispatch(raw rawDispatch) (*Dispatch, []string) {
 				problems = append(problems, fmt.Sprintf("%s.default: %s", where, problem))
 			}
 		}
-		dispatch.Inputs[name] = DispatchInput{
+		inputs[name] = DispatchInput{
 			Description: description,
 			Type:        inputType,
 			Required:    rawInput.Required,
@@ -2394,7 +3093,7 @@ func parseDispatch(raw rawDispatch) (*Dispatch, []string) {
 	if len(problems) > 0 {
 		return nil, problems
 	}
-	return dispatch, nil
+	return inputs, nil
 }
 
 // ResolveDispatchInputs applies the declared types, defaults and required flags to
@@ -2405,20 +3104,33 @@ func (w *Workflow) ResolveDispatchInputs(given map[string]string) (map[string]st
 	if w.Dispatch == nil {
 		return nil, []string{"this workflow has no workflow-dispatch trigger"}
 	}
+	return resolveInputValues(w.Dispatch.Inputs, given)
+}
+
+// ResolveCallInputs applies the callable workflow's declared types, defaults and
+// required flags to the caller's literal with values.
+func (w *Workflow) ResolveCallInputs(given map[string]string) (map[string]string, []string) {
+	if w.WorkflowCall == nil {
+		return nil, []string{"this workflow is not callable (it has no on.workflow-call trigger)"}
+	}
+	return resolveInputValues(w.WorkflowCall.Inputs, given)
+}
+
+func resolveInputValues(declared map[string]DispatchInput, given map[string]string) (map[string]string, []string) {
 	var problems []string
 	for name := range given {
-		if _, ok := w.Dispatch.Inputs[name]; !ok {
+		if _, ok := declared[name]; !ok {
 			problems = append(problems, fmt.Sprintf("%q is not a declared input", name))
 		}
 	}
-	names := make([]string, 0, len(w.Dispatch.Inputs))
-	for name := range w.Dispatch.Inputs {
+	names := make([]string, 0, len(declared))
+	for name := range declared {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	values := map[string]string{}
 	for _, name := range names {
-		decl := w.Dispatch.Inputs[name]
+		decl := declared[name]
 		value, givenValue := given[name]
 		if !givenValue {
 			if !decl.DefaultSet {

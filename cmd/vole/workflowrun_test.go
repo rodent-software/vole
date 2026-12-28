@@ -136,6 +136,7 @@ create)
 		--secret) secret_spec="$2"; shift 2 ;;
 		--share)
 			share="$2"; shift 2
+			share="${share%:ro}"
 			host="${share%%:*}"; rest="${share#*:}"
 			tag="${rest%%:*}"; guest="${rest#*:}"
 			printf '%s\n' "$host" > "$state/share.$name.$tag"

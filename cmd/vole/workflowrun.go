@@ -356,6 +356,31 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 			}
 		}()
 	}
+	libraryDir := ""
+	if target.job.Library != nil {
+		libraryDir, err = os.MkdirTemp("", "vole-library-*")
+		if err != nil {
+			return fmt.Errorf("prepare workflow library: %w", err)
+		}
+		if err := ci.MaterializeLibrary(libraryDir, target.job.Library.Files); err != nil {
+			_ = ci.RemoveLibrary(libraryDir)
+			return err
+		}
+		defer func() { _ = ci.RemoveLibrary(libraryDir) }()
+		fmt.Fprintf(os.Stderr, "library source: %s/%s@%s (workflow blob %s sha256 %s; files sha256 %s)\n",
+			target.job.Library.Repo, target.job.Library.Path, target.job.Library.Ref,
+			target.job.Library.WorkflowSHA, target.job.Library.WorkflowDigest, target.job.Library.Digest)
+		shares = append(shares, execute.Share{Host: libraryDir, Path: paths.Library, ReadOnly: true})
+	}
+	env := target.job.Env
+	if target.job.Library != nil {
+		copied := make(map[string]string, len(env)+1)
+		for name, value := range env {
+			copied[name] = value
+		}
+		copied["VOLE_LIBRARY_ROOT"] = paths.Library
+		env = copied
+	}
 	// A local run sees the secrets the pushed job would see, read with the
 	// developer's own credential. What it cannot read is left unset with a note, the
 	// same answer a runner gives, because the alternative is a step that runs with a
@@ -413,7 +438,7 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		Image:         image,
 		Work:          execute.Share{Host: root, Path: paths.Work},
 		Shares:        shares,
-		Env:           target.job.Env,
+		Env:           env,
 		SecretsFile:   secretsFile,
 		SecretsSource: secretsSource,
 		Network:       network,
@@ -490,16 +515,26 @@ func localSecrets(root string, job ci.Job) (map[string]string, []string) {
 	if err != nil || repoName == "" {
 		notes := make([]string, 0, len(job.Secrets))
 		for _, name := range job.Secrets {
-			notes = append(notes, name+" is not set for this repository, so this job runs without it")
+			label := name
+			if mapped, ok := job.SecretSources[name]; ok && mapped != "" {
+				label = name + " (source " + mapped + ")"
+			}
+			notes = append(notes, label+" is not set for this repository, so this job runs without it")
 		}
 		return nil, notes
 	}
 	values := make(map[string]string, len(job.Secrets))
 	var notes []string
 	for _, name := range job.Secrets {
-		value, err := client.GetSecret(root, "origin", repoName, name)
+		source := name
+		label := name
+		if mapped, ok := job.SecretSources[name]; ok && mapped != "" {
+			source = mapped
+			label = name + " (source " + mapped + ")"
+		}
+		value, err := client.GetSecret(root, "origin", repoName, source)
 		if err != nil {
-			notes = append(notes, fmt.Sprintf("%s cannot be read (%v), so this job runs without it", name, err))
+			notes = append(notes, fmt.Sprintf("%s cannot be read (%v), so this job runs without it", label, err))
 			continue
 		}
 		values[name] = value

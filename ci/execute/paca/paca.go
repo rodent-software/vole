@@ -442,7 +442,11 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 			}
 		}
 		seen[key] = true
-		args = append(args, "--share", share.Host+":"+tag+":"+share.Path)
+		shareArg := share.Host + ":" + tag + ":" + share.Path
+		if share.ReadOnly {
+			shareArg += ":ro"
+		}
+		args = append(args, "--share", shareArg)
 	}
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, e.binary, args...)

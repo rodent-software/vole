@@ -1,0 +1,434 @@
+package ci
+
+// Reusable workflows from pinned public library repositories.
+//
+// A caller job names one workflow file in another repository at a full commit:
+//
+//	uses: factory/.vole/workflows/reviewer.yaml@<40-char-commit-sha>
+//
+// The server resolves the exact commit and pins the callable workflow and the
+// library's whole .vole/ tree into the queued job. The runner materializes those
+// pinned bytes read-only and exposes their root as $VOLE_LIBRARY_ROOT. It never
+// re-resolves a ref, and the caller repository remains the working checkout.
+
+import (
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"rodent.software/vole/core/git"
+)
+
+const (
+	// MaxLibraryFiles bounds the number of regular files materialized from a
+	// library repository at a pinned commit. The .vole/ tree holds workflows,
+	// images and agent scripts, not a whole source tree.
+	MaxLibraryFiles = 256
+	// MaxLibraryBytes bounds the total bytes of those files. A library is a
+	// pinned set of small scripts and definitions; a large repository belongs in
+	// the job's checkout, not the read-only library share.
+	MaxLibraryBytes = 1 << 20
+)
+
+// Library file modes are the only two a git blob can represent in this policy:
+// regular, or regular with any executable bit. Git stores no others for files.
+const (
+	LibraryFileMode    uint32 = 0o644
+	LibraryFileExec    uint32 = 0o755
+	LibraryWorkflowDir        = Dir
+)
+
+// WorkflowCallRef names one callable workflow in another repository at an exact
+// commit. It is the parsed form of a caller's `uses:` string.
+type WorkflowCallRef struct {
+	Repo string
+	Path string
+	Ref  string
+}
+
+// String is the canonical provenance form used in errors, logs and run pages.
+func (s WorkflowCallRef) String() string {
+	return s.Repo + "/" + s.Path + "@" + s.Ref
+}
+
+// LibraryFile is one file from the pinned library's .vole/ tree. Path is relative
+// to the library repository root and always begins ".vole/". Mode is 0644 or
+// 0755, preserving git's executable bit. Content is the exact blob bytes.
+type LibraryFile struct {
+	Path    string `json:"path"`
+	Content []byte `json:"content"`
+	Mode    uint32 `json:"mode"`
+}
+
+// LibraryResolver reads the .vole/ tree of a public repository at an exact commit.
+// Like ImageResolver, implementations only read public source repositories and
+// answer missing and inaccessible sources with the same non-disclosing error.
+type LibraryResolver interface {
+	ResolveLibrary(repo, ref string) ([]LibraryFile, error)
+}
+
+// LibraryPin is the resolved library a reused job runs against. It pins the
+// workflow source and blob digest beside the whole materialized .vole/ tree and
+// its digest, so later commits in the library cannot change a queued run.
+type LibraryPin struct {
+	Repo           string        `json:"repo"`
+	Path           string        `json:"path"`
+	Ref            string        `json:"ref"`
+	WorkflowSHA    string        `json:"workflow_sha"`
+	WorkflowDigest string        `json:"workflow_digest"`
+	Digest         string        `json:"digest"`
+	Files          []LibraryFile `json:"files"`
+}
+
+// ValidateWorkflowRepo reports why repo is not a repository name for a library
+// reference. It is the same repository-name rule as images.
+func ValidateWorkflowRepo(repo string) error {
+	return ValidateImageRepo(repo)
+}
+
+// ValidateWorkflowPath reports why p is not a callable workflow path. A callable
+// workflow lives directly under .vole/workflows/ and ends in .yaml or .yml.
+func ValidateWorkflowPath(p string) error {
+	switch {
+	case p == "":
+		return fmt.Errorf("a workflow path is required")
+	case strings.ContainsAny(p, "\\\x00\r\n"):
+		return fmt.Errorf("%q is not a workflow path", p)
+	case strings.HasPrefix(p, "/") || path.Clean(p) != p:
+		return fmt.Errorf("%q must be a relative path directly under %s/", p, Dir)
+	}
+	parts := strings.Split(p, "/")
+	if len(parts) != 3 || parts[0] != ".vole" || parts[1] != "workflows" {
+		return fmt.Errorf("%q must be a file directly under %s/, not a subdirectory or another path", p, Dir)
+	}
+	base := parts[2]
+	if base == "." || base == ".." || !strings.HasSuffix(base, ".yaml") && !strings.HasSuffix(base, ".yml") {
+		return fmt.Errorf("%q must name a .yaml or .yml file directly under %s/", p, Dir)
+	}
+	if len(base) > 128 {
+		return fmt.Errorf("%q is too long (limit 128 bytes)", p)
+	}
+	if strings.ContainsAny(base, " @<>:\"|?*") || strings.ContainsFunc(base, func(r rune) bool {
+		return r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029'
+	}) {
+		return fmt.Errorf("%q contains a character a workflow path cannot contain", p)
+	}
+	if base == ".yaml" || base == ".yml" {
+		return fmt.Errorf("%q names no workflow file", p)
+	}
+	return nil
+}
+
+// ValidateWorkflowSource validates all three fields of a reusable workflow
+// reference.
+func ValidateWorkflowSource(repo, workflowPath, ref string) (WorkflowCallRef, error) {
+	if err := ValidateWorkflowRepo(repo); err != nil {
+		return WorkflowCallRef{}, err
+	}
+	if err := ValidateWorkflowPath(workflowPath); err != nil {
+		return WorkflowCallRef{}, err
+	}
+	if err := ValidateImageRef(ref); err != nil {
+		return WorkflowCallRef{}, err
+	}
+	return WorkflowCallRef{Repo: repo, Path: workflowPath, Ref: ref}, nil
+}
+
+// ParseWorkflowUse parses repo/.vole/workflows/<file>.yaml@<full-commit-sha>.
+// URLs, traversal, subdirectories, branches, tags and short SHAs are refused.
+func ParseWorkflowUse(raw string) (WorkflowCallRef, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return WorkflowCallRef{}, fmt.Errorf("a reusable workflow reference is required")
+	}
+	if strings.ContainsAny(s, " \t\r\n\x00") {
+		return WorkflowCallRef{}, fmt.Errorf("%q is not a reusable workflow reference", raw)
+	}
+	if strings.Contains(s, "://") || strings.HasPrefix(s, "git@") || strings.Contains(s, "\\") || strings.Contains(s, "..") {
+		return WorkflowCallRef{}, fmt.Errorf("%q is not a reusable workflow reference; use <repo>/.vole/workflows/<file>.yaml@<40-char-commit-sha>", raw)
+	}
+	repo, rest, ok := strings.Cut(s, "/")
+	if !ok || repo == "" || rest == "" {
+		return WorkflowCallRef{}, fmt.Errorf("%q is not a reusable workflow reference; use <repo>/.vole/workflows/<file>.yaml@<40-char-commit-sha>", raw)
+	}
+	if strings.Contains(rest, "@") && strings.Count(rest, "@") != 1 {
+		return WorkflowCallRef{}, fmt.Errorf("%q is not a reusable workflow reference; use <repo>/.vole/workflows/<file>.yaml@<40-char-commit-sha>", raw)
+	}
+	workflowPath, ref, ok := strings.Cut(rest, "@")
+	if !ok || workflowPath == "" || ref == "" {
+		return WorkflowCallRef{}, fmt.Errorf("%q is not a reusable workflow reference; use <repo>/.vole/workflows/<file>.yaml@<40-char-commit-sha>", raw)
+	}
+	return ValidateWorkflowSource(repo, workflowPath, ref)
+}
+
+// ValidateLibraryPath reports why p is not a safe path in a materialized library
+// tree. Paths are relative to the library root, live under .vole/, and cannot
+// climb out, name git metadata, or carry control characters.
+func ValidateLibraryPath(p string) error {
+	switch {
+	case p == "":
+		return fmt.Errorf("a library file path is required")
+	case len(p) > 512:
+		return fmt.Errorf("library file path is %d bytes, limit 512", len(p))
+	case strings.ContainsAny(p, "\\\x00\r\n"):
+		return fmt.Errorf("%q is not a library file path", p)
+	case strings.HasPrefix(p, "/") || path.Clean(p) != p:
+		return fmt.Errorf("%q is not a clean relative library path", p)
+	case !strings.HasPrefix(p, ".vole/"):
+		return fmt.Errorf("%q is outside the .vole/ library tree", p)
+	}
+	for _, part := range strings.Split(p, "/") {
+		if part == "" || part == "." || part == ".." {
+			return fmt.Errorf("%q contains an empty or traversal path component", p)
+		}
+		if part == ".git" {
+			return fmt.Errorf("%q contains git metadata", p)
+		}
+		if strings.ContainsAny(part, ":") || strings.ContainsFunc(part, func(r rune) bool {
+			return r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029'
+		}) {
+			return fmt.Errorf("%q contains a control or reserved character", p)
+		}
+	}
+	return nil
+}
+
+// LibraryMode normalizes a file mode to the two regular modes Vole materializes.
+func LibraryMode(mode uint32) (uint32, error) {
+	switch {
+	case mode == 0 || mode == LibraryFileMode:
+		return LibraryFileMode, nil
+	case mode == LibraryFileExec || mode&0o111 != 0 && mode&^0o111 == 0o644:
+		return LibraryFileExec, nil
+	default:
+		if mode <= 0o777 && mode&0o111 == 0 && mode&0o400 != 0 {
+			return LibraryFileMode, nil
+		}
+		if mode <= 0o777 && mode&0o111 != 0 && mode&0o400 != 0 {
+			return LibraryFileExec, nil
+		}
+		return 0, fmt.Errorf("%#o is not a regular library file mode", mode)
+	}
+}
+
+// ValidateLibraryFiles enforces the file-count, total-byte, path, duplicate and
+// mode rules and returns the canonical digest of the tree.
+func ValidateLibraryFiles(files []LibraryFile) (string, error) {
+	if len(files) > MaxLibraryFiles {
+		return "", fmt.Errorf("%d library files, limit %d", len(files), MaxLibraryFiles)
+	}
+	seen := make(map[string]bool, len(files))
+	var total int64
+	normalized := make([]LibraryFile, 0, len(files))
+	for _, file := range files {
+		if err := ValidateLibraryPath(file.Path); err != nil {
+			return "", err
+		}
+		if seen[file.Path] {
+			return "", fmt.Errorf("library file %q is listed twice", file.Path)
+		}
+		seen[file.Path] = true
+		mode, err := LibraryMode(file.Mode)
+		if err != nil {
+			return "", fmt.Errorf("library file %q: %w", file.Path, err)
+		}
+		total += int64(len(file.Content))
+		if total > MaxLibraryBytes {
+			return "", fmt.Errorf("library files total more than %d bytes", MaxLibraryBytes)
+		}
+		normalized = append(normalized, LibraryFile{Path: file.Path, Content: file.Content, Mode: mode})
+	}
+	return libraryFilesDigest(normalized), nil
+}
+
+// LibraryDigest returns the canonical digest of a validated library file set.
+func LibraryDigest(files []LibraryFile) string {
+	normalized := make([]LibraryFile, 0, len(files))
+	for _, file := range files {
+		mode, err := LibraryMode(file.Mode)
+		if err != nil {
+			mode = file.Mode
+		}
+		normalized = append(normalized, LibraryFile{Path: file.Path, Content: file.Content, Mode: mode})
+	}
+	return libraryFilesDigest(normalized)
+}
+
+func libraryFilesDigest(files []LibraryFile) string {
+	sorted := append([]LibraryFile(nil), files...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Path < sorted[j].Path })
+	h := sha256.New()
+	for _, file := range sorted {
+		fmt.Fprintf(h, "%s\x00%o\x00%d\x00", file.Path, file.Mode, len(file.Content))
+		h.Write(file.Content)
+		h.Write([]byte{0})
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+// ContentDigest is the SHA-256 digest of one byte slice, used for pinned
+// workflow content.
+func ContentDigest(content []byte) string {
+	sum := sha256.Sum256(content)
+	return fmt.Sprintf("%x", sum)
+}
+
+// GitBlobSHA returns the git blob object id for content bytes. It lets a caller
+// pin the workflow blob id from content without another git process.
+func GitBlobSHA(content []byte) string {
+	h := sha1.New()
+	fmt.Fprintf(h, "blob %d\x00", len(content))
+	h.Write(content)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// ReadLibraryTree reads the .vole/ tree at an exact commit from a git repository,
+// enforcing the same limits and path rules the server and runner validate. It is
+// shared by the server resolver and local sibling resolution.
+func ReadLibraryTree(g *git.Repo, commit string) ([]LibraryFile, error) {
+	entries, err := g.LsTreeR(commit)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read .vole/ tree: %w", err)
+	}
+	type selected struct {
+		entry git.Entry
+		mode  uint32
+	}
+	var picked []selected
+	var total int64
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name, ".vole/") {
+			continue
+		}
+		if err := ValidateLibraryPath(entry.Name); err != nil {
+			return nil, err
+		}
+		if entry.Type != "blob" || (entry.Mode != "100644" && entry.Mode != "100755") {
+			return nil, fmt.Errorf("library path %q is not a regular file", entry.Name)
+		}
+		mode := LibraryFileMode
+		if entry.Mode == "100755" {
+			mode = LibraryFileExec
+		}
+		if len(picked) >= MaxLibraryFiles {
+			return nil, fmt.Errorf("library files exceed the limit of %d", MaxLibraryFiles)
+		}
+		picked = append(picked, selected{entry: entry, mode: mode})
+	}
+	if len(picked) == 0 {
+		return []LibraryFile{}, nil
+	}
+	shas := make([]string, 0, len(picked))
+	for _, p := range picked {
+		shas = append(shas, p.entry.SHA)
+	}
+	sizes, err := g.BlobSizes(shas)
+	if err != nil {
+		return nil, fmt.Errorf("cannot size .vole/ files: %w", err)
+	}
+	for _, p := range picked {
+		total += sizes[p.entry.SHA]
+		if total > MaxLibraryBytes {
+			return nil, fmt.Errorf("library files total more than %d bytes", MaxLibraryBytes)
+		}
+	}
+	blobs, err := g.BlobsBySHA(shas)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read .vole/ files: %w", err)
+	}
+	files := make([]LibraryFile, 0, len(picked))
+	for _, p := range picked {
+		content, ok := blobs[p.entry.SHA]
+		if !ok {
+			return nil, fmt.Errorf("library file %q has no content", p.entry.Name)
+		}
+		// Copy: BlobsBySHA shares one backing buffer across returns.
+		copied := append([]byte(nil), content...)
+		files = append(files, LibraryFile{Path: p.entry.Name, Content: copied, Mode: p.mode})
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+	return files, nil
+}
+
+// MaterializeLibrary writes a pinned library tree into a fresh directory and
+// makes it read-only, preserving executable bits. The caller removes it with
+// RemoveLibrary.
+func MaterializeLibrary(dir string, files []LibraryFile) error {
+	if _, err := ValidateLibraryFiles(files); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	sorted := append([]LibraryFile(nil), files...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Path < sorted[j].Path })
+	var dirs []string
+	for _, file := range sorted {
+		if err := ValidateLibraryPath(file.Path); err != nil {
+			return err
+		}
+		mode, err := LibraryMode(file.Mode)
+		if err != nil {
+			return fmt.Errorf("%s: %w", file.Path, err)
+		}
+		target := filepath.Join(dir, filepath.FromSlash(file.Path))
+		parent := filepath.Dir(target)
+		if err := os.MkdirAll(parent, 0o755); err != nil {
+			return err
+		}
+		// Collect every directory under dir once so they can be made read-only
+		// bottom-up after all files exist.
+		for cur := parent; cur != dir && strings.HasPrefix(cur, dir+string(filepath.Separator)); cur = filepath.Dir(cur) {
+			dirs = append(dirs, cur)
+		}
+		perm := os.FileMode(0o444)
+		if mode == LibraryFileExec {
+			perm = 0o555
+		}
+		if err := os.WriteFile(target, file.Content, 0o600); err != nil {
+			return err
+		}
+		if err := os.Chmod(target, perm); err != nil {
+			return err
+		}
+	}
+	dirs = append(dirs, dir)
+	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+	seen := map[string]bool{}
+	for _, d := range dirs {
+		if seen[d] {
+			continue
+		}
+		seen[d] = true
+		if err := os.Chmod(d, 0o555); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RemoveLibrary removes a tree materialized by MaterializeLibrary. Directories
+// were made read-only, so permissions are relaxed first.
+func RemoveLibrary(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			_ = os.Chmod(p, 0o755)
+		} else {
+			_ = os.Chmod(p, 0o644)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
+}

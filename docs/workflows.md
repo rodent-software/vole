@@ -264,6 +264,113 @@ with the queued run. The runner builds it locally with `paca build`, and Paca's
 repository code, so review changes to definitions with the same care as workflow
 steps. See also [runner image builds](runner.md#images-and-image-builds).
 
+## Reusable workflows
+
+A workflow job can call a single-job workflow definition from another repository
+at an immutable commit. The run remains a normal run of the calling repository:
+it uses the caller's event, concurrency, repository permissions, and secrets,
+while the called job executes the library's pinned steps and `.vole/` files.
+
+The caller names the source in `uses:` and passes literal inputs and explicit
+secret mappings:
+
+```yaml
+jobs:
+  review:
+    uses: factory/.vole/workflows/reviewer.yaml@0123456789abcdef0123456789abcdef01234567
+    with:
+      model: deepseek/deepseek-flash
+    secrets:
+      DEEPSEEK_API_KEY: DEEPSEEK_API_KEY
+```
+
+The library repository holds a callable workflow:
+
+```yaml
+version: 1
+on:
+  workflow-call:
+    inputs:
+      model:
+        type: string
+        default: deepseek/deepseek-flash
+    secrets:
+      DEEPSEEK_API_KEY:
+        required: true
+jobs:
+  review:
+    name: Review the change
+    guest: linux-amd64
+    image-file: agent
+    runs-on: linux-kvm
+    network: bridge
+    timeout: 45m
+    acts-as: rodent-reviewer
+    secrets: [DEEPSEEK_API_KEY]
+    steps:
+      - run: bash "$VOLE_LIBRARY_ROOT/.vole/agents/review.sh"
+```
+
+`uses:` is exactly
+`<repo>/.vole/workflows/<file>.yaml@<40-char-lowercase-commit-sha>` (or `.yml`).
+Branches, tags, short SHAs, URLs, traversal, subdirectories and malformed
+repository names are rejected. The server resolves the callable workflow, its
+`on.workflow-call` inputs and secrets, its image definition and platform/guest
+before queueing. Cross-repository `image-file` mappings inside a called workflow
+continue to work; a local `image-file: agent` resolves against the **library
+repository at the same pinned commit**, not the caller repository.
+
+`with:` values are literal typed strings/numbers/booleans with no expressions.
+They use the same input schema and limits as `workflow-dispatch`. Defaults fill
+omitted inputs, unknown inputs are rejected, and the resolved values reach the
+called job through the pinned event payload's `inputs` object (read it from
+`$VOLE_EVENT_PATH` as data, never shell interpolation).
+
+`secrets:` on a caller job is a mapping of `CALL_SECRET_NAME: SOURCE_SECRET_NAME`.
+The called workflow declares which names exist and whether each is required, and
+the caller must map every required name and may not pass an undeclared one. Only
+the caller repository's secrets are read: there is no implicit `inherit`, no
+library-repository secret lookup, and no shared or instance secret scope. Values
+are delivered under the called workflow's declared alias name, and records, run
+pages and `vole run show` display the alias and source names, never values.
+
+The caller job may contain only optional `name`, `uses`, `with`, and `secrets`.
+It may not add `steps`, `image-file`, `runs-on`, `needs`, `env`, `concurrency`,
+or any other field. A callable workflow v1 must have exactly one job, must
+declare `on.workflow-call` and no other triggers, and may not declare top-level or
+job-level `concurrency` or a nested `uses:`. Multi-job callable workflows,
+outputs, `needs` between caller and called jobs, mutable/tag refs, auto-updating
+pins, private library sources, shared secret scopes, and shared policy
+references are out of scope for v1.
+
+The server materializes the library commit's whole `.vole/` tree read-only for
+the job and exposes its absolute path as `$VOLE_LIBRARY_ROOT` (`/opt/vole-library`
+on POSIX guests, `C:\vole-library` on Windows guests). The caller repository
+stays the normal working directory (`/workspace` or `C:\workspace`). Executable
+bits are preserved; the tree has no git metadata or credentials, and the runner
+mounts it read-only. `VOLE_LIBRARY_ROOT` is reserved and cannot be overridden by
+a workflow's `env:` or `secrets:`. The library tree is capped at 256 files and
+1 MiB total, with traversal and control characters rejected in paths. Jobs that
+do not use `uses:` do not get `VOLE_LIBRARY_ROOT` or a library share.
+
+**Reusable workflow sources must be public in this version.** Server-side
+resolution is anonymous and public-only in every queue path, including pushes,
+events, dispatch, combined results, **Allow CI**, reconciliation, and the landing
+gate. A missing, private, or otherwise inaccessible library source returns the
+same non-disclosing error, so resolution cannot probe private repository names.
+A resolution failure skips only the affected job and its `needs:` dependents;
+unrelated jobs still queue, and the landing gate reports the skipped required job
+as a non-wait gap. Errors never include library file contents.
+
+The queued job pins the library repository, workflow path, exact commit, workflow
+blob and SHA-256 digest, and the materialized `.vole/` file list and digest. The
+runner never re-resolves a ref or fetches the library, so later commits cannot
+change an already-queued run. Provenance appears in the attempt record, setup
+log, run page, and `vole run show`. `vole workflow check`, `vole workflow list`,
+and local `vole workflow run` resolve calls through the checkout's remote or
+`--remote`; outside a clone they fail with an actionable error rather than
+ignoring `uses:`.
+
 ## Network
 
 A job can explicitly request `network: bridge` or `network: none`. A runner must
@@ -670,6 +777,10 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | Maximum mentions read from one body | 32 |
 | Maximum schedules | 5 |
 | Maximum manual inputs | 10 |
+| Maximum workflow-call inputs | 10 (same schema and limits as manual inputs) |
+| Maximum workflow-call secrets | 20 |
+| Maximum reusable library files | 256 |
+| Maximum reusable library bytes | 1 MiB total |
 | Maximum event payload | 64 KiB |
 | Default step timeout | 10 minutes, when the job has no budget |
 | Maximum step timeout | 4 hours |
@@ -704,6 +815,9 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `on.workflow-run.jobs` | list of strings | no | any | Producer job IDs. |
 | `on.schedule` | list of mappings | no | none | Cron schedules, in UTC. |
 | `on.workflow-dispatch` | mapping or empty | no | none | A manual run, optionally with typed inputs. |
+| `on.workflow-call` | mapping or empty | no | none | Marks a single-job callable workflow with typed inputs and declared secrets. |
+| `on.workflow-call.inputs` | mapping | no | none | Typed literal inputs accepted from callers; same schema and limits as `on.workflow-dispatch.inputs`. |
+| `on.workflow-call.secrets` | mapping | no | none | Secret names callers may map, each with optional `required: true` or `false`. |
 | `concurrency` | mapping | no | none | Default concurrency group for every job in the workflow. |
 | `concurrency.group` | string or list of strings | yes | — | Typed selectors or `literal:<name>` that identify the group. |
 | `concurrency.policy` | `queue` or `latest` | no | `queue` | Serialize matching runs, or let the newest run supersede older queued work. |
@@ -1033,6 +1147,35 @@ At most 10 inputs may be declared. A value must be one line and at most 4 KiB.
 A manual run is available to maintainers and instance admins, and the selected
 branch must exist.
 
+#### `on.workflow-call`
+
+Marks a workflow file as callable by a job in another repository. A callable
+workflow declares typed inputs (the same fields, types, defaults, limits, and
+validation as `on.workflow-dispatch.inputs`) and secret names with optional
+`required` flags:
+
+```yaml
+on:
+  workflow-call:
+    inputs:
+      model:
+        description: Model identifier
+        type: string
+        default: deepseek/deepseek-flash
+    secrets:
+      DEEPSEEK_API_KEY:
+        required: true
+      OPTIONAL_TOKEN:
+        required: false
+```
+
+A callable workflow must define exactly one job, may only declare
+`on.workflow-call` (no push/event/schedule/dispatch triggers), may not declare
+`concurrency` at workflow or job level, and may not contain a nested `uses:`.
+Every secret its job names under `secrets:` must be declared here. Callers may
+map only declared names and must supply every required one. See
+[Reusable workflows](#reusable-workflows).
+
 #### Event data available to steps
 
 Every run has a `trigger_kind` (`push`, `change_request`, `issue`, `comment`,
@@ -1053,8 +1196,10 @@ change request `base_sha`, `head_sha`, and `changed_files`. The entity is under
 under `inputs`. A workflow-run event adds `run_id`, `workflow`, `workflow_name`,
 `job`, and `run_status`. An issue or change request carries `mentions` in its
 entity. An issue also carries `assignees_added` and `assignees_removed`. A comment
-carries `mentions`, `reply_to_author`, and `reply_to`. Long bodies are clipped at
-16 KiB and the payload marks that with `body_truncated`.
+carries `mentions`, `reply_to_author`, and `reply_to`. A `uses:` call merges its
+resolved `with` values and called-workflow defaults into `inputs` while keeping
+the caller's event fields. Long bodies are clipped at 16 KiB and the payload
+marks that with `body_truncated`.
 
 These variables are set by the runner and cannot be replaced by a workflow's
 `env:`, the same rule as `CI` and `HOME`.
@@ -1112,11 +1257,13 @@ local `--job` selection.
 |---|---|---|---|---|
 | `name` | string | no | the job ID | Display name on the run page. |
 | `description` | string | no | none | One-line summary of what the job does. |
-| `image-file` | string or mapping | yes | — | Name of a self-contained PacaFile under `.vole/images/`, or `{repo, path, ref}` naming one in another repository at an exact commit. |
-| `guest` | string | yes | — | Guest the job runs in, as `<os>-<arch>`: `linux-amd64`, `linux-arm64`, or `macos-arm64`. |
+| `uses` | string | call only | — | Pin a callable workflow in another repository: `<repo>/.vole/workflows/<file>.yaml@<40-char-sha>`. May not be combined with the other job fields except `name`, `with`, and `secrets`. |
+| `with` | mapping | no | none | Literal input values for a `uses:` call; validated against the called workflow's `on.workflow-call.inputs`. |
+| `image-file` | string or mapping | yes* | — | Name of a self-contained PacaFile under `.vole/images/`, or `{repo, path, ref}` naming one in another repository at an exact commit. Inside a called workflow a local name resolves in the library repository at the pinned commit. |
+| `guest` | string | yes* | — | Guest the job runs in, as `<os>-<arch>`: `linux-amd64`, `linux-arm64`, `macos-arm64`, or `windows-amd64`. |
 | `runs-on` | string or list of strings | no | any runner of the right guest | Machine or pool labels the job requires, such as `gpu`. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
-| `secrets` | string or list of strings | no | none | Repository secrets the job reads, by name. Each name is also the variable a step finds it in. |
+| `secrets` | string, list, or mapping | no | none | Repository secrets the job reads by name; on a `uses:` caller job, an `ALIAS: SOURCE_SECRET_NAME` mapping for the called workflow's declared secrets. |
 | `acts-as` | account name | no | none | A bot account the job acts as, with a credential for that run. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
 | `timeout` | duration string | no | none | Wall clock the job's steps share. |
@@ -1125,14 +1272,15 @@ local `--job` selection.
 | `inputs` | list | no | none | Named artifact sets materialized before the first step. |
 | `concurrency` | mapping | no | the workflow's block | Job-level concurrency selectors and policy. |
 | `interruptible` | boolean | no | `true` | Whether a newer run may stop this job while it is running. |
-| `steps` | list | yes | — | Commands the job runs. At least one is required. |
+| `steps` | list | yes* | — | Commands the job runs. At least one is required on a normal job or inside the called workflow; a caller job uses `uses:` instead. |
 | `artifacts` | list | no | none | Files the job publishes; a `name` makes a handoff artifact set. |
 | `coverage` | mapping | no | none | Coverage report the job publishes and Vole parses. |
 | `pages` | mapping | no | none | Directory published as the repository's website. |
 
-`image-file` is required. The old `image:` field is removed: a workflow that
-still declares it fails validation with a message to define the image in a
-PacaFile under `.vole/images/`.
+`image-file` is required on an ordinary job and inside a callable workflow; a
+caller job with `uses:` takes its environment from the called job. The old
+`image:` field is removed: a workflow that still declares it fails validation
+with a message to define the image in a PacaFile under `.vole/images/`.
 
 #### Job `name`
 
@@ -1161,6 +1309,44 @@ jobs:
 ```
 
 The description is trimmed and must be one line of text, at most 500 bytes.
+
+#### `uses`
+
+Calls one callable workflow in another repository at an exact commit:
+
+```yaml
+jobs:
+  review:
+    uses: factory/.vole/workflows/reviewer.yaml@0123456789abcdef0123456789abcdef01234567
+```
+
+The value is one string of the form
+`<repo>/.vole/workflows/<file>.yaml@<40-char-lowercase-commit-sha>` (or `.yml`).
+Branches, tags, short SHAs, URLs, traversal, subdirectories, and malformed
+repository names are rejected. A caller job may declare only optional `name`,
+`uses`, `with`, and `secrets`; any other key is an error. Called workflow v1
+defines exactly one job, so there are no multi-job calls, outputs, or
+caller-to-called `needs`. See [Reusable workflows](#reusable-workflows).
+
+#### `with`
+
+Literal input values passed to a `uses:` call:
+
+```yaml
+jobs:
+  review:
+    uses: factory/.vole/workflows/reviewer.yaml@0123456789abcdef0123456789abcdef01234567
+    with:
+      model: deepseek/deepseek-flash
+      dry-run: false
+```
+
+Input names, types, defaults, required rules, and limits are those declared by
+the called workflow's `on.workflow-call.inputs`. Unknown inputs, missing
+required inputs, wrong types, nested mappings/lists, and multi-line or oversized
+values are rejected at resolution (`vole workflow check` and queue time). Values
+are exposed as data under `inputs` in the event payload, never interpolated into
+the step script.
 
 #### `image-file`
 
@@ -1244,7 +1430,10 @@ record, and provenance behavior unchanged.
 A definition is validated and pinned when the run is queued. A Pacafile
 declares its own platform and architecture (or inherits them from a catalog
 bootstrap), and they must match the job's `guest`, so a definition cannot build
-on a runner of the wrong guest. Every definition carries a `bootstrap` source
+on a runner of the wrong guest. Non-blocking follow-ups accepted from the shared
+images work remain: `file://host/...` URLs with a non-local host are not given
+special remote-host handling, and outside a checkout `vole workflow check` asks
+for `--remote` rather than reading an instance configuration fallback. Every definition carries a `bootstrap` source
 and builds from installation media without any image store. Source media is
 pinned by SHA-256 and cached by Paca under `<PACA_HOME>/cache/bootstrap/`.
 See [Image reference](#image-reference) for Vole's policy.
@@ -1381,7 +1570,8 @@ cannot be replaced: the sandbox depends on them, so the push that tries is refus
 rather than silently disagreeing with it. `VOLE_RUN_ID`, `VOLE_REPO`,
 `VOLE_SSH_COMMAND` and `VOLE_KNOWN_HOSTS` are reserved for the same reason: they point
 a job at its credential, and a workflow that could rewrite them could redirect the
-push.
+push. `VOLE_LIBRARY_ROOT` is reserved too: the runner sets it to the read-only
+pinned library root for a `uses:` job, and a workflow cannot point it elsewhere.
 
 This is how a job opts in to something the runner provides but does not decide for
 it. The job cache is the one that matters today: the runner mounts a directory at
@@ -1413,8 +1603,9 @@ or as a list:
 
 Names are upper-case letters, digits and `_`, at most 64 bytes, starting with a
 letter. A name that repeats another entry is refused, and so is one the runner sets
-itself (`CI`, `VOLE_CI`, `HOME`, `TMPDIR`, `GIT_TERMINAL_PROMPT`, and the
-`VOLE_EVENT*` variables).
+itself (`CI`, `VOLE_CI`, `HOME`, `TMPDIR`, `GIT_TERMINAL_PROMPT`, `VOLE_LIBRARY_ROOT`,
+and the `VOLE_EVENT*` variables). A `uses:` caller job instead writes an explicit
+`ALIAS: SOURCE_SECRET_NAME` mapping; see [Reusable workflows](#reusable-workflows).
 
 A declared name the repository has no value for is not an error at push time and
 does not fail the job. The variable is left **unset** — a step can tell that apart
@@ -1792,7 +1983,8 @@ jobs:
 ```
 
 `jq` is an example, not a dependency: the image is the dependency manifest, so
-install the JSON reader the step uses.
+install the JSON reader the step uses. A called reusable workflow reads its
+resolved `with` inputs and defaults from `.inputs` in the same event file.
 
 This is a decision, not an unfinished feature:
 
@@ -1829,8 +2021,10 @@ It does not support:
   the job's image
 - workflow-level `env`, working directories, or shells; `env` is per job and every
   step runs through `/bin/sh -c` in the checkout
-- reusable workflows or composite actions (`uses:`); shell in an image is the
-  reuse mechanism
+- reusable workflows beyond a single-job callable workflow pinned to one public
+  repository commit: no multi-job calls, outputs, nested `uses:`, mutable/tag
+  refs, auto-updating pins, private library sources, shared secret scopes, or
+  shared policy references in v1. Shell in an image remains another reuse path
 - environments, deployment approvals, per-job permissions, or OIDC
 - event payloads larger than 64 KiB; a long body is clipped in the pinned event
 
@@ -1843,7 +2037,10 @@ applies a job's `network:` request, so a
 `guest` this machine does not offer, unless `--guest <os>-<arch>` names one
 deliberately. It reads the secrets
 its jobs declare from the instance the checkout's remote names, and leaves the
-variables unset — with a note — where it cannot.
+variables unset — with a note — where it cannot. A `uses:` call is resolved
+through the checkout's remote or `--remote` before running and materializes the
+same read-only library root; when no remote can provide the library it fails
+clearly instead of ignoring `uses:`.
 
 ### Validation and pinning
 
@@ -1854,6 +2051,11 @@ variables unset — with a note — where it cannot.
   environment, `needs`, inputs, artifact declarations, concurrency group/policy,
   retry policy, and `interruptible` flag are pinned when a run is queued. Later
   edits do not change that run.
+- A `uses:` call additionally pins the library repository, workflow path, exact
+  commit, called workflow blob and digest, resolved inputs, explicit secret
+  alias/source mapping, and the materialized read-only `.vole/` file tree and
+  digest. The server resolves it before queueing; the runner never re-resolves a
+  ref.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
   A local run executes in the job's image and skips `on.push` and `runs-on`; it does
   apply the job's `network:`, and refuses a `bridge` job when the run was started with

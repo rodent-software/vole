@@ -718,8 +718,8 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	var imageProblems []string
 	runnable := 0
 	for _, job := range wf.Jobs {
-		if job.ImageError != "" {
-			imageProblems = append(imageProblems, job.ImageError)
+		if skip := job.SkipError(); skip != "" {
+			imageProblems = append(imageProblems, skip)
 			continue
 		}
 		runnable++

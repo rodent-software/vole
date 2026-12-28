@@ -18,8 +18,8 @@ import (
 	"time"
 
 	"rodent.software/vole/ci/runs"
-	"rodent.software/vole/forge/images"
 	"rodent.software/vole/forge/landing"
+	"rodent.software/vole/forge/workflows"
 	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
 )
@@ -67,7 +67,7 @@ func (s *Server) serveChangeMerge(ch Session, argv []string, user, remote string
 	gate := landing.Gate{
 		Repo: m.Git(), Name: m.Name, ACL: a, Actor: user,
 		Role:   a.EffectiveRole(user, s.cfg.Identity.IsAdmin(user)),
-		Images: images.Resolver{Repos: s.cfg.Repos},
+		Images: workflows.Resolver{Repos: s.cfg.Repos},
 		Runs:   func() (*runs.Store, error) { return s.cfg.Runs, nil },
 	}
 	now := time.Now().UTC()

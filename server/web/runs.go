@@ -450,9 +450,13 @@ func defaultStepLogURL(steps []runStepView, repo, runID string, attempt int, all
 func runLiveVersion(run *runs.Run, steps []runStepView, logs []runs.LogRef) string {
 	h := sha256.New()
 	write := func(format string, args ...any) { fmt.Fprintf(h, format, args...) }
-	write("%s\n%d\n%t\n%s\n%s\n%s\n%d\n%d\n%s\n%s\n%s\n%s\n%s\n", run.Status, run.Attempts,
+	write("%s\n%d\n%t\n%s\n%s\n%s\n%d\n%d\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n", run.Status, run.Attempts,
 		run.CancelRequested, run.CancelActor, run.SupersededBy, run.ConcurrencyGroup, run.Started.UnixNano(),
-		run.Finished.UnixNano(), run.Platform, run.Architecture, run.OS, run.Arch, run.Runtime)
+		run.Finished.UnixNano(), run.Platform, run.Architecture, run.OS, run.Arch, run.Runtime,
+		run.LibraryRepo, run.LibraryPath, run.LibraryRef, run.LibraryWorkflowSHA, run.LibraryWorkflowDigest, run.LibraryDigest)
+	for _, b := range run.SecretBindings() {
+		write("secret\n%s\n%s\n", b.Name, b.Source)
+	}
 	for _, step := range steps {
 		duration := step.Duration
 		if step.Status == runs.StatusRunning {

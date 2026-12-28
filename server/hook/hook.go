@@ -18,10 +18,10 @@ import (
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/identity"
-	"rodent.software/vole/forge/images"
 	"rodent.software/vole/forge/index"
 	"rodent.software/vole/forge/landing"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/forge/workflows"
 	"rodent.software/vole/internal/audit"
 	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
@@ -438,7 +438,7 @@ func PreReceive(cfg Config) int {
 				Repo: g, Name: repoNameFromDir(cfg.RepoDir),
 				Runs: openRuns(cfg.RunsDB),
 				ACL:  a, Actor: actor, Role: role,
-				Images: images.Resolver{Repos: repos},
+				Images: workflows.Resolver{Repos: repos},
 			}.Check(branch, c.new, c.old)
 			if gateErr != nil {
 				problems = append(problems, gateErr.Error())

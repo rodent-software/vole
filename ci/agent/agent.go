@@ -134,6 +134,14 @@ type runnerJob struct {
 	ImageRepo       string `json:"image_repo,omitempty"`
 	ImagePath       string `json:"image_path,omitempty"`
 	ImageRef        string `json:"image_ref,omitempty"`
+	// Library provenance and pinned .vole/ files for a reused workflow job.
+	LibraryRepo           string           `json:"library_repo,omitempty"`
+	LibraryPath           string           `json:"library_path,omitempty"`
+	LibraryRef            string           `json:"library_ref,omitempty"`
+	LibraryWorkflowSHA    string           `json:"library_workflow_sha,omitempty"`
+	LibraryWorkflowDigest string           `json:"library_workflow_digest,omitempty"`
+	LibraryDigest         string           `json:"library_digest,omitempty"`
+	LibraryFiles          []ci.LibraryFile `json:"library_files,omitempty"`
 	// Platform and Architecture are the guest the run declared. The runner refuses
 	// a pair it does not advertise, and the executor checks the image's own guest
 	// against it before a VM starts.
@@ -180,12 +188,14 @@ type runnerCredential struct {
 type runnerSecret struct {
 	Version int    `json:"version"`
 	Value   string `json:"value"`
+	Source  string `json:"source,omitempty"`
 }
 
 // runnerSecretIssue is a declared secret the instance could not supply. Reason is
 // empty when the only reason is that nobody has stored that name.
 type runnerSecretIssue struct {
 	Name   string `json:"name"`
+	Source string `json:"source,omitempty"`
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -1067,7 +1077,13 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	// replaces. Until one exists there is nothing to stop, and every failure path
 	// below stops "the sandbox" without asking whether it was started.
 	jobBox := execute.Nothing()
-	defer func() { jobBox.Stop() }()
+	libraryDir := ""
+	defer func() {
+		jobBox.Stop()
+		if libraryDir != "" {
+			_ = ci.RemoveLibrary(libraryDir)
+		}
+	}()
 	// The steps that ran, so a failure after them keeps what did run and a failure
 	// before them can say that nothing did.
 	var steps []runs.StepResult
@@ -1130,16 +1146,35 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fmt.Fprintf(log, "image source: %s:%s@%s (sha256 %s)\n",
 			job.ImageRepo, job.ImagePath, job.ImageRef, job.ImageSHA)
 	}
+	if job.LibraryRepo != "" {
+		fmt.Fprintf(log, "library source: %s/%s@%s (workflow blob %s sha256 %s; files sha256 %s, %d file(s))\n",
+			job.LibraryRepo, job.LibraryPath, job.LibraryRef,
+			job.LibraryWorkflowSHA, job.LibraryWorkflowDigest, job.LibraryDigest, len(job.LibraryFiles))
+		secretNames := make([]string, 0, len(job.Secrets))
+		for name := range job.Secrets {
+			secretNames = append(secretNames, name)
+		}
+		sort.Strings(secretNames)
+		for _, name := range secretNames {
+			if source := job.Secrets[name].Source; source != "" {
+				fmt.Fprintf(log, "secret %s <- %s\n", name, source)
+			}
+		}
+	}
 	// A declared secret the repository does not have is not a failure: the variable
 	// is left unset and the log says which one, because a workflow is allowed an
 	// optional secret and a required one is ${NAME:?} in the step.
 	for _, issue := range job.Missing {
+		label := issue.Name
+		if issue.Source != "" {
+			label += " (source " + issue.Source + ")"
+		}
 		if issue.Reason != "" {
 			fmt.Fprintf(log, "vole: %s cannot be read (%s), so this job runs without it.\n",
-				issue.Name, issue.Reason)
+				label, issue.Reason)
 			continue
 		}
-		fmt.Fprintf(log, "vole: %s is not set for this repository, so this job runs without it.\n", issue.Name)
+		fmt.Fprintf(log, "vole: %s is not set for this repository, so this job runs without it.\n", label)
 	}
 
 	// The image is prepared through the executor, which holds it in use from before it
@@ -1178,6 +1213,18 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fail("%s", err)
 		return
 	}
+	// A reused workflow job gets its pinned library .vole/ tree as a read-only
+	// directory. The caller checkout stays /workspace; the library is separate so
+	// a job cannot rewrite the scripts it was handed.
+	if job.LibraryRepo != "" {
+		libraryDir = filepath.Join(filepath.Dir(co.Work), "library-"+job.ID+"-"+fmt.Sprint(job.Attempt))
+		if err := ci.MaterializeLibrary(libraryDir, job.LibraryFiles); err != nil {
+			_ = ci.RemoveLibrary(libraryDir)
+			libraryDir = ""
+			fail("cannot prepare the workflow library: %s", err)
+			return
+		}
+	}
 	// The run directory is mounted at the guest's run path for the pinned event
 	// payload and the run credential. Both arrive as files rather than as
 	// interpolated commands: a large issue body cannot make an argument oversized,
@@ -1208,6 +1255,15 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		env["VOLE_EVENT"] = job.Trigger
 		env["VOLE_EVENT_ACTION"] = job.TriggerAction
 		env["VOLE_EVENT_PATH"] = paths.Event
+	}
+	if job.LibraryRepo != "" {
+		copied := make(map[string]string, len(env)+1)
+		for name, value := range env {
+			copied[name] = value
+		}
+		copied["VOLE_LIBRARY_ROOT"] = paths.Library
+		env = copied
+		shares = append(shares, execute.Share{Host: libraryDir, Path: paths.Library, ReadOnly: true})
 	}
 	secretsFile := ""
 	secretsSource := ""
@@ -1569,11 +1625,13 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 	}
 	rec.Image, rec.ImageFile, rec.ImageSHA = job.Image, job.ImageFile, job.ImageSHA
 	rec.ImageRepo, rec.ImagePath, rec.ImageRef = job.ImageRepo, job.ImagePath, job.ImageRef
+	rec.LibraryRepo, rec.LibraryPath, rec.LibraryRef = job.LibraryRepo, job.LibraryPath, job.LibraryRef
+	rec.LibraryWorkflowSHA, rec.LibraryWorkflowDigest, rec.LibraryDigest = job.LibraryWorkflowSHA, job.LibraryWorkflowDigest, job.LibraryDigest
 	rec.Runtime = box.caps.Backend
 	// The record says which version of each secret the job ran with, never the value.
 	// The names are sorted so the same attempt reported twice produces the same bytes.
 	for name, delivered := range job.Secrets {
-		rec.Secrets = append(rec.Secrets, runs.SecretRef{Name: name, Version: delivered.Version})
+		rec.Secrets = append(rec.Secrets, runs.SecretRef{Name: name, Version: delivered.Version, Source: delivered.Source})
 	}
 	sort.Slice(rec.Secrets, func(i, j int) bool { return rec.Secrets[i].Name < rec.Secrets[j].Name })
 	if streamErr == nil {

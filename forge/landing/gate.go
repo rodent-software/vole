@@ -274,9 +274,13 @@ func (g Gate) CheckSummary(sha, branch string) ([]string, bool, error) {
 	for _, wf := range required {
 		for _, job := range wf.Jobs {
 			run := results[runs.Key(wf.Path, job.ID)]
-			if run == nil && job.ImageError != "" {
-				add(fmt.Sprintf("%s: job %q was skipped for %s because its image reference could not be resolved: %s",
-					wf.Path, job.ID, format.SHA(sha), job.ImageError), false)
+			if run == nil && job.SkipError() != "" {
+				what := "its image reference could not be resolved"
+				if job.CallError != "" {
+					what = "its reusable workflow could not be resolved"
+				}
+				add(fmt.Sprintf("%s: job %q was skipped for %s because %s: %s",
+					wf.Path, job.ID, format.SHA(sha), what, job.SkipError()), false)
 				continue
 			}
 			if problem, wait, gap := checkGap(wf, job, sha, run); gap {

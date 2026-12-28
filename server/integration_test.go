@@ -131,6 +131,7 @@ create)
 		--share)
 			share="$2"
 			shift 2
+			share="${share%:ro}"
 			host="${share%%:*}"
 			rest="${share#*:}"
 			tag="${rest%%:*}"
@@ -3885,6 +3886,266 @@ jobs:
 	if code, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log?attempt=1&setup=1"); code != 200 ||
 		!strings.Contains(log, provenance) || !strings.Contains(log, wantSHA) {
 		t.Fatalf("setup log lacks provenance %q or digest: %d\n%s", provenance, code, log)
+	}
+}
+
+// A workflow job can call a reusable workflow from another public repository at
+// an exact commit. Queueing pins the callable workflow, its library tree and its
+// local image; the runner materializes the library read-only, exposes
+// $VOLE_LIBRARY_ROOT, delivers only explicitly mapped caller secrets, and pins
+// provenance in records, logs, the CLI and the run page.
+func TestReusableWorkflowCallResolvesPinsAndRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.publish(f.repo)
+	factory, err := f.srv.Repos.Create("factory", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(factory); err != nil {
+		t.Fatal(err)
+	}
+
+	const libraryImage = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  network: nat
+  steps:
+    - run: echo factory-image
+`
+	called := `version: 1
+name: Change reviewer
+on:
+  workflow-call:
+    inputs:
+      model:
+        type: string
+        default: default-model
+      dry-run:
+        type: boolean
+        default: "false"
+    secrets:
+      API_KEY:
+        required: true
+      OPTIONAL:
+        required: false
+jobs:
+  review:
+    name: Review the change
+    guest: linux-amd64
+    image-file: agent
+    timeout: 45m
+    secrets: [API_KEY]
+    steps:
+      - run: |
+          test -n "$VOLE_LIBRARY_ROOT"
+          test "$API_KEY" = "s3cret"
+          echo "library root $VOLE_LIBRARY_ROOT"
+          /opt/vole-library/.vole/agents/review.sh
+          grep -q '"model":"deepseek/deepseek-flash"' /run/vole/event.json
+          grep -q '"dry-run":"false"' /run/vole/event.json
+`
+	libraryWork := workRepo(t, map[string]string{
+		".vole/workflows/reviewer.yaml": called,
+		".vole/images/agent.yaml":       libraryImage,
+		".vole/agents/review.sh":        "#!/bin/sh\necho library-script-ran\n",
+	})
+	if err := os.Chmod(filepath.Join(libraryWork, ".vole/agents/review.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := f.git(libraryWork, "add", "-A"); err != nil {
+		t.Fatalf("add library: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(libraryWork, "commit", "-q", "--amend", "-m", "library"); err != nil {
+		t.Fatalf("commit library: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push factory: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, libraryWork, "rev-parse", "HEAD"))
+
+	caller := fmt.Sprintf(`version: 1
+name: Caller
+jobs:
+  review:
+    name: Caller review
+    uses: factory/.vole/workflows/reviewer.yaml@%s
+    with:
+      model: deepseek/deepseek-flash
+    secrets:
+      API_KEY: MODEL_API_KEY
+`, commit)
+	callerWork := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml":  caller,
+		".vole/images/verify.yaml": defaultVerifyImage,
+	})
+	if _, errs, err := f.git(callerWork, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push caller: %s", errs)
+	}
+	m := mustRepo(t, f)
+	if _, err := f.srv.Secrets.Set(m.ID, "MODEL_API_KEY", "s3cret", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pushing again queues the call now that the source secret exists.
+	if _, errs, err := f.git(callerWork, "push", "--force", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("re-push caller: %s", errs)
+	}
+	// Set the secret before the first queue by rewriting the workflow commit and
+	// pushing a fresh tip, then consume the spool and inspect the queued run.
+	caller2 := strings.Replace(caller, "name: Caller", "name: Caller 2", 1)
+	if err := os.WriteFile(filepath.Join(callerWork, ".vole/workflows/ci.yaml"), []byte(caller2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := f.git(callerWork, "add", "-A"); err != nil {
+		t.Fatalf("add caller: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(callerWork, "commit", "-qm", "caller two"); err != nil {
+		t.Fatalf("commit caller: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(callerWork, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push caller two: %s", errs)
+	}
+
+	queued := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Status == runs.StatusQueued && r.WorkflowName == "Caller 2"
+	})
+	if queued.Job != "review" || queued.JobName != "Caller review" ||
+		queued.LibraryRepo != "factory" || queued.LibraryPath != ".vole/workflows/reviewer.yaml" ||
+		queued.LibraryRef != commit || queued.LibraryDigest == "" ||
+		queued.LibraryWorkflowSHA != ci.GitBlobSHA([]byte(called)) ||
+		queued.LibraryWorkflowDigest != ci.ContentDigest([]byte(called)) ||
+		queued.ImageRepo != "factory" || queued.ImagePath != ".vole/images/agent.yaml" ||
+		queued.ImageRef != commit || queued.ImageSHA != ci.ImageDigest(libraryImage) {
+		t.Fatalf("queued call = %+v", queued)
+	}
+	if queued.SecretSources["API_KEY"] != "MODEL_API_KEY" {
+		t.Fatalf("queued secret sources = %v", queued.SecretSources)
+	}
+	if !strings.Contains(queued.EventPayload, `"model":"deepseek/deepseek-flash"`) ||
+		!strings.Contains(queued.EventPayload, `"dry-run":"false"`) {
+		t.Fatalf("queued event payload lacks resolved inputs: %s", queued.EventPayload)
+	}
+	provenance := "factory/.vole/workflows/reviewer.yaml@" + commit
+	if code, page := f.get("/" + f.repo + "/runs/" + queued.ID); code != 200 ||
+		!strings.Contains(page, provenance) || !strings.Contains(page, "MODEL_API_KEY") ||
+		!strings.Contains(page, queued.LibraryDigest) {
+		t.Fatalf("queued run page lacks call provenance: %d\n%s", code, page)
+	}
+
+	// workflow check resolves the remote callable workflow, its secrets/inputs
+	// and its local library image reference.
+	clone := filepath.Join(t.TempDir(), "check-clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %v\n%s", err, errs)
+	}
+	if out, errs, err := f.cli(clone, "workflow", "check"); err != nil {
+		t.Fatalf("workflow check: %v\n%s\n%s", err, out, errs)
+	} else if !strings.Contains(out, "ok: 1 workflow") {
+		t.Fatalf("workflow check output = %q", out)
+	}
+
+	f.runOnce(t)
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.ID == queued.ID && r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess || done.LibraryDigest != queued.LibraryDigest ||
+		done.LibraryRef != commit || done.ImageSHA != queued.ImageSHA {
+		t.Fatalf("finished call = %+v", done)
+	}
+	rec, err := f.srv.Runs.Attempt(done.ID, done.Attempts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec == nil || rec.LibraryRepo != "factory" || rec.LibraryPath != ".vole/workflows/reviewer.yaml" ||
+		rec.LibraryRef != commit || rec.LibraryDigest != queued.LibraryDigest ||
+		rec.LibraryWorkflowSHA != queued.LibraryWorkflowSHA {
+		t.Fatalf("call record = %+v", rec)
+	}
+	if len(rec.Secrets) != 1 || rec.Secrets[0].Name != "API_KEY" || rec.Secrets[0].Source != "MODEL_API_KEY" {
+		t.Fatalf("record secrets = %+v", rec.Secrets)
+	}
+	if code, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log?attempt=1&setup=1"); code != 200 ||
+		!strings.Contains(log, provenance) || !strings.Contains(log, queued.LibraryDigest) {
+		t.Fatalf("setup log lacks call provenance: %d\n%s", code, log)
+	}
+	if code, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log?attempt=1"); code != 200 ||
+		!strings.Contains(log, "library-script-ran") || !strings.Contains(log, "library root /opt/vole-library") {
+		t.Fatalf("call step log lacks library execution/root: %d\n%s", code, log)
+	}
+	if out, errs, err := f.cli(clone, "run", "show", done.ID); err != nil {
+		t.Fatalf("run show: %v\n%s\n%s", err, out, errs)
+	} else if !strings.Contains(out, provenance) || !strings.Contains(out, "API_KEY <- MODEL_API_KEY") ||
+		!strings.Contains(out, done.LibraryDigest) {
+		t.Fatalf("run show lacks call provenance:\n%s", out)
+	}
+}
+
+// A private library repository is not a reusable workflow source, even for its
+// owner, and the refusal never exposes the library's files.
+func TestReusableWorkflowRejectsPrivateLibrary(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	if _, err := f.srv.Repos.Create("privatelib", repo.CreateOptions{Owner: f.ownerID}); err != nil {
+		t.Fatal(err)
+	}
+	const marker = "PRIVATE-LIBRARY-MARKER-DO-NOT-LEAK"
+	called := fmt.Sprintf(`version: 1
+name: %s
+on:
+  workflow-call:
+jobs:
+  review:
+    guest: linux-amd64
+    image-file: verify
+    steps:
+      - run: echo ok
+`, marker)
+	libWork := workRepo(t, map[string]string{
+		".vole/workflows/reviewer.yaml": called,
+		".vole/images/verify.yaml":      defaultVerifyImage,
+	})
+	if _, errs, err := f.git(libWork, "push", f.sshURL("privatelib"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push private library: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, libWork, "rev-parse", "HEAD"))
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  review:
+    uses: privatelib/.vole/workflows/reviewer.yaml@%s
+`, commit),
+		".vole/images/verify.yaml": defaultVerifyImage,
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push caller: %s", errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("private library source still queued runs: %+v", list)
+	}
+	clone := filepath.Join(t.TempDir(), "owner-clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %v\n%s", err, errs)
+	}
+	out, errs, err := f.cli(clone, "workflow", "check")
+	if err == nil {
+		t.Fatalf("workflow check succeeded with a private library source: %s", out)
+	}
+	combined := out + errs
+	if !strings.Contains(combined, "not accessible") {
+		t.Fatalf("refusal does not explain access: %s", combined)
+	}
+	if strings.Contains(combined, marker) {
+		t.Fatalf("refusal leaked private library contents: %s", combined)
 	}
 }
 

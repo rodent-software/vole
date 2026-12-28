@@ -11,6 +11,7 @@ type GuestPaths struct {
 	Secrets    string
 	Credential string
 	KnownHosts string
+	Library    string
 }
 
 // PathsFor returns the guest paths for a platform. An empty platform is a legacy
@@ -28,6 +29,7 @@ func PathsFor(platform string) GuestPaths {
 			Secrets:    `C:\run\vole-secrets.env`,
 			Credential: `C:\run\vole\id_bot`,
 			KnownHosts: `C:\run\vole\known_hosts`,
+			Library:    `C:\vole-library`,
 		}
 	}
 	return GuestPaths{
@@ -38,5 +40,6 @@ func PathsFor(platform string) GuestPaths {
 		Secrets:    "/tmp/vole-secrets.env",
 		Credential: "/run/vole/id_bot",
 		KnownHosts: "/run/vole/known_hosts",
+		Library:    "/opt/vole-library",
 	}
 }

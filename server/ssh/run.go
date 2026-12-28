@@ -252,6 +252,18 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 		fmt.Fprintf(ch, "image:      %s:%s@%s (sha256 %s)\n",
 			run.ImageRepo, run.ImagePath, run.ImageRef, run.ImageSHA)
 	}
+	if run.LibraryRepo != "" {
+		fmt.Fprintf(ch, "library:    %s/%s@%s (workflow blob %s sha256 %s; files sha256 %s)\n",
+			run.LibraryRepo, run.LibraryPath, run.LibraryRef,
+			run.LibraryWorkflowSHA, run.LibraryWorkflowDigest, run.LibraryDigest)
+	}
+	if bindings := run.SecretBindings(); len(bindings) > 0 {
+		parts := make([]string, 0, len(bindings))
+		for _, b := range bindings {
+			parts = append(parts, b.Name+" <- "+b.Source)
+		}
+		fmt.Fprintf(ch, "secrets:    %s\n", strings.Join(parts, ", "))
+	}
 	if t := run.TriggerTitle(); t != "" {
 		fmt.Fprintf(ch, "trigger:    %s\n", t)
 	}

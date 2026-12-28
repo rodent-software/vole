@@ -153,12 +153,15 @@ type runnerCredential struct {
 type runnerSecret struct {
 	Version int    `json:"version"`
 	Value   string `json:"value"`
+	// Source names the caller-repository secret a reusable workflow alias read.
+	Source string `json:"source,omitempty"`
 }
 
 // runnerSecretIssue is a declared secret the repository could not supply. Reason is
 // empty when the reason is simply that nobody has stored that name.
 type runnerSecretIssue struct {
 	Name   string `json:"name"`
+	Source string `json:"source,omitempty"`
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -219,6 +222,15 @@ type runnerJob struct {
 	ImageRepo       string `json:"image_repo,omitempty"`
 	ImagePath       string `json:"image_path,omitempty"`
 	ImageRef        string `json:"image_ref,omitempty"`
+	// Library provenance and pinned .vole/ tree for a reused workflow job. Empty
+	// for ordinary jobs.
+	LibraryRepo           string           `json:"library_repo,omitempty"`
+	LibraryPath           string           `json:"library_path,omitempty"`
+	LibraryRef            string           `json:"library_ref,omitempty"`
+	LibraryWorkflowSHA    string           `json:"library_workflow_sha,omitempty"`
+	LibraryWorkflowDigest string           `json:"library_workflow_digest,omitempty"`
+	LibraryDigest         string           `json:"library_digest,omitempty"`
+	LibraryFiles          []ci.LibraryFile `json:"library_files,omitempty"`
 	// Platform and Architecture are the guest the run asked for, pinned when it was
 	// queued. The runner refuses the lease if its executor cannot boot the pair, and
 	// the paca executor checks the image against it before a VM starts.
@@ -453,6 +465,9 @@ func (s *Server) serveRunner(ch Session, user string) {
 				Trigger: run.Trigger, TriggerAction: run.TriggerAction, EventPayload: run.EventPayload,
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
 				ImageSHA: run.ImageSHA, ImageRepo: run.ImageRepo, ImagePath: run.ImagePath, ImageRef: run.ImageRef,
+				LibraryRepo: run.LibraryRepo, LibraryPath: run.LibraryPath, LibraryRef: run.LibraryRef,
+				LibraryWorkflowSHA: run.LibraryWorkflowSHA, LibraryWorkflowDigest: run.LibraryWorkflowDigest,
+				LibraryDigest: run.LibraryDigest, LibraryFiles: run.LibraryFiles,
 				Platform:     run.Platform,
 				Architecture: run.Architecture,
 				Network:      run.Network,
