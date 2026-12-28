@@ -31,6 +31,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"rodent.software/vole/ci"
 	"rodent.software/vole/internal/artifactpath"
 	"rodent.software/vole/internal/sqlstore"
 )
@@ -226,6 +227,16 @@ type Run struct {
 	// share: an edit to the workflow after enqueue cannot lengthen or shorten a
 	// queued job's budget.
 	Timeout string
+	// RetryMaxAttempts and RetryBackoff are the job's pinned retry policy from
+	// `retry:`. Zero MaxAttempts means the workflow declared no retry policy; the
+	// existing lost-runner recovery cap still applies in that case. Backoff is the
+	// initial delay between failed attempts and is stored in seconds.
+	RetryMaxAttempts int
+	RetryBackoff     time.Duration
+	// NextAttemptAt is when a queued retry becomes eligible to lease, zero when the
+	// run is not waiting for a retry. It is cleared when the retry becomes eligible
+	// or is leased, and persisted so a server restart preserves the schedule.
+	NextAttemptAt time.Time
 	// Bot is the account the job acts as, pinned when the run was queued, or empty.
 	// The run is issued a credential for it at lease time, so a step can write as
 	// that account without holding a long-lived key.
@@ -295,7 +306,14 @@ const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow
 	artifacts, release_artifacts, pages_path, coverage_path, coverage_format, tag, tag_annotated, secrets, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, platform, architecture, runtime, network, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
 	artifact_decls, needs, inputs, trigger_run_id,
 	concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
+	retry_max_attempts, retry_backoff, next_attempt_at,
 	EXISTS (SELECT 1 FROM run_logs WHERE run_logs.run_id = runs.id)`
+
+// WaitingForRetry reports whether the run is queued for another attempt after a
+// failed attempt. The number of the failed attempt is Attempts.
+func (r *Run) WaitingForRetry() bool {
+	return r.Status == StatusQueued && !r.NextAttemptAt.IsZero() && r.Attempts > 0
+}
 
 // JobTitle is the job as a reader should see it: the declared display name, or the
 // job ID for a run recorded before names were pinned.
@@ -482,7 +500,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 9
+const queueSchemaVersion = 10
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -581,6 +599,9 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runs ADD COLUMN concurrency_cancel INTEGER NOT NULL DEFAULT 0`,
 			`ALTER TABLE runs ADD COLUMN superseded_by TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN non_interruptible INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE runs ADD COLUMN retry_max_attempts INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE runs ADD COLUMN retry_backoff INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE runs ADD COLUMN next_attempt_at INTEGER NOT NULL DEFAULT 0`,
 		} {
 			if _, err := tx.Exec(alter); err != nil &&
 				!strings.Contains(err.Error(), "duplicate column name") {
@@ -719,7 +740,10 @@ CREATE TABLE IF NOT EXISTS runs (
   concurrency_scope TEXT NOT NULL DEFAULT '',
   concurrency_cancel INTEGER NOT NULL DEFAULT 0,
   superseded_by    TEXT NOT NULL DEFAULT '',
-  non_interruptible INTEGER NOT NULL DEFAULT 0
+  non_interruptible INTEGER NOT NULL DEFAULT 0,
+  retry_max_attempts INTEGER NOT NULL DEFAULT 0,
+  retry_backoff    INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at  INTEGER NOT NULL DEFAULT 0
 );
 -- runs_once is created after the column migrations below: an older database gains
 -- the occurrence column there, and the key has to be rebuilt to include it.
@@ -1125,6 +1149,10 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 	}
 	// The row and its labels are one fact: a run that exists with no labels would be
 	// leasable by a machine the job never asked for. Hence the transaction.
+	nextAttemptAt := int64(0)
+	if !r.NextAttemptAt.IsZero() {
+		nextAttemptAt = r.NextAttemptAt.Unix()
+	}
 	created := false
 	err = s.writeTx(func(tx *sql.Tx) error {
 		res, err := tx.Exec(`INSERT OR IGNORE INTO runs
@@ -1134,8 +1162,9 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 			 image, image_file, image_definition, image_sha, platform, architecture,
 			 artifacts, artifact_decls, release_artifacts, pages_path, coverage_path, coverage_format,
 			 secrets, env, network, timeout, bot, status, created, needs, inputs, trigger_run_id,
-			 concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
+			 retry_max_attempts, retry_backoff, next_attempt_at)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 			r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 			r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
@@ -1145,7 +1174,8 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 			string(secrets), string(env), r.Network, r.Timeout, r.Bot, r.Status, r.Created.Unix(),
 			string(needs), string(inputs), r.TriggerRunID,
 			r.ConcurrencyGroup, r.ConcurrencyPolicy, r.ConcurrencyScope,
-			boolInt(r.ConcurrencyCancelInProgress), r.SupersededBy, boolInt(r.NonInterruptible))
+			boolInt(r.ConcurrencyCancelInProgress), r.SupersededBy, boolInt(r.NonInterruptible),
+			r.RetryMaxAttempts, int64(r.RetryBackoff/time.Second), nextAttemptAt)
 		if err != nil {
 			return err
 		}
@@ -1214,7 +1244,7 @@ func (s *Store) RenameRepo(oldName, newName string) error {
 // interrupted here: see CancelRunning, which asks the runner to stop.
 func (s *Store) CancelQueued(id, repo, actor string, now time.Time) (bool, error) {
 	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0,
-		cancel_requested = 0, cancel_actor = ?
+		cancel_requested = 0, cancel_actor = ?, next_attempt_at = 0
 		WHERE id = ? AND repo = ? AND status = ?`,
 		StatusCanceled, now.Unix(), actor, id, repo, StatusQueued)
 	if err != nil {
@@ -1254,7 +1284,7 @@ func (s *Store) CancelRunning(id, repo, actor string, now time.Time) (bool, erro
 func (s *Store) Requeue(id, repo string, now time.Time) (bool, error) {
 	res, err := s.db.Exec(`UPDATE runs SET status = ?, created = ?, started = 0, finished = 0,
 		exit_code = -1, lease_owner = '', lease_until = 0, cancel_requested = 0, cancel_actor = '',
-		superseded_by = ''
+		superseded_by = '', next_attempt_at = 0
 		WHERE id = ? AND repo = ? AND status IN (?, ?, ?, ?)`,
 		StatusQueued, now.Unix(), id, repo, StatusSuccess, StatusFailed, StatusCanceled, StatusError)
 	if err != nil {
@@ -1346,7 +1376,8 @@ func (s *Store) CancelSupersededEvents(repo, trigger, subject string, keep []str
 	for _, occurrence := range keep {
 		args = append(args, occurrence)
 	}
-	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0,
+		next_attempt_at = 0
 		WHERE repo = ? AND trigger_kind = ? AND subject = ? AND status = ?
 		  AND occurrence NOT IN (`+placeholders+`)`, args...)
 	if err != nil {
@@ -1837,6 +1868,7 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		              AND active.sha = r.sha AND active.occurrence = r.occurrence
 		            )
 		        ))
+		        AND (r.next_attempt_at = 0 OR r.next_attempt_at <= ?)
 		      ORDER BY COALESCE(busy.n, 0), r.created, r.id LIMIT 1`
 		sel := make([]any, 0, len(req.Repos)+len(req.Labels)+len(guestArgs)+5)
 		sel = append(sel, StatusRunning, StatusQueued)
@@ -1850,6 +1882,7 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 		sel = append(sel, guestArgs...)
 		sel = append(sel, req.Network)
 		sel = append(sel, StatusRunning)
+		sel = append(sel, now.Unix())
 		if err := s.db.QueryRow(q, sel...).Scan(&id); err != nil {
 			if err == sql.ErrNoRows {
 				return nil, nil
@@ -1857,7 +1890,8 @@ func (s *Store) Lease(req LeaseRequest, now time.Time) (*Run, error) {
 			return nil, err
 		}
 		res, err := s.db.Exec(`UPDATE runs SET status = ?, lease_owner = ?, lease_until = ?,
-			attempts = attempts + 1, started = CASE WHEN started = 0 THEN ? ELSE started END
+			attempts = attempts + 1, started = CASE WHEN started = 0 THEN ? ELSE started END,
+			finished = 0, next_attempt_at = 0
 			WHERE id = ? AND status = ?`,
 			StatusRunning, req.Owner, now.Add(req.TTL).Unix(), now.Unix(), id, StatusQueued)
 		if err != nil {
@@ -1981,14 +2015,14 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 	var repoName, ref, sha, workflow, workflowSHA, job, stepsSHA, occurrence string
 	var image, imageFile, imageSHA, status, leaseOwner, pinnedSecrets string
 	var coveragePath, coverageFormat string
-	var attempts, cancelRequested int
+	var attempts, cancelRequested, retryMaxAttempts, retryBackoffSeconds int
 	err := tx.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha, occurrence,
 		image, image_file, image_sha, status, lease_owner, attempts, secrets, cancel_requested,
-		coverage_path, coverage_format
+		coverage_path, coverage_format, retry_max_attempts, retry_backoff
 		FROM runs WHERE id = ?`, id).
 		Scan(&repoName, &ref, &sha, &workflow, &workflowSHA, &job, &stepsSHA, &occurrence,
 			&image, &imageFile, &imageSHA, &status, &leaseOwner, &attempts, &pinnedSecrets,
-			&cancelRequested, &coveragePath, &coverageFormat)
+			&cancelRequested, &coveragePath, &coverageFormat, &retryMaxAttempts, &retryBackoffSeconds)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("runs: no run %s", id)
 	}
@@ -2041,6 +2075,18 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 	result := StatusOfRecord(rec)
 	if cancelRequested != 0 {
 		result = StatusCanceled
+	}
+	// A failed attempt with retry budget left goes back to the queue after a delay
+	// instead of becoming the run's final result. Canceled runs are never retried, and
+	// the configured max-attempts is a total cap shared with lost-runner attempts.
+	retryPending := false
+	nextAttemptAt := int64(0)
+	if cancelRequested == 0 && (result == StatusFailed || result == StatusError) &&
+		retryMaxAttempts > 0 && attempts < retryMaxAttempts {
+		retryPending = true
+		delay := ci.RetryDelay(time.Duration(retryBackoffSeconds)*time.Second, attempts)
+		nextAttemptAt = now.Add(delay).Unix()
+		result = StatusQueued
 	}
 
 	if !already {
@@ -2158,10 +2204,11 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 		}
 	}
 	res, err := tx.Exec(`UPDATE runs SET status = ?, exit_code = ?, finished = ?,
-		lease_owner = '', os = ?, arch = ?, image = ?, image_file = ?, image_sha = ?,
+		lease_owner = '', lease_until = 0, next_attempt_at = ?,
+		os = ?, arch = ?, image = ?, image_file = ?, image_sha = ?,
 		runtime = ?, failure = ?, failure_message = ?
 		WHERE id = ? AND attempts = ? AND lease_owner = ? AND status IN (?, ?)`,
-		result, rec.Exit, now.Unix(), rec.OS, rec.Arch, rec.Image,
+		result, rec.Exit, now.Unix(), nextAttemptAt, rec.OS, rec.Arch, rec.Image,
 		rec.ImageFile, rec.ImageSHA, rec.Runtime, rec.Failure, rec.FailureMessage,
 		id, rec.Attempt, owner, StatusRunning, StatusQueued)
 	if err != nil {
@@ -2177,13 +2224,15 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 		}
 		return false, nil
 	}
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO run_dispatch(run_id, status, created, done)
-		VALUES (?, ?, ?, 0)`, id, result, now.Unix()); err != nil {
-		return false, err
-	}
-	if result != StatusSuccess {
-		if err := cancelDependentsTx(tx, repoName, ref, sha, workflow, occurrence, job, result, now); err != nil {
+	if !retryPending {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO run_dispatch(run_id, status, created, done)
+			VALUES (?, ?, ?, 0)`, id, result, now.Unix()); err != nil {
 			return false, err
+		}
+		if result != StatusSuccess {
+			if err := cancelDependentsTx(tx, repoName, ref, sha, workflow, occurrence, job, result, now); err != nil {
+				return false, err
+			}
 		}
 	}
 	return true, nil
@@ -2635,7 +2684,8 @@ func (s *Store) ArtifactOIDs() (map[string][]string, error) {
 // apart from a stranger; Lease replaces it and increments attempts, which closes
 // the window for good.
 func (s *Store) RequeueExpired(now time.Time) (requeued, canceled, failed int, err error) {
-	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
+	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0,
+		next_attempt_at = 0
 		WHERE status = ? AND lease_until < ? AND cancel_requested = 1`,
 		StatusCanceled, now.Unix(), StatusRunning, now.Unix())
 	if err != nil {
@@ -2643,23 +2693,37 @@ func (s *Store) RequeueExpired(now time.Time) (requeued, canceled, failed int, e
 	}
 	n, _ := res.RowsAffected()
 	stopped := int(n)
-	res, err = s.db.Exec(`UPDATE runs SET status = ?, lease_until = 0
-		WHERE status = ? AND lease_until < ? AND attempts < ?`,
+	// A job with a retry block uses its max-attempts as the total attempt cap; a job
+	// without one keeps the original five-attempt lost-runner recovery cap.
+	res, err = s.db.Exec(`UPDATE runs SET status = ?, lease_until = 0, next_attempt_at = 0, finished = 0
+		WHERE status = ? AND lease_until < ?
+		  AND attempts < CASE WHEN retry_max_attempts > 0 THEN retry_max_attempts ELSE ? END`,
 		StatusQueued, StatusRunning, now.Unix(), MaxAttempts)
 	if err != nil {
 		return 0, stopped, 0, err
 	}
 	back, _ := res.RowsAffected()
-	res, err = s.db.Exec(`UPDATE runs SET status = ?, lease_owner = '', lease_until = 0, finished = ?
-		WHERE status = ? AND lease_until < ? AND attempts >= ?`,
+	res, err = s.db.Exec(`UPDATE runs SET status = ?, lease_owner = '', lease_until = 0, finished = ?,
+		next_attempt_at = 0
+		WHERE status = ? AND lease_until < ?
+		  AND attempts >= CASE WHEN retry_max_attempts > 0 THEN retry_max_attempts ELSE ? END`,
 		StatusFailed, now.Unix(), StatusRunning, now.Unix(), MaxAttempts)
 	if err != nil {
 		return int(back), stopped, 0, err
 	}
 	n, _ = res.RowsAffected()
-	if back > 0 {
-		// A requeued job is work somebody can pick up right now, and the runner that
-		// died is not around to poll for it.
+	// A retry whose backoff has elapsed becomes immediately leasable. Clearing the
+	// timestamp once here keeps the scheduler idempotent and wakes any parked runner.
+	res, err = s.db.Exec(`UPDATE runs SET next_attempt_at = 0
+		WHERE status = ? AND next_attempt_at > 0 AND next_attempt_at <= ?`,
+		StatusQueued, now.Unix())
+	if err != nil {
+		return int(back), stopped, int(n), err
+	}
+	due, _ := res.RowsAffected()
+	if back > 0 || due > 0 {
+		// A requeued job or an elapsed retry is work somebody can pick up right now,
+		// and the runner that died is not around to poll for it.
 		s.notify()
 	}
 	return int(back), stopped, int(n), nil
@@ -2972,7 +3036,7 @@ func scanRun(row scannable) (*Run, error) {
 	var steps, artifacts, releaseArtifacts string
 	var artifactDecls, needs, inputs string
 	var tagAnnotated, cancelRequested, nonInterruptible, concurrencyCancel int
-	var leaseUntil, created, started, finished int64
+	var leaseUntil, created, started, finished, retryBackoff, nextAttemptAt int64
 	var env, secrets string
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
 		&r.WorkflowName, &r.WorkflowDescription, &r.Job, &r.JobName, &r.JobDescription,
@@ -2986,7 +3050,9 @@ func scanRun(row scannable) (*Run, error) {
 		&cancelRequested, &r.CancelActor, &r.Failure, &r.FailureMessage,
 		&artifactDecls, &needs, &inputs, &r.TriggerRunID,
 		&r.ConcurrencyGroup, &r.ConcurrencyPolicy, &r.ConcurrencyScope, &concurrencyCancel,
-		&r.SupersededBy, &nonInterruptible, &r.HasLog); err != nil {
+		&r.SupersededBy, &nonInterruptible,
+		&r.RetryMaxAttempts, &retryBackoff, &nextAttemptAt,
+		&r.HasLog); err != nil {
 		return nil, err
 	}
 	if artifactDecls != "" {
@@ -3032,6 +3098,8 @@ func scanRun(row scannable) (*Run, error) {
 		}
 	}
 	r.LeaseUntil = unix(leaseUntil)
+	r.RetryBackoff = time.Duration(retryBackoff) * time.Second
+	r.NextAttemptAt = unix(nextAttemptAt)
 	r.Created = unix(created)
 	r.Started = unix(started)
 	r.Finished = unix(finished)

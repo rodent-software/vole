@@ -270,6 +270,12 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 					concurrencyScope = ci.ConcurrencyScopeJob
 				}
 			}
+			retryMax := 0
+			var retryBackoff time.Duration
+			if job.Retry != nil {
+				retryMax = job.Retry.MaxAttempts
+				retryBackoff = job.Retry.Backoff
+			}
 			run := runs.Run{
 				Repo:                        repoName,
 				Ref:                         spec.ref,
@@ -304,6 +310,8 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				Env:                         job.Env,
 				Network:                     job.Network,
 				Timeout:                     durationText(job.Timeout),
+				RetryMaxAttempts:            retryMax,
+				RetryBackoff:                retryBackoff,
 				Bot:                         job.Bot,
 				ReleaseArtifacts:            releasePaths(job),
 				PagesPath:                   site,

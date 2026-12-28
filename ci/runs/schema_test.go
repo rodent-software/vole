@@ -71,8 +71,8 @@ func TestOpenUpgradesAnUnversionedQueueOnce(t *testing.T) {
 		t.Fatalf("the existing run did not survive the upgrade: %+v (%v)", old, err)
 	}
 	if _, err := s.db.Exec(`SELECT concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel,
-		superseded_by, non_interruptible FROM runs LIMIT 0`); err != nil {
-		t.Fatalf("concurrency columns were not added: %v", err)
+		superseded_by, non_interruptible, retry_max_attempts, retry_backoff, next_attempt_at FROM runs LIMIT 0`); err != nil {
+		t.Fatalf("concurrency and retry columns were not added: %v", err)
 	}
 
 	// The old key did not include occurrence, so a second event of the same job

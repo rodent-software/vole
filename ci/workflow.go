@@ -86,6 +86,14 @@ const (
 	// that declares nothing inside a job with a budget inherits it, so this is also
 	// the longest a single step can effectively run.
 	MaxTimeout = 4 * time.Hour
+	// MaxRetryAttempts bounds a job's configured retry block: retries are a
+	// reliability knob, not a way to loop forever.
+	MaxRetryAttempts = 10
+	// DefaultRetryBackoff is the delay before the first retry when a job sets
+	// retry.max-attempts without choosing a backoff.
+	DefaultRetryBackoff = 30 * time.Second
+	// MaxRetryBackoff bounds the exponential delay between attempts.
+	MaxRetryBackoff = time.Hour
 	// Version is the only schema this binary understands.
 	Version = 1
 )
@@ -274,6 +282,11 @@ type Job struct {
 	// step that declares none runs with whatever is left. Zero keeps the behaviour a
 	// workflow had before the field: each step is bounded only by its own timeout.
 	Timeout time.Duration
+	// Retry is the job's bounded retry policy, from `retry:`, or nil when the
+	// workflow does not ask for automatic retries. MaxAttempts counts the first
+	// attempt too; Backoff is the delay before the first retry and doubles for each
+	// further retry up to MaxRetryBackoff.
+	Retry *Retry
 	// Bot names an account the job acts as, or is empty. The account must be a bot
 	// account, and the instance issues the run a credential for it, so a step can
 	// comment, open a change, or push a branch as that account without a long-lived
@@ -990,6 +1003,7 @@ type rawJob struct {
 	// migration note instead of a bare unknown-key error. Nothing reads it.
 	Services      yaml.Node         `yaml:"services"`
 	Timeout       string            `yaml:"timeout"`
+	Retry         yaml.Node         `yaml:"retry"`
 	ActsAs        string            `yaml:"acts-as"`
 	Image         string            `yaml:"image"`
 	ImageFile     string            `yaml:"image-file"`
@@ -1465,6 +1479,14 @@ func Parse(file string, content string) (*Workflow, []string) {
 				bad("jobs.%s.timeout: %s exceeds the %s limit", id, d, MaxTimeout)
 			default:
 				job.Timeout = d
+			}
+		}
+		if jr.Retry.Kind != 0 {
+			var raw rawRetry
+			if err := raw.UnmarshalYAML(&jr.Retry); err != nil {
+				bad("jobs.%s.retry: %v", id, err)
+			} else {
+				job.Retry = parseRetry(raw, fmt.Sprintf("jobs.%s.retry", id), bad)
 			}
 		}
 		for i, sr := range jr.Steps {

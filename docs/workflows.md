@@ -1120,6 +1120,7 @@ local `--job` selection.
 | `acts-as` | account name | no | none | A bot account the job acts as, with a credential for that run. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
 | `timeout` | duration string | no | none | Wall clock the job's steps share. |
+| `retry` | mapping | no | none | Bounded automatic retries for failed attempts and backoff. |
 | `needs` | string or list of strings | no | none | Jobs in this workflow that must succeed first. |
 | `inputs` | list | no | none | Named artifact sets materialized before the first step. |
 | `concurrency` | mapping | no | the workflow's block | Job-level concurrency selectors and policy. |
@@ -1485,6 +1486,45 @@ eat the time the steps were given.
 `timeout` is at most 4 hours, and a step whose own timeout is longer than the job's is
 refused at push time: the budget would end first, so the step could never use it.
 
+#### `retry`
+
+Bounded automatic retries for a job that talks to the outside world or runs on a
+flaky runner:
+
+```yaml
+jobs:
+  notify:
+    guest: linux-amd64
+    image-file: tools
+    network: bridge
+    retry:
+      max-attempts: 4
+      backoff: 30s
+    steps:
+      - run: ./notify.sh
+```
+
+`max-attempts` is the total number of attempts, including the first, from 1 to 10.
+`backoff` is the delay after the first failed attempt; it is optional and defaults
+to `30s`. Each further failure doubles the delay, capped at one hour. `backoff`
+must be between 1 second and 1 hour.
+
+A failed attempt with retry budget remaining goes back to the queue as a fresh
+attempt after the delay. It does not hold a runner while waiting, and the schedule
+is persisted in the instance database so a restart does not lose it. Each attempt
+keeps its own log and record. A run becomes `failed` or `error` only after the last
+attempt, and `on.workflow-run` triggers fire once for the final result, not for
+intermediate failed attempts. Canceled and superseded runs are never retried.
+
+The `max-attempts` cap also bounds lost-runner recovery for that job, sharing the
+same total attempt budget. Jobs without a `retry` block are not retried after a
+failed step; lost-runner recovery keeps its existing five-attempt cap.
+
+Retrying a job retries the whole job from its first step. Steps with external side
+effects — deployments, messages, uploads — should therefore be idempotent, for
+example by sending the run id as an idempotency key. Use a separate notification
+or integration job with retries rather than making every build job retryable.
+
 #### `steps`
 
 A non-empty list of shell steps, at most 100. Steps run in order. A step that exits
@@ -1752,8 +1792,8 @@ variables unset — with a note — where it cannot.
 - `version` must be `1`.
 - The commit, workflow blob, image definition, display names, descriptions, steps,
   environment, `needs`, inputs, artifact declarations, concurrency group/policy,
-  and `interruptible` flag are pinned when a run is queued. Later edits do not
-  change that run.
+  retry policy, and `interruptible` flag are pinned when a run is queued. Later
+  edits do not change that run.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
   A local run executes in the job's image and skips `on.push` and `runs-on`; it does
   apply the job's `network:`, and refuses a `bridge` job when the run was started with

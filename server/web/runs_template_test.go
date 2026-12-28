@@ -345,6 +345,27 @@ func TestRunPageLetsLiveTimersTick(t *testing.T) {
 		}
 	})
 
+	t.Run("retrying", func(t *testing.T) {
+		body := render(t, &runs.Run{
+			ID: "retrying", Repo: "demo", Job: "notify", JobName: "notify",
+			Workflow: "notify.yaml", WorkflowName: "notify", Branch: "main",
+			Status: runs.StatusQueued, Attempts: 1, Created: created, Started: started,
+			Finished: now, RetryMaxAttempts: 3, RetryBackoff: 30 * time.Second,
+			NextAttemptAt: now.Add(30 * time.Second),
+		})
+		for _, want := range []string{
+			"attempt 1 failed; retrying at",
+			"retries: up to 3 attempts, backoff 30s",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("the retrying run page does not contain %q:\n%s", want, body)
+			}
+		}
+		if strings.Contains(body, "running<span class=\"live-only\"> now</span>") {
+			t.Fatalf("a queued retry is drawn as running:\n%s", body)
+		}
+	})
+
 	t.Run("finished", func(t *testing.T) {
 		body := render(t, &runs.Run{
 			ID: "finished", Repo: "demo", Job: "verify", JobName: "verify",

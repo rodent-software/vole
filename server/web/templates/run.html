@@ -50,7 +50,10 @@
 <div class="run-summary">
   <div class="card">
     <span class="run-summary-label">{{icon "history"}}Duration</span>
-    {{if .Run.Started.IsZero}}
+    {{if .Run.WaitingForRetry}}
+    <strong>{{duration .Run.Duration}}</strong>
+    <span class="status-note">attempt {{.Run.Attempts}} failed; retrying at {{.Run.NextAttemptAt.Format "2006-01-02 15:04:05 UTC"}}</span>
+    {{else if .Run.Started.IsZero}}
     <strong>{{if .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Created.Unix}}">{{duration .Wait}}</span>{{else}}{{duration .Wait}}{{end}}</strong>
     {{else}}
     <strong>{{if .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Started.Unix}}">{{duration .Duration}}</span>{{else}}{{duration .Duration}}{{end}}</strong>
@@ -92,6 +95,7 @@
     <span class="run-summary-label">{{icon "file-code"}}Workflow</span>
     <strong><a href="/{{.Name}}/blob/{{.Run.SHA}}/{{pathurl .Run.Workflow}}">{{.Run.WorkflowTitle}}</a></strong>
     {{if .Run.Bot}}<span class="status-note">acted as <strong>{{.Run.Bot}}</strong></span>{{end}}
+    {{if gt .Run.RetryMaxAttempts 0}}<span class="status-note">retries: up to {{.Run.RetryMaxAttempts}} attempts{{if .Run.RetryBackoff}}, backoff {{duration .Run.RetryBackoff}}{{end}}</span>{{end}}
     {{if .Run.ConcurrencyGroup}}<span class="status-note">concurrency <code>{{.Run.ConcurrencyGroup}}</code> ({{if .Run.ConcurrencyScope}}{{.Run.ConcurrencyScope}} {{end}}{{.Run.ConcurrencyPolicy}}{{if .Run.ConcurrencyCancelInProgress}}, cancel in progress{{end}}{{if .Run.NonInterruptible}}, non-interruptible{{end}})</span>{{end}}
     {{if .Attestation}}<span class="status-note">reported by <strong>{{.Signer}}</strong></span>{{end}}
   </div>

@@ -474,6 +474,12 @@ must name a branch that exists. Both events use the same pinned event file and
 - **Time limits:** a job's `timeout:` is at most 4 hours, and each step defaults to
   10 minutes without a job budget. A worker that needs longer should split work
   into smaller issues or stages rather than extending a single job indefinitely.
+- **Retries and integration delivery:** give notification or external-API jobs a
+  `retry:` block with bounded attempts and backoff instead of retrying every build
+  job. Intermediate failures stay queued, `on.workflow-run` fires once on the final
+  result, and side-effecting steps should use the run id as an idempotency key.
+  Deliveries that need network access declare `network: bridge` and read their
+  URL or token from declared secrets.
 - **Audit:** bot creation, role changes, approvals, overrides, cancellations,
   reruns, and privileged actions are recorded in `data/audit.log` and the Admin
   audit page. Retire a bot account to revoke its long-lived key and stop its

@@ -268,6 +268,13 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 		fmt.Fprintf(ch, "superseded: %s\n", run.SupersededBy)
 	}
 	fmt.Fprintf(ch, "attempt:    %d\n", run.Attempts)
+	if run.RetryMaxAttempts > 0 {
+		fmt.Fprintf(ch, "retry:      up to %d attempts, %s backoff\n", run.RetryMaxAttempts, run.RetryBackoff)
+	}
+	if run.WaitingForRetry() {
+		fmt.Fprintf(ch, "retrying:   attempt %d failed; next attempt at %s\n",
+			run.Attempts, run.NextAttemptAt.Format(time.RFC3339))
+	}
 	fmt.Fprintf(ch, "created:    %s\n", run.Created.Format(time.RFC3339))
 	if !run.Started.IsZero() {
 		fmt.Fprintf(ch, "started:    %s\n", run.Started.Format(time.RFC3339))
