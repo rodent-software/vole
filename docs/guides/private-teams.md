@@ -306,7 +306,7 @@ jobs:
 
 A declared secret with no stored value leaves the variable unset and adds a note
 to the log; the shell check makes it required instead. Vole mounts delivered
-values read-only at `/run/vole/secrets.env` in the VM. Every process in that VM
+values read-only at `/tmp/vole-secrets.env` in the VM. Every process in that VM
 can read them; Vole masks delivered values in logs on a best-effort basis, but a
 transformed value or a file published as an artifact or site is not masked.
 Rotate a value by setting it again; records keep the value version each run

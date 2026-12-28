@@ -316,7 +316,7 @@ jobs:
 
 A missing value leaves the variable unset and adds a note to the log. The shell
 check above makes it required instead. Vole mounts delivered values read-only at
-`/run/vole/secrets.env` inside the job VM; every process in that VM can read them,
+`/tmp/vole-secrets.env` inside the job VM; every process in that VM can read them,
 and Vole masks delivered values in logs but not transformed values or files
 published as artifacts and sites.
 
@@ -1374,8 +1374,8 @@ or of any run record. A record names the version of each value the job ran with.
 
 The runner renders the values delivered for an attempt into a mode-`0600` file in
 a private mode-`0700` host directory outside the guest run directory, and passes
-that source to Paca, which mounts it read-only at `/run/vole/secrets.env` on POSIX
-guests or `C:\run\vole\secrets.env` on Windows guests. Paca stages its own
+that source to Paca, which mounts it read-only at `/tmp/vole-secrets.env` on POSIX
+guests or `C:\run\vole-secrets.env` on Windows guests. Paca stages its own
 read-only copy and excludes it from image commits and cache snapshots; Vole
 deletes its host copy as soon as the VM is created (and on every failure or
 cancellation path). POSIX values are `export NAME='value'` lines and Windows

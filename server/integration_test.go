@@ -162,6 +162,7 @@ create)
 			mkdir -p "$state/runs/$name/rootfs$(dirname "$target")"
 			cp "$source" "$state/runs/$name/rootfs$target"
 			chmod 0400 "$state/runs/$name/rootfs$target" 2>/dev/null || true
+			printf '%s=%s\n' "$target" "$state/runs/$name/rootfs$target" >> "$state/map.$name"
 			;;
 		esac
 		printf '%s\n' "$secret_spec" >> "$state/calls.$name"

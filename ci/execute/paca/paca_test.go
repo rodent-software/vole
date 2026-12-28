@@ -541,7 +541,7 @@ func TestStartSecretJobUsesReadOnlyMount(t *testing.T) {
 			{Host: "/tmp/run", Path: "/run/vole"},
 		},
 		SecretsSource: source,
-		SecretsFile:   "/run/vole/secrets.env",
+		SecretsFile:   "/tmp/vole-secrets.env",
 		Network:       "none",
 	})
 	if err != nil {
@@ -549,7 +549,7 @@ func TestStartSecretJobUsesReadOnlyMount(t *testing.T) {
 	}
 	calls := readCalls(t, log)
 	for _, want := range []string{
-		"--secret vole-secrets=file:" + source + ",target=/run/vole/secrets.env",
+		"--secret vole-secrets=file:" + source + ",target=/tmp/vole-secrets.env",
 		"--share /tmp/cache:cache:/cache",
 		"--share /tmp/run:run:/run/vole",
 	} {
@@ -569,7 +569,7 @@ func TestStartSecretJobUsesReadOnlyMount(t *testing.T) {
 	}
 	cmd := sandbox.Exec(ctx, "echo hi")
 	args := strings.Join(cmd.Args, " ")
-	if !strings.Contains(args, "-- /bin/sh -c . /run/vole/secrets.env") {
+	if !strings.Contains(args, "-- /bin/sh -c . /tmp/vole-secrets.env") {
 		t.Fatalf("exec args %q do not source the mounted secrets", args)
 	}
 	if err := sandbox.CopyOut(ctx); err != nil {
@@ -584,7 +584,7 @@ func TestStartSecretJobUsesReadOnlyMount(t *testing.T) {
 
 func TestStartRefusesPartialSecretSpec(t *testing.T) {
 	cases := []execute.Spec{
-		{Name: "vole-a", Image: "tahoe", SecretsFile: "/run/vole/secrets.env"},
+		{Name: "vole-a", Image: "tahoe", SecretsFile: "/tmp/vole-secrets.env"},
 		{Name: "vole-b", Image: "tahoe", SecretsSource: "/tmp/secrets.env"},
 		{Name: "vole-c", Image: "tahoe", SecretsSource: "/tmp/secrets.env", SecretsFile: "run/vole/secrets.env"},
 	}
@@ -617,7 +617,7 @@ func TestStartSecretCreateFailureDoesNotLeakValue(t *testing.T) {
 		Image:         "tahoe",
 		Work:          execute.Share{Host: "/tmp/work", Path: "/workspace"},
 		SecretsSource: source,
-		SecretsFile:   "/run/vole/secrets.env",
+		SecretsFile:   "/tmp/vole-secrets.env",
 		Network:       "none",
 	})
 	if err == nil {
@@ -759,7 +759,7 @@ func TestStartWindowsGuestUsesWindowsPathsAndShell(t *testing.T) {
 			{Host: "/tmp/run", Path: `C:\run\vole`},
 		},
 		SecretsSource: source,
-		SecretsFile:   `C:\run\vole\secrets.env`,
+		SecretsFile:   `C:\run\vole-secrets.env`,
 		Network:       "bridge",
 		Memory:        "2G",
 		CPUs:          "2",
@@ -771,7 +771,7 @@ func TestStartWindowsGuestUsesWindowsPathsAndShell(t *testing.T) {
 	for _, want := range []string{
 		"create win --name vole-win-1",
 		"--network nat",
-		"--secret vole-secrets=file:" + source + `,target=C:\run\vole\secrets.env`,
+		"--secret vole-secrets=file:" + source + `,target=C:\run\vole-secrets.env`,
 		`--share /tmp/cache:cache:C:\cache`,
 		`--share /tmp/run:run:C:\run\vole`,
 		`cp /tmp/work vole-win-1:C:\workspace`,
@@ -793,7 +793,7 @@ func TestStartWindowsGuestUsesWindowsPathsAndShell(t *testing.T) {
 	for _, want := range []string{
 		`exec vole-win-1 --cwd C:\workspace`,
 		`powershell.exe -NoProfile -NonInteractive -Command`,
-		`. 'C:\run\vole\secrets.env'`,
+		`. 'C:\run\vole-secrets.env'`,
 		"Write-Output hi",
 	} {
 		if !strings.Contains(args, want) {
@@ -836,7 +836,7 @@ func TestStartWindowsGuestValidatesSecretsPath(t *testing.T) {
 		Name:          "vole-win-2",
 		Image:         "win",
 		SecretsSource: source,
-		SecretsFile:   "/run/vole/secrets.env",
+		SecretsFile:   "/tmp/vole-secrets.env",
 	})
 	if err == nil || !strings.Contains(err.Error(), "secrets file") {
 		t.Fatalf("error = %v", err)

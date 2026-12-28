@@ -374,8 +374,8 @@ jobs:
 Use a macOS runner (`guest: macos-arm64`) with an image that has Xcode and the
 Unity macOS/iOS modules for Apple targets, or a Windows runner
 (`guest: windows-amd64`) with a prepared Windows image for Windows targets.
-Secrets are mounted read-only at `/run/vole/secrets.env` on POSIX guests or
-`C:\run\vole\secrets.env` on Windows guests, and are available to every
+Secrets are mounted read-only at `/tmp/vole-secrets.env` on POSIX guests or
+`C:\run\vole-secrets.env` on Windows guests, and are available to every
 process in the job; masking in logs is best effort, and a secret written into an
 artifact or site is published. Keep the license out of published files.
 

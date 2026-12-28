@@ -259,7 +259,7 @@ Guest paths:
   repository's LFS objects;
 - `/cache` is the reusable job cache;
 - `/run/vole` contains the event and the run credential; when a job declares
-  secrets, `/run/vole/secrets.env` is a read-only mount of the file each step
+  secrets, `/tmp/vole-secrets.env` is a read-only mount of the file each step
   sources.
 
 `network: none` starts the VM without a network device. `network: bridge` gives
@@ -327,7 +327,7 @@ the installed Windows base on the runner and keeps rebuilt images as VHDX chains
 over that base, so changing a definition reuses Windows Setup and writes only
 the new diff; each job still runs in a fresh disposable whole-disk view over
 the prepared image. Secrets are
-mounted read-only at `C:\run\vole\secrets.env` as PowerShell
+mounted read-only at `C:\run\vole-secrets.env` as PowerShell
 `$env:NAME = 'value'` assignments, and credentials use
 `C:\run\vole\id_bot` and `C:\run\vole\known_hosts`. Each step runs with
 PowerShell (`powershell.exe -NoProfile -NonInteractive -Command`). Local
@@ -427,10 +427,10 @@ Non-push events mount `event.json` under `/run/vole` and set `VOLE_EVENT`,
 `VOLE_EVENT_ACTION`, and `VOLE_EVENT_PATH`. When a job declares secrets, Vole
 renders them for that attempt into a mode-`0600` file in a private mode-`0700`
 host directory outside `/run/vole`, has Paca mount it read-only at
-`/run/vole/secrets.env`, and removes its host copy as soon as the VM is created
+`/tmp/vole-secrets.env`, and removes its host copy as soon as the VM is created
 (and on every failure or cancellation path). Paca stages its own read-only copy,
 excludes it from image commits and cache snapshots, and removes it when the VM
-stops. The runner sources `/run/vole/secrets.env` before each step, keeping
+stops. The runner sources `/tmp/vole-secrets.env` before each step, keeping
 values out of command arguments. Every process in the job VM can read the mounted
 file, and log masking is best effort: a value copied into an artifact, site, or
 release file is published.
