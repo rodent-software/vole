@@ -11,31 +11,35 @@ created: 2026-12-28T21:41:48Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZ8BFQJHC8JP5HHYGAZHCHF`.
 
-Run: `01MAZDJFZJ2TZVVDZBCT0YMMK4`
+Run: `01MAZEEXTWAMCWW1YJFYSH60WP`
 
 ### Summary
 
-Implemented the Windows/library path hardening follow-up on the existing branch.
+Implemented the review follow-up on the existing branch.
 
 ### Changes
-- **`ci/library.go`**
-  - Restricted library paths (including callable workflow filenames) to a portable ASCII allowlist: ASCII letters, digits, `.`, `_`, and `-`.
-  - Rejected non-ASCII paths explicitly, including dotless `ı` and superscript device-name variants.
-  - Replaced Unicode case-folding/NFC normalization collision keys with a simple ASCII lowercase key.
-  - Made `.git` metadata detection case-insensitive (`.GIT`, `.Git`, etc.).
-  - Preserved traversal, control/colon, trailing dot/space, Windows reserved device name, and file/directory ancestor collision checks.
-- **`go.mod`**
-  - Removed the direct `golang.org/x/text` dependency; `go mod tidy` moved it back to indirect.
-- **Tests**
-  - Updated `ci/workflow_call_test.go` and `forge/workflows/resolver_test.go` for non-ASCII rejection, `.vole/agents/i.sh` vs `I.sh` collisions, case-variant `.git`, trailing dot/space components, non-allowlisted characters, and early rejection before materialization.
-- **Docs**
-  - Updated `docs/workflows.md` and `docs/runner.md` to document ASCII-only v1 library paths, the component allowlist, ASCII case collision rules, and case-insensitive `.git` rejection.
+- **Fixed `nilerr` lint finding** in `ci/library.go` (`RemoveLibrary` best-effort WalkDir callback) with an explicit justified suppression matching repository conventions.
+- **Added library path length bounds** before pinning/materialization:
+  - Each path component is limited to **255 bytes** (`MaxLibraryPathComponentBytes`).
+  - Complete relative library path is limited to **240 bytes** (`MaxLibraryPathBytes`) so the Windows guest path stays under legacy `MAX_PATH`.
+  - Component oversize is reported distinctly from total-path oversize.
+- **Added boundary and resolver tests**:
+  - Exact total-path boundary accepted and materialized.
+  - Total-path + 1 rejected.
+  - Component > 255 rejected as component failure.
+  - Rejection before partial materialization.
+  - Resolver accepts boundary path and rejects overlong component/total paths.
+- **Updated docs** (`docs/workflows.md`, `docs/runner.md`) with the component and total path limits.
 
 ### Checks run
 - `gofmt -l ci server client cmd forge` — clean
-- `go mod tidy -diff` — clean
 - `go vet ./ci/... ./forge/... ./client ./cmd/vole ./server/...` — passed
 - `GOOS=windows GOARCH=amd64 go vet ./ci/... ./forge/... ./client ./cmd/vole ./server/...` — passed
-- `go test ./ci/... ./forge/... ./client ./cmd/vole -count=1` — passed
+- `go test ./ci ./forge/workflows ./ci/agent ./ci/runs ./cmd/vole -count=1` — passed
+- `go test ./... -count=1` — all packages passed except pre-existing environment-dependent `TestAdminCLIForwardsToRemote` in `server`
 - `env -u GIT_SSH_COMMAND -u VOLE_SSH_COMMAND go test ./server -count=1` — passed
-- Windows cross-compiled test binaries for `./ci` and `./cmd/vole` — succeeded
+- Windows test-binary cross-compile for `./ci` and `./cmd/vole` — passed
+- `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...` — 0 issues
+- `python3 scripts/check-links.py` — passed
+- `mkdocs build --strict` — passed
+- `git diff --check` — clean
