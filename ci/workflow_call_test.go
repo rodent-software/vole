@@ -198,6 +198,8 @@ func TestReusableWorkflowSyntaxValidation(t *testing.T) {
 		{"traversal path", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/../r.yaml@" + callCommitA + "\n", "not a reusable workflow reference"},
 		{"subdirectory", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/sub/r.yaml@" + callCommitA + "\n", "directly under"},
 		{"malformed repo", "version: 1\njobs:\n  review:\n    uses: Factory/.vole/workflows/r.yaml@" + callCommitA + "\n", "repository name"},
+		{"non-ASCII workflow path", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/caf\u00e9.yaml@" + callCommitA + "\n", "ASCII-only"},
+		{"non-portable workflow path", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/review$1.yaml@" + callCommitA + "\n", "character a workflow path cannot contain"},
 		{"missing uses", "version: 1\njobs:\n  review:\n    uses:\n", "reusable workflow reference is required"},
 		{"caller steps", callerWorkflow(callCommitA, "    steps:\n      - run: true\n"), "may not declare steps"},
 		{"caller image", callerWorkflow(callCommitA, "    image-file: go\n    guest: linux-amd64\n"), "may not declare image-file"},
@@ -457,7 +459,8 @@ func TestLibraryPathAndLimitValidation(t *testing.T) {
 	t.Parallel()
 	for _, good := range []string{
 		".vole/agents/review.sh", ".vole/console.sh", ".vole/nul-helpers.sh",
-		".vole/agents/COM10.sh", ".vole/a.b",
+		".vole/agents/COM10.sh", ".vole/a.b", ".vole/agents/i.sh",
+		".vole/a_b-c.d",
 	} {
 		if err := ValidateLibraryPath(good); err != nil {
 			t.Errorf("valid path %q rejected: %v", good, err)
@@ -465,12 +468,17 @@ func TestLibraryPathAndLimitValidation(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"", ".vole/../escape", ".vole/agents/../../escape", "/etc/passwd", "README.md",
-		".vole/.git/config", ".vole/a\x00b", ".vole/a\nb", ".vole\\agents\\x", ".vole/agents/",
+		".vole/.git/config", ".vole/.GIT/config", ".vole/.Git/config",
+		".vole/agents/.gIt/HEAD", ".vole/a\x00b", ".vole/a\nb",
+		".vole\\agents\\x", ".vole/agents/",
 		".vole/C:/x", ".vole/a:b", ".vole/agents/\xff.sh",
+		".vole/agents/\u0131.sh", ".vole/agents/caf\u00e9.sh",
+		".vole/cafe\u0301.sh", ".vole/agents/COM\u00b9", ".vole/LPT\u00b2",
 		".vole/CON", ".vole/con.txt", ".vole/sub/NUL", ".vole/prn.yaml", ".vole/AUX",
 		".vole/COM1", ".vole/sub/LPT9.log", ".vole/CONIN$", ".vole/trailing.",
-		".vole/trailing ", ".vole/a*b", ".vole/a?b", ".vole/a\"b", ".vole/a<b",
-		".vole/a>b", ".vole/a|b",
+		".vole/trailing ", ".vole/dir./file.sh", ".vole/dir /file.sh",
+		".vole/a b", ".vole/a$b", ".vole/a*b", ".vole/a?b", ".vole/a\"b",
+		".vole/a<b", ".vole/a>b", ".vole/a|b",
 	} {
 		if err := ValidateLibraryPath(bad); err == nil {
 			t.Errorf("accepted library path %q", bad)
@@ -499,6 +507,10 @@ func TestLibraryRejectsAliasingPaths(t *testing.T) {
 			{Path: ".vole/agents/Review.sh", Content: []byte("a"), Mode: LibraryFileMode},
 			{Path: ".vole/agents/review.sh", Content: []byte("b"), Mode: LibraryFileMode},
 		}},
+		{"ASCII i/I file collision", []LibraryFile{
+			{Path: ".vole/agents/i.sh", Content: []byte("a"), Mode: LibraryFileMode},
+			{Path: ".vole/agents/I.sh", Content: []byte("b"), Mode: LibraryFileMode},
+		}},
 		{"case directory collision", []LibraryFile{
 			{Path: ".vole/Agents/review.sh", Content: []byte("a"), Mode: LibraryFileMode},
 			{Path: ".vole/agents/other.sh", Content: []byte("b"), Mode: LibraryFileMode},
@@ -510,14 +522,6 @@ func TestLibraryRejectsAliasingPaths(t *testing.T) {
 		{"file collides with directory descendant", []LibraryFile{
 			{Path: ".vole/agents/review.sh", Content: []byte("a"), Mode: LibraryFileMode},
 			{Path: ".vole/Agents", Content: []byte("b"), Mode: LibraryFileMode},
-		}},
-		{"unicode normalization file collision", []LibraryFile{
-			{Path: ".vole/caf\u00e9.sh", Content: []byte("a"), Mode: LibraryFileMode},
-			{Path: ".vole/cafe\u0301.sh", Content: []byte("b"), Mode: LibraryFileMode},
-		}},
-		{"unicode normalization and case directory collision", []LibraryFile{
-			{Path: ".vole/Caf\u00e9/review.sh", Content: []byte("a"), Mode: LibraryFileMode},
-			{Path: ".vole/cafe\u0301/other.sh", Content: []byte("b"), Mode: LibraryFileMode},
 		}},
 	}
 	for _, tc := range cases {
@@ -531,6 +535,37 @@ func TestLibraryRejectsAliasingPaths(t *testing.T) {
 			}
 			if _, err := os.Stat(dir); !os.IsNotExist(err) {
 				t.Fatalf("colliding library was partially materialized: %v", err)
+			}
+		})
+	}
+}
+
+func TestLibraryRejectsNonPortablePathsBeforeMaterialization(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"non-ASCII file", ".vole/agents/caf\u00e9.sh", "ASCII"},
+		{"dotless i", ".vole/agents/\u0131.sh", "ASCII"},
+		{"case variant git metadata", ".vole/.GIT/config", "git metadata"},
+		{"trailing dot component", ".vole/dir./file.sh", "dot or space"},
+		{"trailing space component", ".vole/dir /file.sh", "dot or space"},
+		{"non-allowlisted character", ".vole/agents/a$b.sh", "allowlist"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := []LibraryFile{{Path: tc.path, Content: []byte("x"), Mode: LibraryFileMode}}
+			if _, err := ValidateLibraryFiles(files); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ValidateLibraryFiles error = %v, want %q", err, tc.want)
+			}
+			dir := filepath.Join(t.TempDir(), "library")
+			if err := MaterializeLibrary(dir, files); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("MaterializeLibrary error = %v, want %q", err, tc.want)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("rejected library was partially materialized: %v", err)
 			}
 		})
 	}

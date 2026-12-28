@@ -253,6 +253,10 @@ func TestResolverRejectsAliasingLibraryPaths(t *testing.T) {
 			".vole/agents/Review.sh": {content: "a"},
 			".vole/agents/review.sh": {content: "b"},
 		}},
+		{"ASCII i/I file collision", map[string]treeFile{
+			".vole/agents/i.sh": {content: "a"},
+			".vole/agents/I.sh": {content: "b"},
+		}},
 		{"case directory collision", map[string]treeFile{
 			".vole/Agents/review.sh": {content: "a"},
 			".vole/agents/other.sh":  {content: "b"},
@@ -261,10 +265,6 @@ func TestResolverRejectsAliasingLibraryPaths(t *testing.T) {
 			".vole/Agents":           {content: "a"},
 			".vole/agents/review.sh": {content: "b"},
 		}},
-		{"unicode normalization collision", map[string]treeFile{
-			".vole/caf\u00e9.sh":  {content: "a"},
-			".vole/cafe\u0301.sh": {content: "b"},
-		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -272,6 +272,33 @@ func TestResolverRejectsAliasingLibraryPaths(t *testing.T) {
 			r := Resolver{Repos: st}
 			if _, err := r.ResolveLibrary("factory", commit); err == nil || !strings.Contains(err.Error(), "collide") {
 				t.Fatalf("ResolveLibrary error = %v, want collision rejection", err)
+			}
+		})
+	}
+}
+
+func TestResolverRejectsNonPortableLibraryPaths(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"non-ASCII file", ".vole/agents/caf\u00e9.sh", "ASCII"},
+		{"dotless i", ".vole/agents/\u0131.sh", "ASCII"},
+		{"case variant git metadata", ".vole/.GIT/config", "git metadata"},
+		{"trailing dot component", ".vole/dir./file.sh", "dot or space"},
+		{"trailing space component", ".vole/dir /file.sh", "dot or space"},
+		{"non-allowlisted character", ".vole/agents/a$b.sh", "allowlist"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st, _, commit := newLibraryRepo(t, "factory", func(a *access.ACL) { a.Default = access.Read.String() }, map[string]treeFile{
+				tc.path: {content: "x"},
+			})
+			r := Resolver{Repos: st}
+			if _, err := r.ResolveLibrary("factory", commit); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ResolveLibrary error = %v, want %q", err, tc.want)
 			}
 		})
 	}

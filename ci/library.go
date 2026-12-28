@@ -23,9 +23,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
-
 	"rodent.software/vole/core/git"
 )
 
@@ -119,10 +116,18 @@ func ValidateWorkflowPath(p string) error {
 	if len(base) > 128 {
 		return fmt.Errorf("%q is too long (limit 128 bytes)", p)
 	}
+	if !isASCII(base) {
+		return fmt.Errorf("%q contains a character a workflow path cannot contain; library paths are ASCII-only", p)
+	}
 	if strings.ContainsAny(base, " @<>:\"|?*") || strings.ContainsFunc(base, func(r rune) bool {
 		return r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029'
 	}) {
 		return fmt.Errorf("%q contains a character a workflow path cannot contain", p)
+	}
+	for i := 0; i < len(base); i++ {
+		if !isPortableLibraryPathChar(base[i]) {
+			return fmt.Errorf("%q contains a character a workflow path cannot contain; use ASCII letters, digits, '.', '_' and '-'", p)
+		}
 	}
 	if base == ".yaml" || base == ".yml" {
 		return fmt.Errorf("%q names no workflow file", p)
@@ -173,8 +178,9 @@ func ParseWorkflowUse(raw string) (WorkflowCallRef, error) {
 }
 
 // ValidateLibraryPath reports why p is not a safe path in a materialized library
-// tree. Paths are relative to the library root, live under .vole/, and cannot
-// climb out, name git metadata, or carry control characters.
+// tree. Paths are relative to the library root, live under .vole/, and are
+// limited to a portable ASCII component allowlist so they resolve identically on
+// every guest filesystem.
 func ValidateLibraryPath(p string) error {
 	switch {
 	case p == "":
@@ -194,7 +200,10 @@ func ValidateLibraryPath(p string) error {
 		if part == "" || part == "." || part == ".." {
 			return fmt.Errorf("%q contains an empty or traversal path component", p)
 		}
-		if part == ".git" {
+		if !isASCII(part) {
+			return fmt.Errorf("%q contains non-ASCII characters; library paths are ASCII-only", p)
+		}
+		if strings.EqualFold(part, ".git") {
 			return fmt.Errorf("%q contains git metadata", p)
 		}
 		if strings.ContainsAny(part, `<>:"|?*`) || strings.ContainsFunc(part, func(r rune) bool {
@@ -208,8 +217,26 @@ func ValidateLibraryPath(p string) error {
 		if isWindowsReservedPathComponent(part) {
 			return fmt.Errorf("%q contains a reserved Windows device name", p)
 		}
+		for i := 0; i < len(part); i++ {
+			if !isPortableLibraryPathChar(part[i]) {
+				return fmt.Errorf("%q contains characters outside the portable ASCII library path allowlist (letters, digits, '.', '_' and '-')", p)
+			}
+		}
 	}
 	return nil
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func isPortableLibraryPathChar(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-'
 }
 
 // isWindowsReservedPathComponent reports whether a path component names a
@@ -251,10 +278,17 @@ func LibraryMode(mode uint32) (uint32, error) {
 }
 
 // libraryPathKey is the comparison key for a path on a host filesystem that
-// folds case and Unicode normalization. Two pinned paths with the same key can
-// alias to one host path on Windows or default macOS filesystems.
+// folds ASCII case. Library paths are ASCII-only, so a simple lowercase key
+// avoids Unicode case-mapping ambiguities while catching aliases on Windows and
+// default macOS filesystems.
 func libraryPathKey(p string) string {
-	return norm.NFC.String(cases.Fold().String(norm.NFD.String(p)))
+	b := []byte(p)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 type libraryPathAlias struct {
@@ -263,8 +297,9 @@ type libraryPathAlias struct {
 }
 
 // checkLibraryPathAliases records every path component and ancestor of p and
-// rejects a second spelling that aliases an existing file or directory. This
-// catches file/file, directory/directory and file/directory collisions such as
+// rejects a second spelling that aliases an existing file or directory under
+// ASCII case-insensitive comparison. This catches file/file,
+// directory/directory and file/directory collisions such as
 // .vole/agents/Review.sh vs .vole/agents/review.sh or .vole/Agents/x vs
 // .vole/agents/y.
 func checkLibraryPathAliases(aliases map[string]libraryPathAlias, p string) error {
@@ -283,13 +318,13 @@ func checkLibraryPathAliases(aliases map[string]libraryPathAlias, p string) erro
 		}
 		switch {
 		case !prev.dir && !isDir:
-			return fmt.Errorf("library files %q and %q collide under case-insensitive or Unicode-normalization comparison", prev.path, prefix)
+			return fmt.Errorf("library files %q and %q collide under ASCII case-insensitive comparison", prev.path, prefix)
 		case prev.dir && isDir:
-			return fmt.Errorf("library directories %q and %q collide under case-insensitive or Unicode-normalization comparison", prev.path, prefix)
+			return fmt.Errorf("library directories %q and %q collide under ASCII case-insensitive comparison", prev.path, prefix)
 		case !prev.dir && isDir:
-			return fmt.Errorf("library file %q collides with directory %q under case-insensitive or Unicode-normalization comparison", prev.path, prefix)
+			return fmt.Errorf("library file %q collides with directory %q under ASCII case-insensitive comparison", prev.path, prefix)
 		default:
-			return fmt.Errorf("library file %q collides with directory %q under case-insensitive or Unicode-normalization comparison", prefix, prev.path)
+			return fmt.Errorf("library file %q collides with directory %q under ASCII case-insensitive comparison", prefix, prev.path)
 		}
 	}
 	return nil
