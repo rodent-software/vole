@@ -3,7 +3,7 @@ title: "Address #647: Shared image definitions from pinned repository references
 state: open
 author: rodent-coder
 base: main
-head: a43e2adb3a9fdce9a41759eaa317453a7b44c18f
+head: bcbc614066b9810d4919ad4aef64d8ebd019fc3d
 head_ref: contrib/rodent-coder/issue-01MAZ1T9AAWC319PH66HW6KGSC
 closes:
   - 01MAZ1T9AAWC319PH66HW6KGSC
