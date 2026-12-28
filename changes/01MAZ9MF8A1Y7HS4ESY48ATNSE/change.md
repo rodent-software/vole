@@ -11,25 +11,19 @@ created: 2026-12-28T21:41:48Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZ8BFQJHC8JP5HHYGAZHCHF`.
 
-Run: `01MAZA698PPRXNV7QYG2ERH9VM`
+Run: `01MAZB8FTHJ1DP1MA2J054SXN4`
 
 ### Summary
 
-Implemented the review follow-ups:
+Implemented all review follow-ups on the same branch:
 
-- **Payload-limit skip handling**: Call input payload failures now:
-  - record a per-job skip reason in the new `run_skips` store/table,
-  - propagate skip reasons transitively to `needs:` dependents,
-  - skip queueing those jobs,
-  - surface as non-wait gaps in the landing gate instead of permanent waits.
-- **Caller `with:` validation**: ordinary jobs (and callable jobs without `uses:`) now reject `with:`.
-- **Library path validation**: `ValidateLibraryPath` now rejects invalid UTF-8 paths.
-- **Docs cleanup**: removed the stale internal follow-up note from the image reference section and documented payload-limit skip behavior.
-- **Tests**: added coverage for the payload-limit failure with dependent jobs and landing gate, `with:` rejection, and invalid UTF-8 library paths.
+- **Payload input isolation (`server/ci.go`)**: `callInputPayload` now runs for every resolved library job, even when the called workflow resolves no inputs. Empty/nil input maps are normalized to `{}`, replacing caller `workflow_dispatch` inputs while preserving the rest of the event payload.
+- **`run_skips` lifecycle (`ci/runs/runs.go`)**: `RenameRepo` now removes stale target-name skip rows first (avoiding primary-key collisions/leaks) and moves the old repository’s skips. `ForgetRepo` deletes the repository’s skip rows. Added lifecycle/collision tests in `ci/runs/runs_test.go`.
+- **Scoped library tree reading (`ci/library.go`)**: `ReadLibraryTree` now inspects only the root tree to locate `.vole`, then recursively lists just that subtree before applying path/file/byte validation. Preserves missing/non-directory `.vole` behavior.
+- **Tests**: added dispatch caller-input isolation integration coverage in `server/integration_test.go` and scoped library-tree resolution coverage in `forge/workflows/resolver_test.go`.
 
 Checks run:
 - `gofmt -l ci server client cmd forge` — clean
 - `go vet ./ci/... ./forge/... ./client ./cmd/vole ./server/...` — passed
-- `go test ./ci/... ./forge/landing ./forge/workflows -count=1` — passed
+- `go test ./ci/... ./forge/... ./client ./cmd/vole -count=1` — passed
 - `env -u GIT_SSH_COMMAND -u VOLE_SSH_COMMAND go test ./server -count=1` — passed
-- `go test ./cmd/vole ./client -count=1` — passed
