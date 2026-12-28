@@ -444,10 +444,6 @@ func ReadLibraryTree(g *git.Repo, commit string) ([]LibraryFile, error) {
 	if voleTree == "" {
 		return []LibraryFile{}, nil
 	}
-	entries, err := g.LsTreeR(voleTree)
-	if err != nil {
-		return nil, fmt.Errorf("cannot read .vole/ tree: %w", err)
-	}
 	type selected struct {
 		name string
 		sha  string
@@ -455,22 +451,33 @@ func ReadLibraryTree(g *git.Repo, commit string) ([]LibraryFile, error) {
 	}
 	var picked []selected
 	var total int64
-	for _, entry := range entries {
+	var callbackErr error
+	err = g.LsTreeRStream(voleTree, func(entry git.Entry) error {
 		name := libraryRootDir + "/" + entry.Name
 		if err := ValidateLibraryPath(name); err != nil {
-			return nil, err
+			callbackErr = err
+			return err
 		}
 		if entry.Type != "blob" || (entry.Mode != "100644" && entry.Mode != "100755") {
-			return nil, fmt.Errorf("library path %q is not a regular file", name)
+			callbackErr = fmt.Errorf("library path %q is not a regular file", name)
+			return callbackErr
 		}
 		mode := LibraryFileMode
 		if entry.Mode == "100755" {
 			mode = LibraryFileExec
 		}
 		if len(picked) >= MaxLibraryFiles {
-			return nil, fmt.Errorf("library files exceed the limit of %d", MaxLibraryFiles)
+			callbackErr = fmt.Errorf("library files exceed the limit of %d", MaxLibraryFiles)
+			return callbackErr
 		}
 		picked = append(picked, selected{name: name, sha: entry.SHA, mode: mode})
+		return nil
+	})
+	if err != nil {
+		if callbackErr != nil {
+			return nil, callbackErr
+		}
+		return nil, fmt.Errorf("cannot read .vole/ tree: %w", err)
 	}
 	if len(picked) == 0 {
 		return []LibraryFile{}, nil

@@ -2791,9 +2791,66 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 			job.ImageDefinition = found.content
 			job.ImageSHA = ImageDigest(found.content)
 		}
+		validateResolvedWorkflow(wf, opts, &problems)
 		propagateImageErrors(wf)
 	}
 	return out, problems
+}
+
+// validateResolvedWorkflow re-checks the workflow-wide invariants Parse enforces
+// across jobs after reusable calls have been substituted. A called job can bring
+// its own pages declaration or named artifacts, which only becomes visible once
+// resolution replaces the caller placeholder, so this runs after every job in
+// the workflow has been resolved. With per-job errors a conflicting caller job
+// is skipped (and its dependents propagated) instead of suppressing unrelated
+// jobs.
+func validateResolvedWorkflow(wf *Workflow, opts checkOptions, problems *[]string) {
+	order := make([]int, len(wf.Jobs))
+	for i := range wf.Jobs {
+		order[i] = i
+	}
+	sort.Slice(order, func(i, j int) bool {
+		return wf.Jobs[order[i]].ID < wf.Jobs[order[j]].ID
+	})
+	pagesJob := ""
+	namedArtifacts := map[string]string{}
+	for _, idx := range order {
+		job := &wf.Jobs[idx]
+		if job.SkipError() != "" {
+			continue
+		}
+		problem := func(format string, args ...any) {
+			message := wf.Path + ": " + fmt.Sprintf(format, args...)
+			if opts.perJobImageErrors {
+				if job.CallError == "" {
+					job.CallError = message
+				} else {
+					job.CallError += "; " + message
+				}
+				return
+			}
+			*problems = append(*problems, message)
+		}
+		if job.Pages != nil {
+			if pagesJob == "" {
+				pagesJob = job.ID
+			} else {
+				problem("jobs.%s: only one job per workflow may publish the site; two jobs would "+
+					"race to be the site's tree", job.ID)
+			}
+		}
+		for i, art := range job.Artifacts {
+			if art.Name == "" {
+				continue
+			}
+			if prev, dup := namedArtifacts[art.Name]; dup {
+				problem("jobs.%s.artifacts[%d].name: %q is already declared by jobs.%s; named artifacts are unique in a workflow",
+					job.ID, i, art.Name, prev)
+				continue
+			}
+			namedArtifacts[art.Name] = job.ID
+		}
+	}
 }
 
 // propagateImageErrors marks every job that depends, directly or transitively,

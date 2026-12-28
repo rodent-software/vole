@@ -648,3 +648,94 @@ func TestLegacyWorkflowStillHasNoLibraryFields(t *testing.T) {
 		t.Fatalf("legacy job gained reusable workflow fields: %+v", job)
 	}
 }
+
+func TestReusableWorkflowSubstitutionRevalidatesWorkflowInvariants(t *testing.T) {
+	t.Parallel()
+	verifyImage := strings.Replace(validScratchImage, "name: go", "name: verify", 1)
+	images := map[string]string{".vole/images/verify.yaml": verifyImage}
+	withPages := strings.Replace(calledWorkflow("#!/bin/sh\n"),
+		"    steps:\n", "    pages:\n      path: dist\n    steps:\n", 1)
+	withArtifact := strings.Replace(calledWorkflow("#!/bin/sh\n"),
+		"    steps:\n", "    artifacts:\n      - name: report\n        path: report.txt\n    steps:\n", 1)
+
+	cases := []struct {
+		name       string
+		called     string
+		callerJobs string
+		want       string
+	}{
+		{
+			name:   "pages collision",
+			called: withPages,
+			callerJobs: `  site:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo site
+    pages:
+      path: site
+`,
+			want: "only one job per workflow may publish the site",
+		},
+		{
+			name:   "named artifact collision",
+			called: withArtifact,
+			callerJobs: `  build:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo build
+    artifacts:
+      - name: report
+        path: report.txt
+`,
+			want: "named artifacts are unique in a workflow",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := []LibraryFile{
+				{Path: ".vole/workflows/reviewer.yaml", Content: []byte(tc.called), Mode: LibraryFileMode},
+				{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
+			}
+			res := callResolver{files: map[string][]LibraryFile{callCommitA: files}}
+			caller := `version: 1
+on:
+  change-request:
+    types: [opened]
+jobs:
+  review:
+    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+    secrets:
+      DEEPSEEK_API_KEY: KEY
+` + tc.callerJobs
+			workflows := map[string]string{".vole/workflows/caller.yaml": caller}
+			if _, problems := CheckWithImagesAndResolver(workflows, images, res); len(problems) == 0 ||
+				!strings.Contains(strings.Join(problems, "\n"), tc.want) {
+				t.Fatalf("CheckWithImagesAndResolver problems = %v, want %q", problems, tc.want)
+			}
+
+			// Queue-time resolution keeps failures per job: the conflicting caller
+			// job is skipped rather than suppressing the unrelated local job.
+			wfs, problems := checkWithImagesOptions(workflows, images, res, checkOptions{perJobImageErrors: true})
+			if len(problems) > 0 {
+				t.Fatalf("per-job resolution problems leaked: %v", problems)
+			}
+			skipped, runnable := 0, 0
+			for _, job := range wfs[0].Jobs {
+				if job.SkipError() != "" {
+					skipped++
+					if !strings.Contains(job.SkipError(), tc.want) {
+						t.Fatalf("job %s skip error = %q, want %q", job.ID, job.SkipError(), tc.want)
+					}
+				} else {
+					runnable++
+				}
+			}
+			if skipped != 1 || runnable != 1 {
+				t.Fatalf("skipped = %d runnable = %d, want one skipped and one runnable: %+v",
+					skipped, runnable, wfs[0].Jobs)
+			}
+		})
+	}
+}

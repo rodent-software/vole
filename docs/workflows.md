@@ -345,10 +345,13 @@ The caller job may contain only optional `name`, `uses`, `with`, and `secrets`.
 It may not add `steps`, `image-file`, `runs-on`, `needs`, `env`, `concurrency`,
 or any other field. A callable workflow v1 must have exactly one job, must
 declare `on.workflow-call` and no other triggers, and may not declare top-level or
-job-level `concurrency` or a nested `uses:`. Multi-job callable workflows,
-outputs, `needs` between caller and called jobs, mutable/tag refs, auto-updating
-pins, private library sources, shared secret scopes, and shared policy
-references are out of scope for v1.
+job-level `concurrency` or a nested `uses:`. After calls are resolved, the
+combined workflow still allows only one job with `pages:` and unique named
+artifacts, so a called job that duplicates a caller job's site publisher or named
+artifact is rejected. Multi-job callable workflows, outputs, `needs` between
+caller and called jobs, mutable/tag refs, auto-updating pins, private library
+sources, shared secret scopes, and shared policy references are out of scope for
+v1.
 
 The server materializes the library commit's whole `.vole/` tree read-only for
 the job and exposes its absolute path as `$VOLE_LIBRARY_ROOT` (`/opt/vole-library`
