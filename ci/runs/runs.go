@@ -2010,11 +2010,10 @@ func (s *Store) RecordAttemptWithCoverage(id, owner string, rec Record, cov *Cov
 	if err := rec.Validate(); err != nil {
 		return false, err
 	}
-	digest := recordDigest(rec)
 	stored := false
 	if err := s.writeTx(func(tx *sql.Tx) error {
 		var err error
-		stored, err = recordAttemptTx(tx, id, owner, rec, cov, digest, now)
+		stored, err = recordAttemptTx(tx, id, owner, rec, cov, now)
 		return err
 	}); err != nil {
 		return false, err
@@ -2028,7 +2027,7 @@ func (s *Store) RecordAttemptWithCoverage(id, owner string, rec Record, cov *Cov
 // recordAttemptTx is the transaction body of RecordAttempt: it reads the lease,
 // stores the attempt, its steps and artifacts, and moves the run to its result in
 // one commit.
-func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResult, digest string, now time.Time) (bool, error) {
+func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResult, now time.Time) (bool, error) {
 	var repoName, ref, sha, workflow, workflowSHA, job, stepsSHA, occurrence string
 	var image, imageFile, imageSHA, imageRepo, imagePath, imageRef, status, leaseOwner, pinnedSecrets string
 	var coveragePath, coverageFormat string
@@ -2059,6 +2058,14 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 			return false, fmt.Errorf("runs: %s: bad secret list: %w", id, err)
 		}
 	}
+	// An older runner does not know about ImageRepo/ImagePath/ImageRef and reports
+	// them empty. It still built the pinned definition and digest, so take the
+	// provenance from the queued run instead of rejecting an honest record. A
+	// partial or different provenance is still refused by checkRecord.
+	if rec.ImageRepo == "" && rec.ImagePath == "" && rec.ImageRef == "" {
+		rec.ImageRepo, rec.ImagePath, rec.ImageRef = imageRepo, imagePath, imageRef
+	}
+	digest := recordDigest(rec)
 	already := storedErr == nil && stored == digest
 
 	// A retry after the result was stored is a success even though the lease is

@@ -468,8 +468,10 @@ Every job names a PacaFile under `.vole/images`, either locally or through a
 cross-repository `image-file: {repo, path, ref}` reference pinned to a full commit
 SHA. Vole stores no images: the server resolves and validates the definition at
 queue time (enforcing read access to the source repository), then hands the
-runner the pinned Pacafile text and its digest. The runner never resolves a
-referenced commit or fetches a mutable ref; it builds the pinned text with
+runner the pinned Pacafile text and its digest. Event-triggered runs resolve
+remote references as an anonymous reader, so they can only use public source
+repositories. The runner never resolves a referenced commit or fetches a mutable
+ref; it builds the pinned text with
 `paca build` on the first job that needs it and Paca writes the host-local image
 named from a structural digest of the build-affecting fields. Later jobs with
 the same fields reuse that image; comments, formatting, and the definition name

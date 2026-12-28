@@ -49,7 +49,7 @@ func GitOut(dir string, args ...string) (string, error) {
 
 // IsRemoteURL reports whether a remote argument is a location rather than a name.
 func IsRemoteURL(s string) bool {
-	return strings.Contains(s, "://") || strings.HasPrefix(s, "git@")
+	return strings.Contains(s, "://") || strings.HasPrefix(s, "git@") || windowsDrivePath(s)
 }
 
 // HasRemote reports whether the clone has a remote with this name.

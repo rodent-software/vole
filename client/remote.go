@@ -129,17 +129,31 @@ func SSHCommand(host, port string, args ...string) *exec.Cmd {
 	return exec.Command(base[0], argv...)
 }
 
+// windowsDrivePath reports whether s begins with a Windows drive letter and
+// colon, such as C:/repos/demo.git or C:\repos\demo.git.
+func windowsDrivePath(s string) bool {
+	if len(s) < 2 || s[1] != ':' {
+		return false
+	}
+	return (s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')
+}
+
 // ParseSSHRemote turns a git remote URL into the pieces ssh needs. It accepts
 // the URL form (ssh://git@host:port/repo.git) and git's scp-like shorthand
 // (git@host:repo.git), because a clone URL may be either.
 func ParseSSHRemote(remote string) (host, port, path string, err error) {
+	// A Windows drive path (C:/repos/demo.git) has a colon but is a local
+	// repository, not the scp-like user@host:path shorthand.
+	if windowsDrivePath(remote) {
+		return "", "", "", fmt.Errorf("%q is not an SSH remote", remote)
+	}
 	if !strings.Contains(remote, "://") {
 		i := strings.Index(remote, ":")
 		if i < 0 {
 			return "", "", "", fmt.Errorf("%q is not an SSH remote", remote)
 		}
 		user, h := remote[:i], remote[i+1:]
-		if user == "" || h == "" {
+		if user == "" || h == "" || strings.ContainsAny(user, `/\`) || strings.HasPrefix(user, ".") {
 			return "", "", "", fmt.Errorf("%q is not an SSH remote", remote)
 		}
 		return user, "", "/" + strings.TrimPrefix(h, "/"), nil

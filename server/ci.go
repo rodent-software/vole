@@ -181,9 +181,11 @@ type queueSpec struct {
 	// triggerRun is the producer run for a workflow_run trigger. It is pinned on
 	// the consumer so a `from: run` input resolves to the successful triggering run.
 	triggerRun string
-	// actor is the account whose action queued this run. Cross-repository image
-	// references are resolved with its read access; empty means anonymous, which
-	// can only read public source repositories.
+	// actor is the authenticated account whose action queued this run.
+	// Cross-repository image references are resolved with its read access; empty
+	// means anonymous, which can only read public source repositories. Event
+	// triggers deliberately leave this empty because their payload sender is not
+	// authenticated.
 	actor string
 }
 

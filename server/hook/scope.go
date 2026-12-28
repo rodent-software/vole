@@ -108,6 +108,19 @@ func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []st
 	var problems []string
 	for _, path := range paths {
 		change := status[path]
+		// A change request's author is the account private image references are
+		// resolved with when its combined result is built. Letting it change after
+		// creation would let a contributor inherit another account's read access,
+		// so it is immutable once the request exists.
+		if isRequestFile(path) && change == "M" {
+			id, _ := metadata.RequestIDFromPath(path)
+			oldReq, _, _ := metadata.LoadRequestAt(g, c.old, id)
+			newReq, _, _ := metadata.LoadRequestAt(g, c.new, id)
+			if oldReq != nil && newReq != nil && oldReq.Author != newReq.Author {
+				problems = append(problems, fmt.Sprintf(
+					"%s: the author of a change request cannot be changed (was %s)", path, oldReq.Author))
+			}
+		}
 		// An approval is an account's statement about its own review, whether it arrives
 		// through the browser or a push. approvalOwnership already requires the file to
 		// name the actor, and ValidateRequests already refuses one that approves its

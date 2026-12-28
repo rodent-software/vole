@@ -541,6 +541,51 @@ func TestAContributorKeyOpensAChangeForItsBranch(t *testing.T) {
 	}
 }
 
+// A change request's author is used as an authorization identity when a combined
+// result resolves cross-repository images. It is set by the authenticated opener
+// and must not be editable afterwards.
+func TestAChangeRequestAuthorIsImmutable(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	req, err := metadata.NewRequest("Mine", "body", "contributor", "main", s.head, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.HeadRef = "contrib/contributor/fix"
+	if err := metadata.CreateRequest(s.m.Git(), req, "contributor"); err != nil {
+		t.Fatal(err)
+	}
+	// A follow-up metadata push tries to rewrite the author to a maintainer so the
+	// combined result would use that account's private-image read access.
+	d := metadata.NewDoc()
+	d.Text("title", req.Title)
+	d.Word("state", "open")
+	d.Word("author", "writer")
+	d.Word("base", req.Base)
+	d.Word("head", req.Head)
+	d.Word("head_ref", req.HeadRef)
+	d.Word("created", req.Created.UTC().Format(time.RFC3339))
+	raw, err := d.Bytes("body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := metadata.ChangesDir + "/" + req.ID + "/change.md"
+	code, out := s.pushAs("contributor", "", func() {
+		if _, err := git.CommitFiles(s.m.Git(), metadata.Ref, func(files map[string][]byte) error {
+			files[path] = raw
+			return nil
+		}, "forge author", "contributor"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("a contributor changed a change request's author")
+	}
+	if !strings.Contains(out, "author of a change request cannot be changed") {
+		t.Fatalf("refusal does not explain the immutable author: %s", out)
+	}
+}
+
 func TestAContributorKeyCannotApprove(t *testing.T) {
 	t.Parallel()
 	s := newScopedFixture(t)

@@ -575,12 +575,16 @@ func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, c
 			entity, commentID = id, cid
 		}
 	}
+	// The event's Sender is authored metadata, not an authenticated identity: a
+	// push can put any name in the commit author or issue/comment file. Event
+	// triggers therefore resolve cross-repository images as an anonymous reader,
+	// which can only use public source repositories. Authenticated push and
+	// dispatch paths pass their account separately.
 	n := s.queue(m, m.Name, queueSpec{
 		ref: ref, branch: branch, tag: tag, commit: commit,
 		trigger: trigger, action: action, event: event,
 		payload: string(body), occurrence: occurrence, subject: subject,
 		entity: entity, commentID: commentID, batch: batch,
-		actor: payload.Sender,
 	})
 	if n > 0 {
 		s.Log.Info("ci: queued an event run", "repo", m.Name, "trigger", trigger, "action", action, "runs", n)

@@ -31,17 +31,23 @@ func (r Resolver) ResolveImage(repoName, imagePath, commit string) (string, erro
 	if r.Repos == nil {
 		return "", fmt.Errorf("no repository store is configured")
 	}
+	// A missing repository and a private repository the actor cannot read answer
+	// with the same error. Otherwise any authenticated account could probe which
+	// private repository names exist by comparing the two messages.
+	notAccessible := func() error {
+		return fmt.Errorf("repository %q does not exist or is not accessible", repoName)
+	}
 	m, err := r.Repos.Meta(repoName)
 	if err != nil {
-		return "", fmt.Errorf("repository %q does not exist", repoName)
+		return "", notAccessible()
 	}
 	acl, err := m.ACL()
 	if err != nil || acl == nil {
-		return "", fmt.Errorf("repository %q is not accessible", repoName)
+		return "", notAccessible()
 	}
 	admin := r.IsAdmin != nil && r.IsAdmin(r.Actor)
 	if !acl.EffectiveRole(r.Actor, admin).AtLeast(access.Read) {
-		return "", fmt.Errorf("repository %q is not accessible", repoName)
+		return "", notAccessible()
 	}
 	g := m.Git()
 	resolved, err := g.RevParseFull(commit)

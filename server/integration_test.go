@@ -3933,8 +3933,23 @@ jobs:
 		t.Fatalf("push by writer: %s", errs)
 	}
 	// Pre-receive accepts the cross-repo syntax; queue resolution refuses the
-	// inaccessible source and queues nothing.
-	time.Sleep(600 * time.Millisecond)
+	// inaccessible source and queues nothing. Wait until the spool entry has been
+	// consumed, which happens after enqueue finished; only then is "no run" a
+	// settled fact rather than a race with the spool ticker.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		entries, err := runs.Next(f.cfg.SpoolDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("push spool entry was not consumed: %d remaining", len(entries))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	list, err := f.srv.Runs.Recent(f.repo, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -3957,6 +3972,91 @@ jobs:
 	}
 	if strings.Contains(combined, marker) {
 		t.Fatalf("refusal leaked private definition contents: %s", combined)
+	}
+}
+
+// Event-triggered runs resolve cross-repository images as an anonymous reader,
+// because an event payload's sender is authored metadata rather than an
+// authenticated identity. Even when the acting account can read a private source
+// repository, an issue event must not use that access.
+func TestEventTriggeredReferencedImageUsesPublicSourcesOnly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo event-private-image
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+on:
+  issue:
+jobs:
+  notify:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo notify
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push workflow: %s", errs)
+	}
+	// Drain the branch push's spool entry first, so the only event left is the issue.
+	waitSpoolEmpty(t, f)
+	if _, errs, err := f.cli(work, "issue", "new", "--title", "Notify", "-m", "body"); err != nil {
+		t.Fatalf("issue new: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range list {
+		if r.Trigger == "issue" {
+			t.Fatalf("issue event used a private image source: %+v", r)
+		}
+	}
+}
+
+// waitSpoolEmpty waits until every spooled push has been consumed. The spool file
+// is removed after the server has finished processing its event, so an empty
+// spool means queueing for those pushes has settled.
+func waitSpoolEmpty(t *testing.T, f *fixture) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		entries, err := runs.Next(f.cfg.SpoolDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("push spool entries were not consumed: %d remaining", len(entries))
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

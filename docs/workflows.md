@@ -1213,9 +1213,16 @@ The definition is resolved from the exact commit when the job is queued, and in
 it. Resolution fails clearly for a missing repository, inaccessible repository,
 missing commit, missing file, invalid PacaFile, or a definition whose
 platform/architecture does not match the job's `guest`. The source repository's
-read rule is enforced for the account acting; a private repository the caller
-cannot read is refused without exposing its definition. Error messages never
-include the definition's contents.
+read rule is enforced for the authenticated account acting: a push uses the
+pushing account, a manual dispatch uses the dispatching account, and a combined
+result uses the change request's author, which is set when it is opened and
+cannot be changed by later metadata pushes. Event-triggered runs (`issue`,
+`comment`, `change-request`, `schedule`, and `workflow-run`) carry no
+authenticated sender, so they resolve as an anonymous reader and may only use
+public source repositories. A missing repository and a private repository the
+caller cannot read return the same error, so image resolution cannot be used to
+probe private repository names. Error messages never include the definition's
+contents.
 
 The resolved text and its SHA-256 digest are pinned into the queued job exactly
 like a local image definition. The runner executes those pinned bytes and never
@@ -2058,9 +2065,11 @@ a contributor tip that changes a definition also approves that build.
 - The exact definition text and its digest are pinned with each run; the runner
   builds the pinned text, not what the checkout or source repository says later.
 - A cross-repository reference is resolved at its full commit SHA with the
-  acting account's read access, validated with the same PacaFile and guest
-  checks, and recorded with `repo:path@commit` provenance. The runner never
-  resolves the reference again.
+  authenticated acting account's read access (or anonymously for event-triggered
+  runs, which can only read public sources), validated with the same PacaFile and
+  guest checks, and recorded with `repo:path@commit` provenance. A missing or
+  unreadable source repository returns the same error. The runner never resolves
+  the reference again.
 
 ### Image complete example
 

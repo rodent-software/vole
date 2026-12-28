@@ -84,6 +84,11 @@ func TestResolverReadsExactCommitWithReadAccess(t *testing.T) {
 	if got != testDefinition {
 		t.Fatalf("content mismatch: %q", got)
 	}
+	// An anonymous reader can still resolve a public source repository, which is
+	// what event-triggered runs use.
+	if got, err := (Resolver{Repos: st}).ResolveImage("factory", ".vole/images/agent.yaml", commit); err != nil || got != testDefinition {
+		t.Fatalf("anonymous public resolve = %q, %v", got, err)
+	}
 	// A commit that does not exist is refused at the exact commit.
 	if _, err := r.ResolveImage("factory", ".vole/images/agent.yaml", strings.Repeat("a", 40)); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("missing commit error = %v", err)
@@ -101,8 +106,16 @@ func TestResolverEnforcesReadAccessAndDoesNotLeakContents(t *testing.T) {
 	st, _, commit := newImageRepo(t, "private", nil)
 	r := Resolver{Repos: st, Actor: "outsider"}
 	_, err := r.ResolveImage("private", ".vole/images/agent.yaml", commit)
-	if err == nil || !strings.Contains(err.Error(), "not accessible") {
+	if err == nil || err.Error() != `repository "private" does not exist or is not accessible` {
 		t.Fatalf("private access error = %v", err)
+	}
+	_, missingErr := r.ResolveImage("missing", ".vole/images/agent.yaml", commit)
+	if missingErr == nil || missingErr.Error() != `repository "missing" does not exist or is not accessible` {
+		t.Fatalf("missing repository error = %v", missingErr)
+	}
+	if strings.TrimPrefix(err.Error(), `repository "private"`) !=
+		strings.TrimPrefix(missingErr.Error(), `repository "missing"`) {
+		t.Fatalf("missing and private repositories are distinguishable: %v vs %v", missingErr, err)
 	}
 	if strings.Contains(err.Error(), "echo hello") || strings.Contains(err.Error(), "bootstrap") {
 		t.Fatalf("error leaked file contents: %v", err)

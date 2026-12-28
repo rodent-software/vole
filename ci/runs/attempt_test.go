@@ -222,6 +222,52 @@ func TestARecordNamesOnlyTheSecretsItRanWith(t *testing.T) {
 	}
 }
 
+// An older runner does not echo ImageRepo/ImagePath/ImageRef. A record that still
+// matches the pinned image and digest is accepted, and the queued provenance is
+// filled in rather than dropping it from the run.
+func TestOlderRunnerRecordKeepsQueuedImageProvenance(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	queued := run(mustID(t), "demo", now)
+	queued.Image = "file:agent"
+	queued.ImageFile = "agent"
+	queued.ImageDefinition = "version: v1alpha3\nname: agent\n"
+	queued.ImageSHA = strings.Repeat("a", 64)
+	queued.ImageRepo = "factory"
+	queued.ImagePath = ".vole/images/agent.yaml"
+	queued.ImageRef = strings.Repeat("b", 40)
+	if _, err := s.Enqueue(queued, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease: %v %v", leased, err)
+	}
+	rec := recordFor(leased, "runner", 0, now)
+	rec.Image, rec.ImageFile, rec.ImageSHA = leased.Image, leased.ImageFile, leased.ImageSHA
+	// Deliberately leave ImageRepo, ImagePath and ImageRef empty as an old runner would.
+	if ok, err := s.RecordAttempt(leased.ID, "runner", rec, now); err != nil || !ok {
+		t.Fatalf("RecordAttempt = %v, %v", ok, err)
+	}
+	stored, err := s.Attempt(leased.ID, leased.Attempts)
+	if err != nil || stored == nil {
+		t.Fatalf("attempt = %+v, %v", stored, err)
+	}
+	if stored.ImageRepo != "factory" || stored.ImagePath != ".vole/images/agent.yaml" ||
+		stored.ImageRef != queued.ImageRef {
+		t.Fatalf("stored provenance = %q %q %q", stored.ImageRepo, stored.ImagePath, stored.ImageRef)
+	}
+	got, err := s.Get(leased.ID)
+	if err != nil || got == nil {
+		t.Fatalf("run = %+v, %v", got, err)
+	}
+	if got.ImageRepo != "factory" || got.ImagePath != ".vole/images/agent.yaml" ||
+		got.ImageRef != queued.ImageRef {
+		t.Fatalf("run provenance = %q %q %q", got.ImageRepo, got.ImagePath, got.ImageRef)
+	}
+}
+
 // freshLeased queues and leases a run that is distinct from every other one in the
 // store. The queue's unique key is the commit, workflow and job, so a second run of
 // the same job has to name a different one.
