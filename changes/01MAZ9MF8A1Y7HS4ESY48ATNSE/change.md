@@ -3,7 +3,7 @@ title: "Address #649: Reusable workflows from pinned public library repositories
 state: open
 author: rodent-coder
 base: main
-head: 78ac95f79d8ce4e6d307674e358e6caf22716c46
+head: 284c8d022376a2609fc611fe6b903b83272f57c5
 head_ref: contrib/rodent-coder/issue-01MAZ8BFQJHC8JP5HHYGAZHCHF
 closes:
   - 01MAZ8BFQJHC8JP5HHYGAZHCHF
