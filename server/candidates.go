@@ -346,8 +346,9 @@ func (s *Server) landArmedOne(arm runs.AutoMerge) {
 	}
 	gate := landing.Gate{
 		Repo: m.Git(), Name: m.Name, ACL: acl, Actor: arm.Actor,
-		Role: acl.EffectiveRole(arm.Actor, s.Identity != nil && s.Identity.IsAdmin(arm.Actor)),
-		Runs: func() (*runs.Store, error) { return s.Runs, nil },
+		Role:   acl.EffectiveRole(arm.Actor, s.Identity != nil && s.Identity.IsAdmin(arm.Actor)),
+		Images: s.imageResolver(),
+		Runs:   func() (*runs.Store, error) { return s.Runs, nil },
 		Audit: func(action, actor, subject, detail string) {
 			_ = audit.Append(s.Cfg.AuditLog(), audit.Record{
 				Action: "auto." + action, Actor: actor, Subject: subject, Detail: detail,

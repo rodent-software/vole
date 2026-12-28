@@ -14,6 +14,7 @@ import (
 
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/images"
 	"rodent.software/vole/forge/landing"
 	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
@@ -61,7 +62,8 @@ func (s *Server) serveChangeStatus(ch Session, argv []string, user, remote strin
 	gate := landing.Gate{
 		Repo: m.Git(), Name: m.Name, ACL: a,
 		Actor: user, Role: role,
-		Runs: func() (*runs.Store, error) { return s.cfg.Runs, nil },
+		Images: images.Resolver{Repos: s.cfg.Repos},
+		Runs:   func() (*runs.Store, error) { return s.cfg.Runs, nil },
 	}
 	plan, err := landing.Prepare(gate, req.ID, user, time.Now().UTC())
 	if err != nil {

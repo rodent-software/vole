@@ -1230,7 +1230,9 @@ problem; other jobs and workflows in the same commit, including local-image
 workflows, still queue. Jobs that depend on a skipped job through `needs:` are
 skipped transitively too, so no queued job waits on a dependency that has no run.
 Reconciliation applies the same public-only resolution as a push and advances the
-ref cursor after skipping an unresolvable job.
+ref cursor after skipping an unresolvable job. The protected-branch landing gate
+and merge-when-ready also report a skipped required image job as a non-wait gap
+naming the image error, rather than waiting for a run that will never exist.
 
 The resolved text and its SHA-256 digest are pinned into the queued job exactly
 like a local image definition. The runner executes those pinned bytes and never

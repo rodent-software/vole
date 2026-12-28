@@ -18,6 +18,7 @@ import (
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/channel"
 	"rodent.software/vole/forge/identity"
+	"rodent.software/vole/forge/images"
 	"rodent.software/vole/forge/index"
 	"rodent.software/vole/forge/landing"
 	"rodent.software/vole/forge/repo"
@@ -167,7 +168,8 @@ func PreReceive(cfg Config) int {
 		reject(cfg.Out, "cannot resolve %s: %v", cfg.RepoDir, err)
 		return 1
 	}
-	m, mErr := repo.New(filepath.Dir(dir), "", acls).Open(repoNameFromDir(dir))
+	repos := repo.New(filepath.Dir(dir), "", acls)
+	m, mErr := repos.Open(repoNameFromDir(dir))
 	if mErr != nil {
 		reject(cfg.Out, "cannot open %s: %v", dir, mErr)
 		return 1
@@ -436,6 +438,7 @@ func PreReceive(cfg Config) int {
 				Repo: g, Name: repoNameFromDir(cfg.RepoDir),
 				Runs: openRuns(cfg.RunsDB),
 				ACL:  a, Actor: actor, Role: role,
+				Images: images.Resolver{Repos: repos},
 			}.Check(branch, c.new, c.old)
 			if gateErr != nil {
 				problems = append(problems, gateErr.Error())

@@ -38,6 +38,12 @@ type Gate struct {
 	Runs func() (*runs.Store, error)
 	// ACL holds the approvals and checks settings for the repository.
 	ACL *access.ACL
+	// Images resolves cross-repository image-file references when the gate asks
+	// whether a required job ran. A nil resolver leaves remote references
+	// unresolved, matching ci.At; production callers wire the public-only resolver
+	// so a job skipped at queue time produces a non-wait gap naming the image error
+	// instead of waiting forever for a run that will never exist.
+	Images ci.ImageResolver
 	// Audit records one landing. It is called after the ref has moved, because the
 	// landing is the event; the four fields are the action, the account, the
 	// repository and the detail, matching internal/audit. Nil means the caller
@@ -222,7 +228,13 @@ func (g Gate) CheckGaps(sha, branch string) ([]string, error) {
 // second answer to tell "testing" from "failed": a queued run is not a reason to
 // give up, a red or unattributable run is.
 func (g Gate) CheckSummary(sha, branch string) ([]string, bool, error) {
-	wfs, problems := ci.At(g.Repo, sha)
+	var wfs []*ci.Workflow
+	var problems []string
+	if g.Images != nil {
+		wfs, problems = ci.AtWithResolver(g.Repo, sha, g.Images)
+	} else {
+		wfs, problems = ci.At(g.Repo, sha)
+	}
 	if len(problems) > 0 {
 		return nil, false, fmt.Errorf("cannot read the workflows at %s: %s", format.SHA(sha), strings.Join(problems, "; "))
 	}
@@ -262,6 +274,11 @@ func (g Gate) CheckSummary(sha, branch string) ([]string, bool, error) {
 	for _, wf := range required {
 		for _, job := range wf.Jobs {
 			run := results[runs.Key(wf.Path, job.ID)]
+			if run == nil && job.ImageError != "" {
+				add(fmt.Sprintf("%s: job %q was skipped for %s because its image reference could not be resolved: %s",
+					wf.Path, job.ID, format.SHA(sha), job.ImageError), false)
+				continue
+			}
 			if problem, wait, gap := checkGap(wf, job, sha, run); gap {
 				add(problem, wait)
 				continue

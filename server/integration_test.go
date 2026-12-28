@@ -4157,6 +4157,86 @@ jobs:
 	}
 }
 
+// A protected branch's required-check gate must not wait for a run that a
+// skipped remote-image job will never produce. The refusal names the image error
+// rather than telling the author to push the branch again and wait.
+func TestProtectedBranchRejectsSkippedRemoteImageWithoutWaiting(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"readme.md": "v1\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo protected-image
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	workflow := fmt.Sprintf(`version: 1
+jobs:
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo remote
+`, commit)
+	feature, head := f.cloneWithChange(t, map[string]string{".vole/workflows/ci.yaml": workflow}, "ci")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("skipped remote-image job queued runs: %+v", list)
+	}
+	f.openAndApprove(t, head, "wilbur")
+	_, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main")
+	if err == nil {
+		t.Fatal("a skipped remote-image job landed on a protected branch")
+	}
+	if !strings.Contains(errs, "not accessible") || !strings.Contains(errs, "image reference") {
+		t.Fatalf("rejection does not name the image error:\n%s", errs)
+	}
+	if strings.Contains(errs, "has no run for") || strings.Contains(errs, "push the branch and let CI run") {
+		t.Fatalf("rejection waits for a run that cannot appear:\n%s", errs)
+	}
+}
+
 // Manual dispatch of a workflow with one inaccessible remote-image job and one
 // local-image job skips only the affected job, matching the push/queue behavior.
 func TestWorkflowDispatchSkipsOnlyAffectedImageJob(t *testing.T) {

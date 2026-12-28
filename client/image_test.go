@@ -88,11 +88,74 @@ build:
 	commit := strings.TrimSpace(runGit(t, source, "rev-parse", "HEAD"))
 
 	base := t.TempDir()
-	target := filepath.Join(base, "C:", "repos", "factory.git")
+	target := filepath.Join(base, "factory.git")
 	runGit(t, "", "clone", "-q", "--bare", source, target)
-	_, err := ResolveImage(filepath.Join(base, ".git"), "C:/repos/factory.git",
+	_, err := ResolveImage(filepath.Join(base, ".git"), fileURLOf(target),
 		"factory", ".vole/images/agent.yaml", commit)
 	if err == nil || !strings.Contains(err.Error(), "limit") {
 		t.Fatalf("oversized local image error = %v", err)
 	}
+}
+
+// A file URL remote resolves the sibling repository on every platform. On
+// Windows the URL path is /C:/... and must be normalized before the absolute
+// path check, or it would be joined under the git directory instead.
+func TestResolveImageAcceptsFileURLRemote(t *testing.T) {
+	const definition = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo local
+`
+	source := t.TempDir()
+	runGit(t, source, "init", "-q", "-b", "main")
+	runGit(t, source, "config", "user.email", "test@example.test")
+	runGit(t, source, "config", "user.name", "test")
+	image := filepath.Join(source, ".vole", "images", "agent.yaml")
+	if err := os.MkdirAll(filepath.Dir(image), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(image, []byte(definition), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, source, "add", ".vole/images/agent.yaml")
+	runGit(t, source, "commit", "-qm", "image")
+	commit := strings.TrimSpace(runGit(t, source, "rev-parse", "HEAD"))
+
+	base := t.TempDir()
+	target := filepath.Join(base, "factory.git")
+	runGit(t, "", "clone", "-q", "--bare", source, target)
+	got, err := ResolveImage(filepath.Join(base, ".git"), fileURLOf(target),
+		"factory", ".vole/images/agent.yaml", commit)
+	if err != nil {
+		t.Fatalf("resolve file URL remote: %v", err)
+	}
+	if got != definition {
+		t.Fatalf("definition mismatch: %q", got)
+	}
+}
+
+func TestNormalizeFileURLPathWindowsDrive(t *testing.T) {
+	if got := normalizeFileURLPath("/C:/repos/factory.git", "windows"); got != "C:/repos/factory.git" {
+		t.Fatalf("windows drive path = %q", got)
+	}
+	if got := normalizeFileURLPath("/srv/repos/factory.git", "windows"); got != "/srv/repos/factory.git" {
+		t.Fatalf("windows UNC-style path changed: %q", got)
+	}
+	if got := normalizeFileURLPath("/C:/repos/factory.git", "linux"); got != "/C:/repos/factory.git" {
+		t.Fatalf("POSIX path changed: %q", got)
+	}
+}
+
+// fileURLOf renders an absolute path as a file:// URL, including the extra slash
+// a Windows drive path needs: C:/repos/factory.git becomes file:///C:/repos/factory.git.
+func fileURLOf(path string) string {
+	urlPath := filepath.ToSlash(path)
+	if !strings.HasPrefix(urlPath, "/") {
+		urlPath = "/" + urlPath
+	}
+	return "file://" + urlPath
 }

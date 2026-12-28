@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"rodent.software/vole/ci"
@@ -41,7 +42,7 @@ func ResolveImage(gitDir, remote, repoName, imagePath, ref string) (string, erro
 		if err != nil {
 			return "", fmt.Errorf("cannot resolve image source %s:%s@%s: %w", repoName, imagePath, ref, err)
 		}
-		localPath = u.Path
+		localPath = filepath.FromSlash(normalizeFileURLPath(u.Path, runtime.GOOS))
 	} else if strings.Contains(target, "://") {
 		return "", fmt.Errorf("cannot resolve image source %s:%s@%s: remote %q is not an SSH or local repository", repoName, imagePath, ref, target)
 	}
@@ -91,4 +92,15 @@ func ResolveImage(gitDir, remote, repoName, imagePath, ref string) (string, erro
 		return "", fmt.Errorf("cannot resolve image source %s:%s@%s: %s is %d bytes, limit %d", repoName, imagePath, ref, imagePath, len(data), ci.MaxImageFileBytes)
 	}
 	return string(data), nil
+}
+
+// normalizeFileURLPath turns a file URL path into a host filesystem path. On
+// Windows a drive URL is file:///C:/repos/factory.git, whose URL path is
+// /C:/repos/factory.git; the leading slash has to be removed so filepath.IsAbs
+// recognizes the drive path instead of treating it as a relative path.
+func normalizeFileURLPath(p, goos string) string {
+	if goos == "windows" && len(p) >= 3 && p[0] == '/' && windowsDrivePath(p[1:]) {
+		return p[1:]
+	}
+	return p
 }
