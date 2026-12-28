@@ -4086,6 +4086,77 @@ jobs:
 	}
 }
 
+// A skipped remote-image job also skips every job that depends on it, directly
+// or transitively, so no queued dependent waits forever for a dependency with no
+// run. Unrelated local-image jobs still queue.
+func TestReferencedImageFailureSkipsDependentJobs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo secret-dependent
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  local:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo local
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo remote
+  dependent:
+    needs: [remote]
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo dependent
+  chained:
+    needs: [dependent]
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo chained
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push workflow: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Job != "local" {
+		t.Fatalf("runs = %+v, want only the unrelated local-image job", list)
+	}
+}
+
 // Manual dispatch of a workflow with one inaccessible remote-image job and one
 // local-image job skips only the affected job, matching the push/queue behavior.
 func TestWorkflowDispatchSkipsOnlyAffectedImageJob(t *testing.T) {
@@ -4131,6 +4202,12 @@ jobs:
     guest: linux-amd64
     steps:
       - run: echo remote
+  dependent:
+    needs: [remote]
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo dependent
 `, commit),
 	})
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {

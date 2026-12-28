@@ -135,3 +135,23 @@ func TestResolverRejectsMalformedReferences(t *testing.T) {
 		t.Fatal("empty digest")
 	}
 }
+
+func TestResolverRejectsOversizedDefinition(t *testing.T) {
+	t.Parallel()
+	st, m, _ := newImageRepo(t, "factory", func(a *access.ACL) {
+		a.Default = access.Read.String()
+	})
+	oversized := strings.Repeat("x", ci.MaxImageFileBytes+1)
+	commit, err := git.CommitFiles(m.Git(), "refs/heads/main", func(tree map[string][]byte) error {
+		tree[".vole/images/agent.yaml"] = []byte(oversized)
+		return nil
+	}, "oversized", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Resolver{Repos: st}
+	_, err = r.ResolveImage("factory", ".vole/images/agent.yaml", commit)
+	if err == nil || !strings.Contains(err.Error(), "limit") {
+		t.Fatalf("oversized definition error = %v", err)
+	}
+}

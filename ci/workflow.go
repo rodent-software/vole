@@ -2134,8 +2134,40 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 			job.ImageDefinition = found.content
 			job.ImageSHA = ImageDigest(found.content)
 		}
+		propagateImageErrors(wf)
 	}
 	return out, problems
+}
+
+// propagateImageErrors marks every job that depends, directly or transitively,
+// on a job whose cross-repository image could not be resolved. A skipped job has
+// no run record, so a queued dependent would wait forever for a dependency that
+// will never succeed.
+func propagateImageErrors(wf *Workflow) {
+	jobs := make(map[string]*Job, len(wf.Jobs))
+	for i := range wf.Jobs {
+		jobs[wf.Jobs[i].ID] = &wf.Jobs[i]
+	}
+	for changed := true; changed; {
+		changed = false
+		for i := range wf.Jobs {
+			job := &wf.Jobs[i]
+			if job.ImageError != "" {
+				continue
+			}
+			for _, need := range job.Needs {
+				dep := jobs[need]
+				if dep == nil || dep.ImageError == "" {
+					continue
+				}
+				job.ImageError = fmt.Sprintf(
+					"%s: jobs.%s: cannot run because dependency %s was skipped: %s",
+					wf.Path, job.ID, need, dep.ImageError)
+				changed = true
+				break
+			}
+		}
+	}
 }
 
 // validPaths trims and validates a path-filter list. Path filters cannot climb out

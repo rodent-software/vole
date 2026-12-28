@@ -183,3 +183,61 @@ func TestLocalImageBehaviorUnchanged(t *testing.T) {
 		t.Fatalf("local image gained provenance: %+v", job)
 	}
 }
+
+func TestCrossRepoImageFailurePropagatesToDependentJobs(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		".vole/workflows/ci.yaml": `version: 1
+jobs:
+  local:
+    image-file: go
+    guest: linux-amd64
+    steps:
+      - run: true
+  remote:
+    image-file:
+      repo: factory
+      path: .vole/images/agent.yaml
+      ref: ` + commitA + `
+    guest: linux-amd64
+    steps:
+      - run: true
+  dependent:
+    needs: [remote]
+    image-file: go
+    guest: linux-amd64
+    steps:
+      - run: true
+  chained:
+    needs: [dependent]
+    image-file: go
+    guest: linux-amd64
+    steps:
+      - run: true
+`,
+	}
+	images := map[string]string{".vole/images/go.yaml": validScratchImage}
+	resolver := ImageResolverFunc(func(string, string, string) (string, error) {
+		return "", errString("repository \"factory\" does not exist or is not accessible")
+	})
+	wfs, problems := checkWithImagesOptions(files, images, resolver, checkOptions{perJobImageErrors: true})
+	if len(problems) > 0 {
+		t.Fatalf("resolution problem leaked out of its job: %v", problems)
+	}
+	jobs := map[string]Job{}
+	for _, job := range wfs[0].Jobs {
+		jobs[job.ID] = job
+	}
+	if jobs["local"].ImageError != "" || jobs["local"].ImageSHA == "" {
+		t.Fatalf("local job = %+v, want runnable with a pinned local image", jobs["local"])
+	}
+	if jobs["remote"].ImageError == "" {
+		t.Fatal("remote image failure did not mark its job")
+	}
+	if !strings.Contains(jobs["dependent"].ImageError, "dependency remote was skipped") {
+		t.Fatalf("dependent ImageError = %q", jobs["dependent"].ImageError)
+	}
+	if !strings.Contains(jobs["chained"].ImageError, "dependency dependent was skipped") {
+		t.Fatalf("transitive dependent ImageError = %q", jobs["chained"].ImageError)
+	}
+}

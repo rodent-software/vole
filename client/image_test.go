@@ -55,3 +55,44 @@ build:
 		t.Fatalf("definition mismatch: %q", got)
 	}
 }
+
+// Reading a sibling repository directly enforces the same 64 KiB image limit as
+// the server resolver, checking the blob size before reading its contents.
+func TestResolveImageRejectsOversizedLocalSibling(t *testing.T) {
+	const definition = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo local
+`
+	oversized := definition + strings.Repeat("# padding to exceed the image limit\n", 2000)
+	if len(oversized) <= 64<<10 {
+		t.Fatalf("test content is only %d bytes", len(oversized))
+	}
+	source := t.TempDir()
+	runGit(t, source, "init", "-q", "-b", "main")
+	runGit(t, source, "config", "user.email", "test@example.test")
+	runGit(t, source, "config", "user.name", "test")
+	image := filepath.Join(source, ".vole", "images", "agent.yaml")
+	if err := os.MkdirAll(filepath.Dir(image), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(image, []byte(oversized), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, source, "add", ".vole/images/agent.yaml")
+	runGit(t, source, "commit", "-qm", "image")
+	commit := strings.TrimSpace(runGit(t, source, "rev-parse", "HEAD"))
+
+	base := t.TempDir()
+	target := filepath.Join(base, "C:", "repos", "factory.git")
+	runGit(t, "", "clone", "-q", "--bare", source, target)
+	_, err := ResolveImage(filepath.Join(base, ".git"), "C:/repos/factory.git",
+		"factory", ".vole/images/agent.yaml", commit)
+	if err == nil || !strings.Contains(err.Error(), "limit") {
+		t.Fatalf("oversized local image error = %v", err)
+	}
+}

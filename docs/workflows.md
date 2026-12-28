@@ -1227,8 +1227,10 @@ contents.
 
 A resolution failure skips only the affected job and is logged with the actual
 problem; other jobs and workflows in the same commit, including local-image
-workflows, still queue. Reconciliation applies the same public-only resolution as
-a push and advances the ref cursor after skipping an unresolvable job.
+workflows, still queue. Jobs that depend on a skipped job through `needs:` are
+skipped transitively too, so no queued job waits on a dependency that has no run.
+Reconciliation applies the same public-only resolution as a push and advances the
+ref cursor after skipping an unresolvable job.
 
 The resolved text and its SHA-256 digest are pinned into the queued job exactly
 like a local image definition. The runner executes those pinned bytes and never

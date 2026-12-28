@@ -76,9 +76,19 @@ func ResolveImage(gitDir, remote, repoName, imagePath, ref string) (string, erro
 	if kind != "blob" {
 		return "", fmt.Errorf("cannot resolve image source %s:%s@%s: %s is not a file in repository %q at %s", repoName, imagePath, ref, imagePath, repoName, ref)
 	}
+	size, err := g.BlobSize(ref + ":" + imagePath)
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve image source %s:%s@%s: %s cannot be read from repository %q at %s: %w", repoName, imagePath, ref, imagePath, repoName, ref, err)
+	}
+	if size > ci.MaxImageFileBytes {
+		return "", fmt.Errorf("cannot resolve image source %s:%s@%s: %s is %d bytes, limit %d", repoName, imagePath, ref, imagePath, size, ci.MaxImageFileBytes)
+	}
 	data, err := g.BlobAt(ref, imagePath)
 	if err != nil {
 		return "", fmt.Errorf("cannot resolve image source %s:%s@%s: %s cannot be read from repository %q at %s", repoName, imagePath, ref, imagePath, repoName, ref)
+	}
+	if len(data) > ci.MaxImageFileBytes {
+		return "", fmt.Errorf("cannot resolve image source %s:%s@%s: %s is %d bytes, limit %d", repoName, imagePath, ref, imagePath, len(data), ci.MaxImageFileBytes)
 	}
 	return string(data), nil
 }

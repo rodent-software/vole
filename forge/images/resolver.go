@@ -54,7 +54,10 @@ func (r Resolver) ResolveImage(repoName, imagePath, commit string) (string, erro
 		return "", fmt.Errorf("%s is not a file in repository %q at %s", imagePath, repoName, commit)
 	}
 	size, err := g.BlobSize(commit + ":" + imagePath)
-	if err == nil && size > ci.MaxImageFileBytes {
+	if err != nil {
+		return "", fmt.Errorf("%s cannot be read from repository %q at %s: %w", imagePath, repoName, commit, err)
+	}
+	if size > ci.MaxImageFileBytes {
 		return "", fmt.Errorf("%s is %d bytes, limit %d", imagePath, size, ci.MaxImageFileBytes)
 	}
 	data, err := g.BlobAt(commit, imagePath)
