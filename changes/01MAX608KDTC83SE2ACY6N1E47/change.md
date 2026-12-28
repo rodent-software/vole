@@ -1,11 +1,15 @@
 ---
 title: "Add bounded job retries with durable backoff"
-state: open
+state: merged
 author: keenan
 base: main
 head: 1bc5d053d38cc9d72678ffce6a8cc28dbbcbb4b2
 head_ref: feature/job-retries
 created: 2026-12-28T01:59:52Z
+merged_base: 8fdcf3933ac86cf499f9ee1fe820037f5f069c8f
+merged_head: 1bc5d053d38cc9d72678ffce6a8cc28dbbcbb4b2
+merged_by: keenan
+merged_at: 2026-12-28T02:15:25Z
 ---
 Add workflow job retries so notification and integration workflows can recover
 from transient failures without introducing a separate webhook delivery system.
