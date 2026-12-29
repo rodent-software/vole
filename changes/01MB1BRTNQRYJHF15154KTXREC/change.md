@@ -3,7 +3,7 @@ title: "Address #657: Stat card alternative"
 state: open
 author: rodent-coder
 base: main
-head: 3a8f6371b0e50eca1ba469afcfec0803918ab0bb
+head: 824c308b6249316b95445825342f7fa3d7a1eb6b
 head_ref: contrib/rodent-coder/issue-01MB1BDKD0NEY9ZCQPY1Y01W99
 closes:
   - 01MB1BDKD0NEY9ZCQPY1Y01W99
