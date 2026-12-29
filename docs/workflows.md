@@ -1780,9 +1780,10 @@ jobs:
       - run: vole issue comment "$ISSUE" --reply-to "$COMMENT" -F reply.md
 ```
 
-On a `uses:` job, `acts-as` belongs to the caller rather than to the shared
-definition, because the account is deployment-specific. If both name one, the
-caller's `acts-as` wins.
+On a `uses:` job, a shared definition may name a default `acts-as`, and the
+caller may supply its own because the account is deployment-specific. If both
+name one, the caller's `acts-as` wins, and the definition may omit `acts-as`
+when the caller supplies it.
 
 The account must be a bot account (see
 [Accounts and access § Bot accounts](accounts-and-access.md#bot-accounts)), and

@@ -179,6 +179,9 @@ func TestCallerActsAsOverridesJobDefinition(t *testing.T) {
 	t.Parallel()
 	withDefault := calledWorkflow("#!/bin/sh\n")
 	withoutDefault := strings.Replace(withDefault, "  acts-as: rodent-reviewer\n", "", 1)
+	if withoutDefault == withDefault {
+		t.Fatal("fixture did not contain the expected acts-as line")
+	}
 	for name, definition := range map[string]string{
 		"definition has default":    withDefault,
 		"definition has no default": withoutDefault,
