@@ -351,10 +351,10 @@ jobs:
 		t.Fatalf("the record names %+v", rec.Secrets)
 	}
 	// The fake Paca saw the read-only secret mount contract, not a writable file
-	// inside /run/vole, and Vole removed its host source after create.
+	// inside a writable share, and Vole removed its host source after create.
 	pattern := "*" + strings.ToLower(done.ID) + "*"
 	calls := secretRunFile(t, "calls", pattern)
-	if !strings.Contains(calls, "vole-secrets=file:") || !strings.Contains(calls, ",target=/run/vole/secrets.env") {
+	if !strings.Contains(calls, "vole-secrets=file:") || !strings.Contains(calls, ",target=/tmp/vole-secrets.env") {
 		t.Fatalf("the runner did not pass the secret mount to Paca: %q", calls)
 	}
 	if strings.Contains(calls, value) {
@@ -463,7 +463,7 @@ jobs:
 	}
 	pattern := "vole-workflow-run-*-" + jobID
 	calls := secretRunFile(t, "calls", pattern)
-	if !strings.Contains(calls, "vole-secrets=file:") || !strings.Contains(calls, ",target=/run/vole/secrets.env") {
+	if !strings.Contains(calls, "vole-secrets=file:") || !strings.Contains(calls, ",target=/tmp/vole-secrets.env") {
 		t.Fatalf("the local run did not pass the secret mount to Paca: %q", calls)
 	}
 	if strings.Contains(calls, value) {

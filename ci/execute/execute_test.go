@@ -33,11 +33,11 @@ func TestSecretsEnvForGuestShells(t *testing.T) {
 
 func TestStepScriptForGuestShells(t *testing.T) {
 	t.Parallel()
-	if got := StepScriptFor(ci.PlatformLinux, "echo hi", "/run/vole/secrets.env"); got != ". /run/vole/secrets.env\necho hi" {
+	if got := StepScriptFor(ci.PlatformLinux, "echo hi", "/tmp/vole-secrets.env"); got != ". /tmp/vole-secrets.env\necho hi" {
 		t.Fatalf("POSIX step script = %q", got)
 	}
-	want := ". 'C:\\run\\vole\\secrets.env'\necho hi"
-	if got := StepScriptFor(ci.PlatformWindows, "echo hi", `C:\run\vole\secrets.env`); got != want {
+	want := ". 'C:\\run\\vole-secrets.env'\necho hi"
+	if got := StepScriptFor(ci.PlatformWindows, "echo hi", `C:\run\vole-secrets.env`); got != want {
 		t.Fatalf("Windows step script = %q, want %q", got, want)
 	}
 	if got := StepScriptFor(ci.PlatformWindows, "echo hi", ""); got != "echo hi" {

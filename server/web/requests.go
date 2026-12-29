@@ -354,6 +354,21 @@ func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []commentView
 	comments := w.commentViews(m, "request", req.ID, req.Comments)
 	for i := range comments {
 		c := &comments[i]
+		c.Finding = c.IsFinding() && c.ReplyTo == ""
+		if c.Head != "" {
+			c.HeadShort = shortCommit(c.Head)
+		}
+		if req.Head != "" && c.Head != req.Head {
+			c.OlderRevision = true
+		}
+		if c.Finding {
+			c.Resolvable = req.Open() && !c.Deleted
+			if ts, ok := req.Threads[c.ID]; ok {
+				t := ts
+				c.Resolution = &t
+				c.Resolved = ts.State == metadata.ThreadResolved
+			}
+		}
 		if c.Anchor == nil || c.Deleted {
 			continue
 		}

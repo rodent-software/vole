@@ -174,20 +174,30 @@ func (s *Server) leaseSecrets(run *runs.Run, actor string) (map[string]runnerSec
 	delivered := make(map[string]runnerSecret, len(run.Secrets))
 	var missing []runnerSecretIssue
 	for _, name := range run.Secrets {
+		source := name
+		mapped := false
+		if mappedSource, ok := run.SecretSources[name]; ok && mappedSource != "" {
+			source = mappedSource
+			mapped = true
+		}
+		issueSource := ""
+		if mapped {
+			issueSource = source
+		}
 		switch {
 		case metaErr != nil:
-			missing = append(missing, runnerSecretIssue{Name: name, Reason: metaErr.Error()})
+			missing = append(missing, runnerSecretIssue{Name: name, Source: issueSource, Reason: metaErr.Error()})
 		case store == nil:
-			missing = append(missing, runnerSecretIssue{Name: name, Reason: "this instance has no secret store"})
+			missing = append(missing, runnerSecretIssue{Name: name, Source: issueSource, Reason: "this instance has no secret store"})
 		default:
-			value, version, err := store.Read(meta.ID, name, actor, "run="+run.ID)
+			value, version, err := store.Read(meta.ID, source, actor, "run="+run.ID)
 			switch {
 			case errors.Is(err, secret.ErrNotFound):
-				missing = append(missing, runnerSecretIssue{Name: name})
+				missing = append(missing, runnerSecretIssue{Name: name, Source: issueSource})
 			case err != nil:
-				missing = append(missing, runnerSecretIssue{Name: name, Reason: err.Error()})
+				missing = append(missing, runnerSecretIssue{Name: name, Source: issueSource, Reason: err.Error()})
 			default:
-				delivered[name] = runnerSecret{Version: version, Value: value}
+				delivered[name] = runnerSecret{Version: version, Value: value, Source: issueSource}
 			}
 		}
 	}

@@ -227,9 +227,10 @@ type Spec struct {
 	// Work is the job tree: a fresh checkout that the steps may write. The backend
 	// makes Work.Host visible at Work.Path and starts each step there.
 	Work Share
-	// Shares are extra directories the job may write: the cache, and the directory
-	// holding the pinned event and the secrets file. They are owned by the runner's
-	// user, so a job can fill one; bounding them is the caller's job.
+	// Shares are extra directories the job sees: the cache, the directory holding
+	// the pinned event and run credential, and the read-only pinned library tree.
+	// Writable shares are owned by the runner's user, so a job can fill one;
+	// bounding them is the caller's job.
 	Shares []Share
 	// Env is the job's environment on top of the fixed set the runner sets. Names
 	// here cannot collide with the reserves: the workflow validator refuses those.
@@ -277,11 +278,15 @@ type PolicyLayer struct {
 // Share is one directory the runner makes visible inside the environment. A
 // container bind-mounts it; a virtual machine shares it (virtiofs) or, where a
 // backend cannot share, copies it in and back out. The guarantee the interface
-// makes is only this: the host directory is readable and writable by the job at
-// Path for the length of the job.
+// makes is only this: the host directory is readable by the job at Path for the
+// length of the job, and writable unless ReadOnly is set. A read-only share is
+// used for the pinned library tree so a job cannot rewrite its own library.
 type Share struct {
 	Host string
 	Path string
+	// ReadOnly asks the backend to mount the share read-only when it can. The
+	// caller also materializes the host tree read-only as defence in depth.
+	ReadOnly bool
 }
 
 // Sandbox is one job's running environment: the job itself and its network. Stop

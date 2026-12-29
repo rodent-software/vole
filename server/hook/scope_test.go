@@ -541,6 +541,49 @@ func TestAContributorKeyOpensAChangeForItsBranch(t *testing.T) {
 	}
 }
 
+// A change request's author is set by the authenticated opener and must not be
+// editable afterwards.
+func TestAChangeRequestAuthorIsImmutable(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	req, err := metadata.NewRequest("Mine", "body", "contributor", "main", s.head, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.HeadRef = "contrib/contributor/fix"
+	if err := metadata.CreateRequest(s.m.Git(), req, "contributor"); err != nil {
+		t.Fatal(err)
+	}
+	// A follow-up metadata push tries to rewrite the author to another account.
+	d := metadata.NewDoc()
+	d.Text("title", req.Title)
+	d.Word("state", "open")
+	d.Word("author", "writer")
+	d.Word("base", req.Base)
+	d.Word("head", req.Head)
+	d.Word("head_ref", req.HeadRef)
+	d.Word("created", req.Created.UTC().Format(time.RFC3339))
+	raw, err := d.Bytes("body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := metadata.ChangesDir + "/" + req.ID + "/change.md"
+	code, out := s.pushAs("contributor", "", func() {
+		if _, err := git.CommitFiles(s.m.Git(), metadata.Ref, func(files map[string][]byte) error {
+			files[path] = raw
+			return nil
+		}, "forge author", "contributor"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("a contributor changed a change request's author")
+	}
+	if !strings.Contains(out, "author of a change request cannot be changed") {
+		t.Fatalf("refusal does not explain the immutable author: %s", out)
+	}
+}
+
 func TestAContributorKeyCannotApprove(t *testing.T) {
 	t.Parallel()
 	s := newScopedFixture(t)
@@ -615,5 +658,53 @@ func TestAMaintainerCannotApproveItsOwnChange(t *testing.T) {
 	}
 	if !strings.Contains(out, "cannot approve their own request") {
 		t.Fatalf("refusal does not explain self-approval: %s", out)
+	}
+}
+
+func TestAContributorMayResolveAFindingButNotSpoofTheResolver(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	g := s.m.Git()
+	head := s.head
+	req, err := metadata.NewRequest("Change", "body", "alice", "main", head, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(g, req, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	finding, err := metadata.NewRequestComment("Fix this", "alice", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding.Kind = metadata.CommentKindFinding
+	finding.Head = head
+	if err := metadata.AddRequestComment(g, req.ID, finding, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	code, out := s.pushAs("coding-agent", "", func() {
+		if _, err := metadata.SetRequestThreadState(g, req.ID, finding.ID, metadata.ThreadResolved, "coding-agent", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != 0 {
+		t.Fatalf("a contributor could not resolve a finding: %s", out)
+	}
+
+	// A resolution record claiming somebody else as the resolver is refused.
+	spoof := "---\nstate: resolved\nby: alice\nhead: " + head + "\ncreated: 2026-11-02T12:00:00Z\n---\n"
+	code, out = s.pushAs("coding-agent", "", func() {
+		if _, err := git.CommitFiles(g, metadata.Ref, func(files map[string][]byte) error {
+			files[metadata.RequestThreadPath(req.ID, finding.ID)] = []byte(spoof)
+			return nil
+		}, "spoof resolution", "coding-agent"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("a contributor spoofed the resolver name")
+	}
+	if !strings.Contains(out, "this resolution says alice") {
+		t.Fatalf("spoof refusal = %s", out)
 	}
 }

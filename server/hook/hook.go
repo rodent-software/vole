@@ -21,6 +21,7 @@ import (
 	"rodent.software/vole/forge/index"
 	"rodent.software/vole/forge/landing"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/forge/workflows"
 	"rodent.software/vole/internal/audit"
 	"rodent.software/vole/internal/format"
 	"rodent.software/vole/metadata"
@@ -167,7 +168,8 @@ func PreReceive(cfg Config) int {
 		reject(cfg.Out, "cannot resolve %s: %v", cfg.RepoDir, err)
 		return 1
 	}
-	m, mErr := repo.New(filepath.Dir(dir), "", acls).Open(repoNameFromDir(dir))
+	repos := repo.New(filepath.Dir(dir), "", acls)
+	m, mErr := repos.Open(repoNameFromDir(dir))
 	if mErr != nil {
 		reject(cfg.Out, "cannot open %s: %v", dir, mErr)
 		return 1
@@ -436,6 +438,7 @@ func PreReceive(cfg Config) int {
 				Repo: g, Name: repoNameFromDir(cfg.RepoDir),
 				Runs: openRuns(cfg.RunsDB),
 				ACL:  a, Actor: actor, Role: role,
+				Images: workflows.Resolver{Repos: repos},
 			}.Check(branch, c.new, c.old)
 			if gateErr != nil {
 				problems = append(problems, gateErr.Error())
@@ -708,7 +711,7 @@ func touchesWorkflows(g *git.Repo, c change) (bool, error) {
 			return false, err
 		}
 		for _, b := range blobs {
-			if strings.HasPrefix(b.Name, ci.Dir+"/") {
+			if strings.HasPrefix(b.Name, ci.Dir+"/") || strings.HasPrefix(b.Name, ci.JobDefinitionDir+"/") {
 				return true, nil
 			}
 		}
@@ -719,7 +722,7 @@ func touchesWorkflows(g *git.Repo, c change) (bool, error) {
 		return false, err
 	}
 	for p := range status {
-		if strings.HasPrefix(p, ci.Dir+"/") {
+		if strings.HasPrefix(p, ci.Dir+"/") || strings.HasPrefix(p, ci.JobDefinitionDir+"/") {
 			return true, nil
 		}
 	}

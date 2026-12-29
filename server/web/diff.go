@@ -23,6 +23,10 @@ type diffFile struct {
 	Hunks    []diffHunk
 	Added    int
 	Removed  int
+	// OutdatedComments are anchored threads on this file whose blob has moved on
+	// since they were written. They cannot be attached to a current line without
+	// lying about where the code is, so the file header links to the discussion.
+	OutdatedComments []diffComment
 
 	// Repo, OldRef and NewRef locate each side of the file in the raw route,
 	// which is what lets an image be shown instead of a "binary file" note. A
@@ -136,11 +140,19 @@ type diffLine struct {
 
 // diffComment is one review comment shown beneath the line it is anchored to.
 type diffComment struct {
-	ID          string
-	Author      string
-	Created     time.Time
-	Body        template.HTML
-	Attachments []attachmentView
+	ID            string
+	Author        string
+	Created       time.Time
+	Body          template.HTML
+	Attachments   []attachmentView
+	Finding       bool
+	Severity      string
+	Resolved      bool
+	HeadShort     string
+	OlderRevision bool
+	Path          string
+	Line          int
+	Side          string
 }
 
 var (

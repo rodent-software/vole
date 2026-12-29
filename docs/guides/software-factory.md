@@ -102,8 +102,8 @@ such as `vole run list`, `vole change show`, `vole workflow dispatch`, or
     allows. A maintainer bot can push shared branches, approve other accounts'
     requests, and receive secrets its workflows declare; a contributor bot needs
     a person to allow CI and cannot move shared branches. Grant the role you
-    intend to trust, review workflow and image changes, and keep repository
-    secrets limited to what the job needs.
+    intend to trust, review workflow, shared job definition and image changes,
+    and keep repository secrets limited to what the job needs.
 
 Create separate identities for separate jobs when their access differs, for
 example `coder` and `reviewer`. A reviewer bot with the maintainer role can
@@ -233,6 +233,58 @@ and the entity carries `body_truncated: true`; a job that needs the complete
 record should run `vole issue show "$ISSUE_ID"` (which fetches the `vole` branch
 using the run credential) or `vole change list` rather than relying on the
 clipped text.
+
+### Share job definitions from a library repository
+
+Keep shared agent job definitions and scripts in one public library repository
+and use them from consumer repositories at an exact commit instead of copying
+files:
+
+```yaml
+jobs:
+  review:
+    uses: factory/.vole/jobs/review.yaml@0123456789abcdef0123456789abcdef01234567
+    with:
+      model: deepseek/deepseek-flash
+    secrets:
+      DEEPSEEK_API_KEY: MODEL_API_KEY
+```
+
+The library's shared job definition lives under `.vole/jobs/`, declares
+inputs/secrets at the root, and uses the pinned `.vole/` tree exposed as
+`$VOLE_LIBRARY_ROOT`:
+
+```yaml
+version: 1
+name: Review change
+description: Review a change request with rodent-reviewer.
+inputs:
+  model:
+    type: string
+    default: deepseek/deepseek-flash
+secrets:
+  DEEPSEEK_API_KEY:
+    required: true
+job:
+  name: Review the change
+  guest: linux-amd64
+  image-file: agent
+  acts-as: rodent-reviewer
+  secrets: [DEEPSEEK_API_KEY]
+  steps:
+    - run: bash "$VOLE_LIBRARY_ROOT/.vole/agents/review.sh"
+```
+
+The run still belongs to the calling repository: its event, concurrency, roles,
+runner labels, and secrets apply, and the server checks `acts-as` in the caller.
+Only explicitly mapped caller secrets are delivered, under the job definition's
+alias name; there is no implicit `inherit` or library secret access. Library
+sources are public-only and pinned to the full commit; `image-file: agent` inside
+the shared job definition resolves from the library at that same commit and the
+library tree is mounted read-only. A missing or private library skips only that
+job and its dependents. Multi-job shared definitions, outputs, nested `uses:`,
+mutable refs, private library sources, and shared secret scopes are out of scope
+for v1.
 
 ### Triggers and filters
 
@@ -365,12 +417,14 @@ A review agent can be triggered by `change-request` events. Because that run
 checks out the base, it must fetch the head by `head_sha` before reading the
 diff. It can post general or line comments with `vole change comment`, and its
 comments are attributable to its bot account. Enforce a human approval for
-changes that touch workflows, image definitions, secrets, or release channels
-with path merge rules instead of relying on convention:
+changes that touch workflows, shared job definitions, image definitions, secrets,
+or release channels with path merge rules instead of relying on convention:
 
 ```sh
 vole admin --remote ssh://git@forge.example.com:2222 \
   acl path add demo '.vole/workflows/** approvals=1 role=maintainer human'
+vole admin --remote ssh://git@forge.example.com:2222 \
+  acl path add demo '.vole/jobs/** approvals=1 role=maintainer human'
 vole admin --remote ssh://git@forge.example.com:2222 \
   acl path add demo '.vole/images/** approvals=1 role=maintainer human'
 ```
@@ -464,7 +518,7 @@ must name a branch that exists. Both events use the same pinned event file and
 - **Secrets:** declare only the names a job needs with `secrets:` and read them
   as environment variables. A missing value leaves the variable unset and logs a
   note; require it with `: "${NAME:?NAME is not set}"`. Values are mounted at
-  `/run/vole/secrets.env` in the VM and masked in logs on a best-effort basis;
+  `/tmp/vole-secrets.env` in the VM and masked in logs on a best-effort basis;
   transformed values and files published as artifacts or sites are not masked.
 - **Concurrency and isolation:** use workflow or job `concurrency` groups to
   serialize or supersede overlapping work, separate runner labels and accounts

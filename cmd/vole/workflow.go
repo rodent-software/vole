@@ -14,7 +14,7 @@ var workflowGroup = &group{
 	Summary: "validate workflow files, run them locally, and queue a manual run",
 	Flags: []flagSpec{
 		configFlag(),
-		{long: "dir", short: "C", arg: "<path>", desc: "the working tree to read .vole/workflows from (default the current directory)"},
+		{long: "dir", short: "C", arg: "<path>", desc: "the working tree to read .vole/workflows and .vole/jobs from (default the current directory)"},
 		{long: "remote", arg: "<name|url>", desc: "the remote naming the instance"},
 		{long: "workflow", arg: "<path>", desc: "the workflow file to queue"},
 		{long: "ref", arg: "<branch>", desc: "the branch to run it on; default the default branch"},
@@ -34,9 +34,9 @@ var workflowGroup = &group{
 		{long: "no-cache", boolean: true, desc: "run with an empty cache"},
 	},
 	Subs: []subcommand{
-		{Name: "check", Synopsis: "workflow check [--dir <path>]", Flags: []string{"config", "dir"}, Notes: []string{"The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents."}},
-		{Name: "list", Synopsis: "workflow list [--dir <path>]", Flags: []string{"config", "dir"}, Notes: []string{"Shows what each workflow in the tree runs on."}},
-		{Name: "run", Synopsis: "workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--policy <preset|file>]... [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]", Flags: []string{"config", "dir", "job", "executor", "guest", "network", "policy", "network-policy", "memory", "cpus", "container-network", "container-memory", "container-cpus", "cache-size", "no-cache"}, Notes: []string{"Runs workflows locally, without a server: the steps run in the job's environment against this checkout, and it stops at the first failure."}},
+		{Name: "check", Synopsis: "workflow check [--dir <path>] [--remote <name|url>]", Flags: []string{"config", "dir", "remote"}, Notes: []string{"Validates workflows and shared job definitions under .vole/jobs. The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents."}},
+		{Name: "list", Synopsis: "workflow list [--dir <path>] [--remote <name|url>]", Flags: []string{"config", "dir", "remote"}, Notes: []string{"Shows what each workflow in the tree runs on."}},
+		{Name: "run", Synopsis: "workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--policy <preset|file>]... [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache] [--remote <name|url>]", Flags: []string{"config", "dir", "remote", "job", "executor", "guest", "network", "policy", "network-policy", "memory", "cpus", "container-network", "container-memory", "container-cpus", "cache-size", "no-cache"}, Notes: []string{"Runs workflows locally, without a server: the steps run in the job's environment against this checkout, and it stops at the first failure."}},
 		{Name: "dispatch", Synopsis: "workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...", Flags: []string{"config", "dir", "remote", "workflow", "ref", "input"}, Notes: []string{"Queues a manual run on the instance; the workflow must declare `on.workflow-dispatch`. Only a maintainer or instance admin may dispatch."}},
 	},
 	Notes: []string{
@@ -101,7 +101,7 @@ func cmdWorkflow(args []string) error {
 	case "dispatch":
 		return cmdWorkflowDispatch(dir, f)
 	case "check", "list":
-		wfs, problems, err := ci.CheckDir(dir)
+		wfs, problems, err := ci.CheckDirWithResolver(dir, newWorkflowImageResolver(dir, f.one("remote")))
 		if err != nil {
 			return err
 		}

@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -274,5 +275,47 @@ func BenchmarkCommitFilesOneFile(b *testing.B) {
 		}, "change", "bench"); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// TestLsTreeRStreamStopsEarly proves the streaming listing stops calling the
+// callback and kills git when the callback asks to stop, rather than decoding
+// the whole tree first.
+func TestLsTreeRStreamStopsEarly(t *testing.T) {
+	files := map[string][]byte{}
+	for i := 0; i < 50; i++ {
+		files[fmt.Sprintf("dir/f%02d", i)] = []byte("x")
+	}
+	g := blobRepo(t, files)
+	stop := fmt.Errorf("stop after prefix")
+	count := 0
+	err := g.LsTreeRStream("refs/heads/main", func(Entry) error {
+		count++
+		if count == 3 {
+			return stop
+		}
+		return nil
+	})
+	if !errors.Is(err, stop) {
+		t.Fatalf("LsTreeRStream error = %v, want sentinel", err)
+	}
+	if count != 3 {
+		t.Fatalf("callback called %d times, want 3", count)
+	}
+
+	// A complete stream returns the same records as LsTreeR.
+	var streamed []Entry
+	if err := g.LsTreeRStream("refs/heads/main", func(e Entry) error {
+		streamed = append(streamed, e)
+		return nil
+	}); err != nil {
+		t.Fatalf("complete stream: %v", err)
+	}
+	want, err := g.LsTreeR("refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(streamed) != fmt.Sprint(want) {
+		t.Fatalf("streamed = %v, want %v", streamed, want)
 	}
 }

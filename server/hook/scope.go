@@ -108,6 +108,18 @@ func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []st
 	var problems []string
 	for _, path := range paths {
 		change := status[path]
+		// A change request's author is fixed when the request is opened. Letting it
+		// change afterwards would let a later metadata push rewrite who authored the
+		// request, so it is immutable once the request exists.
+		if isRequestFile(path) && change == "M" {
+			id, _ := metadata.RequestIDFromPath(path)
+			oldReq, _, _ := metadata.LoadRequestAt(g, c.old, id)
+			newReq, _, _ := metadata.LoadRequestAt(g, c.new, id)
+			if oldReq != nil && newReq != nil && oldReq.Author != newReq.Author {
+				problems = append(problems, fmt.Sprintf(
+					"%s: the author of a change request cannot be changed (was %s)", path, oldReq.Author))
+			}
+		}
 		// An approval is an account's statement about its own review, whether it arrives
 		// through the browser or a push. approvalOwnership already requires the file to
 		// name the actor, and ValidateRequests already refuses one that approves its
@@ -176,6 +188,38 @@ func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []st
 			if owner != actor {
 				problems = append(problems, fmt.Sprintf(
 					"%s: %s may not change attachments on %s's item", path, actor, owner))
+			}
+		case metadata.IsRequestThreadPath(path):
+			// Resolving or reopening a finding is collaborative review state, not
+			// the author's words: any account that may discuss may change it, but the
+			// record has to name the account making the change.
+			if change == "D" {
+				problems = append(problems, fmt.Sprintf("%s: a resolution record cannot be removed", path))
+				continue
+			}
+			if !acl.CanDiscuss(actor) {
+				problems = append(problems, fmt.Sprintf(
+					"%s: %s may not resolve findings in this repository", path, actor))
+				continue
+			}
+			reqID, rootID, ok := metadata.RequestThreadIDs(path)
+			if !ok {
+				problems = append(problems, fmt.Sprintf("%s: not a thread path", path))
+				continue
+			}
+			req, found, err := metadata.LoadRequestAt(g, c.new, reqID)
+			if err != nil || !found || req == nil {
+				problems = append(problems, fmt.Sprintf("%s: cannot read the finding being resolved", path))
+				continue
+			}
+			ts, ok := req.Threads[rootID]
+			if !ok {
+				problems = append(problems, fmt.Sprintf("%s: cannot read the resolution record", path))
+				continue
+			}
+			if ts.By != actor {
+				problems = append(problems, fmt.Sprintf(
+					"%s: this push writes as %s, and this resolution says %s", path, actor, ts.By))
 			}
 		case metadata.IsIssueCommentPath(path), metadata.IsRequestCommentPath(path):
 			// Adding a comment is discussing. Changing or removing one is the author's,

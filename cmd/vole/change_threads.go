@@ -1,0 +1,197 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"rodent.software/vole/client"
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/internal/format"
+	"rodent.software/vole/metadata"
+)
+
+type threadJSON struct {
+	ID            string            `json:"id"`
+	Author        string            `json:"author"`
+	Created       string            `json:"created"`
+	Body          string            `json:"body,omitempty"`
+	Deleted       bool              `json:"deleted,omitempty"`
+	Kind          string            `json:"kind"`
+	Severity      string            `json:"severity,omitempty"`
+	Head          string            `json:"head,omitempty"`
+	OlderRevision bool              `json:"older_revision,omitempty"`
+	Anchor        *threadAnchorJSON `json:"anchor,omitempty"`
+	State         string            `json:"state,omitempty"`
+	ResolvedBy    string            `json:"resolved_by,omitempty"`
+	ResolvedAt    string            `json:"resolved_at,omitempty"`
+	ResolvedHead  string            `json:"resolved_head,omitempty"`
+	Replies       []threadReplyJSON `json:"replies,omitempty"`
+}
+
+type threadAnchorJSON struct {
+	Path    string `json:"path"`
+	Side    string `json:"side"`
+	Line    int    `json:"line"`
+	Blob    string `json:"blob"`
+	Current bool   `json:"current"`
+}
+
+type threadReplyJSON struct {
+	ID      string `json:"id"`
+	Author  string `json:"author"`
+	Created string `json:"created"`
+	Body    string `json:"body,omitempty"`
+	Deleted bool   `json:"deleted,omitempty"`
+	Head    string `json:"head,omitempty"`
+}
+
+type threadsDocument struct {
+	ChangeRequest string       `json:"change_request"`
+	Head          string       `json:"head"`
+	HeadRef       string       `json:"head_ref,omitempty"`
+	Threads       []threadJSON `json:"threads"`
+}
+
+func printRequestThreads(c *client.Branch, r *metadata.Request, formatName string) error {
+	doc := threadsDocument{ChangeRequest: r.ID, Head: r.Head, HeadRef: r.HeadRef}
+	roots, replies := buildThreads(r)
+	for _, root := range roots {
+		item := threadJSON{
+			ID:       root.ID,
+			Author:   root.Author,
+			Created:  root.Created.UTC().Format(time.RFC3339),
+			Body:     root.Body,
+			Deleted:  root.Deleted,
+			Kind:     root.EffectiveKind(),
+			Severity: root.Severity,
+			Head:     root.Head,
+		}
+		if root.Head == "" || (r.Head != "" && root.Head != r.Head) {
+			item.OlderRevision = r.Head != ""
+		}
+		if root.Anchor != nil {
+			item.Anchor = &threadAnchorJSON{
+				Path: root.Anchor.Path, Side: root.Anchor.Side, Line: root.Anchor.Line,
+				Blob: root.Anchor.Blob, Current: threadAnchorCurrent(c.Repo, r, root.Anchor, c.Remote),
+			}
+		}
+		if root.IsFinding() {
+			item.State = metadata.ThreadOpen
+			if ts, ok := r.Threads[root.ID]; ok {
+				item.State = ts.State
+				item.ResolvedBy = ts.By
+				item.ResolvedAt = ts.Created.UTC().Format(time.RFC3339)
+				item.ResolvedHead = ts.Head
+			}
+		}
+		for _, reply := range replies[root.ID] {
+			item.Replies = append(item.Replies, threadReplyJSON{
+				ID: reply.ID, Author: reply.Author, Created: reply.Created.UTC().Format(time.RFC3339),
+				Body: reply.Body, Deleted: reply.Deleted, Head: reply.Head,
+			})
+		}
+		doc.Threads = append(doc.Threads, item)
+	}
+	if formatName == "json" {
+		return json.NewEncoder(os.Stdout).Encode(doc)
+	}
+	for _, t := range doc.Threads {
+		state := "comment"
+		if t.Kind == metadata.CommentKindFinding {
+			state = "finding " + t.State
+		}
+		head := ""
+		if t.Head != "" {
+			head = " head " + format.ID(t.Head)
+		}
+		line := fmt.Sprintf("%s [%s]%s %s", t.ID, state, head, t.Author)
+		if t.Anchor != nil {
+			line += fmt.Sprintf(" %s:%d (%s)", t.Anchor.Path, t.Anchor.Line, t.Anchor.Side)
+			if !t.Anchor.Current {
+				line += " outdated"
+			}
+		}
+		fmt.Println(line)
+		for _, reply := range t.Replies {
+			fmt.Printf("  %s %s %s\n", reply.ID, reply.Author, reply.Created)
+		}
+	}
+	return nil
+}
+
+func buildThreads(r *metadata.Request) ([]*metadata.Comment, map[string][]*metadata.Comment) {
+	byID := map[string]*metadata.Comment{}
+	for i := range r.Comments {
+		byID[r.Comments[i].ID] = &r.Comments[i]
+	}
+	children := map[string][]*metadata.Comment{}
+	var roots []*metadata.Comment
+	for i := range r.Comments {
+		c := &r.Comments[i]
+		if c.ReplyTo != "" && byID[c.ReplyTo] != nil && c.ReplyTo != c.ID {
+			children[c.ReplyTo] = append(children[c.ReplyTo], c)
+		} else {
+			roots = append(roots, c)
+		}
+	}
+	replies := map[string][]*metadata.Comment{}
+	for _, root := range roots {
+		seen := map[string]bool{root.ID: true}
+		var walk func(string)
+		walk = func(parent string) {
+			for _, child := range children[parent] {
+				if seen[child.ID] {
+					continue
+				}
+				seen[child.ID] = true
+				replies[root.ID] = append(replies[root.ID], child)
+				walk(child.ID)
+			}
+		}
+		walk(root.ID)
+		sort.SliceStable(replies[root.ID], func(i, j int) bool {
+			a, b := replies[root.ID][i], replies[root.ID][j]
+			if !a.Created.Equal(b.Created) {
+				return a.Created.Before(b.Created)
+			}
+			return a.ID < b.ID
+		})
+	}
+	sort.SliceStable(roots, func(i, j int) bool {
+		if !roots[i].Created.Equal(roots[j].Created) {
+			return roots[i].Created.Before(roots[j].Created)
+		}
+		return roots[i].ID < roots[j].ID
+	})
+	return roots, replies
+}
+
+func threadAnchorCurrent(repo *git.Repo, r *metadata.Request, a *metadata.Anchor, remote string) bool {
+	commit := r.Head
+	if a.Side == "old" {
+		base := ""
+		for _, ref := range []string{"refs/remotes/" + remote + "/" + r.Base, "refs/heads/" + r.Base} {
+			if sha, _ := repo.RevParse(ref); sha != "" {
+				base = sha
+				break
+			}
+		}
+		if base == "" {
+			return false
+		}
+		mb, err := repo.MergeBase(base, r.Head)
+		if err != nil || mb == "" {
+			return false
+		}
+		commit = mb
+	}
+	if commit == "" {
+		return false
+	}
+	blob, err := repo.RevParseAny(commit + ":" + a.Path)
+	return err == nil && blob != "" && strings.EqualFold(blob, a.Blob)
+}

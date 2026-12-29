@@ -395,6 +395,8 @@ func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, acl *acces
 	}
 	var issue *payloadIssue
 	var change *payloadRequest
+	var baseSHA, headSHA string
+	var changedFiles []string
 	var url string
 	if request {
 		if req, ok, _ := metadata.LoadRequestAt(m.Git(), c.SHA, entityID); ok && req != nil {
@@ -404,6 +406,25 @@ func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, acl *acces
 				Base: req.Base, Head: req.Head, HeadRef: req.HeadRef,
 				Mentions: metadata.Mentions(req.Description), Body: body,
 				BodyTruncated: clipped, URL: url}
+			// A comment on a change request is also a review trigger. Carry the
+			// same base/head context as a change-request event so a handler can
+			// fetch and diff the proposed head without another lookup.
+			headSHA = req.Head
+			if req.Base != "" {
+				baseRef := "refs/heads/" + req.Base
+				if base, err := m.Git().RevParse(baseRef); err == nil && base != "" {
+					baseSHA = base
+					if changed, err := changedPaths(m.Git(), base, req.Head); err == nil {
+						changedFiles = changed
+					} else {
+						s.Log.Warn("ci: cannot read a change's files for a comment event", "repo", m.Name,
+							"request", req.ID, "err", err)
+					}
+				} else {
+					s.Log.Warn("ci: cannot resolve a change's base for a comment event", "repo", m.Name,
+						"request", req.ID, "base", req.Base, "err", err)
+				}
+			}
 		}
 	} else if iss, ok, _ := metadata.LoadIssueAtCommit(m.Git(), c.SHA, entityID); ok && iss != nil {
 		url = "/" + m.Name + "/issues/" + iss.ID
@@ -425,7 +446,8 @@ func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, acl *acces
 	body, clipped := clipBody(shown.Body)
 	payload := eventPayload{
 		Event: "comment", Action: action, Repository: m.Name, Ref: ref, Branch: branch,
-		Commit: commit, Sender: c.Author, CommentOn: server, Issue: issue, Change: change,
+		Commit: commit, Sender: c.Author, BaseSHA: baseSHA, HeadSHA: headSHA,
+		ChangedFiles: changedFiles, CommentOn: server, Issue: issue, Change: change,
 		Comment: &payloadComment{ID: shown.ID, Author: shown.Author, Body: body,
 			BodyTruncated: clipped, Mentions: metadata.Mentions(shown.Body),
 			ReplyTo: shown.ReplyTo, ReplyToAuthor: replyToAuthor, Deleted: shown.Deleted,
@@ -575,6 +597,9 @@ func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, c
 			entity, commentID = id, cid
 		}
 	}
+	// Cross-repository image references resolve from public sources only and
+	// anonymously in every queue path; the event's Sender is authored metadata,
+	// not an authenticated identity.
 	n := s.queue(m, m.Name, queueSpec{
 		ref: ref, branch: branch, tag: tag, commit: commit,
 		trigger: trigger, action: action, event: event,
@@ -695,9 +720,9 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	if err != nil || commit == "" {
 		return 0, fmt.Errorf("%s does not exist", ref)
 	}
-	wfs, problems := ci.At(m.Git(), commit)
+	wfs, problems := ci.AtWithResolver(m.Git(), commit, s.imageResolver())
 	if len(problems) > 0 {
-		return 0, fmt.Errorf("the workflows at %s do not validate", refName)
+		return 0, fmt.Errorf("the workflows at %s do not validate: %s", refName, strings.Join(problems, "; "))
 	}
 	var wf *ci.Workflow
 	for _, candidate := range wfs {
@@ -711,6 +736,18 @@ func (s *Server) dispatchWorkflow(repoName, workflowPath, refName string, inputs
 	}
 	if wf.Dispatch == nil {
 		return 0, fmt.Errorf("%s does not declare workflow-dispatch", workflowPath)
+	}
+	var imageProblems []string
+	runnable := 0
+	for _, job := range wf.Jobs {
+		if skip := job.SkipError(); skip != "" {
+			imageProblems = append(imageProblems, skip)
+			continue
+		}
+		runnable++
+	}
+	if runnable == 0 && len(imageProblems) > 0 {
+		return 0, fmt.Errorf("the workflow at %s cannot run: %s", refName, strings.Join(imageProblems, "; "))
 	}
 	resolved, problems := wf.ResolveDispatchInputs(inputs)
 	if len(problems) > 0 {

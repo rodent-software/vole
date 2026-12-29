@@ -101,21 +101,37 @@ vole change comment 2 --path <file> --line <line> \
   -m "This drops the empty-index check."
 ```
 
+A plain comment is discussion and never counts as unresolved review debt. To
+create an actionable review finding with open/resolved state, add
+`--kind finding` (and optionally `--severity blocking` or `--severity
+non-blocking`; the default is `non-blocking`):
+
+```sh
+vole change comment 2 --kind finding --severity blocking \
+  --path <file> --line <line> -m "This drops the empty-index check."
+```
+
 Replace `<file>` and `<line>` with a path and line number from the diff. Use
 `--side old` for a removed line. If the CLI reports that the relevant commits
 are missing, run `git fetch origin` and try again.
 
-Reply to a comment, or edit and delete your own:
+Reply to a thread, resolve or reopen a finding, and inspect the structured
+thread state:
 
 ```sh
 vole change comment 2 --reply-to <comment-id> -m "Added a regression test."
+vole change resolve 2 <finding-id>
+vole change unresolve 2 <finding-id>
+vole change threads 2 --format json
 vole change edit-comment 2 <comment-id> -m "Corrected review note."
 vole change rm-comment 2 <comment-id>
 ```
 
-A line comment retains the source blob it reviewed, so Vole can show its original
-context and mark it outdated when that file changes. Deleted comments leave
-tombstones; their old text remains in Git history.
+A line comment retains the source blob it reviewed and the head it was written
+against, so Vole can show its original context, mark its anchor outdated when
+that file changes, and show which earlier revision a thread belongs to. Findings
+carry open/resolved state; plain comments have no resolution state. Deleted
+comments leave tombstones; their old text remains in Git history.
 
 ## 4. Address review
 
@@ -263,6 +279,7 @@ approval count when a protected-branch landing changes matching files:
 
 ```sh
 vole admin acl path add demo '.vole/workflows/** approvals=2 role=maintainer human'
+vole admin acl path add demo '.vole/jobs/** approvals=2 role=maintainer human'
 vole admin acl path add demo '.vole/images/** approvals=1 role=maintainer human'
 ```
 
@@ -289,6 +306,7 @@ workflow above.
 ```text
 changes/<ulid>/change.md
 changes/<ulid>/comments/<ulid>.md
+changes/<ulid>/threads/<root-comment-ulid>.md
 changes/<ulid>/approvals/<account-name>.md
 ```
 
@@ -413,17 +431,25 @@ edits, comments, and approvals.
 
 ### Review comments
 
-A general comment belongs to the request discussion. A line comment also records
-its path, line, old or new side, and source blob. The web interface shows it in
-both Conversation and Files and marks it outdated when the file changes.
+A comment has a kind: `comment` is ordinary discussion, while `finding` is an
+actionable review thread. A finding records its `severity` (`blocking` or
+`non-blocking`), and every request comment records the `head` it was written
+against. A line comment on either kind also records its path, line, old or new
+side, and source blob. The web interface shows both kinds in Conversation and
+Files, keeps plain comments out of open/resolved counts, and marks a comment as
+an older revision or outdated anchor when the request head or file moved on.
 
+Findings have a resolution record in `threads/<root-comment-ulid>.md` with the
+state (`open` or `resolved`), account, head, and time. Any account that may
+discuss may resolve or reopen a finding; plain comments refuse resolution.
 Conversation comments use `#c-<ulid>` anchors; line comments in Files use
 `#inline-c-<ulid>`. A conversation excerpt reads the exact blob named by the
 comment, so later edits do not change the reviewed context.
 
 Comments support replies, one-level display nesting, editing, and deletion. Only
 the author can edit or delete a comment; an admin override is audited. Deletion
-leaves a tombstone for replies and does not erase Git history.
+leaves a tombstone for replies and does not erase Git history; deleting a finding
+also removes its resolution record.
 
 ### Protected branches
 

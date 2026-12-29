@@ -1,0 +1,45 @@
+package ssh
+
+import (
+	"fmt"
+	"strings"
+
+	"rodent.software/vole/forge/images"
+)
+
+// serveWorkflowImage resolves one cross-repository image-file definition for
+// `vole workflow check` and local runs.
+//
+//	vole-workflow-image <repository> <path> <commit>
+//
+// Cross-repository image sources are public-only in this version: resolution is
+// anonymous and never uses the channel account's repository access. Contents are
+// written only on success; errors name the repository, path, or commit and never
+// include the file's bytes.
+func (s *Server) serveWorkflowImage(ch Session, argv []string) int {
+	if len(argv) != 4 {
+		fmt.Fprint(ch, "vole: usage: vole-workflow-image <repository> <path> <commit>\n")
+		return 129
+	}
+	name, ok := repoName(argv[1])
+	if !ok {
+		fmt.Fprint(ch, "vole: invalid repository name\n")
+		return 129
+	}
+	imagePath := strings.TrimSpace(argv[2])
+	ref := strings.TrimSpace(argv[3])
+	release, ok := s.acquireGitProcess(gitProcessWait)
+	if !ok {
+		fmt.Fprint(ch, "vole: the server is busy; try again shortly\n")
+		return 1
+	}
+	defer release()
+	resolver := images.Resolver{Repos: s.cfg.Repos}
+	content, err := resolver.ResolveImage(name, imagePath, ref)
+	if err != nil {
+		fmt.Fprintf(ch, "vole: %v\n", err)
+		return 1
+	}
+	fmt.Fprint(ch, content)
+	return 0
+}

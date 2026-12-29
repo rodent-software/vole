@@ -118,7 +118,7 @@ func TestParseSSHRemoteAndServer(t *testing.T) {
 			t.Errorf("ParseSSHRemote(%q) = %q %q %q %v; want %q %q %q", tc.remote, host, port, path, err, tc.host, tc.port, tc.path)
 		}
 	}
-	for _, bad := range []string{"no-colon", "https://example.test/demo", "ssh:///demo", "ssh://example.test", "ssh://[bad"} {
+	for _, bad := range []string{"no-colon", "https://example.test/demo", "ssh:///demo", "ssh://example.test", "ssh://[bad", "C:/repos/demo.git", `C:\repos\demo.git`} {
 		if got, port, path, err := ParseSSHRemote(bad); err == nil {
 			t.Errorf("ParseSSHRemote(%q) accepted: %q %q %q", bad, got, port, path)
 		}
@@ -186,7 +186,7 @@ func TestRepoAndAuthorHelpers(t *testing.T) {
 			t.Errorf("SanitizeAuthor(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if !IsRemoteURL("ssh://host/repo") || !IsRemoteURL("git@host:repo") || IsRemoteURL("origin") {
+	if !IsRemoteURL("ssh://host/repo") || !IsRemoteURL("git@host:repo") || !IsRemoteURL("C:/repos/demo.git") || IsRemoteURL("origin") {
 		t.Fatal("IsRemoteURL misclassified a remote")
 	}
 	if !validRepoArgument("demo") || validRepoArgument("") || validRepoArgument("a/b") ||

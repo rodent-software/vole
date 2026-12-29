@@ -266,8 +266,10 @@ Guest paths:
   repository's LFS objects;
 - `/cache` is the reusable job cache;
 - `/run/vole` contains the event and the run credential; when a job declares
-  secrets, `/run/vole/secrets.env` is a read-only mount of the file each step
-  sources.
+  secrets, `/tmp/vole-secrets.env` is a read-only mount of the file each step
+  sources. A job using a shared job definition also sees the pinned library
+  `.vole/` tree read-only at `/opt/vole-library`, exposed as
+  `$VOLE_LIBRARY_ROOT`.
 
 `network: none` starts the VM without a network device. `network: bridge` gives
 it Paca's NAT device. `--memory` and `--cpus` become the VM's settings; a job
@@ -335,7 +337,7 @@ the installed Windows base on the runner and keeps rebuilt images as VHDX chains
 over that base, so changing a definition reuses Windows Setup and writes only
 the new diff; each job still runs in a fresh disposable whole-disk view over
 the prepared image. Secrets are
-mounted read-only at `C:\run\vole\secrets.env` as PowerShell
+mounted read-only at `C:\run\vole-secrets.env` as PowerShell
 `$env:NAME = 'value'` assignments, and credentials use
 `C:\run\vole\id_bot` and `C:\run\vole\known_hosts`. Each step runs with
 PowerShell (`powershell.exe -NoProfile -NonInteractive -Command`). Local
@@ -427,7 +429,8 @@ authenticated object transfer as uploads, verifies their manifest, size, and
 SHA-256, and materializes them at their declared checkout paths (refusing
 collisions and symlinks). The VM has:
 
-- no host mount other than the job tree, cache, and pinned event directory;
+- no host mount other than the job tree, cache, pinned event directory, and (for
+  a job using a shared job definition) the read-only pinned library tree;
 - no SSH agent, host environment, or added capabilities;
 - the guest kernel as its isolation boundary;
 - a writable rootfs overlay that is discarded afterward;
@@ -437,10 +440,10 @@ Non-push events mount `event.json` under `/run/vole` and set `VOLE_EVENT`,
 `VOLE_EVENT_ACTION`, and `VOLE_EVENT_PATH`. When a job declares secrets, Vole
 renders them for that attempt into a mode-`0600` file in a private mode-`0700`
 host directory outside `/run/vole`, has Paca mount it read-only at
-`/run/vole/secrets.env`, and removes its host copy as soon as the VM is created
+`/tmp/vole-secrets.env`, and removes its host copy as soon as the VM is created
 (and on every failure or cancellation path). Paca stages its own read-only copy,
 excludes it from image commits and cache snapshots, and removes it when the VM
-stops. The runner sources `/run/vole/secrets.env` before each step, keeping
+stops. The runner sources `/tmp/vole-secrets.env` before each step, keeping
 values out of command arguments. Every process in the job VM can read the mounted
 file, and log masking is best effort: a value copied into an artifact, site, or
 release file is published.
@@ -451,7 +454,13 @@ step. Named artifact sets are uploaded with the attempt and keep their manifest
 digest and executable bits for later jobs or workflow-run-triggered workflows.
 The step carries the machine's own output and how long it took, so a job that
 stops there shows its error where the build output is, and a running job shows
-the image build as it happens.
+the image build as it happens. For a job using a shared job definition the setup
+log also names the pinned library repository, definition path, commit,
+definition digest, materialized files digest, and secret alias/source names
+(never values). A runner that does not report that library provenance for a
+definition-pinned job is refused rather than having its record backfilled by the
+server, so an older runner cannot record a definition it never materialized as
+successful.
 
 ## Network
 
@@ -505,18 +514,69 @@ per-flow decisions.
     contributor CI. A no-network job cannot exfiltrate over the network, but it
     can still publish declared artifacts or sites.
 
+## Shared job definition libraries
+
+A job using `uses:` executes a shared job definition from a public library
+repository at a full 40-character commit SHA. Definitions live directly under
+`.vole/jobs/<name>.yaml` or `.yml`; `.vole/workflows` paths are rejected. The
+server resolves the library before queueing and pins the definition path, exact
+commit, definition blob and SHA-256 digest, and the entire `.vole/` tree's files
+and digest into the job. The runner never resolves a ref or fetches the library
+itself, so a later library commit cannot affect an already-queued job.
+
+Before starting the VM the runner materializes those pinned bytes under a fresh
+host directory, preserving executable bits and making files and directories
+read-only. It attaches that directory as a read-only share at `/opt/vole-library`
+(`C:\vole-library` on Windows guests) and sets `VOLE_LIBRARY_ROOT` to that guest
+path. The caller repository remains the normal checkout at `/workspace`
+(`C:\workspace` on Windows). The materialized tree contains only regular files
+from `.vole/`: no `.git` metadata, no library credentials, and no caller secret
+values. The server applies strict caps before pinning (256 files and 1 MiB total)
+and rejects traversal, control characters, Windows-unsafe names, case-variant
+`.git` metadata, overlong paths, and paths that collide under ASCII
+case-insensitive comparison (including file/directory ancestor collisions).
+Library paths are ASCII-only in v1 and each component is limited to ASCII
+letters, digits, `.`, `_`, and `-`; each path component is at most 255 bytes and
+a complete relative path is at most 240 bytes, keeping the materialized Windows
+guest path within the legacy `MAX_PATH` limit. The runner revalidates the digests
+and file list before writing anything.
+
+Jobs that do not use `uses:` do not get a library share, do not get
+`VOLE_LIBRARY_ROOT`, and keep the same environment, records, caches, and log
+output as before. `VOLE_LIBRARY_ROOT` is a reserved environment variable, so a
+workflow cannot override it.
+
+A local definition referenced inside the shared job definition (for example
+`image-file: agent`) is resolved from the same pinned library commit's
+`.vole/images/agent.yaml` and pinned with the job. Cross-repository image
+mappings inside the shared job definition remain supported and follow the same
+public-only resolution rules as other shared images.
+
 ## Images and image builds
 
-Every job names a PacaFile under `.vole/images`. Vole stores no images: the
-runner receives the pinned Pacafile text and its digest, builds it with
-`paca build` on the first job that needs it, and Paca writes the host-local image
-named from a structural digest of the build-affecting fields. Later jobs with
+Every job names a PacaFile under `.vole/images`, either locally or through a
+cross-repository `image-file: {repo, path, ref}` reference pinned to a full commit
+SHA. Vole stores no images: the server resolves and validates the definition at
+queue time from public source repositories only, anonymously in every queue path
+(including pushes, dispatch, events, combined results, Allow CI, and
+reconciliation), then hands the runner the pinned Pacafile text and its digest.
+Shared image sources must be public in this version; private shared images are
+not supported yet. A missing, private, or otherwise inaccessible source returns
+the same non-disclosing error. A resolution failure skips only the affected job
+and is logged with the actual problem, so it does not suppress unrelated jobs or
+local-image workflows. The runner never resolves a referenced commit or fetches a
+mutable ref; it builds the pinned text with
+`paca build` on the first job that needs it and Paca writes the host-local image
+named from a structural digest of the build-affecting fields. A local
+`image-file` inside a shared job definition is resolved from the pinned library
+commit and pinned the same way, with library repository/path/commit provenance. Later jobs with
 the same fields reuse that image; comments, formatting, and the definition name
-do not force a rebuild. A definition downloads its catalog
-source media into `<PACA_HOME>/cache/bootstrap/` (resuming interrupted transfers)
-and verifies its SHA-256 before installing. Runners need a Paca binary with
-catalog and scratch bootstrap support; `paca source list` / `paca source prune`
-manage the media cache on the runner.
+do not force a rebuild. Referenced images show provenance as `repo:path@commit`
+alongside the digest on run pages and in setup logs. A definition downloads its
+catalog source media into `<PACA_HOME>/cache/bootstrap/` (resuming interrupted
+transfers) and verifies its SHA-256 before installing. Runners need a Paca
+binary with catalog and scratch bootstrap support; `paca source list` /
+`paca source prune` manage the media cache on the runner.
 
 Concurrent jobs needing the same definition share one build. Waiting jobs keep
 their leases alive, and all waiting jobs receive the same build error if it
@@ -542,6 +602,7 @@ installation media; see the [image reference](workflows.md#image-reference).
 | VMs | `--memory` and `--cpus` apply per VM, so parallel jobs multiply them |
 | Checkout disk | `--disk-reserve` checks free space once per second and stops a job below the reserve |
 | Images | `--image-max-age` prunes unused images older than the age (default `168h`; `0` keeps every image) |
+| Shared job definition library | Only `.vole/` files, at most 256 files and 1 MiB total, with ASCII-only portable paths (components at most 255 bytes, relative path at most 240 bytes) free of traversal, unsafe characters, case-variant `.git` metadata and ASCII case aliases, materialized read-only and revalidated against pinned paths, modes, and digests |
 
 Set an explicit memory limit; Paca's image default is 2 GiB. The disk reserve is
 a detected threshold, not a hard filesystem quota. Put `--dir` on a dedicated

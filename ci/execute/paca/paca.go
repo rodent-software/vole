@@ -514,7 +514,11 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 			}
 		}
 		seen[key] = true
-		args = append(args, "--share", share.Host+":"+tag+":"+share.Path)
+		shareArg := share.Host + ":" + tag + ":" + share.Path
+		if share.ReadOnly {
+			shareArg += ":ro"
+		}
+		args = append(args, "--share", shareArg)
 	}
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, e.binary, args...)
@@ -690,7 +694,11 @@ func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 	if work == "" {
 		work = ci.PathsFor(s.guestOS).Work
 	}
-	args := []string{"exec", s.name, "--cwd", work}
+	// Vole owns the step budget (up to ci.MaxTimeout). Paca's exec CLI otherwise
+	// defaults to a ten-minute read deadline, which cuts off long steps with an
+	// "i/o timeout" even when the workflow allows more time. Zero selects Paca's
+	// long ceiling; the context still cancels the process at the workflow timeout.
+	args := []string{"exec", s.name, "--cwd", work, "--timeout", "0"}
 	if s.execUser != "" {
 		args = append(args, "--user", s.execUser)
 	}

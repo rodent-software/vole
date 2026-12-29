@@ -222,6 +222,150 @@ func TestARecordNamesOnlyTheSecretsItRanWith(t *testing.T) {
 	}
 }
 
+// An older runner does not echo ImageRepo/ImagePath/ImageRef. A record that still
+// matches the pinned image and digest is accepted, and the queued provenance is
+// filled in rather than dropping it from the run.
+func TestOlderRunnerRecordKeepsQueuedImageProvenance(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	queued := run(mustID(t), "demo", now)
+	queued.Image = "file:agent"
+	queued.ImageFile = "agent"
+	queued.ImageDefinition = "version: v1alpha3\nname: agent\n"
+	queued.ImageSHA = strings.Repeat("a", 64)
+	queued.ImageRepo = "factory"
+	queued.ImagePath = ".vole/images/agent.yaml"
+	queued.ImageRef = strings.Repeat("b", 40)
+	if _, err := s.Enqueue(queued, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease: %v %v", leased, err)
+	}
+	rec := recordFor(leased, "runner", 0, now)
+	rec.Image, rec.ImageFile, rec.ImageSHA = leased.Image, leased.ImageFile, leased.ImageSHA
+	// Deliberately leave ImageRepo, ImagePath and ImageRef empty as an old runner would.
+	if ok, err := s.RecordAttempt(leased.ID, "runner", rec, now); err != nil || !ok {
+		t.Fatalf("RecordAttempt = %v, %v", ok, err)
+	}
+	stored, err := s.Attempt(leased.ID, leased.Attempts)
+	if err != nil || stored == nil {
+		t.Fatalf("attempt = %+v, %v", stored, err)
+	}
+	if stored.ImageRepo != "factory" || stored.ImagePath != ".vole/images/agent.yaml" ||
+		stored.ImageRef != queued.ImageRef {
+		t.Fatalf("stored provenance = %q %q %q", stored.ImageRepo, stored.ImagePath, stored.ImageRef)
+	}
+	got, err := s.Get(leased.ID)
+	if err != nil || got == nil {
+		t.Fatalf("run = %+v, %v", got, err)
+	}
+	if got.ImageRepo != "factory" || got.ImagePath != ".vole/images/agent.yaml" ||
+		got.ImageRef != queued.ImageRef {
+		t.Fatalf("run provenance = %q %q %q", got.ImageRepo, got.ImagePath, got.ImageRef)
+	}
+}
+
+// A mapped shared-job-definition secret alias records which caller-repository secret
+// supplied it. An older or broken runner that omits the source cannot be treated as
+// an unmapped secret: the mapping is known, so the record must name it.
+func TestMappedSecretRecordRequiresSourceProvenance(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+
+	queued := run(mustID(t), "demo", now)
+	queued.Secrets = []string{"API_KEY"}
+	queued.SecretSources = map[string]string{"API_KEY": "MODEL_API_KEY"}
+	if _, err := s.Enqueue(queued, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease: %v %v", leased, err)
+	}
+	missingSource := recordFor(leased, "runner", 0, now)
+	missingSource.Secrets = []SecretRef{{Name: "API_KEY", Version: 1}}
+	if ok, err := s.RecordAttempt(leased.ID, "runner", missingSource, now); err == nil || ok {
+		t.Fatalf("mapped secret with empty source was accepted: ok=%v err=%v", ok, err)
+	} else if !strings.Contains(err.Error(), "source") {
+		t.Fatalf("error = %v, want it to name the missing source", err)
+	}
+	wrongSource := recordFor(leased, "runner", 0, now)
+	wrongSource.Secrets = []SecretRef{{Name: "API_KEY", Version: 1, Source: "API_KEY"}}
+	if ok, err := s.RecordAttempt(leased.ID, "runner", wrongSource, now); err == nil || ok {
+		t.Fatalf("mapped secret with wrong source was accepted: ok=%v err=%v", ok, err)
+	}
+	correct := recordFor(leased, "runner", 0, now)
+	correct.Secrets = []SecretRef{{Name: "API_KEY", Version: 1, Source: "MODEL_API_KEY"}}
+	if ok, err := s.RecordAttempt(leased.ID, "runner", correct, now); err != nil || !ok {
+		t.Fatalf("mapped secret with matching source was refused: ok=%v err=%v", ok, err)
+	}
+
+	// An ordinary job's secret is not mapped, so an empty source still works.
+	ordinary := run(mustID(t), "demo", now)
+	ordinary.Job = "ordinary"
+	ordinary.SHA = strings.Repeat("c", 40)
+	ordinary.Secrets = []string{"DEPLOY_KEY"}
+	if _, err := s.Enqueue(ordinary, nil); err != nil {
+		t.Fatal(err)
+	}
+	leasedOrdinary, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leasedOrdinary == nil {
+		t.Fatalf("lease ordinary: %v %v", leasedOrdinary, err)
+	}
+	ordinaryRec := recordFor(leasedOrdinary, "runner", 0, now)
+	ordinaryRec.Secrets = []SecretRef{{Name: "DEPLOY_KEY", Version: 1}}
+	if ok, err := s.RecordAttempt(leasedOrdinary.ID, "runner", ordinaryRec, now); err != nil || !ok {
+		t.Fatalf("ordinary secret with empty source was refused: ok=%v err=%v", ok, err)
+	}
+}
+
+// A runner that predates shared job definition library fields ignores them and never
+// materializes the pinned tree or sets VOLE_LIBRARY_ROOT. Its empty library
+// provenance must not be backfilled from the queued pin into a successful record.
+func TestJobDefinitionPinnedRunRejectsRecordWithoutDefinitionProvenance(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	queued := run(mustID(t), "demo", now)
+	queued.Image = "file:agent"
+	queued.ImageFile = "agent"
+	queued.ImageDefinition = "version: v1alpha3\nname: agent\n"
+	queued.ImageSHA = strings.Repeat("a", 64)
+	queued.LibraryRepo = "factory"
+	queued.LibraryPath = ".vole/jobs/reviewer.yaml"
+	queued.LibraryRef = strings.Repeat("b", 40)
+	queued.LibraryWorkflowSHA = strings.Repeat("c", 40)
+	queued.LibraryWorkflowDigest = strings.Repeat("d", 64)
+	queued.LibraryDigest = strings.Repeat("e", 64)
+	if _, err := s.Enqueue(queued, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease: %v %v", leased, err)
+	}
+	rec := recordFor(leased, "runner", 0, now)
+	rec.Image, rec.ImageFile, rec.ImageSHA = leased.Image, leased.ImageFile, leased.ImageSHA
+	// Deliberately leave every library field empty as an older runner would.
+	ok, err := s.RecordAttempt(leased.ID, "runner", rec, now)
+	if err == nil || ok {
+		t.Fatalf("a library-pinned run stored an empty library record: ok=%v err=%v", ok, err)
+	}
+	if !strings.Contains(err.Error(), "job definition") {
+		t.Fatalf("error = %v, want it to name the missing job definition provenance", err)
+	}
+	if got, _ := s.Get(leased.ID); got.Status != StatusRunning || got.Attempts != leased.Attempts {
+		t.Fatalf("a refused library record changed the run: %+v", got)
+	}
+	if stored, _ := s.Attempt(leased.ID, leased.Attempts); stored != nil {
+		t.Fatalf("a refused library record was stored: %+v", stored)
+	}
+}
+
 // freshLeased queues and leases a run that is distinct from every other one in the
 // store. The queue's unique key is the commit, workflow and job, so a second run of
 // the same job has to name a different one.
@@ -377,5 +521,52 @@ func TestASetupFailureHasToBeConsistent(t *testing.T) {
 	overlap.Steps[0].LogOffset, overlap.Steps[0].LogSize = 40, 10
 	if _, err := s.RecordAttempt(leased.ID, "runner", overlap, now); err == nil {
 		t.Fatal("a setup step overlapping the first workflow step was accepted")
+	}
+}
+
+// A run queued before the rename records the old .vole/workflows library path.
+// An old runner finishing it after upgrade must still be able to store its
+// result, but a different or forged library path is still refused.
+func TestRecordAttemptAcceptsLegacyWorkflowLibraryPathForQueuedRun(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	queued := run(mustID(t), "demo", now)
+	queued.Image = "file:agent"
+	queued.ImageFile = "agent"
+	queued.ImageDefinition = "version: v1alpha3\nname: agent\n"
+	queued.ImageSHA = strings.Repeat("a", 64)
+	queued.LibraryRepo = "factory"
+	queued.LibraryPath = ".vole/workflows/reviewer.yaml"
+	queued.LibraryRef = strings.Repeat("b", 40)
+	queued.LibraryWorkflowSHA = strings.Repeat("c", 40)
+	queued.LibraryWorkflowDigest = strings.Repeat("d", 64)
+	queued.LibraryDigest = strings.Repeat("e", 64)
+	if _, err := s.Enqueue(queued, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease: %v %v", leased, err)
+	}
+	rec := recordFor(leased, "runner", 0, now)
+	rec.Image, rec.ImageFile, rec.ImageSHA = leased.Image, leased.ImageFile, leased.ImageSHA
+	rec.LibraryRepo, rec.LibraryPath, rec.LibraryRef = leased.LibraryRepo, leased.LibraryPath, leased.LibraryRef
+	rec.LibraryWorkflowSHA, rec.LibraryWorkflowDigest, rec.LibraryDigest =
+		leased.LibraryWorkflowSHA, leased.LibraryWorkflowDigest, leased.LibraryDigest
+
+	// A valid but different legacy path does not match the queued row.
+	forged := rec
+	forged.LibraryPath = ".vole/workflows/other.yaml"
+	if ok, err := s.RecordAttempt(leased.ID, "runner", forged, now); err == nil || ok {
+		t.Fatalf("mismatched legacy library path accepted: ok=%v err=%v", ok, err)
+	}
+
+	if ok, err := s.RecordAttempt(leased.ID, "runner", rec, now); err != nil || !ok {
+		t.Fatalf("legacy in-flight record refused: ok=%v err=%v", ok, err)
+	}
+	stored, err := s.Attempt(leased.ID, leased.Attempts)
+	if err != nil || stored == nil || stored.LibraryPath != ".vole/workflows/reviewer.yaml" {
+		t.Fatalf("stored attempt = %+v, %v", stored, err)
 	}
 }

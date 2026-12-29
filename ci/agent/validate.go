@@ -116,6 +116,46 @@ func validateJob(job *runnerJob) error {
 		}
 	}
 
+	librarySet := job.LibraryRepo != "" || job.LibraryPath != "" || job.LibraryRef != "" ||
+		job.LibraryWorkflowSHA != "" || job.LibraryWorkflowDigest != "" || job.LibraryDigest != "" || len(job.LibraryFiles) > 0
+	if librarySet {
+		// A job queued before shared job definitions moved to .vole/jobs still
+		// carries the legacy .vole/workflows path; accept it while pinning every
+		// file and digest the same way.
+		if _, err := ci.ValidateJobDefinitionSourceLegacy(job.LibraryRepo, job.LibraryPath, job.LibraryRef); err != nil {
+			add("job definition source: %v", err)
+		} else {
+			if !ci.ValidObjectID(job.LibraryWorkflowSHA) {
+				add("job definition revision %q is not a blob id", job.LibraryWorkflowSHA)
+			}
+			if !isDigest(job.LibraryWorkflowDigest) {
+				add("job definition digest %q is not a sha256 digest", job.LibraryWorkflowDigest)
+			}
+			digest, err := ci.ValidateLibraryFiles(job.LibraryFiles)
+			if err != nil {
+				add("library files: %v", err)
+			} else if digest != job.LibraryDigest {
+				add("library files digest %q does not match %q", job.LibraryDigest, digest)
+			}
+			found := false
+			for _, file := range job.LibraryFiles {
+				if file.Path != job.LibraryPath {
+					continue
+				}
+				found = true
+				if ci.ContentDigest(file.Content) != job.LibraryWorkflowDigest {
+					add("job definition digest does not match the pinned definition file")
+				}
+				if ci.GitBlobSHA(file.Content) != job.LibraryWorkflowSHA {
+					add("job definition revision does not match the pinned definition file")
+				}
+				break
+			}
+			if !found {
+				add("job definition %q is missing from the pinned files", job.LibraryPath)
+			}
+		}
+	}
 	if job.Image == "" {
 		add("the job names no image")
 	} else if name, ok := strings.CutPrefix(job.Image, "file:"); ok {
@@ -130,6 +170,14 @@ func validateJob(job *runnerJob) error {
 		}
 		if !isDigest(job.ImageSHA) {
 			add("image file %q has no pinned digest", job.ImageFile)
+		}
+		if job.ImageDefinition != "" && ci.ImageDigest(job.ImageDefinition) != job.ImageSHA {
+			add("image file %q has a definition that does not match its pinned digest", job.ImageFile)
+		}
+		if job.ImageRepo != "" || job.ImagePath != "" || job.ImageRef != "" {
+			if _, err := ci.ValidateImageSource(job.ImageRepo, job.ImagePath, job.ImageRef); err != nil {
+				add("image source: %v", err)
+			}
 		}
 	} else {
 		add("image %q is not a file: definition; Vole builds every image from .vole/images", job.Image)
@@ -265,6 +313,10 @@ func validateJob(job *runnerJob) error {
 			add("env: %q is not a variable name", name)
 			continue
 		}
+		if ci.ReservedEnvName(name) {
+			add("env: %s is set by the runner and cannot be replaced", name)
+			continue
+		}
 		if len(value) > ci.MaxEnvValue || strings.ContainsAny(value, "\r\n\x00") {
 			add("env.%s: the value is too long or not one line", name)
 		}
@@ -290,10 +342,20 @@ func validateJob(job *runnerJob) error {
 		case len(name)+1+len(delivered.Value) > ci.MaxSecretBytes:
 			add("secret %s is larger than one environment variable can hold", name)
 		}
+		if delivered.Source != "" {
+			if err := ci.ValidateSecretName(delivered.Source); err != nil {
+				add("secret %s source: %v", name, err)
+			}
+		}
 	}
 	for _, issue := range job.Missing {
 		if ci.ValidateSecretName(issue.Name) != nil || strings.ContainsAny(issue.Reason, "\x00\r\n") {
 			add("missing secret %q is not a name the runner can report", issue.Name)
+		}
+		if issue.Source != "" {
+			if err := ci.ValidateSecretName(issue.Source); err != nil {
+				add("missing secret %s source: %v", issue.Name, err)
+			}
 		}
 	}
 

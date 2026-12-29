@@ -28,6 +28,8 @@ var changeGroup = &group{
 		{long: "line", arg: "<n>", desc: "the line the comment is on; needs --path"},
 		{long: "side", arg: "<side>", desc: "new or old side of the diff (default new)"},
 		{long: "reply-to", arg: "<comment-id>", desc: "the comment this one replies to"},
+		{long: "kind", arg: "<kind>", desc: "comment or finding (default comment)"},
+		{long: "severity", arg: "<severity>", desc: "blocking or non-blocking for a finding"},
 		{long: "state", arg: "<state>", desc: "open, closed, or all (default open)"},
 		{long: "remote", arg: "<name>", desc: "the remote naming the instance (default origin)"},
 		{long: "format", arg: "<fmt>", desc: "a template, or json"},
@@ -39,7 +41,10 @@ var changeGroup = &group{
 		{Name: "new", Synopsis: "change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>] [--attach <file>]...", Flags: []string{"title", "base", "head", "closes", "message", "file", "attach", "remote", "no-push"}},
 		{Name: "list", Synopsis: "change list [--state <state>] [--format <fmt>]", Flags: []string{"state", "format", "remote"}, Notes: []string{"`--format json` prints one JSON object per request; any other value is used as a template."}},
 		{Name: "show", Synopsis: "change show <id>", Flags: []string{"remote"}, Notes: []string{"Prints the combined result and whether the landing is ready."}},
-		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]...", Flags: []string{"message", "file", "path", "line", "side", "reply-to", "attach", "remote", "no-push"}},
+		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--kind comment|finding] [--severity blocking|non-blocking] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]...", Flags: []string{"message", "file", "path", "line", "side", "reply-to", "kind", "severity", "attach", "remote", "no-push"}},
+		{Name: "resolve", Synopsis: "change resolve <id> <comment-id>", Flags: []string{"remote", "no-push"}, Notes: []string{"Resolves a review finding at the current head; comments have no resolution state."}},
+		{Name: "unresolve", Synopsis: "change unresolve <id> <comment-id>", Flags: []string{"remote", "no-push"}, Notes: []string{"Reopens a resolved review finding."}},
+		{Name: "threads", Synopsis: "change threads <id> [--format <fmt>]", Flags: []string{"format", "remote"}, Notes: []string{"`--format json` prints the review threads with anchors, heads, replies, and resolution state; comments are listed alongside findings."}},
 		{Name: "edit-comment", Synopsis: "change edit-comment <id> <comment-id> [-m <text> | -F <file>] [--attach <file>]...", Flags: []string{"message", "file", "attach", "remote", "no-push"}},
 		{Name: "rm-comment", Synopsis: "change rm-comment <id> <comment-id>", Flags: []string{"remote", "no-push"}},
 		{Name: "update", Synopsis: "change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes] [--attach <file>]...", Flags: []string{"title", "message", "file", "base", "head", "closes", "no-closes", "attach", "remote", "no-push"}, Notes: []string{"`--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request."}},
@@ -99,7 +104,7 @@ func cmdChange(args []string) error {
 	// no identity; writing does.
 	var who *client.Actor
 	var whoErr error
-	if sub != "list" && sub != "show" {
+	if sub != "list" && sub != "show" && sub != "threads" {
 		who, whoErr = client.ResolveActor(c)
 	}
 	author := ""
@@ -179,6 +184,59 @@ func cmdChange(args []string) error {
 		}
 		return nil
 
+	case "resolve", "unresolve":
+		if len(f.rest) != 2 {
+			return usagef("usage: vole change %s <id> <comment-id>", sub)
+		}
+		r, err := metadata.FindRequest(c.Repo, f.rest[0])
+		if err != nil {
+			return err
+		}
+		if whoErr != nil {
+			return fmt.Errorf("cannot resolve your account: %w", whoErr)
+		}
+		commentID, err := client.ResolveRequestCommentID(c, r.ID, f.rest[1])
+		if err != nil {
+			return err
+		}
+		state := metadata.ThreadResolved
+		if sub == "unresolve" {
+			state = metadata.ThreadOpen
+		}
+		var changed bool
+		reapply := func() error {
+			updated, err := metadata.SetRequestThreadState(c.Repo, r.ID, commentID, state, author, time.Now())
+			if err != nil {
+				return err
+			}
+			changed = updated != nil
+			return nil
+		}
+		if err := reapply(); err != nil {
+			return err
+		}
+		if changed {
+			if err := c.CommitAndPush(noPush, reapply); err != nil {
+				return err
+			}
+		}
+		verb := "resolved"
+		if sub == "unresolve" {
+			verb = "reopened"
+		}
+		fmt.Fprintf(os.Stderr, "%s finding %s on %s\n", verb, format.ID(commentID), r.ID)
+		return nil
+
+	case "threads":
+		if len(f.rest) != 1 {
+			return usagef("usage: vole change threads <id> [--format <fmt>]")
+		}
+		r, err := metadata.FindRequest(c.Repo, f.rest[0])
+		if err != nil {
+			return err
+		}
+		return printRequestThreads(c, r, f.one("format"))
+
 	case "comment", "edit-comment", "rm-comment":
 		if len(f.rest) == 0 {
 			return usagef("usage: vole change %s <id> ...", sub)
@@ -235,10 +293,32 @@ func cmdChange(args []string) error {
 			if replyTo != "" && path != "" {
 				return usagef("--reply-to cannot be combined with --path: a reply belongs to its parent thread")
 			}
+			kind := strings.TrimSpace(f.one("kind"))
+			if kind == "" {
+				kind = metadata.CommentKindComment
+			}
+			if kind != metadata.CommentKindComment && kind != metadata.CommentKindFinding {
+				return usagef("--kind must be comment or finding")
+			}
+			severity := strings.TrimSpace(f.one("severity"))
 			if replyTo != "" {
 				if replyTo, err = client.ResolveRequestCommentID(c, r.ID, replyTo); err != nil {
 					return err
 				}
+				if f.given("kind") || f.given("severity") {
+					return usagef("--kind and --severity only belong on a new top-level comment; replies belong to their parent thread")
+				}
+				kind = metadata.CommentKindComment
+				severity = ""
+			} else if kind == metadata.CommentKindFinding {
+				if severity == "" {
+					severity = metadata.SeverityNonBlocking
+				}
+				if severity != metadata.SeverityBlocking && severity != metadata.SeverityNonBlocking {
+					return usagef("--severity must be blocking or non-blocking")
+				}
+			} else if severity != "" {
+				return usagef("--severity requires --kind finding")
 			}
 			cm, err := metadata.NewRequestComment(body, author, time.Now())
 			if err != nil {
@@ -253,6 +333,9 @@ func cmdChange(args []string) error {
 			}
 			cm.Anchor = anchor
 			cm.ReplyTo = replyTo
+			cm.Kind = kind
+			cm.Severity = severity
+			cm.Head = r.Head
 			reapply := func() error { return metadata.AddRequestComment(c.Repo, r.ID, cm, author) }
 			if err := reapply(); err != nil {
 				return err

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -130,6 +132,7 @@ create)
 		--share)
 			share="$2"
 			shift 2
+			share="${share%:ro}"
 			host="${share%%:*}"
 			rest="${share#*:}"
 			tag="${rest%%:*}"
@@ -162,6 +165,7 @@ create)
 			mkdir -p "$state/runs/$name/rootfs$(dirname "$target")"
 			cp "$source" "$state/runs/$name/rootfs$target"
 			chmod 0400 "$state/runs/$name/rootfs$target" 2>/dev/null || true
+			printf '%s=%s\n' "$target" "$state/runs/$name/rootfs$target" >> "$state/map.$name"
 			;;
 		esac
 		printf '%s\n' "$secret_spec" >> "$state/calls.$name"
@@ -185,6 +189,9 @@ exec)
 			;;
 		--env)
 			export "$2"
+			shift 2
+			;;
+		--timeout)
 			shift 2
 			;;
 		--)
@@ -3327,6 +3334,53 @@ func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
 	}
 }
 
+// A broken shared job definition, and a caller that still references the old
+// .vole/workflows callable shape, fail the push before any commit or run is
+// written.
+func TestInvalidJobDefinitionRejectedAtPush(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	oldCallable := workRepo(t, map[string]string{
+		".vole/jobs/review.yaml": "version: 1\non:\n  workflow-call:\njobs:\n  review:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: true\n",
+	})
+	_, errs, err := f.git(oldCallable, "push", f.sshURL(f.repo), "main:refs/heads/main")
+	if err == nil {
+		t.Fatal("an old callable workflow under .vole/jobs was accepted")
+	}
+	for _, want := range []string{".vole/jobs/review.yaml", ".vole/jobs"} {
+		if !strings.Contains(errs, want) {
+			t.Fatalf("rejection does not mention %q:\n%s", want, errs)
+		}
+	}
+
+	oldUse := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": `version: 1
+jobs:
+  review:
+    uses: factory/.vole/workflows/reviewer.yaml@0123456789abcdef0123456789abcdef01234567
+`,
+		".vole/images/verify.yaml": defaultVerifyImage,
+	})
+	_, errs, err = f.git(oldUse, "push", f.sshURL(f.repo), "main:refs/heads/main")
+	if err == nil {
+		t.Fatal("a caller referencing .vole/workflows was accepted")
+	}
+	if !strings.Contains(errs, ".vole/jobs") {
+		t.Fatalf("rejection does not point at .vole/jobs:\n%s", errs)
+	}
+
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("rejected workflow syntax queued runs: %+v", list)
+	}
+}
+
 // ---------- CI ----------
 
 // ciEnv is the environment a runner needs: the same key git would push with.
@@ -3780,6 +3834,1091 @@ jobs:
 	}
 	if rec == nil || rec.Image != "file:go" || rec.ImageFile != "go" || rec.ImageSHA != wantSHA {
 		t.Fatalf("record = %+v", rec)
+	}
+}
+
+// A workflow can reference an image definition from another repository at an
+// immutable commit. Queueing resolves and pins the exact bytes and digest, the
+// runner executes the pinned definition, and provenance is visible on the run
+// page and in the setup log.
+func TestWorkflowUsesAReferencedImage(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.publish(f.repo)
+	factory, err := f.srv.Repos.Create("factory", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(factory); err != nil {
+		t.Fatal(err)
+	}
+
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  network: nat
+  steps:
+    - run: echo referenced-image-built
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push factory: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  test:
+    image-file:
+      repo: factory
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - name: say hello
+        run: echo "hello from a referenced image"
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push: %s", errs)
+	}
+
+	queued := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool { return r.Status == runs.StatusQueued })
+	wantSHA := ci.ImageDigest(definition)
+	if queued.Image != "file:agent" || queued.ImageFile != "agent" || queued.ImageSHA != wantSHA ||
+		queued.ImageDefinition != definition || queued.ImageRepo != "factory" ||
+		queued.ImagePath != ".vole/images/agent.yaml" || queued.ImageRef != commit {
+		t.Fatalf("queued image = %+v, want factory reference with digest %s", queued, wantSHA)
+	}
+	provenance := "factory:.vole/images/agent.yaml@" + commit
+	if code, page := f.get("/" + f.repo + "/runs/" + queued.ID); code != 200 ||
+		!strings.Contains(page, provenance) || !strings.Contains(page, wantSHA) {
+		t.Fatalf("queued run page lacks provenance %q or digest: %d\n%s", provenance, code, page)
+	}
+
+	// `vole workflow check` resolves the same reference through the instance.
+	clone := filepath.Join(t.TempDir(), "check-clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %v\n%s", err, errs)
+	}
+	if out, errs, err := f.cli(clone, "workflow", "check"); err != nil {
+		t.Fatalf("workflow check: %v\n%s\n%s", err, out, errs)
+	} else if !strings.Contains(out, "ok: 1 workflow") {
+		t.Fatalf("workflow check output = %q", out)
+	}
+
+	cmd := f.runnerCmd(t, "--once", "--dir", t.TempDir())
+	cmd.Env = f.ciEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runner: %v\n%s", err, out)
+	}
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess || done.ImageSHA != wantSHA ||
+		done.ImageRepo != "factory" || done.ImagePath != ".vole/images/agent.yaml" || done.ImageRef != commit {
+		t.Fatalf("finished run = %+v", done)
+	}
+	rec, err := f.srv.Runs.Attempt(done.ID, done.Attempts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec == nil || rec.ImageSHA != wantSHA || rec.ImageRepo != "factory" ||
+		rec.ImagePath != ".vole/images/agent.yaml" || rec.ImageRef != commit {
+		t.Fatalf("record = %+v", rec)
+	}
+	if code, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log?attempt=1&setup=1"); code != 200 ||
+		!strings.Contains(log, provenance) || !strings.Contains(log, wantSHA) {
+		t.Fatalf("setup log lacks provenance %q or digest: %d\n%s", provenance, code, log)
+	}
+}
+
+// A workflow job can use a shared job definition from another public repository
+// at an exact commit. Queueing pins the definition, its library tree and its
+// local image; the runner materializes the library read-only, exposes
+// $VOLE_LIBRARY_ROOT, delivers only explicitly mapped caller secrets, and pins
+// provenance in records, logs, the CLI and the run page.
+func TestJobDefinitionResolvesPinsAndRuns(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.publish(f.repo)
+	factory, err := f.srv.Repos.Create("factory", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(factory); err != nil {
+		t.Fatal(err)
+	}
+
+	const libraryImage = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  network: nat
+  steps:
+    - run: echo factory-image
+`
+	called := `version: 1
+name: Change reviewer
+inputs:
+  model:
+    type: string
+    default: default-model
+  dry-run:
+    type: boolean
+    default: "false"
+secrets:
+  API_KEY:
+    required: true
+  OPTIONAL:
+    required: false
+job:
+  name: Review the change
+  guest: linux-amd64
+  image-file: agent
+  timeout: 45m
+  secrets: [API_KEY]
+  steps:
+    - run: |
+        test -n "$VOLE_LIBRARY_ROOT"
+        test "$API_KEY" = "s3cret"
+        echo "library root $VOLE_LIBRARY_ROOT"
+        /opt/vole-library/.vole/agents/review.sh
+        grep -q '"model":"deepseek/deepseek-flash"' /run/vole/event.json
+        grep -q '"dry-run":"false"' /run/vole/event.json
+`
+	libraryWork := workRepo(t, map[string]string{
+		".vole/jobs/reviewer.yaml": called,
+		".vole/images/agent.yaml":  libraryImage,
+		".vole/agents/review.sh":   "#!/bin/sh\necho library-script-ran\n",
+	})
+	if err := os.Chmod(filepath.Join(libraryWork, ".vole/agents/review.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := f.git(libraryWork, "add", "-A"); err != nil {
+		t.Fatalf("add library: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(libraryWork, "commit", "-q", "--amend", "-m", "library"); err != nil {
+		t.Fatalf("commit library: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push factory: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, libraryWork, "rev-parse", "HEAD"))
+
+	caller := fmt.Sprintf(`version: 1
+name: Caller
+jobs:
+  review:
+    name: Caller review
+    uses: factory/.vole/jobs/reviewer.yaml@%s
+    with:
+      model: deepseek/deepseek-flash
+    secrets:
+      API_KEY: MODEL_API_KEY
+`, commit)
+	callerWork := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml":  caller,
+		".vole/images/verify.yaml": defaultVerifyImage,
+	})
+	if _, errs, err := f.git(callerWork, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push caller: %s", errs)
+	}
+	m := mustRepo(t, f)
+	if _, err := f.srv.Secrets.Set(m.ID, "MODEL_API_KEY", "s3cret", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pushing again queues the call now that the source secret exists.
+	if _, errs, err := f.git(callerWork, "push", "--force", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("re-push caller: %s", errs)
+	}
+	// Set the secret before the first queue by rewriting the workflow commit and
+	// pushing a fresh tip, then consume the spool and inspect the queued run.
+	caller2 := strings.Replace(caller, "name: Caller", "name: Caller 2", 1)
+	if err := os.WriteFile(filepath.Join(callerWork, ".vole/workflows/ci.yaml"), []byte(caller2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := f.git(callerWork, "add", "-A"); err != nil {
+		t.Fatalf("add caller: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(callerWork, "commit", "-qm", "caller two"); err != nil {
+		t.Fatalf("commit caller: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(callerWork, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push caller two: %s", errs)
+	}
+
+	queued := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Status == runs.StatusQueued && r.WorkflowName == "Caller 2"
+	})
+	if queued.Job != "review" || queued.JobName != "Caller review" ||
+		queued.LibraryRepo != "factory" || queued.LibraryPath != ".vole/jobs/reviewer.yaml" ||
+		queued.LibraryRef != commit || queued.LibraryDigest == "" ||
+		queued.LibraryWorkflowSHA != ci.GitBlobSHA([]byte(called)) ||
+		queued.LibraryWorkflowDigest != ci.ContentDigest([]byte(called)) ||
+		queued.ImageRepo != "factory" || queued.ImagePath != ".vole/images/agent.yaml" ||
+		queued.ImageRef != commit || queued.ImageSHA != ci.ImageDigest(libraryImage) {
+		t.Fatalf("queued call = %+v", queued)
+	}
+	if queued.SecretSources["API_KEY"] != "MODEL_API_KEY" {
+		t.Fatalf("queued secret sources = %v", queued.SecretSources)
+	}
+	if !strings.Contains(queued.EventPayload, `"model":"deepseek/deepseek-flash"`) ||
+		!strings.Contains(queued.EventPayload, `"dry-run":"false"`) {
+		t.Fatalf("queued event payload lacks resolved inputs: %s", queued.EventPayload)
+	}
+	provenance := "factory/.vole/jobs/reviewer.yaml@" + commit
+	if code, page := f.get("/" + f.repo + "/runs/" + queued.ID); code != 200 ||
+		!strings.Contains(page, provenance) || !strings.Contains(page, "MODEL_API_KEY") ||
+		!strings.Contains(page, queued.LibraryDigest) {
+		t.Fatalf("queued run page lacks call provenance: %d\n%s", code, page)
+	}
+
+	// workflow check resolves the remote job definition, its secrets/inputs
+	// and its local library image reference.
+	clone := filepath.Join(t.TempDir(), "check-clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %v\n%s", err, errs)
+	}
+	if out, errs, err := f.cli(clone, "workflow", "check"); err != nil {
+		t.Fatalf("workflow check: %v\n%s\n%s", err, out, errs)
+	} else if !strings.Contains(out, "ok: 1 workflow") {
+		t.Fatalf("workflow check output = %q", out)
+	}
+
+	f.runOnce(t)
+	done := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.ID == queued.ID && r.Status != runs.StatusQueued && r.Status != runs.StatusRunning
+	})
+	if done.Status != runs.StatusSuccess || done.LibraryDigest != queued.LibraryDigest ||
+		done.LibraryRef != commit || done.ImageSHA != queued.ImageSHA {
+		t.Fatalf("finished call = %+v", done)
+	}
+	rec, err := f.srv.Runs.Attempt(done.ID, done.Attempts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec == nil || rec.LibraryRepo != "factory" || rec.LibraryPath != ".vole/jobs/reviewer.yaml" ||
+		rec.LibraryRef != commit || rec.LibraryDigest != queued.LibraryDigest ||
+		rec.LibraryWorkflowSHA != queued.LibraryWorkflowSHA {
+		t.Fatalf("call record = %+v", rec)
+	}
+	if len(rec.Secrets) != 1 || rec.Secrets[0].Name != "API_KEY" || rec.Secrets[0].Source != "MODEL_API_KEY" {
+		t.Fatalf("record secrets = %+v", rec.Secrets)
+	}
+	if code, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log?attempt=1&setup=1"); code != 200 ||
+		!strings.Contains(log, provenance) || !strings.Contains(log, queued.LibraryDigest) {
+		t.Fatalf("setup log lacks call provenance: %d\n%s", code, log)
+	}
+	if code, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log?attempt=1"); code != 200 ||
+		!strings.Contains(log, "library-script-ran") || !strings.Contains(log, "library root /opt/vole-library") {
+		t.Fatalf("call step log lacks library execution/root: %d\n%s", code, log)
+	}
+	if out, errs, err := f.cli(clone, "run", "show", done.ID); err != nil {
+		t.Fatalf("run show: %v\n%s\n%s", err, out, errs)
+	} else if !strings.Contains(out, provenance) || !strings.Contains(out, "API_KEY <- MODEL_API_KEY") ||
+		!strings.Contains(out, done.LibraryDigest) {
+		t.Fatalf("run show lacks call provenance:\n%s", out)
+	}
+}
+
+// A private library repository is not a shared job definition source, even for its
+// owner, and the refusal never exposes the library's files.
+func TestJobDefinitionRejectsPrivateLibrary(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	if _, err := f.srv.Repos.Create("privatelib", repo.CreateOptions{Owner: f.ownerID}); err != nil {
+		t.Fatal(err)
+	}
+	const marker = "PRIVATE-LIBRARY-MARKER-DO-NOT-LEAK"
+	called := fmt.Sprintf(`version: 1
+name: %s
+job:
+  guest: linux-amd64
+  image-file: verify
+  steps:
+    - run: echo ok
+`, marker)
+	libWork := workRepo(t, map[string]string{
+		".vole/jobs/reviewer.yaml": called,
+		".vole/images/verify.yaml": defaultVerifyImage,
+	})
+	if _, errs, err := f.git(libWork, "push", f.sshURL("privatelib"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push private library: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, libWork, "rev-parse", "HEAD"))
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  review:
+    uses: privatelib/.vole/jobs/reviewer.yaml@%s
+`, commit),
+		".vole/images/verify.yaml": defaultVerifyImage,
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push caller: %s", errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("private library source still queued runs: %+v", list)
+	}
+	clone := filepath.Join(t.TempDir(), "owner-clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %v\n%s", err, errs)
+	}
+	out, errs, err := f.cli(clone, "workflow", "check")
+	if err == nil {
+		t.Fatalf("workflow check succeeded with a private library source: %s", out)
+	}
+	combined := out + errs
+	if !strings.Contains(combined, "not accessible") {
+		t.Fatalf("refusal does not explain access: %s", combined)
+	}
+	if strings.Contains(combined, marker) {
+		t.Fatalf("refusal leaked private library contents: %s", combined)
+	}
+}
+
+// A shared job definition that declares no inputs runs with an empty inputs
+// object, not the caller's workflow-dispatch inputs: the caller's dispatch values
+// belong to the caller workflow and must not leak into the defined job's payload.
+func TestJobDefinitionReplacesCallerDispatchInputsWhenDefinitionHasNone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	factory, err := f.srv.Repos.Create("factory", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(factory); err != nil {
+		t.Fatal(err)
+	}
+	const libraryImage = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo factory-image
+`
+	called := `version: 1
+job:
+  guest: linux-amd64
+  image-file: agent
+  steps:
+    - run: echo ok
+`
+	libraryWork := workRepo(t, map[string]string{
+		".vole/jobs/reviewer.yaml": called,
+		".vole/images/agent.yaml":  libraryImage,
+	})
+	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push factory: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, libraryWork, "rev-parse", "HEAD"))
+
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+on:
+  workflow-dispatch:
+    inputs:
+      caller-input:
+        type: string
+        required: true
+jobs:
+  review:
+    uses: factory/.vole/jobs/reviewer.yaml@%s
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push caller: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+
+	const callerValue = "caller-dispatch-secret-value"
+	out, errs, err := f.cli(work, "workflow", "dispatch", "--remote", f.sshURL(f.repo),
+		"--workflow", ".vole/workflows/ci.yaml", "--input", "caller-input="+callerValue)
+	if err != nil {
+		t.Fatalf("dispatch: %v\n%s\n%s", err, out, errs)
+	}
+	queued := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Job == "review" && r.Trigger == "workflow_dispatch"
+	})
+	if strings.Contains(queued.EventPayload, callerValue) || strings.Contains(queued.EventPayload, "caller-input") {
+		t.Fatalf("caller dispatch input leaked into called job payload: %s", queued.EventPayload)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(queued.EventPayload), &payload); err != nil {
+		t.Fatalf("queued payload is not JSON: %v: %s", err, queued.EventPayload)
+	}
+	if inputs, ok := payload["inputs"]; ok {
+		object, isObject := inputs.(map[string]any)
+		if !isObject || len(object) != 0 {
+			t.Fatalf("called job payload inputs = %#v, want an empty object", inputs)
+		}
+	}
+	if payload["event"] != "workflow_dispatch" || payload["repository"] != f.repo ||
+		payload["branch"] != "main" {
+		t.Fatalf("called job payload lost non-input event fields: %s", queued.EventPayload)
+	}
+}
+
+// A call whose inputs push the pinned event payload over the limit skips the
+// caller job and its transitive dependents rather than leaving them queued. The
+// landing gate reports the skip as a non-wait gap instead of waiting for runs
+// that will never appear.
+func TestJobDefinitionPayloadLimitSkipsDependentsAndGateDoesNotWait(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"readme.md": "v1\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	factory, err := f.srv.Repos.Create("factory", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(factory); err != nil {
+		t.Fatal(err)
+	}
+	const libraryImage = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo factory-image
+`
+	var inputs strings.Builder
+	for i := 0; i < ci.MaxDispatchInputs; i++ {
+		fmt.Fprintf(&inputs, "      in%d:\n        type: string\n", i)
+	}
+	called := fmt.Sprintf(`version: 1
+inputs:
+%sjob:
+  guest: linux-amd64
+  image-file: agent
+  steps:
+    - run: echo ok
+`, inputs.String())
+	libraryWork := workRepo(t, map[string]string{
+		".vole/jobs/reviewer.yaml": called,
+		".vole/images/agent.yaml":  libraryImage,
+	})
+	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push factory: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, libraryWork, "rev-parse", "HEAD"))
+
+	// Each literal is at the per-input limit; ten quoted strings double in JSON
+	// escaping and push the pinned event payload past MaxEventPayloadBytes.
+	big := strings.Repeat(`"`, ci.MaxDispatchValueBytes)
+	var with strings.Builder
+	for i := 0; i < ci.MaxDispatchInputs; i++ {
+		fmt.Fprintf(&with, "      in%d: '%s'\n", i, big)
+	}
+	workflow := fmt.Sprintf(`version: 1
+jobs:
+  review:
+    uses: factory/.vole/jobs/reviewer.yaml@%s
+    with:
+%s  dependent:
+    needs: [review]
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo dependent
+`, commit, with.String())
+	feature, head := f.cloneWithChange(t, map[string]string{".vole/workflows/ci.yaml": workflow}, "ci")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("payload-limited call and dependent queued runs: %+v", list)
+	}
+
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+	f.openAndApprove(t, head, "wilbur")
+	_, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main")
+	if err == nil {
+		t.Fatal("a payload-limited call landed on a protected branch")
+	}
+	if !strings.Contains(errs, "event payload") || !strings.Contains(errs, "limit") ||
+		!strings.Contains(errs, "dependent") {
+		t.Fatalf("rejection does not name the payload skip and dependent:\n%s", errs)
+	}
+	if strings.Contains(errs, "has no run for") || strings.Contains(errs, "push the branch and let CI run") {
+		t.Fatalf("rejection waits for a run that cannot appear:\n%s", errs)
+	}
+}
+
+// A private repository is never a usable cross-repository image source, even
+// when the pusher owns it, and the refusal never exposes the private
+// definition's bytes.
+func TestReferencedImageRejectsPrivateSourceEvenForOwner(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = secretRepo
+
+	const marker = "PRIVATE-IMAGE-MARKER-DO-NOT-LEAK"
+	secretDefinition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo ` + marker + `
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": secretDefinition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  test:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo ok
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push workflow: %s", errs)
+	}
+	// Pre-receive accepts the cross-repo syntax; queue resolution refuses the
+	// private source and queues nothing. Wait until the spool entry has been
+	// consumed, which happens after enqueue finished; only then is "no run" a
+	// settled fact rather than a race with the spool ticker.
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("private image source still queued runs: %+v", list)
+	}
+	// The CLI check reports the refusal without the bytes, even for the owner of
+	// the private source repository.
+	clone := filepath.Join(t.TempDir(), "owner-clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %v\n%s", err, errs)
+	}
+	out, errs, err := f.cli(clone, "workflow", "check")
+	if err == nil {
+		t.Fatalf("workflow check succeeded with a private image source: %s", out)
+	}
+	combined := out + errs
+	if !strings.Contains(combined, "not accessible") {
+		t.Fatalf("refusal does not explain access: %s", combined)
+	}
+	if strings.Contains(combined, marker) {
+		t.Fatalf("refusal leaked private definition contents: %s", combined)
+	}
+}
+
+// Cross-repository image references resolve from public sources only in event
+// paths too. Even when an event sender is the owner of a private source
+// repository, an issue event must not use that access.
+func TestEventTriggeredReferencedImageUsesPublicSourcesOnly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo event-private-image
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+on:
+  issue:
+jobs:
+  notify:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo notify
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push workflow: %s", errs)
+	}
+	// Drain the branch push's spool entry first, so the only event left is the issue.
+	waitSpoolEmpty(t, f)
+	if _, errs, err := f.cli(work, "issue", "new", "--title", "Notify", "-m", "body"); err != nil {
+		t.Fatalf("issue new: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range list {
+		if r.Trigger == "issue" {
+			t.Fatalf("issue event used a private image source: %+v", r)
+		}
+	}
+}
+
+// An inaccessible remote image skips only the job that named it. Other jobs in
+// the same commit, including local-image jobs, still queue.
+func TestReferencedImageFailureSkipsOnlyAffectedJob(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo secret
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+	writerKey := f.addWriter(t)
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  local:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo local
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo remote
+`, commit),
+	})
+	if _, errs, err := f.gitWithKey(writerKey, work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push workflow: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Job != "local" {
+		t.Fatalf("runs = %+v, want only the local-image job to be queued", list)
+	}
+}
+
+// A skipped remote-image job also skips every job that depends on it, directly
+// or transitively, so no queued dependent waits forever for a dependency with no
+// run. Unrelated local-image jobs still queue.
+func TestReferencedImageFailureSkipsDependentJobs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo secret-dependent
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  local:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo local
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo remote
+  dependent:
+    needs: [remote]
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo dependent
+  chained:
+    needs: [dependent]
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo chained
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push workflow: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Job != "local" {
+		t.Fatalf("runs = %+v, want only the unrelated local-image job", list)
+	}
+}
+
+// A protected branch's required-check gate must not wait for a run that a
+// skipped remote-image job will never produce. The refusal names the image error
+// rather than telling the author to push the branch again and wait.
+func TestProtectedBranchRejectsSkippedRemoteImageWithoutWaiting(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	writerKey := f.addWriter(t)
+	f.publish(f.repo)
+	if _, errs, err := f.git(workRepo(t, map[string]string{"readme.md": "v1\n"}),
+		"push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("initial main: %s", errs)
+	}
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo protected-image
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Protected = []string{"refs/heads/main"}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	workflow := fmt.Sprintf(`version: 1
+jobs:
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo remote
+`, commit)
+	feature, head := f.cloneWithChange(t, map[string]string{".vole/workflows/ci.yaml": workflow}, "ci")
+	if _, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("feature: %s", errs)
+	}
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("skipped remote-image job queued runs: %+v", list)
+	}
+	f.openAndApprove(t, head, "wilbur")
+	_, errs, err := f.gitWithKey(writerKey, feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/main")
+	if err == nil {
+		t.Fatal("a skipped remote-image job landed on a protected branch")
+	}
+	if !strings.Contains(errs, "not accessible") || !strings.Contains(errs, "image reference") {
+		t.Fatalf("rejection does not name the image error:\n%s", errs)
+	}
+	if strings.Contains(errs, "has no run for") || strings.Contains(errs, "push the branch and let CI run") {
+		t.Fatalf("rejection waits for a run that cannot appear:\n%s", errs)
+	}
+}
+
+// Manual dispatch of a workflow with one inaccessible remote-image job and one
+// local-image job skips only the affected job, matching the push/queue behavior.
+func TestWorkflowDispatchSkipsOnlyAffectedImageJob(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo secret-dispatch
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+on:
+  workflow-dispatch:
+jobs:
+  local:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo local
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo remote
+  dependent:
+    needs: [remote]
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo dependent
+`, commit),
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push workflow: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+	out, errs, err := f.cli(work, "workflow", "dispatch", "--remote", f.sshURL(f.repo),
+		"--workflow", ".vole/workflows/ci.yaml")
+	if err != nil {
+		t.Fatalf("dispatch: %v\n%s\n%s", err, out, errs)
+	}
+	if !strings.Contains(out, "queued 1 run") {
+		t.Fatalf("dispatch output = %q", out)
+	}
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Job != "local" || list[0].Trigger != "workflow_dispatch" {
+		t.Fatalf("runs = %+v, want only the local-image dispatch job", list)
+	}
+}
+
+// Allow CI rejects a private cross-repository image source regardless of the
+// approving maintainer's or contributor branch owner's access.
+func TestAllowCIRejectsPrivateImageSource(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	secretRepo, err := f.srv.Repos.Create("secretimg", repo.CreateOptions{Owner: f.ownerID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(secretRepo); err != nil {
+		t.Fatal(err)
+	}
+	definition := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo approver-only
+`
+	imageWork := workRepo(t, map[string]string{".vole/images/agent.yaml": definition})
+	if _, errs, err := f.git(imageWork, "push", f.sshURL("secretimg"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push secretimg: %v\n%s", err, errs)
+	}
+	commit := strings.TrimSpace(mustGit(t, imageWork, "rev-parse", "HEAD"))
+
+	pub, contribKey := keypair(t, filepath.Join(f.cfg.DataDir, "id_contrib"))
+	alice, err := f.srv.Identity.Create("alice", pub, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := mustRepo(t, f)
+	a, err := m.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetEntry(alice.Name, "contribute"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetACL(a, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// Give the contributor branch owner read access too, so the test rejects the
+	// private source even if resolution were attributed to either side.
+	secret, err := f.srv.Repos.Open("secretimg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sac, err := secret.ACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sac.SetEntry(alice.Name, "read"); err != nil {
+		t.Fatal(err)
+	}
+	if err := secret.SetACL(sac, "test"); err != nil {
+		t.Fatal(err)
+	}
+	ref := "contrib/" + alice.Name + "/private-image"
+	work := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
+jobs:
+  remote:
+    image-file:
+      repo: secretimg
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo run
+`, commit),
+	})
+	if _, errs, err := f.gitWithKey(contribKey, work, "push", f.sshURL(f.repo), "HEAD:refs/heads/"+ref); err != nil {
+		t.Fatalf("push contributor branch: %v\n%s", err, errs)
+	}
+	waitSpoolEmpty(t, f)
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserPost(t, "/"+f.repo+"/ci/allow", cookie, url.Values{
+		"csrf": {sess.CSRF}, "ref": {"refs/heads/" + ref},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("allow: status=%d body=%s", resp.StatusCode, body)
+	}
+	// allowContributorCI queues synchronously. The source is public-only, so even
+	// accounts with read access to secretimg cannot make the job run.
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("allow CI resolved a private image source: %+v", list)
+	}
+}
+
+// waitSpoolEmpty waits until every spooled push has been consumed. The spool file
+// is removed after the server has finished processing its event, so an empty
+// spool means queueing for those pushes has settled.
+func waitSpoolEmpty(t *testing.T, f *fixture) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		entries, err := runs.Next(f.cfg.SpoolDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("push spool entries were not consumed: %d remaining", len(entries))
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

@@ -141,6 +141,7 @@ create)
 		--secret) secret_spec="$2"; shift 2 ;;
 		--share)
 			share="$2"; shift 2
+			share="${share%:ro}"
 			host="${share%%:*}"; rest="${share#*:}"
 			tag="${rest%%:*}"; guest="${rest#*:}"
 			printf '%s\n' "$host" > "$state/share.$name.$tag"
@@ -178,6 +179,7 @@ exec)
 		case "$1" in
 		--cwd) cwd="$2"; shift 2 ;;
 		--user) shift 2 ;;
+		--timeout) shift 2 ;;
 		--env) printf '%s\n' "$2" >> "$state/env.$name"; shift 2 ;;
 		--) shift; break ;;
 		*) break ;;
@@ -205,7 +207,25 @@ exec)
 	fi
 	record "exec $name $cwd"
 	out="$state/out.$name"
-	if ( cd "$host" && set -a && { [ ! -f "$state/env.$name" ] || . "$state/env.$name"; } && set +a && sh -c "$script" ) >"$out" 2>&1; then
+	run_env="$state/env.$name"
+	if [ -f "$run_env" ] && [ -f "$state/map.$name" ]; then
+		while IFS='=' read -r guest host_path; do
+			[ "$guest" = "/run/vole" ] || continue
+			mapped="$state/mapped-env.$name"
+			: > "$mapped"
+			while IFS= read -r line || [ -n "$line" ]; do
+				case "$line" in
+				VOLE_EVENT_PATH="/run/vole"/*)
+					rest="${line#VOLE_EVENT_PATH=/run/vole/}"
+					line="VOLE_EVENT_PATH=$host_path/$rest"
+					;;
+				esac
+				printf '%s\n' "$line" >> "$mapped"
+			done < "$run_env"
+			run_env="$mapped"
+		done < "$state/map.$name"
+	fi
+	if ( cd "$host" && set -a && { [ ! -f "$run_env" ] || . "$run_env"; } && set +a && sh -c "$script" ) >"$out" 2>&1; then
 		:
 	else
 		code=$?

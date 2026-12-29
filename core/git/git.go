@@ -285,17 +285,75 @@ func (r *Repo) lsTree(recursive, withTrees bool, treeish string) ([]Entry, error
 		if len(rec) == 0 {
 			continue
 		}
-		tab := bytes.IndexByte(rec, '\t')
-		if tab < 0 {
-			return nil, fmt.Errorf("bad ls-tree record %q", rec)
+		entry, err := parseLsTreeRecord(rec)
+		if err != nil {
+			return nil, err
 		}
-		f := strings.Fields(string(rec[:tab]))
-		if len(f) != 3 {
-			return nil, fmt.Errorf("bad ls-tree fields %q", rec)
-		}
-		es = append(es, Entry{Mode: f[0], Type: f[1], SHA: f[2], Name: string(rec[tab+1:])})
+		es = append(es, entry)
 	}
 	return es, nil
+}
+
+func parseLsTreeRecord(rec []byte) (Entry, error) {
+	tab := bytes.IndexByte(rec, '\t')
+	if tab < 0 {
+		return Entry{}, fmt.Errorf("bad ls-tree record %q", rec)
+	}
+	f := strings.Fields(string(rec[:tab]))
+	if len(f) != 3 {
+		return Entry{}, fmt.Errorf("bad ls-tree fields %q", rec)
+	}
+	return Entry{Mode: f[0], Type: f[1], SHA: f[2], Name: string(rec[tab+1:])}, nil
+}
+
+// LsTreeRStream streams every blob under treeish recursively, with full paths,
+// calling fn for each record. It does not buffer the whole listing, so a caller
+// with a cap or that only needs an early prefix can stop after fn returns an
+// error. That error is returned unchanged and the git process is terminated.
+func (r *Repo) LsTreeRStream(treeish string, fn func(Entry) error) error {
+	cmd := r.command("ls-tree", "-r", "-z", treeish)
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("ls-tree %q: %w", treeish, err)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("ls-tree %q: %w", treeish, err)
+	}
+	stop := func(err error) error {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return err
+	}
+	reader := bufio.NewReader(stdout)
+	for {
+		rec, rerr := reader.ReadBytes(0)
+		if len(rec) > 0 {
+			if rec[len(rec)-1] == 0 {
+				rec = rec[:len(rec)-1]
+			}
+			if len(rec) > 0 {
+				entry, err := parseLsTreeRecord(rec)
+				if err != nil {
+					return stop(err)
+				}
+				if err := fn(entry); err != nil {
+					return stop(err)
+				}
+			}
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				break
+			}
+			return stop(fmt.Errorf("ls-tree %q: %w: %s", treeish, rerr, strings.TrimSpace(errb.String())))
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("ls-tree %q: %w: %s", treeish, err, strings.TrimSpace(errb.String()))
+	}
+	return nil
 }
 
 // BlobBySHA returns a blob's contents by object id.

@@ -46,7 +46,7 @@ var (
 	shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	// requestPathRE is the on-disk shape of a change record. The directory comes
 	// from ChangesDir so the parser and the writer cannot drift apart.
-	requestPathRE = regexp.MustCompile(`^` + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})(?:/(change\.md)|/approvals/([a-z0-9][a-z0-9_-]{1,31})\.md|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
+	requestPathRE = regexp.MustCompile(`^` + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})(?:/(change\.md)|/approvals/([a-z0-9][a-z0-9_-]{1,31})\.md|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md|/threads/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
 )
 
 type Request struct {
@@ -85,6 +85,9 @@ type Request struct {
 	Closes    []string
 	Approvals []Approval
 	Comments  []Comment
+	// Threads is the resolution state of review findings, keyed by the root
+	// comment id. A finding with no entry is open.
+	Threads map[string]ThreadState
 }
 
 // Comment is a remark on a request. It is the same file shape as a comment on an
@@ -261,7 +264,7 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 				continue
 			}
 			problems = append(problems, fmt.Sprintf(
-				"%s: not part of the change format (expected %s/<ulid>/%s, approvals/<account>.md, comments/<ulid>.md or attachments/<path>)", path, ChangesDir, changeName))
+				"%s: not part of the change format (expected %s/<ulid>/%s, approvals/<account>.md, comments/<ulid>.md, threads/<ulid>.md or attachments/<path>)", path, ChangesDir, changeName))
 			continue
 		}
 		id := m[1]
@@ -289,6 +292,16 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 				continue
 			}
 			req.Comments = append(req.Comments, c)
+		case m[5] != "":
+			ts, prob := parseThreadState(m[5], contents[path], path)
+			if prob != "" {
+				problems = append(problems, prob)
+				continue
+			}
+			if req.Threads == nil {
+				req.Threads = map[string]ThreadState{}
+			}
+			req.Threads[m[5]] = ts
 		}
 	}
 	for _, p := range pending {
@@ -336,6 +349,27 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 		sort.Slice(req.Approvals, func(i, j int) bool { return req.Approvals[i].Principal < req.Approvals[j].Principal })
 		sort.Slice(req.Comments, func(i, j int) bool { return req.Comments[i].ID < req.Comments[j].ID })
 		problems = append(problems, commentReplyProblems(req.Comments, ChangesDir+"/"+req.ID)...)
+		for rootID, ts := range req.Threads {
+			c, ok := commentOf(req.Comments, rootID)
+			if !ok {
+				problems = append(problems, fmt.Sprintf(
+					"%s/%s/threads/%s.md: thread names missing comment %s", ChangesDir, req.ID, rootID, rootID))
+				continue
+			}
+			if c.ReplyTo != "" {
+				problems = append(problems, fmt.Sprintf(
+					"%s/%s/threads/%s.md: only a top-level comment can be a thread", ChangesDir, req.ID, rootID))
+			}
+			if !c.IsFinding() {
+				problems = append(problems, fmt.Sprintf(
+					"%s/%s/threads/%s.md: only a finding can have a resolution state", ChangesDir, req.ID, rootID))
+			}
+			if c.Deleted {
+				problems = append(problems, fmt.Sprintf(
+					"%s/%s/threads/%s.md: a deleted comment cannot be resolved", ChangesDir, req.ID, rootID))
+			}
+			_ = ts
+		}
 		out = append(out, req)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

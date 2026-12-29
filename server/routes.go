@@ -220,6 +220,8 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{name}/changes/{id}/comments", changePath(false, w.AddRequestComment))
 	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/edit", changePath(false, w.EditRequestComment))
 	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/delete", changePath(false, w.DeleteRequestComment))
+	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/resolve", changePath(false, w.ResolveRequestThread))
+	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/unresolve", changePath(false, w.UnresolveRequestThread))
 	mux.HandleFunc("GET /{name}/changes/{id}/attachments/{path...}", changePath(true, w.RequestAttachment))
 	mux.HandleFunc("GET /{name}/changes/{id}/comments/{comment}/attachments/{path...}", changePath(true, w.RequestAttachment))
 	mux.HandleFunc("POST /{name}/changes/{id}/state", changePath(false, w.ChangeRequestState))

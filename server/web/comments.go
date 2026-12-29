@@ -23,6 +23,13 @@ import (
 	"rodent.software/vole/metadata"
 )
 
+func shortCommit(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
+}
+
 // commentSnippet is a few lines around an anchored review comment. It comes
 // from the blob the comment names, not the current file, so a stale comment
 // still shows the code the reviewer actually saw.
@@ -60,6 +67,23 @@ type commentView struct {
 	// written about. It is only meaningful on an anchored comment: a stale comment
 	// keeps its place in the thread and loses its marker on the diff.
 	Current bool
+	// FoundFinding separates actionable findings from ordinary comments. Only
+	// top-level findings carry open/resolved state and count as review debt.
+	Finding bool
+	// HeadShort is the reviewed head abbreviated for the card, and OlderRevision
+	// says the comment was written against a head other than the current one.
+	HeadShort     string
+	OlderRevision bool
+	// Resolved and Resolution are the latest finding state. Plain comments leave
+	// both zero.
+	Resolved   bool
+	Resolution *metadata.ThreadState
+	// Resolvable is set by the change view for an open request's live finding;
+	// markCommentActions adds the viewer's permission and the form URLs.
+	Resolvable bool
+	CanResolve bool
+	ResolveURL string
+	ReopenURL  string
 	// Snippet is the anchored lines, when they can still be read. An issue comment
 	// has no anchor, so it has no snippet.
 	Snippet *commentSnippet
@@ -217,6 +241,12 @@ func (w *Web) markCommentActions(r *http.Request, m *repo.Meta, d discussion, co
 			c.EditURL = url + "/edit"
 			c.DeleteURL = url + "/delete"
 		}
+		c.CanResolve = canDiscuss && c.Resolvable && !c.Deleted
+		if c.CanResolve {
+			url := d.base + "/" + c.ID
+			c.ResolveURL = url + "/resolve"
+			c.ReopenURL = url + "/unresolve"
+		}
 		w.markCommentActions(r, m, d, c.Replies, canDiscuss)
 	}
 }
@@ -295,10 +325,42 @@ type threadView struct {
 	CommentCount int
 	Comments     []commentView
 	CanDiscuss   bool
+	// AllowFinding lets the composer choose between a plain comment and an
+	// actionable review finding.
+	AllowFinding bool
+	// Review marks a change-request discussion, where findings get summary
+	// counts, filters, and revision sections.
+	Review        bool
+	ReviewSummary reviewThreadSummary
+	Filters       []threadFilter
+	Sections      []threadSection
 	// Target is the diff line the composer was opened from, when it was opened from
 	// a line rather than from the thread.
 	Target      *commentTarget
 	ThreadError string
+}
+
+type reviewThreadSummary struct {
+	Findings int
+	Open     int
+	Resolved int
+	Outdated int
+	Earlier  int
+}
+
+type threadFilter struct {
+	Key    string
+	Label  string
+	URL    string
+	Active bool
+	Count  int
+}
+
+type threadSection struct {
+	Title    string
+	Older    bool
+	Open     bool
+	Comments []commentView
 }
 
 // thread fills the parts of a discussion section that are the same on both

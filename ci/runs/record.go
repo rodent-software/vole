@@ -119,7 +119,23 @@ type Record struct {
 	Image     string
 	ImageFile string
 	ImageSHA  string
-	Runtime   string
+	// ImageRepo, ImagePath, and ImageRef are the provenance of a referenced image.
+	// They are empty for a local .vole/images definition, so older records keep the
+	// same digest bytes.
+	ImageRepo string `json:"image_repo,omitempty"`
+	ImagePath string `json:"image_path,omitempty"`
+	ImageRef  string `json:"image_ref,omitempty"`
+	// LibraryRepo, LibraryPath, LibraryRef, and the definition/files digests pin
+	// the shared job definition library the job ran against. They are empty for
+	// ordinary jobs, keeping their record bytes unchanged; the field and JSON names
+	// stay as they were so existing run records remain readable.
+	LibraryRepo           string `json:"library_repo,omitempty"`
+	LibraryPath           string `json:"library_path,omitempty"`
+	LibraryRef            string `json:"library_ref,omitempty"`
+	LibraryWorkflowSHA    string `json:"library_workflow_sha,omitempty"`
+	LibraryWorkflowDigest string `json:"library_workflow_digest,omitempty"`
+	LibraryDigest         string `json:"library_digest,omitempty"`
+	Runtime               string
 	// Secrets are the secrets the job actually ran with, and which version of each.
 	// The value is never part of a record: this says which value a result used, not
 	// what it was.
@@ -156,6 +172,10 @@ type Record struct {
 type SecretRef struct {
 	Name    string `json:"name"`
 	Version int    `json:"version"`
+	// Source names the caller-repository secret a shared job definition alias read,
+	// when it differs from Name or the job used a shared definition. Empty for
+	// ordinary jobs, preserving their record bytes.
+	Source string `json:"source,omitempty"`
 }
 
 // CoverageRef names the raw coverage report an attempt published. Path and Format
@@ -199,6 +219,25 @@ func (r Record) Validate() error {
 		return fmt.Errorf("runs: the failure message is longer than %d bytes", MaxFailureMessage)
 	case r.FailureMessage != "" && metadata.ValidText(r.FailureMessage) != nil:
 		return fmt.Errorf("runs: the failure message is not one line of text")
+	}
+	librarySet := r.LibraryRepo != "" || r.LibraryPath != "" || r.LibraryRef != "" ||
+		r.LibraryWorkflowSHA != "" || r.LibraryWorkflowDigest != "" || r.LibraryDigest != ""
+	if librarySet {
+		// A run queued before shared job definitions moved to .vole/jobs records
+		// the legacy .vole/workflows path; accept both here and let the store's
+		// check against the queued row prevent a forged or mismatched path.
+		if _, err := ci.ValidateJobDefinitionSourceLegacy(r.LibraryRepo, r.LibraryPath, r.LibraryRef); err != nil {
+			return fmt.Errorf("runs: job definition source: %w", err)
+		}
+		if !ci.ValidObjectID(r.LibraryWorkflowSHA) {
+			return fmt.Errorf("runs: job definition revision %q is not a blob id", r.LibraryWorkflowSHA)
+		}
+		if len(r.LibraryWorkflowDigest) != 64 || !isHexDigest(r.LibraryWorkflowDigest) {
+			return fmt.Errorf("runs: job definition digest %q is not a sha256 digest", r.LibraryWorkflowDigest)
+		}
+		if len(r.LibraryDigest) != 64 || !isHexDigest(r.LibraryDigest) {
+			return fmt.Errorf("runs: library files digest %q is not a sha256 digest", r.LibraryDigest)
+		}
 	}
 	var previousEnd int64
 	if setup := r.Setup; setup != nil {
@@ -257,6 +296,11 @@ func (r Record) Validate() error {
 		seenSecret[ref.Name] = true
 		if ref.Version < 1 {
 			return fmt.Errorf("runs: secret %s has no version", ref.Name)
+		}
+		if ref.Source != "" {
+			if err := ci.ValidateSecretName(ref.Source); err != nil {
+				return fmt.Errorf("runs: secret %s source: %w", ref.Name, err)
+			}
 		}
 	}
 	if c := r.Coverage; c != nil {
@@ -330,4 +374,17 @@ func StatusOfRecord(r Record) string {
 		return StatusError
 	}
 	return StatusOf(r.Exit)
+}
+
+func isHexDigest(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

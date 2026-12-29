@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -44,7 +45,7 @@ func cmdWorkflowRun(dir string, f *flags) error {
 	if err != nil {
 		return err
 	}
-	wfs, problems, err := ci.CheckDir(root)
+	wfs, problems, err := ci.CheckDirWithResolver(root, newWorkflowImageResolver(root, f.one("remote")))
 	if err != nil {
 		return err
 	}
@@ -322,6 +323,44 @@ func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executo
 	return nil
 }
 
+const (
+	localDefinitionEventKind   = "workflow_dispatch"
+	localDefinitionEventAction = "dispatched"
+)
+
+// localDefinitionEventPayload is the event file a locally resolved shared job
+// definition reads at VOLE_EVENT_PATH. A local run has no triggering event of
+// its own, so it uses the manual-run kind and pins the resolved with/default
+// inputs exactly as a queued job does.
+type localEventPayload struct {
+	Event      string            `json:"event"`
+	Action     string            `json:"action"`
+	Repository string            `json:"repository,omitempty"`
+	Workflow   string            `json:"workflow,omitempty"`
+	Job        string            `json:"job,omitempty"`
+	Inputs     map[string]string `json:"inputs"`
+}
+
+func localDefinitionEventPayload(root string, target workflowJob) (string, error) {
+	inputs := target.job.InputValues
+	if inputs == nil {
+		inputs = map[string]string{}
+	}
+	body, err := json.Marshal(localEventPayload{
+		Event: localDefinitionEventKind, Action: localDefinitionEventAction,
+		Repository: filepath.Base(root), Workflow: target.workflow.Path, Job: target.job.ID,
+		Inputs: inputs,
+	})
+	if err != nil {
+		return "", fmt.Errorf("job %q: cannot build the event payload: %w", target.job.ID, err)
+	}
+	if len(body) > ci.MaxEventPayloadBytes {
+		return "", fmt.Errorf("job %q: event payload is %d bytes, limit %d",
+			target.job.ID, len(body), ci.MaxEventPayloadBytes)
+	}
+	return string(body), nil
+}
+
 // runJobLocally runs the job's steps in the environment the workflow names. The
 // working tree is bound in, so the run sees uncommitted edits and leaves its
 // outputs where the steps would have put them.
@@ -334,6 +373,17 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 	policies, err := localPolicies(network, target.job, adminLayers)
 	if err != nil {
 		return err
+	}
+	callEvent := ""
+	if target.job.JobDefinition != nil {
+		callEvent, err = localDefinitionEventPayload(root, target)
+		if err != nil {
+			return err
+		}
+	}
+	if target.job.ImageRepo != "" {
+		fmt.Fprintf(os.Stderr, "image source: %s:%s@%s (sha256 %s)\n",
+			target.job.ImageRepo, target.job.ImagePath, target.job.ImageRef, target.job.ImageSHA)
 	}
 	wanted := execute.Image{
 		File:         target.job.ImageFile,
@@ -364,6 +414,50 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 				_ = os.RemoveAll(m.Host)
 			}
 		}()
+	}
+	libraryDir := ""
+	if target.job.JobDefinition != nil {
+		libraryDir, err = os.MkdirTemp("", "vole-library-*")
+		if err != nil {
+			return fmt.Errorf("prepare job definition library: %w", err)
+		}
+		if err := ci.MaterializeLibrary(libraryDir, target.job.JobDefinition.Files); err != nil {
+			_ = ci.RemoveLibrary(libraryDir)
+			return err
+		}
+		defer func() { _ = ci.RemoveLibrary(libraryDir) }()
+		fmt.Fprintf(os.Stderr, "job definition source: %s/%s@%s (definition blob %s sha256 %s; files sha256 %s)\n",
+			target.job.JobDefinition.Repo, target.job.JobDefinition.Path, target.job.JobDefinition.Ref,
+			target.job.JobDefinition.DefinitionSHA, target.job.JobDefinition.DefinitionDigest, target.job.JobDefinition.Digest)
+		shares = append(shares, execute.Share{Host: libraryDir, Path: paths.Library, ReadOnly: true})
+	}
+	env := target.job.Env
+	if callEvent != "" {
+		runDir, err := os.MkdirTemp("", "vole-workflow-event-*")
+		if err != nil {
+			return fmt.Errorf("prepare the event payload: %w", err)
+		}
+		defer os.RemoveAll(runDir)
+		if err := os.WriteFile(filepath.Join(runDir, "event.json"), []byte(callEvent), 0o600); err != nil {
+			return fmt.Errorf("write the event payload: %w", err)
+		}
+		copied := make(map[string]string, len(env)+3)
+		for name, value := range env {
+			copied[name] = value
+		}
+		copied["VOLE_EVENT"] = localDefinitionEventKind
+		copied["VOLE_EVENT_ACTION"] = localDefinitionEventAction
+		copied["VOLE_EVENT_PATH"] = paths.Event
+		env = copied
+		shares = append(shares, execute.Share{Host: runDir, Path: paths.Run})
+	}
+	if target.job.JobDefinition != nil {
+		copied := make(map[string]string, len(env)+1)
+		for name, value := range env {
+			copied[name] = value
+		}
+		copied["VOLE_LIBRARY_ROOT"] = paths.Library
+		env = copied
 	}
 	// A local run sees the secrets the pushed job would see, read with the
 	// developer's own credential. What it cannot read is left unset with a note, the
@@ -426,7 +520,7 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		Image:         image,
 		Work:          execute.Share{Host: root, Path: paths.Work},
 		Shares:        shares,
-		Env:           target.job.Env,
+		Env:           env,
 		SecretsFile:   secretsFile,
 		SecretsSource: secretsSource,
 		Network:       network,
@@ -504,16 +598,26 @@ func localSecrets(root string, job ci.Job) (map[string]string, []string) {
 	if err != nil || repoName == "" {
 		notes := make([]string, 0, len(job.Secrets))
 		for _, name := range job.Secrets {
-			notes = append(notes, name+" is not set for this repository, so this job runs without it")
+			label := name
+			if mapped, ok := job.SecretSources[name]; ok && mapped != "" {
+				label = name + " (source " + mapped + ")"
+			}
+			notes = append(notes, label+" is not set for this repository, so this job runs without it")
 		}
 		return nil, notes
 	}
 	values := make(map[string]string, len(job.Secrets))
 	var notes []string
 	for _, name := range job.Secrets {
-		value, err := client.GetSecret(root, "origin", repoName, name)
+		source := name
+		label := name
+		if mapped, ok := job.SecretSources[name]; ok && mapped != "" {
+			source = mapped
+			label = name + " (source " + mapped + ")"
+		}
+		value, err := client.GetSecret(root, "origin", repoName, source)
 		if err != nil {
-			notes = append(notes, fmt.Sprintf("%s cannot be read (%v), so this job runs without it", name, err))
+			notes = append(notes, fmt.Sprintf("%s cannot be read (%v), so this job runs without it", label, err))
 			continue
 		}
 		values[name] = value

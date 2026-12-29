@@ -479,7 +479,10 @@ See [Issues](issues.md).
 vole change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>] [--attach <file>]...
 vole change list [--state <state>] [--format <fmt>]
 vole change show <id>
-vole change comment <id> [-m <text> | -F <file>] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]...
+vole change comment <id> [-m <text> | -F <file>] [--kind comment|finding] [--severity blocking|non-blocking] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]...
+vole change resolve <id> <comment-id>
+vole change unresolve <id> <comment-id>
+vole change threads <id> [--format <fmt>]
 vole change edit-comment <id> <comment-id> [-m <text> | -F <file>] [--attach <file>]...
 vole change rm-comment <id> <comment-id>
 vole change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes] [--attach <file>]...
@@ -505,6 +508,12 @@ delete; an admin may repair somebody else's, audited.
 
 `show` — Prints the combined result and whether the landing is ready.
 
+`resolve` — Resolves a review finding at the current head; comments have no resolution state.
+
+`unresolve` — Reopens a resolved review finding.
+
+`threads` — `--format json` prints the review threads with anchors, heads, replies, and resolution state; comments are listed alongside findings.
+
 `update` — `--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request.
 
 `approve` — An approval is only accepted from the account it names, and never by the author's own account.
@@ -524,10 +533,12 @@ delete; an admin may repair somebody else's, audited.
 | `--line <n>` | comment | the line the comment is on; needs --path |
 | `--side <side>` | comment | new or old side of the diff (default new) |
 | `--reply-to <comment-id>` | comment | the comment this one replies to |
+| `--kind <kind>` | comment | comment or finding (default comment) |
+| `--severity <severity>` | comment | blocking or non-blocking for a finding |
 | `--state <state>` | list | open, closed, or all (default open) |
 | `--remote <name>` | all | the remote naming the instance (default origin) |
-| `--format <fmt>` | list | a template, or json |
-| `--no-push` | new, comment, edit-comment, rm-comment, update, approve, close, reopen | commit locally without pushing |
+| `--format <fmt>` | list, threads | a template, or json |
+| `--no-push` | new, comment, resolve, unresolve, edit-comment, rm-comment, update, approve, close, reopen | commit locally without pushing |
 | `--no-closes` | update | clear the issues the request closes |
 | `--attach <file>` | new, comment, edit-comment, update | a file to attach; repeatable |
 
@@ -759,9 +770,9 @@ See [Workflows](workflows.md), [Runners](runner.md).
 ### workflow
 
 ```sh
-vole workflow check [--dir <path>]
-vole workflow list [--dir <path>]
-vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--policy <preset|file>]... [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache]
+vole workflow check [--dir <path>] [--remote <name|url>]
+vole workflow list [--dir <path>] [--remote <name|url>]
+vole workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--policy <preset|file>]... [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache] [--remote <name|url>]
 vole workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...
 ```
 
@@ -777,7 +788,7 @@ cache directory and reused by later runs of the same repository and image.
 As on a runner, nothing is cached until the image's env: (or the step) points
 a tool at /cache; --no-cache mounts it and empties it after every job.
 
-`check` — The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents.
+`check` — Validates workflows and shared job definitions under .vole/jobs. The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents.
 
 `list` — Shows what each workflow in the tree runs on.
 
@@ -788,8 +799,8 @@ a tool at /cache; --no-cache mounts it and empties it after every job.
 | Option | Used by | Meaning |
 |---|---|---|
 | `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
-| `-C, --dir <path>` | all | the working tree to read .vole/workflows from (default the current directory) |
-| `--remote <name\|url>` | dispatch | the remote naming the instance |
+| `-C, --dir <path>` | all | the working tree to read .vole/workflows and .vole/jobs from (default the current directory) |
+| `--remote <name\|url>` | all | the remote naming the instance |
 | `--workflow <path>` | dispatch | the workflow file to queue |
 | `--ref <branch>` | dispatch | the branch to run it on; default the default branch |
 | `--input <k=v>` | dispatch | a declared input; repeatable |

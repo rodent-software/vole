@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/forge/repo"
+	"rodent.software/vole/forge/workflows"
 	"rodent.software/vole/metadata"
 )
 
@@ -63,16 +65,21 @@ func (s *Server) drainSpool() {
 	}
 }
 
+// queueOutcome is what one queue pass did beyond the count of new runs.
+type queueOutcome struct {
+	queued int
+}
+
 // enqueue creates one run per job of every workflow that matches the pushed branch
 // or tag, pinned to the commit and the workflow blob that were pushed.
 //
 // A tag push is a release build: the tag names what is being released, so a workflow
 // opts into it with on.push.tags. A tag has no branch, and a branch has no tag, which
 // is why the two are carried separately rather than as one "ref".
-func (s *Server) enqueue(ev runs.Event) {
+func (s *Server) enqueue(ev runs.Event) queueOutcome {
 	if ev.Ref == metadata.Ref {
 		s.processMetadataRange(ev.Repo, ev.Old, ev.New)
-		return
+		return queueOutcome{}
 	}
 	var branch, tag string
 	switch {
@@ -81,10 +88,10 @@ func (s *Server) enqueue(ev runs.Event) {
 	case strings.HasPrefix(ev.Ref, "refs/tags/"):
 		tag = strings.TrimPrefix(ev.Ref, "refs/tags/")
 	default:
-		return // the metadata ref(s) and refs/vole/* do not run CI
+		return queueOutcome{} // the metadata ref(s) and refs/vole/* do not run CI
 	}
 	if ev.New == "" || strings.HasPrefix(ev.New, "0000000000000000000000000000000000000000") {
-		return // a deletion
+		return queueOutcome{} // a deletion
 	}
 	// A contributor branch is untrusted code. It does not reach a runner until a
 	// writer has allowed this exact tip; the approval is keyed by SHA, so a new
@@ -93,17 +100,17 @@ func (s *Server) enqueue(ev runs.Event) {
 		allowed, err := s.Runs.CIAllowed(ev.Repo, ev.Ref, ev.New)
 		if err != nil {
 			s.Log.Warn("ci: cannot read contributor approval", "repo", ev.Repo, "ref", ev.Ref, "err", err)
-			return
+			return queueOutcome{}
 		}
 		if !allowed {
 			s.Log.Debug("ci: contributor branch is waiting for a maintainer to allow it", "repo", ev.Repo, "ref", ev.Ref)
-			return
+			return queueOutcome{}
 		}
 	}
 	m, err := s.Repos.Open(ev.Repo)
 	if err != nil {
 		s.Log.Warn("ci: cannot open the pushed repository", "repo", ev.Repo, "err", err)
-		return
+		return queueOutcome{}
 	}
 	// Trust the ref, not the spool: a push that lost a race may have left an event
 	// whose new object never became the tip. For a tag that object is the tag, so the
@@ -111,13 +118,13 @@ func (s *Server) enqueue(ev runs.Event) {
 	tip, err := m.Git().RevParseRaw(ev.Ref)
 	if err != nil || tip != ev.New {
 		s.Log.Debug("ci: skipping a spool entry whose ref has moved", "repo", ev.Repo, "ref", ev.Ref)
-		return
+		return queueOutcome{}
 	}
 	// A run checks out a commit; a tag object is not one.
 	commit, err := m.Git().RevParse(ev.Ref)
 	if err != nil || commit == "" {
 		s.Log.Warn("ci: cannot resolve the pushed ref to a commit", "repo", ev.Repo, "ref", ev.Ref, "err", err)
-		return
+		return queueOutcome{}
 	}
 	annotated := false
 	if tag != "" {
@@ -128,9 +135,9 @@ func (s *Server) enqueue(ev runs.Event) {
 	changed, err := changedPaths(m.Git(), ev.Old, commit)
 	if err != nil {
 		s.Log.Warn("ci: cannot read the paths a push changed", "repo", ev.Repo, "ref", ev.Ref, "err", err)
-		return
+		return queueOutcome{}
 	}
-	s.queue(m, ev.Repo, queueSpec{
+	return s.queueWithOutcome(m, ev.Repo, queueSpec{
 		ref: ev.Ref, branch: branch, tag: tag, commit: commit, annotated: annotated,
 		deployPages: true, push: true, cancelSuperseded: true,
 		trigger: "push", action: "pushed", changed: changed,
@@ -182,17 +189,31 @@ type queueSpec struct {
 	triggerRun string
 }
 
+// imageResolver returns the anonymous public-only resolver for cross-repository
+// images and shared job definition libraries. Every queue and landing path uses it so
+// private sources are treated the same way everywhere.
+func (s *Server) imageResolver() ci.ImageResolver {
+	return workflows.Resolver{Repos: s.Repos}
+}
+
 // queue pins and enqueues the jobs a commit owes. The callers are a push, the
 // combined-result reconciler, and the event triggers; they differ in what selects a
 // workflow and in the event pinned with the run.
 func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
-	wfs, problems := ci.At(m.Git(), spec.commit)
+	return s.queueWithOutcome(m, repoName, spec).queued
+}
+
+func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec) queueOutcome {
+	wfs, problems := ci.AtWithResolverDeferred(m.Git(), spec.commit, s.imageResolver())
 	s.Log.Debug("ci: examined commit", "repo", repoName, "ref", spec.ref, "commit", spec.commit, "workflows", len(wfs), "problems", len(problems))
+	out := queueOutcome{}
 	if len(problems) > 0 {
-		// pre-receive rejects these, so reaching here means a workflow was already
-		// broken: queue nothing rather than guess.
-		s.Log.Warn("ci: workflows in a pushed commit do not validate", "repo", repoName, "problems", len(problems))
-		return 0
+		// Structural validation is still fatal: pre-receive rejects it, so reaching
+		// here means the tree itself is broken. Resolution failures are per job and
+		// handled below so one bad remote source cannot suppress unrelated CI.
+		s.Log.Warn("ci: workflows in a pushed commit do not validate", "repo", repoName,
+			"problems", strings.Join(problems, "; "))
+		return out
 	}
 	// What this event owes: one run per job of every workflow that applies to it. The
 	// list is built before anything is queued, because an event that owes nothing must
@@ -220,7 +241,65 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				continue
 			}
 		}
+		// Resolve job definition inputs before queueing any job in this workflow so
+		// a payload failure can mark its job and every transitive dependent as skipped.
+		runtimeSkips := map[string]string{}
+		definitionPayloads := map[string]string{}
 		for _, job := range wf.Jobs {
+			if job.SkipError() != "" || job.JobDefinition == nil {
+				continue
+			}
+			merged, err := definitionInputPayload(repoName, spec, job.InputValues, spec.payload)
+			if err != nil {
+				runtimeSkips[job.ID] = fmt.Sprintf("event payload with job definition inputs cannot be queued: %v", err)
+				continue
+			}
+			definitionPayloads[job.ID] = merged
+		}
+		for changed := true; changed; {
+			changed = false
+			for _, job := range wf.Jobs {
+				if job.SkipError() != "" || runtimeSkips[job.ID] != "" {
+					continue
+				}
+				for _, need := range job.Needs {
+					if reason := runtimeSkips[need]; reason != "" {
+						runtimeSkips[job.ID] = fmt.Sprintf("dependency %s was skipped: %s", need, reason)
+						changed = true
+						break
+					}
+				}
+			}
+		}
+		skipped := make(map[string]bool, len(wf.Jobs))
+		for _, job := range wf.Jobs {
+			if job.SkipError() != "" || runtimeSkips[job.ID] != "" {
+				skipped[job.ID] = true
+			}
+		}
+		ci.ValidateWorkflowInvariants(wf, skipped)
+		for _, job := range wf.Jobs {
+			if skip := job.SkipError(); skip != "" {
+				s.Log.Warn("ci: skipping job with an unresolved reference",
+					"repo", repoName, "ref", spec.ref, "workflow", wf.Path, "job", job.ID,
+					"problem", skip)
+				continue
+			}
+			if reason := runtimeSkips[job.ID]; reason != "" {
+				s.Log.Warn("ci: skipping a job whose job definition inputs cannot be queued",
+					"repo", repoName, "ref", spec.ref, "workflow", wf.Path, "job", job.ID,
+					"problem", reason)
+				if err := s.Runs.RecordSkip(repoName, spec.ref, spec.commit, wf.Path, job.ID,
+					spec.occurrence, reason, time.Now().UTC()); err != nil {
+					s.Log.Warn("ci: cannot record a skipped job", "repo", repoName,
+						"workflow", wf.Path, "job", job.ID, "err", err)
+				}
+				continue
+			}
+			payload := spec.payload
+			if merged, ok := definitionPayloads[job.ID]; ok {
+				payload = merged
+			}
 			site := ""
 			if spec.deployPages {
 				site = pagesPath(job)
@@ -289,7 +368,7 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				WorkflowDescription:         wf.Description,
 				Trigger:                     spec.trigger,
 				TriggerAction:               spec.action,
-				EventPayload:                spec.payload,
+				EventPayload:                payload,
 				Occurrence:                  spec.occurrence,
 				Subject:                     spec.subject,
 				Job:                         job.ID,
@@ -300,6 +379,10 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				ImageFile:                   job.ImageFile,
 				ImageDefinition:             job.ImageDefinition,
 				ImageSHA:                    job.ImageSHA,
+				ImageRepo:                   job.ImageRepo,
+				ImagePath:                   job.ImagePath,
+				ImageRef:                    job.ImageRef,
+				SecretSources:               job.SecretSources,
 				Platform:                    job.Platform,
 				Architecture:                job.Architecture,
 				Artifacts:                   artifactPaths(job),
@@ -329,12 +412,21 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 				NonInterruptible:            !job.Interruptible,
 				Created:                     time.Now().UTC(),
 			}
+			if job.JobDefinition != nil {
+				run.LibraryRepo = job.JobDefinition.Repo
+				run.LibraryPath = job.JobDefinition.Path
+				run.LibraryRef = job.JobDefinition.Ref
+				run.LibraryWorkflowSHA = job.JobDefinition.DefinitionSHA
+				run.LibraryWorkflowDigest = job.JobDefinition.DefinitionDigest
+				run.LibraryDigest = job.JobDefinition.Digest
+				run.LibraryFiles = job.JobDefinition.Files
+			}
 			run.ID, _ = id.New(time.Now())
 			owing = append(owing, owedRun{run: run, labels: job.Labels})
 		}
 	}
 	if len(owing) == 0 {
-		return 0
+		return out
 	}
 	// An event supersedes by subject rather than by ref: a newer change, issue, or
 	// comment event retires the queued runs of the event it replaced, while another
@@ -375,7 +467,53 @@ func (s *Server) queue(m *repo.Meta, repoName string, spec queueSpec) int {
 			s.Log.Info("ci: queued", "repo", repoName, "job", run.Job, "sha", run.SHA[:8], "run", run.ID, "trigger", run.Trigger)
 		}
 	}
-	return queued
+	out.queued = queued
+	return out
+}
+
+func definitionInputPayload(repoName string, spec queueSpec, inputs map[string]string, base string) (string, error) {
+	if inputs == nil {
+		inputs = map[string]string{}
+	}
+	if base == "" {
+		payload := eventPayload{
+			Event: spec.trigger, Action: spec.action, Repository: repoName,
+			Ref: spec.ref, Branch: spec.branch, Commit: spec.commit, Inputs: inputs,
+		}
+		body := mustJSON(payload)
+		if len(inputs) == 0 {
+			// eventPayload omits an empty inputs map; a job from a shared definition still pins an
+			// explicit empty object, matching the replacement of a non-empty
+			// caller payload below.
+			var object map[string]any
+			if err := json.Unmarshal([]byte(body), &object); err != nil {
+				return "", err
+			}
+			object["inputs"] = map[string]string{}
+			raw, err := json.Marshal(object)
+			if err != nil {
+				return "", err
+			}
+			body = string(raw)
+		}
+		if len(body) > ci.MaxEventPayloadBytes {
+			return "", fmt.Errorf("event payload is %d bytes, limit %d", len(body), ci.MaxEventPayloadBytes)
+		}
+		return body, nil
+	}
+	var object map[string]any
+	if err := json.Unmarshal([]byte(base), &object); err != nil {
+		return "", fmt.Errorf("the event payload is not a JSON object: %w", err)
+	}
+	object["inputs"] = inputs
+	body, err := json.Marshal(object)
+	if err != nil {
+		return "", err
+	}
+	if len(body) > ci.MaxEventPayloadBytes {
+		return "", fmt.Errorf("event payload is %d bytes, limit %d", len(body), ci.MaxEventPayloadBytes)
+	}
+	return string(body), nil
 }
 
 // changedPaths lists the paths a ref update touched. A new ref has no old tree, so
@@ -489,10 +627,11 @@ func (s *Server) reconcileRefs() {
 			}
 			// enqueue re-checks the tip against the ref, so an event that raced with
 			// another push is dropped there rather than trusted here.
-			s.enqueue(runs.Event{
+			event := runs.Event{
 				Repo: m.Name, Ref: ref, Old: cursors[ref], New: tip,
 				At: now.Format(time.RFC3339Nano),
-			})
+			}
+			s.enqueue(event)
 			// The cursor moves after the work is queued: it is a note that a tip was
 			// handled, not a claim about work that is about to be attempted.
 			if err := s.Runs.SetCursor(m.Name, ref, tip, now); err != nil {
@@ -674,6 +813,8 @@ func (s *Server) allowContributorCI(repo, ref, sha, approver string) error {
 	if err := s.Runs.DropCursor(repo, ref); err != nil {
 		s.Log.Warn("ci: cannot clear a contributor ref cursor", "repo", repo, "ref", ref, "err", err)
 	}
+	// Cross-repository image references resolve from public sources only, so the
+	// branch-tip event does not carry the approver or branch owner as a reader.
 	s.enqueue(runs.Event{Repo: repo, Ref: ref, New: sha, At: now.Format(time.RFC3339Nano)})
 	return nil
 }

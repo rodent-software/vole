@@ -143,7 +143,7 @@
 {{end}}
 
 {{define "comment_card"}}
-<article class="comment{{if .Deleted}} deleted{{end}}" id="c-{{.ID}}">
+<article class="comment{{if .Deleted}} deleted{{end}}{{if .Finding}} finding{{if .Resolved}} resolved{{end}}{{end}}" id="c-{{.ID}}">
   {{if .Deleted}}
   <div class="comment-deleted">{{icon "circle-x"}}Comment deleted</div>
   {{else}}
@@ -152,7 +152,11 @@
     <span class="comment-author">{{template "userlink" $u}}</span>
     {{if .ReplyTo}}<span class="reply-context">replying to {{if .ReplyToDeleted}}<a href="#c-{{.ReplyTo}}">a deleted comment</a>{{else}}<a href="#c-{{.ReplyTo}}">{{who .ReplyToName}}</a>{{end}}</span>{{end}}
     <span class="muted">{{since .Created.Unix}}</span>
-    {{if and .Anchor (not .Current)}}<span class="conflict">the file has changed since this comment</span>{{end}}
+    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}">{{if .Resolved}}{{icon "check"}}Resolved{{else}}Finding{{end}}</span>{{end}}
+    {{if and .Finding .Severity}}<span class="chip chip-severity severity-{{.Severity}}">{{.Severity}}</span>{{end}}
+    {{if and .OlderRevision .HeadShort}}<span class="chip chip-older" title="Written against head {{.Head}}">older revision {{.HeadShort}}</span>{{end}}
+    {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="chip chip-current" title="Written against the current head">head {{.HeadShort}}</span>{{end}}
+    {{if and .Anchor (not .Current)}}<span class="conflict">the file has changed since this comment — outdated anchor</span>{{end}}
     {{if and .Anchor (not .Snippet)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
     <div class="comment-menu" data-comment-menu>
       <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Comment actions">&#8943;</button>
@@ -172,6 +176,17 @@
   </header>
   <div class="comment-body md">{{.Body}}</div>
   {{template "attachment_list" .Attachments}}
+  {{if .Finding}}
+  <div class="comment-resolution">
+    {{if .Resolved}}{{if .Resolution}}<span class="muted">Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}</span>{{end}}{{else}}<span class="muted">Open finding — needs resolution</span>{{end}}
+    {{if .CanResolve}}
+    <form class="thread-state-form" method="post" action="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-post="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-target="#request-discussion" hx-swap="outerHTML">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="secondary" type="submit">{{if .Resolved}}Reopen{{else}}{{icon "check"}}Resolve{{end}}</button>
+    </form>
+    {{end}}
+  </div>
+  {{end}}
   {{if .Snippet}}
   <details class="comment-snippet">
     <summary>
@@ -202,21 +217,55 @@
      comments, one composer. The two surfaces pass the same view, so the section
      id, the composer's URL and the heading word come from the handler rather than
      from the template. */}}
+{{define "comment_thread_root"}}
+{{template "comment_card" .}}
+{{if .Replies}}
+<details class="thread-replies" open>
+  <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
+  <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
+</details>
+{{end}}
+{{end}}
+
 {{define "comment_thread"}}
 <div id="{{.Section}}">
   <h2>{{icon "message-square"}}{{.Title}} <span class="muted">({{.CommentCount}})</span></h2>
   {{if .ThreadError}}<p class="error" role="alert">{{.ThreadError}}</p>{{end}}
-  {{with .Target}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="{{$.BackURL}}#{{$.Composer}}">cancel</a></p>{{end}}
-  {{range .Comments}}
-  {{template "comment_card" .}}
-  {{if .Replies}}
-  <details class="thread-replies" open>
-    <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
-    <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
-  </details>
+  {{if .Review}}
+  <div class="review-summary">
+    <div class="review-summary-counts">
+      <span class="chip{{if .ReviewSummary.Open}} chip-finding{{else}} chip-resolved{{end}}">{{.ReviewSummary.Open}} open finding{{if ne .ReviewSummary.Open 1}}s{{end}}</span>
+      <span class="chip chip-resolved">{{.ReviewSummary.Resolved}} resolved</span>
+      <span class="muted">{{.ReviewSummary.Findings}} finding{{if ne .ReviewSummary.Findings 1}}s{{end}} total</span>
+      {{if .ReviewSummary.Outdated}}<span class="conflict">{{.ReviewSummary.Outdated}} outdated anchor{{if ne .ReviewSummary.Outdated 1}}s{{end}}</span>{{end}}
+      {{if .ReviewSummary.Earlier}}<span class="chip chip-older">{{.ReviewSummary.Earlier}} from earlier revision{{if ne .ReviewSummary.Earlier 1}}s{{end}}</span>{{end}}
+    </div>
+    <nav class="thread-filters" aria-label="Review thread filters">
+      {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.URL}}">{{.Label}} <span class="muted">{{.Count}}</span></a>{{end}}
+    </nav>
+  </div>
   {{end}}
+  {{with .Target}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="{{$.BackURL}}#{{$.Composer}}">cancel</a></p>{{end}}
+  {{if .Review}}
+    {{range .Sections}}
+      {{if .Older}}
+      <details class="thread-round"{{if .Open}} open{{end}}>
+        <summary>{{.Title}} <span class="muted">({{len .Comments}})</span></summary>
+        <div class="thread-round-body">{{range .Comments}}{{template "comment_thread_root" .}}{{end}}</div>
+      </details>
+      {{else}}
+      <div class="thread-round">
+        <h3 class="thread-round-title">{{.Title}} <span class="muted">({{len .Comments}})</span></h3>
+        <div class="thread-round-body">{{range .Comments}}{{template "comment_thread_root" .}}{{end}}</div>
+      </div>
+      {{end}}
+    {{else}}
+    <div class="empty-state"><p>{{if eq (len .Comments) 0}}{{.EmptyText}}{{else}}No threads match this filter.{{end}}</p></div>
+    {{end}}
   {{else}}
-  <div class="empty-state"><p>{{.EmptyText}}</p></div>
+    {{range .Comments}}{{template "comment_thread_root" .}}{{else}}
+    <div class="empty-state"><p>{{.EmptyText}}</p></div>
+    {{end}}
   {{end}}
 
   {{if .CanDiscuss}}
@@ -228,6 +277,22 @@
       <span>Replying to <strong data-reply-name></strong></span>
       <button class="link" type="button" data-reply-clear>Cancel reply</button>
     </div>
+    {{if .AllowFinding}}
+    <div class="comment-kind-fields">
+      <label>Type
+        <select name="kind">
+          <option value="comment" selected>Comment — no resolution needed</option>
+          <option value="finding">Finding — needs resolution</option>
+        </select>
+      </label>
+      <label>Severity
+        <select name="severity">
+          <option value="non-blocking" selected>Non-blocking</option>
+          <option value="blocking">Blocking</option>
+        </select>
+      </label>
+    </div>
+    {{end}}
     {{template "markdown_editor" (mdEditor .Name "comment-body" "body" "" "Leave a comment. Markdown is welcome." "" "Comment" "" true true (not (not .Target)) false)}}
     <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
   </form>

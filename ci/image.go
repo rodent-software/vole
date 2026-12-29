@@ -52,7 +52,122 @@ const (
 var (
 	imageNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	envNameRE   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	imageRepoRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	imageRefRE  = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
+
+// reservedImageRepos mirrors the repository store's reserved root names. An image
+// source that could never be a repository is a typo worth refusing locally.
+var reservedImageRepos = map[string]bool{
+	"static":            true,
+	"robots.txt":        true,
+	"sitemap.xml":       true,
+	"sitemap-pages.xml": true,
+}
+
+// ImageSource names another repository's image definition at one immutable commit.
+// It is the mapping form of image-file:
+//
+//	image-file:
+//	  repo: factory
+//	  path: .vole/images/agent.yaml
+//	  ref: 0123456789abcdef0123456789abcdef01234567
+type ImageSource struct {
+	Repo string
+	Path string
+	Ref  string
+}
+
+// String is the canonical provenance form shown in logs and on run pages.
+func (s ImageSource) String() string {
+	return s.Repo + ":" + s.Path + "@" + s.Ref
+}
+
+// ImageResolver reads one image definition from another repository at an exact
+// commit. Implementations only read public source repositories and must answer
+// missing and inaccessible sources with the same non-disclosing error.
+type ImageResolver interface {
+	ResolveImage(repo, path, ref string) (string, error)
+}
+
+// ImageResolverFunc adapts a function to ImageResolver.
+type ImageResolverFunc func(repo, path, ref string) (string, error)
+
+// ResolveImage implements ImageResolver.
+func (f ImageResolverFunc) ResolveImage(repo, path, ref string) (string, error) {
+	return f(repo, path, ref)
+}
+
+// ValidateImageRepo reports why repo is not a repository name. The value is a name
+// in the forge, never a URL or a path.
+func ValidateImageRepo(repo string) error {
+	switch {
+	case repo == "":
+		return fmt.Errorf("a repository name is required")
+	case strings.ContainsAny(repo, `/\`) || strings.Contains(repo, "..") || strings.Contains(repo, "://") || strings.HasPrefix(repo, "git@"):
+		return fmt.Errorf("%q is not a repository name: give a name, not a URL or path", repo)
+	case !imageRepoRE.MatchString(repo):
+		return fmt.Errorf("%q is not a repository name (use lowercase letters, digits, dot, dash or underscore, starting with a letter or digit, max 63)", repo)
+	case strings.HasSuffix(repo, ".git"):
+		return fmt.Errorf("%q is not a repository name: drop the .git suffix", repo)
+	case reservedImageRepos[repo]:
+		return fmt.Errorf("%q is not a repository name: it is reserved by the forge", repo)
+	}
+	return nil
+}
+
+// ValidateImagePath reports why p is not an image definition path. A referenced
+// definition lives directly under .vole/images/, the same layout as a local one.
+func ValidateImagePath(p string) error {
+	switch {
+	case p == "":
+		return fmt.Errorf("an image path is required")
+	case strings.ContainsAny(p, "\\\x00\r\n"):
+		return fmt.Errorf("%q is not an image path", p)
+	case strings.HasPrefix(p, "/") || path.Clean(p) != p:
+		return fmt.Errorf("%q must be a relative path directly under %s/", p, ImageDir)
+	}
+	parts := strings.Split(p, "/")
+	if len(parts) != 3 || parts[0] != ".vole" || parts[1] != "images" {
+		return fmt.Errorf("%q must be a file directly under %s/, not a subdirectory or another path", p, ImageDir)
+	}
+	base := parts[2]
+	if base == "." || base == ".." || (!strings.HasSuffix(base, ".yaml") && !strings.HasSuffix(base, ".yml")) {
+		return fmt.Errorf("%q must name a .yaml or .yml file directly under %s/", p, ImageDir)
+	}
+	if _, err := ImageName(base); err != nil {
+		return fmt.Errorf("%q: %w", p, err)
+	}
+	return nil
+}
+
+// ValidateImageRef reports why ref is not an immutable commit. Only a full-length
+// lowercase commit SHA is accepted; branches, tags, short SHAs and mutable refs are
+// refused.
+func ValidateImageRef(ref string) error {
+	switch {
+	case ref == "":
+		return fmt.Errorf("a commit ref is required")
+	case !imageRefRE.MatchString(ref):
+		return fmt.Errorf("%q is not an immutable full-length commit SHA (40 lowercase hex characters); branches, tags and short SHAs are not accepted", ref)
+	}
+	return nil
+}
+
+// ValidateImageSource validates all three fields of a cross-repository image
+// reference.
+func ValidateImageSource(repo, imagePath, ref string) (ImageSource, error) {
+	if err := ValidateImageRepo(repo); err != nil {
+		return ImageSource{}, err
+	}
+	if err := ValidateImagePath(imagePath); err != nil {
+		return ImageSource{}, err
+	}
+	if err := ValidateImageRef(ref); err != nil {
+		return ImageSource{}, err
+	}
+	return ImageSource{Repo: repo, Path: imagePath, Ref: ref}, nil
+}
 
 // ImageName normalizes an image-file reference. The extension is optional:
 // image-file: go and image-file: go.yaml both name .vole/images/go.yaml.

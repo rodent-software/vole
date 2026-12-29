@@ -359,6 +359,20 @@
           <span>Comment on <code>{{.Target.Path}}:{{.Target.Line}}</code> <span class="muted">({{.Target.Side}} side)</span></span>
           <button class="link" type="button" data-inline-comment-cancel>Cancel</button>
         </div>
+        <div class="comment-kind-fields">
+          <label>Type
+            <select name="kind">
+              <option value="comment" selected>Comment — no resolution needed</option>
+              <option value="finding">Finding — needs resolution</option>
+            </select>
+          </label>
+          <label>Severity
+            <select name="severity">
+              <option value="non-blocking" selected>Non-blocking</option>
+              <option value="blocking">Blocking</option>
+            </select>
+          </label>
+        </div>
         {{template "markdown_editor" (mdEditor .Name "inline-comment-body" "body" "" "Leave an inline comment. Markdown is welcome." "" "Inline comment" "" true true true true)}}
       </div>
       <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>

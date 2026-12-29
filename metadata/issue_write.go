@@ -298,6 +298,9 @@ func RenderComment(c *Comment) ([]byte, error) {
 	if c.Deleted {
 		d.Word("deleted", "true")
 	}
+	d.Word("kind", c.Kind)
+	d.Word("severity", c.Severity)
+	d.Word("head", c.Head)
 	if c.Anchor != nil {
 		// The anchor goes after the header fields so a reader that only wants the
 		// thread still sees author and time first, and one added anchor is one

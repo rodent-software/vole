@@ -117,6 +117,21 @@ func (h *reconcileHarness) commit(t *testing.T, ref, workflow string) string {
 	return commit
 }
 
+func (h *reconcileHarness) commitFiles(t *testing.T, ref string, files map[string]string) string {
+	t.Helper()
+	commit, err := git.CommitFiles(h.repo.Git(), ref, func(tree map[string][]byte) error {
+		for k, v := range files {
+			tree[k] = []byte(v)
+		}
+		return nil
+	}, fmt.Sprintf("work %d", h.n), "owner-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.n++
+	return commit
+}
+
 func (h *reconcileHarness) queued(t *testing.T) int {
 	t.Helper()
 	list, err := h.runs.Recent("demo", 50)
@@ -433,3 +448,70 @@ jobs:
     steps:
       - run: printf 'ok\n'
 `
+
+// Reconciliation uses the same public-only image resolution as every other
+// queue path. A private source is skipped with its job, while unrelated local
+// jobs still queue and the ref cursor advances normally.
+func TestReconcileRejectsPrivateImageSourceAndQueuesOtherJobs(t *testing.T) {
+	t.Parallel()
+	h := newReconcileHarness(t)
+	source, err := h.s.Repos.Create("source", repo.CreateOptions{Owner: "maintainer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const definition = `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: echo agent
+`
+	if _, err := git.CommitFiles(source.Git(), "refs/heads/main", func(tree map[string][]byte) error {
+		tree[".vole/images/agent.yaml"] = []byte(definition)
+		return nil
+	}, "image", "maintainer"); err != nil {
+		t.Fatal(err)
+	}
+	imageCommit, err := source.Git().RevParse("refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflow := fmt.Sprintf(`version: 1
+jobs:
+  local:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo local
+  remote:
+    image-file:
+      repo: source
+      path: .vole/images/agent.yaml
+      ref: %s
+    guest: linux-amd64
+    steps:
+      - run: echo remote
+`, imageCommit)
+	commit := h.commitFiles(t, "refs/heads/main", map[string]string{
+		".vole/workflows/ci.yaml":  workflow,
+		".vole/images/verify.yaml": defaultVerifyImage,
+	})
+
+	h.s.reconcileRefs()
+	list, err := h.runs.Recent("demo", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Job != "local" {
+		t.Fatalf("runs = %+v, want only the local-image job", list)
+	}
+	cursors, err := h.runs.Cursors("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cursors["refs/heads/main"] != commit {
+		t.Fatalf("cursor = %q, want %q", cursors["refs/heads/main"], commit)
+	}
+}

@@ -84,6 +84,11 @@
     <span class="run-summary-label">{{icon "server"}}Environment</span>
     {{if .Run.Platform}}<strong>{{.Run.Platform}}/{{.Run.Architecture}}</strong>{{if .Run.OS}}<span class="status-note">built on {{.Run.OS}}/{{.Run.Arch}}</span>{{end}}{{else if .Run.OS}}<strong>{{.Run.OS}}/{{.Run.Arch}}</strong>{{else}}<strong class="muted">not reported</strong>{{end}}
     {{if .Run.Runtime}}<span class="status-note">via {{.Run.Runtime}}</span>{{end}}
+    {{if .Run.ImageRepo}}<span class="status-note">image <code>{{.Run.ImageRepo}}:{{.Run.ImagePath}}@{{.Run.ImageRef}}</code></span>
+    <span class="status-note">digest <code>{{.Run.ImageSHA}}</code></span>{{end}}
+    {{if .Run.LibraryRepo}}<span class="status-note">job definition <code>{{.Run.LibraryRepo}}/{{.Run.LibraryPath}}@{{.Run.LibraryRef}}</code></span>
+    <span class="status-note">blob <code>{{.Run.LibraryWorkflowSHA}}</code> / <code>{{.Run.LibraryWorkflowDigest}}</code> · files <code>{{.Run.LibraryDigest}}</code></span>{{end}}
+    {{if .Run.SecretBindings}}<span class="status-note">secrets {{range .Run.SecretBindings}}<code>{{.Name}}&larr;{{.Source}}</code> {{end}}</span>{{end}}
   </div>
   <div class="card">
     <span class="run-summary-label">{{icon "git-commit-horizontal"}}Commit</span>
