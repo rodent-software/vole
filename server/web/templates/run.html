@@ -86,8 +86,8 @@
     {{if .Run.Runtime}}<span class="status-note">via {{.Run.Runtime}}</span>{{end}}
     {{if .Run.ImageRepo}}<span class="status-note">image <code>{{.Run.ImageRepo}}:{{.Run.ImagePath}}@{{.Run.ImageRef}}</code></span>
     <span class="status-note">digest <code>{{.Run.ImageSHA}}</code></span>{{end}}
-    {{if .Run.LibraryRepo}}<span class="status-note">library <code>{{.Run.LibraryRepo}}/{{.Run.LibraryPath}}@{{.Run.LibraryRef}}</code></span>
-    <span class="status-note">workflow <code>{{.Run.LibraryWorkflowSHA}}</code> / <code>{{.Run.LibraryWorkflowDigest}}</code> · files <code>{{.Run.LibraryDigest}}</code></span>{{end}}
+    {{if .Run.LibraryRepo}}<span class="status-note">job definition <code>{{.Run.LibraryRepo}}/{{.Run.LibraryPath}}@{{.Run.LibraryRef}}</code></span>
+    <span class="status-note">blob <code>{{.Run.LibraryWorkflowSHA}}</code> / <code>{{.Run.LibraryWorkflowDigest}}</code> · files <code>{{.Run.LibraryDigest}}</code></span>{{end}}
     {{if .Run.SecretBindings}}<span class="status-note">secrets {{range .Run.SecretBindings}}<code>{{.Name}}&larr;{{.Source}}</code> {{end}}</span>{{end}}
   </div>
   <div class="card">

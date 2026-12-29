@@ -190,7 +190,7 @@ type queueSpec struct {
 }
 
 // imageResolver returns the anonymous public-only resolver for cross-repository
-// images and reusable workflow libraries. Every queue and landing path uses it so
+// images and shared job definition libraries. Every queue and landing path uses it so
 // private sources are treated the same way everywhere.
 func (s *Server) imageResolver() ci.ImageResolver {
 	return workflows.Resolver{Repos: s.Repos}
@@ -241,20 +241,20 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				continue
 			}
 		}
-		// Resolve call inputs before queueing any job in this workflow so a payload
-		// failure can mark its job and every transitive dependent as skipped.
+		// Resolve job definition inputs before queueing any job in this workflow so
+		// a payload failure can mark its job and every transitive dependent as skipped.
 		runtimeSkips := map[string]string{}
-		callPayloads := map[string]string{}
+		definitionPayloads := map[string]string{}
 		for _, job := range wf.Jobs {
-			if job.SkipError() != "" || job.Library == nil {
+			if job.SkipError() != "" || job.JobDefinition == nil {
 				continue
 			}
-			merged, err := callInputPayload(repoName, spec, job.InputValues, spec.payload)
+			merged, err := definitionInputPayload(repoName, spec, job.InputValues, spec.payload)
 			if err != nil {
-				runtimeSkips[job.ID] = fmt.Sprintf("event payload with call inputs cannot be queued: %v", err)
+				runtimeSkips[job.ID] = fmt.Sprintf("event payload with job definition inputs cannot be queued: %v", err)
 				continue
 			}
-			callPayloads[job.ID] = merged
+			definitionPayloads[job.ID] = merged
 		}
 		for changed := true; changed; {
 			changed = false
@@ -286,7 +286,7 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				continue
 			}
 			if reason := runtimeSkips[job.ID]; reason != "" {
-				s.Log.Warn("ci: skipping a job whose call inputs cannot be queued",
+				s.Log.Warn("ci: skipping a job whose job definition inputs cannot be queued",
 					"repo", repoName, "ref", spec.ref, "workflow", wf.Path, "job", job.ID,
 					"problem", reason)
 				if err := s.Runs.RecordSkip(repoName, spec.ref, spec.commit, wf.Path, job.ID,
@@ -297,7 +297,7 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				continue
 			}
 			payload := spec.payload
-			if merged, ok := callPayloads[job.ID]; ok {
+			if merged, ok := definitionPayloads[job.ID]; ok {
 				payload = merged
 			}
 			site := ""
@@ -408,14 +408,14 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				NonInterruptible:            !job.Interruptible,
 				Created:                     time.Now().UTC(),
 			}
-			if job.Library != nil {
-				run.LibraryRepo = job.Library.Repo
-				run.LibraryPath = job.Library.Path
-				run.LibraryRef = job.Library.Ref
-				run.LibraryWorkflowSHA = job.Library.WorkflowSHA
-				run.LibraryWorkflowDigest = job.Library.WorkflowDigest
-				run.LibraryDigest = job.Library.Digest
-				run.LibraryFiles = job.Library.Files
+			if job.JobDefinition != nil {
+				run.LibraryRepo = job.JobDefinition.Repo
+				run.LibraryPath = job.JobDefinition.Path
+				run.LibraryRef = job.JobDefinition.Ref
+				run.LibraryWorkflowSHA = job.JobDefinition.DefinitionSHA
+				run.LibraryWorkflowDigest = job.JobDefinition.DefinitionDigest
+				run.LibraryDigest = job.JobDefinition.Digest
+				run.LibraryFiles = job.JobDefinition.Files
 			}
 			run.ID, _ = id.New(time.Now())
 			owing = append(owing, owedRun{run: run, labels: job.Labels})
@@ -467,7 +467,7 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 	return out
 }
 
-func callInputPayload(repoName string, spec queueSpec, inputs map[string]string, base string) (string, error) {
+func definitionInputPayload(repoName string, spec queueSpec, inputs map[string]string, base string) (string, error) {
 	if inputs == nil {
 		inputs = map[string]string{}
 	}
@@ -478,7 +478,7 @@ func callInputPayload(repoName string, spec queueSpec, inputs map[string]string,
 		}
 		body := mustJSON(payload)
 		if len(inputs) == 0 {
-			// eventPayload omits an empty inputs map; a reused job still pins an
+			// eventPayload omits an empty inputs map; a job from a shared definition still pins an
 			// explicit empty object, matching the replacement of a non-empty
 			// caller payload below.
 			var object map[string]any

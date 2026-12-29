@@ -134,7 +134,7 @@ type runnerJob struct {
 	ImageRepo       string `json:"image_repo,omitempty"`
 	ImagePath       string `json:"image_path,omitempty"`
 	ImageRef        string `json:"image_ref,omitempty"`
-	// Library provenance and pinned .vole/ files for a reused workflow job.
+	// Library provenance and pinned .vole/ files for a job from a shared definition.
 	LibraryRepo           string           `json:"library_repo,omitempty"`
 	LibraryPath           string           `json:"library_path,omitempty"`
 	LibraryRef            string           `json:"library_ref,omitempty"`
@@ -1147,7 +1147,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 			job.ImageRepo, job.ImagePath, job.ImageRef, job.ImageSHA)
 	}
 	if job.LibraryRepo != "" {
-		fmt.Fprintf(log, "library source: %s/%s@%s (workflow blob %s sha256 %s; files sha256 %s, %d file(s))\n",
+		fmt.Fprintf(log, "job definition source: %s/%s@%s (definition blob %s sha256 %s; files sha256 %s, %d file(s))\n",
 			job.LibraryRepo, job.LibraryPath, job.LibraryRef,
 			job.LibraryWorkflowSHA, job.LibraryWorkflowDigest, job.LibraryDigest, len(job.LibraryFiles))
 		secretNames := make([]string, 0, len(job.Secrets))
@@ -1213,7 +1213,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		fail("%s", err)
 		return
 	}
-	// A reused workflow job gets its pinned library .vole/ tree as a read-only
+	// A job from a shared definition gets its pinned library .vole/ tree as a read-only
 	// directory. The caller checkout stays /workspace; the library is separate so
 	// a job cannot rewrite the scripts it was handed.
 	if job.LibraryRepo != "" {
@@ -1221,7 +1221,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		if err := ci.MaterializeLibrary(libraryDir, job.LibraryFiles); err != nil {
 			_ = ci.RemoveLibrary(libraryDir)
 			libraryDir = ""
-			fail("cannot prepare the workflow library: %s", err)
+			fail("cannot prepare the job definition library: %s", err)
 			return
 		}
 	}

@@ -315,14 +315,14 @@ func runWorkflowJobs(root string, targets []workflowJob, backend execute.Executo
 }
 
 const (
-	localCallEventKind   = "workflow_dispatch"
-	localCallEventAction = "dispatched"
+	localDefinitionEventKind   = "workflow_dispatch"
+	localDefinitionEventAction = "dispatched"
 )
 
-// localEventPayload is the event file a locally called reusable workflow reads
-// at VOLE_EVENT_PATH. A local run has no triggering event of its own, so it uses
-// the manual-run kind and pins the resolved with/default inputs exactly as a
-// queued call does.
+// localDefinitionEventPayload is the event file a locally resolved shared job
+// definition reads at VOLE_EVENT_PATH. A local run has no triggering event of
+// its own, so it uses the manual-run kind and pins the resolved with/default
+// inputs exactly as a queued job does.
 type localEventPayload struct {
 	Event      string            `json:"event"`
 	Action     string            `json:"action"`
@@ -332,13 +332,13 @@ type localEventPayload struct {
 	Inputs     map[string]string `json:"inputs"`
 }
 
-func localCallEventPayload(root string, target workflowJob) (string, error) {
+func localDefinitionEventPayload(root string, target workflowJob) (string, error) {
 	inputs := target.job.InputValues
 	if inputs == nil {
 		inputs = map[string]string{}
 	}
 	body, err := json.Marshal(localEventPayload{
-		Event: localCallEventKind, Action: localCallEventAction,
+		Event: localDefinitionEventKind, Action: localDefinitionEventAction,
 		Repository: filepath.Base(root), Workflow: target.workflow.Path, Job: target.job.ID,
 		Inputs: inputs,
 	})
@@ -362,8 +362,8 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		return err
 	}
 	callEvent := ""
-	if target.job.Library != nil {
-		callEvent, err = localCallEventPayload(root, target)
+	if target.job.JobDefinition != nil {
+		callEvent, err = localDefinitionEventPayload(root, target)
 		if err != nil {
 			return err
 		}
@@ -403,19 +403,19 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		}()
 	}
 	libraryDir := ""
-	if target.job.Library != nil {
+	if target.job.JobDefinition != nil {
 		libraryDir, err = os.MkdirTemp("", "vole-library-*")
 		if err != nil {
-			return fmt.Errorf("prepare workflow library: %w", err)
+			return fmt.Errorf("prepare job definition library: %w", err)
 		}
-		if err := ci.MaterializeLibrary(libraryDir, target.job.Library.Files); err != nil {
+		if err := ci.MaterializeLibrary(libraryDir, target.job.JobDefinition.Files); err != nil {
 			_ = ci.RemoveLibrary(libraryDir)
 			return err
 		}
 		defer func() { _ = ci.RemoveLibrary(libraryDir) }()
-		fmt.Fprintf(os.Stderr, "library source: %s/%s@%s (workflow blob %s sha256 %s; files sha256 %s)\n",
-			target.job.Library.Repo, target.job.Library.Path, target.job.Library.Ref,
-			target.job.Library.WorkflowSHA, target.job.Library.WorkflowDigest, target.job.Library.Digest)
+		fmt.Fprintf(os.Stderr, "job definition source: %s/%s@%s (definition blob %s sha256 %s; files sha256 %s)\n",
+			target.job.JobDefinition.Repo, target.job.JobDefinition.Path, target.job.JobDefinition.Ref,
+			target.job.JobDefinition.DefinitionSHA, target.job.JobDefinition.DefinitionDigest, target.job.JobDefinition.Digest)
 		shares = append(shares, execute.Share{Host: libraryDir, Path: paths.Library, ReadOnly: true})
 	}
 	env := target.job.Env
@@ -432,13 +432,13 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		for name, value := range env {
 			copied[name] = value
 		}
-		copied["VOLE_EVENT"] = localCallEventKind
-		copied["VOLE_EVENT_ACTION"] = localCallEventAction
+		copied["VOLE_EVENT"] = localDefinitionEventKind
+		copied["VOLE_EVENT_ACTION"] = localDefinitionEventAction
 		copied["VOLE_EVENT_PATH"] = paths.Event
 		env = copied
 		shares = append(shares, execute.Share{Host: runDir, Path: paths.Run})
 	}
-	if target.job.Library != nil {
+	if target.job.JobDefinition != nil {
 		copied := make(map[string]string, len(env)+1)
 		for name, value := range env {
 			copied[name] = value

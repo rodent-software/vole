@@ -111,14 +111,14 @@ func validateJob(job *runnerJob) error {
 	librarySet := job.LibraryRepo != "" || job.LibraryPath != "" || job.LibraryRef != "" ||
 		job.LibraryWorkflowSHA != "" || job.LibraryWorkflowDigest != "" || job.LibraryDigest != "" || len(job.LibraryFiles) > 0
 	if librarySet {
-		if _, err := ci.ValidateWorkflowSource(job.LibraryRepo, job.LibraryPath, job.LibraryRef); err != nil {
-			add("library source: %v", err)
+		if _, err := ci.ValidateJobDefinitionSource(job.LibraryRepo, job.LibraryPath, job.LibraryRef); err != nil {
+			add("job definition source: %v", err)
 		} else {
 			if !ci.ValidObjectID(job.LibraryWorkflowSHA) {
-				add("library workflow revision %q is not a blob id", job.LibraryWorkflowSHA)
+				add("job definition revision %q is not a blob id", job.LibraryWorkflowSHA)
 			}
 			if !isDigest(job.LibraryWorkflowDigest) {
-				add("library workflow digest %q is not a sha256 digest", job.LibraryWorkflowDigest)
+				add("job definition digest %q is not a sha256 digest", job.LibraryWorkflowDigest)
 			}
 			digest, err := ci.ValidateLibraryFiles(job.LibraryFiles)
 			if err != nil {
@@ -133,15 +133,15 @@ func validateJob(job *runnerJob) error {
 				}
 				found = true
 				if ci.ContentDigest(file.Content) != job.LibraryWorkflowDigest {
-					add("library workflow digest does not match the pinned workflow file")
+					add("job definition digest does not match the pinned definition file")
 				}
 				if ci.GitBlobSHA(file.Content) != job.LibraryWorkflowSHA {
-					add("library workflow revision does not match the pinned workflow file")
+					add("job definition revision does not match the pinned definition file")
 				}
 				break
 			}
 			if !found {
-				add("library workflow %q is missing from the pinned files", job.LibraryPath)
+				add("job definition %q is missing from the pinned files", job.LibraryPath)
 			}
 		}
 	}

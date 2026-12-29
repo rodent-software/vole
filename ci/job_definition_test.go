@@ -23,32 +23,29 @@ build:
 func calledWorkflow(script string) string {
 	return `version: 1
 name: Reviewer
-on:
-  workflow-call:
-    inputs:
-      model:
-        type: string
-        default: default-model
-      dry-run:
-        type: boolean
-        default: "false"
-    secrets:
-      DEEPSEEK_API_KEY:
-        required: true
-      OPTIONAL_TOKEN:
-        required: false
-jobs:
-  review:
-    name: Review the change
-    guest: linux-amd64
-    image-file: agent
-    runs-on: linux-kvm
-    network: bridge
-    timeout: 45m
-    acts-as: rodent-reviewer
-    secrets: [DEEPSEEK_API_KEY]
-    steps:
-      - run: bash "$VOLE_LIBRARY_ROOT/.vole/agents/review.sh"
+inputs:
+  model:
+    type: string
+    default: default-model
+  dry-run:
+    type: boolean
+    default: "false"
+secrets:
+  DEEPSEEK_API_KEY:
+    required: true
+  OPTIONAL_TOKEN:
+    required: false
+job:
+  name: Review the change
+  guest: linux-amd64
+  image-file: agent
+  runs-on: linux-kvm
+  network: bridge
+  timeout: 45m
+  acts-as: rodent-reviewer
+  secrets: [DEEPSEEK_API_KEY]
+  steps:
+    - run: bash "$VOLE_LIBRARY_ROOT/.vole/agents/review.sh"
 `
 }
 
@@ -59,7 +56,7 @@ on:
     types: [opened, updated]
 jobs:
   review:
-    uses: factory/.vole/workflows/reviewer.yaml@` + ref + `
+    uses: factory/.vole/jobs/reviewer.yaml@` + ref + `
     with:
       model: deepseek/deepseek-flash
     secrets:
@@ -92,13 +89,13 @@ func (r callResolver) ResolveImage(repo, path, ref string) (string, error) {
 
 func libraryFiles(script string) []LibraryFile {
 	return []LibraryFile{
-		{Path: ".vole/workflows/reviewer.yaml", Content: []byte(calledWorkflow(script)), Mode: LibraryFileMode},
+		{Path: ".vole/jobs/reviewer.yaml", Content: []byte(calledWorkflow(script)), Mode: LibraryFileMode},
 		{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
 		{Path: ".vole/agents/review.sh", Content: []byte(script), Mode: LibraryFileExec},
 	}
 }
 
-func TestReusableWorkflowResolvesInputsSecretsImageAndLibrary(t *testing.T) {
+func TestJobDefinitionResolvesInputsSecretsImageAndLibrary(t *testing.T) {
 	t.Parallel()
 	scriptA := "#!/bin/sh\necho A\n"
 	scriptB := "#!/bin/sh\necho B\n"
@@ -137,18 +134,18 @@ func TestReusableWorkflowResolvesInputsSecretsImageAndLibrary(t *testing.T) {
 		job.SecretSources["DEEPSEEK_API_KEY"] != "MODEL_API_KEY" {
 		t.Fatalf("resolved secrets = %v sources=%v", job.Secrets, job.SecretSources)
 	}
-	if job.Library == nil {
+	if job.JobDefinition == nil {
 		t.Fatal("library pin missing")
 	}
 	wantCalled := calledWorkflow(scriptA)
-	if job.Library.Repo != "factory" || job.Library.Path != ".vole/workflows/reviewer.yaml" ||
-		job.Library.Ref != callCommitA ||
-		job.Library.WorkflowSHA != GitBlobSHA([]byte(wantCalled)) ||
-		job.Library.WorkflowDigest != ContentDigest([]byte(wantCalled)) ||
-		job.Library.Digest != LibraryDigest(filesA) || len(job.Library.Files) != 3 {
-		t.Fatalf("library pin = %+v", job.Library)
+	if job.JobDefinition.Repo != "factory" || job.JobDefinition.Path != ".vole/jobs/reviewer.yaml" ||
+		job.JobDefinition.Ref != callCommitA ||
+		job.JobDefinition.DefinitionSHA != GitBlobSHA([]byte(wantCalled)) ||
+		job.JobDefinition.DefinitionDigest != ContentDigest([]byte(wantCalled)) ||
+		job.JobDefinition.Digest != LibraryDigest(filesA) || len(job.JobDefinition.Files) != 3 {
+		t.Fatalf("library pin = %+v", job.JobDefinition)
 	}
-	if job.Uses != nil || job.With != nil || job.SecretMapping != nil || job.CallError != "" {
+	if job.Uses != nil || job.With != nil || job.SecretMapping != nil || job.DefinitionError != "" {
 		t.Fatalf("caller-only fields survived resolution: %+v", job)
 	}
 
@@ -168,18 +165,18 @@ func TestReusableWorkflowResolvesInputsSecretsImageAndLibrary(t *testing.T) {
 		}
 		return ""
 	}
-	if jobB.Library.Digest == job.Library.Digest ||
-		scriptAOf(jobB.Library.Files) != scriptB || scriptAOf(job.Library.Files) != scriptA ||
-		jobB.Library.Ref != callCommitB {
-		t.Fatalf("commit B did not pin its own bytes: %+v", jobB.Library)
+	if jobB.JobDefinition.Digest == job.JobDefinition.Digest ||
+		scriptAOf(jobB.JobDefinition.Files) != scriptB || scriptAOf(job.JobDefinition.Files) != scriptA ||
+		jobB.JobDefinition.Ref != callCommitB {
+		t.Fatalf("commit B did not pin its own bytes: %+v", jobB.JobDefinition)
 	}
 }
 
-func TestReusableWorkflowSyntaxValidation(t *testing.T) {
+func TestJobDefinitionSyntaxValidation(t *testing.T) {
 	t.Parallel()
 	validCalled := calledWorkflow("#!/bin/sh\n")
 	validFiles := []LibraryFile{
-		{Path: ".vole/workflows/reviewer.yaml", Content: []byte(validCalled), Mode: LibraryFileMode},
+		{Path: ".vole/jobs/reviewer.yaml", Content: []byte(validCalled), Mode: LibraryFileMode},
 		{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
 	}
 	res := callResolver{files: map[string][]LibraryFile{callCommitA: validFiles}}
@@ -193,24 +190,25 @@ func TestReusableWorkflowSyntaxValidation(t *testing.T) {
 		{"tag ref", callerWorkflow("v1.2.3", ""), "immutable full-length commit SHA"},
 		{"short sha", callerWorkflow("abcdef01", ""), "immutable full-length commit SHA"},
 		{"uppercase sha", callerWorkflow(strings.ToUpper(callCommitA), ""), "immutable full-length commit SHA"},
-		{"url", "version: 1\njobs:\n  review:\n    uses: https://example.test/factory/.vole/workflows/r.yaml@" + callCommitA + "\n", "not a reusable workflow reference"},
-		{"traversal repo", "version: 1\njobs:\n  review:\n    uses: ../factory/.vole/workflows/r.yaml@" + callCommitA + "\n", "not a reusable workflow reference"},
-		{"traversal path", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/../r.yaml@" + callCommitA + "\n", "not a reusable workflow reference"},
-		{"subdirectory", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/sub/r.yaml@" + callCommitA + "\n", "directly under"},
+		{"url", "version: 1\njobs:\n  review:\n    uses: https://example.test/factory/.vole/jobs/r.yaml@" + callCommitA + "\n", "not a shared job definition reference"},
+		{"traversal repo", "version: 1\njobs:\n  review:\n    uses: ../factory/.vole/jobs/r.yaml@" + callCommitA + "\n", "not a shared job definition reference"},
+		{"traversal path", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/../r.yaml@" + callCommitA + "\n", "not a shared job definition reference"},
+		{"subdirectory", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/sub/r.yaml@" + callCommitA + "\n", "directly under"},
+		{"old workflow path", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/reviewer.yaml@" + callCommitA + "\n", ".vole/jobs"},
 		{"malformed repo", "version: 1\njobs:\n  review:\n    uses: Factory/.vole/workflows/r.yaml@" + callCommitA + "\n", "repository name"},
-		{"non-ASCII workflow path", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/caf\u00e9.yaml@" + callCommitA + "\n", "ASCII-only"},
-		{"non-portable workflow path", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/review$1.yaml@" + callCommitA + "\n", "character a workflow path cannot contain"},
-		{"missing uses", "version: 1\njobs:\n  review:\n    uses:\n", "reusable workflow reference is required"},
+		{"non-ASCII workflow path", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/caf\u00e9.yaml@" + callCommitA + "\n", "ASCII-only"},
+		{"non-portable workflow path", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/review$1.yaml@" + callCommitA + "\n", "character a job definition path cannot contain"},
+		{"missing uses", "version: 1\njobs:\n  review:\n    uses:\n", "shared job definition reference is required"},
 		{"caller steps", callerWorkflow(callCommitA, "    steps:\n      - run: true\n"), "may not declare steps"},
 		{"caller image", callerWorkflow(callCommitA, "    image-file: go\n    guest: linux-amd64\n"), "may not declare image-file"},
 		{"caller runs-on", callerWorkflow(callCommitA, "    runs-on: linux\n"), "may not declare runs-on"},
 		{"caller needs", callerWorkflow(callCommitA, "    needs: [review]\n"), "may not declare needs"},
 		{"caller description", callerWorkflow(callCommitA, "    description: nope\n"), "may not declare description"},
-		{"caller secrets list", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/r.yaml@" + callCommitA + "\n    secrets: [KEY]\n", "must map secrets"},
+		{"caller secrets list", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/r.yaml@" + callCommitA + "\n    secrets: [KEY]\n", "must map secrets"},
 		{"caller unknown key", callerWorkflow(callCommitA, "    unknown-key: x\n"), "not a known key"},
-		{"caller with expression", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/r.yaml@" + callCommitA + "\n    with:\n      model:\n        nested: x\n", "literal string"},
-		{"caller secret bad name", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/r.yaml@" + callCommitA + "\n    secrets:\n      KEY: lower\n", "secret name"},
-		{"caller reserved env secret", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/r.yaml@" + callCommitA + "\n    secrets:\n      VOLE_LIBRARY_ROOT: KEY\n", "set by the runner"},
+		{"caller with expression", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/r.yaml@" + callCommitA + "\n    with:\n      model:\n        nested: x\n", "literal string"},
+		{"caller secret bad name", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/r.yaml@" + callCommitA + "\n    secrets:\n      KEY: lower\n", "secret name"},
+		{"caller reserved env secret", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/r.yaml@" + callCommitA + "\n    secrets:\n      VOLE_LIBRARY_ROOT: KEY\n", "set by the runner"},
 		{"ordinary with", "version: 1\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    with:\n      model: x\n    steps:\n      - run: true\n", "only a job using uses"},
 	}
 	for _, tc := range parseCases {
@@ -225,43 +223,34 @@ func TestReusableWorkflowSyntaxValidation(t *testing.T) {
 		})
 	}
 
-	// Callable workflow structure and trigger rules are validated when parsed.
-	callableCases := []struct {
+	// Shared job definition root fields and the single-job restrictions are validated
+	// when the definition is parsed.
+	definitionCases := []struct {
 		name string
 		src  string
 		want string
 	}{
-		{"multi job", strings.Replace(validCalled, "jobs:\n  review:", "jobs:\n  review:", 1) + "", ""},
-		{"other trigger", "version: 1\non:\n  workflow-call:\n  push:\n    branches: [main]\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n", "only declare on.workflow-call"},
-		{"top concurrency", "version: 1\non:\n  workflow-call:\nconcurrency:\n  group: [workflow]\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n", "may not declare concurrency"},
-		{"job concurrency", "version: 1\non:\n  workflow-call:\njobs:\n  review:\n    concurrency:\n      group: [job]\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n", "may not declare concurrency"},
-		{"nested uses", "version: 1\non:\n  workflow-call:\njobs:\n  review:\n    uses: factory/.vole/workflows/other.yaml@" + callCommitA + "\n", "may not call another workflow"},
-		{"undeclared job secret", "version: 1\non:\n  workflow-call:\n    secrets:\n      DECLARED:\n        required: false\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    secrets: [UNDECLARED]\n    steps:\n      - run: true\n", "not declared under on.workflow-call.secrets"},
-		{"reserved env", "version: 1\non:\n  workflow-call:\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    env:\n      VOLE_LIBRARY_ROOT: /tmp/x\n    steps:\n      - run: true\n", "cannot be replaced"},
-		{"bad call secret name", "version: 1\non:\n  workflow-call:\n    secrets:\n      lower:\n        required: true\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n", "secret name"},
-		{"unknown call key", "version: 1\non:\n  workflow-call:\n    foo: bar\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n", "not a known key"},
+		{"old callable workflow", "version: 1\non:\n  workflow-call:\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n", ".vole/jobs"},
+		{"other trigger", "version: 1\non:\n  push:\n    branches: [main]\njob:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "on is not allowed"},
+		{"root jobs map", "version: 1\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n", "declare the single job under job"},
+		{"top concurrency", "version: 1\nconcurrency:\n  group: [workflow]\njob:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "concurrency is not allowed"},
+		{"job concurrency", "version: 1\njob:\n  concurrency:\n    group: [job]\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "may not declare concurrency"},
+		{"nested uses", "version: 1\njob:\n  uses: factory/.vole/jobs/other.yaml@" + callCommitA + "\n", "may not call another shared job definition"},
+		{"nested with", "version: 1\njob:\n  with:\n    model: x\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "only a job using uses"},
+		{"undeclared job secret", "version: 1\nsecrets:\n  DECLARED:\n    required: false\njob:\n  image-file: agent\n  guest: linux-amd64\n  secrets: [UNDECLARED]\n  steps:\n    - run: true\n", "not declared under secrets"},
+		{"reserved env", "version: 1\njob:\n  image-file: agent\n  guest: linux-amd64\n  env:\n    VOLE_LIBRARY_ROOT: /tmp/x\n  steps:\n    - run: true\n", "cannot be replaced"},
+		{"bad definition secret name", "version: 1\nsecrets:\n  lower:\n    required: true\njob:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "secret name"},
+		{"unknown secret field", "version: 1\nsecrets:\n  KEY:\n    foo: bar\njob:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "not a known key"},
+		{"missing version", "job:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "version is required"},
+		{"missing job", "version: 1\nname: No job\n", "job is required"},
+		{"unknown root key", "version: 1\nextra: thing\njob:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "not a known key"},
+		{"duplicate job wrapper", "version: 1\njob:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\njob:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "specified more than once"},
 	}
-	callableCases[0].src = `version: 1
-on:
-  workflow-call:
-jobs:
-  one:
-    image-file: agent
-    guest: linux-amd64
-    steps:
-      - run: true
-  two:
-    image-file: agent
-    guest: linux-amd64
-    steps:
-      - run: true
-`
-	callableCases[0].want = "exactly one job"
-	for _, tc := range callableCases {
-		t.Run("callable "+tc.name, func(t *testing.T) {
-			_, problems := Parse(".vole/workflows/called.yaml", tc.src)
+	for _, tc := range definitionCases {
+		t.Run("definition "+tc.name, func(t *testing.T) {
+			_, problems := ParseJobDefinition(".vole/jobs/called.yaml", tc.src)
 			if len(problems) == 0 {
-				t.Fatalf("accepted invalid callable:\n%s", tc.src)
+				t.Fatalf("accepted invalid job definition:\n%s", tc.src)
 			}
 			if joined := strings.Join(problems, "\n"); !strings.Contains(joined, tc.want) {
 				t.Fatalf("problems = %v, want %q", problems, tc.want)
@@ -276,29 +265,26 @@ jobs:
 		src  string
 		want string
 	}{
-		{"unknown input", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/reviewer.yaml@" + callCommitA + "\n    with:\n      nope: x\n    secrets:\n      DEEPSEEK_API_KEY: KEY\n", "not a declared input"},
-		{"missing required input", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/reviewer.yaml@" + callCommitA + "\n", "required secret is missing"},
+		{"unknown input", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/reviewer.yaml@" + callCommitA + "\n    with:\n      nope: x\n    secrets:\n      DEEPSEEK_API_KEY: KEY\n", "not a declared input"},
+		{"missing required input", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/reviewer.yaml@" + callCommitA + "\n", "required secret is missing"},
 		{"missing required declared input", "", ""},
-		{"bad input type", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/reviewer.yaml@" + callCommitA + "\n    with:\n      dry-run: maybe\n    secrets:\n      DEEPSEEK_API_KEY: KEY\n", "not true or false"},
-		{"unknown secret", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/reviewer.yaml@" + callCommitA + "\n    secrets:\n      DEEPSEEK_API_KEY: KEY\n      EXTRA: SOURCE\n", "not declared under on.workflow-call.secrets"},
-		{"missing required secret", "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/reviewer.yaml@" + callCommitA + "\n", "required secret is missing"},
+		{"bad input type", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/reviewer.yaml@" + callCommitA + "\n    with:\n      dry-run: maybe\n    secrets:\n      DEEPSEEK_API_KEY: KEY\n", "not true or false"},
+		{"unknown secret", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/reviewer.yaml@" + callCommitA + "\n    secrets:\n      DEEPSEEK_API_KEY: KEY\n      EXTRA: SOURCE\n", "not declared under secrets"},
+		{"missing required secret", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/reviewer.yaml@" + callCommitA + "\n", "required secret is missing"},
 	}
-	resolutionCases[2].src = "version: 1\njobs:\n  review:\n    uses: factory/.vole/workflows/needs.yaml@" + callCommitA + "\n"
+	resolutionCases[2].src = "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/needs.yaml@" + callCommitA + "\n"
 	resolutionCases[2].want = "needed is required"
 	needsFiles := []LibraryFile{
-		{Path: ".vole/workflows/needs.yaml", Content: []byte(`version: 1
-on:
-  workflow-call:
-    inputs:
-      needed:
-        type: string
-        required: true
-jobs:
-  review:
-    image-file: agent
-    guest: linux-amd64
-    steps:
-      - run: true
+		{Path: ".vole/jobs/needs.yaml", Content: []byte(`version: 1
+inputs:
+  needed:
+    type: string
+    required: true
+job:
+  image-file: agent
+  guest: linux-amd64
+  steps:
+    - run: true
 `), Mode: LibraryFileMode},
 		{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
 	}
@@ -322,7 +308,7 @@ jobs:
 	}
 }
 
-func TestReusableWorkflowRejectsBadLibraryWorkflowAndMissingImage(t *testing.T) {
+func TestJobDefinitionRejectsBadLibraryDefinitionAndMissingImage(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name  string
@@ -330,9 +316,9 @@ func TestReusableWorkflowRejectsBadLibraryWorkflowAndMissingImage(t *testing.T) 
 		want  string
 	}{
 		{"missing workflow", []LibraryFile{{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode}}, "does not exist at commit"},
-		{"not callable", []LibraryFile{{Path: ".vole/workflows/reviewer.yaml", Content: []byte("version: 1\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n"), Mode: LibraryFileMode}, {Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode}}, "not a callable workflow"},
-		{"missing image", []LibraryFile{{Path: ".vole/workflows/reviewer.yaml", Content: []byte(calledWorkflow("x")), Mode: LibraryFileMode}}, "has no .vole/images/agent.yaml"},
-		{"guest mismatch", []LibraryFile{{Path: ".vole/workflows/reviewer.yaml", Content: []byte(strings.Replace(calledWorkflow("x"), "guest: linux-amd64", "guest: linux-arm64", 1)), Mode: LibraryFileMode}, {Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode}}, "does not match"},
+		{"missing job", []LibraryFile{{Path: ".vole/jobs/reviewer.yaml", Content: []byte("version: 1\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n"), Mode: LibraryFileMode}, {Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode}}, ".vole/jobs"},
+		{"missing image", []LibraryFile{{Path: ".vole/jobs/reviewer.yaml", Content: []byte(calledWorkflow("x")), Mode: LibraryFileMode}}, "has no .vole/images/agent.yaml"},
+		{"guest mismatch", []LibraryFile{{Path: ".vole/jobs/reviewer.yaml", Content: []byte(strings.Replace(calledWorkflow("x"), "guest: linux-amd64", "guest: linux-arm64", 1)), Mode: LibraryFileMode}, {Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode}}, "does not match"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -350,7 +336,7 @@ func TestReusableWorkflowRejectsBadLibraryWorkflowAndMissingImage(t *testing.T) 
 	}
 }
 
-func TestReusableWorkflowFailureSkipsOnlyAffectedJobAndDependents(t *testing.T) {
+func TestJobDefinitionFailureSkipsOnlyAffectedJobAndDependents(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{
 		".vole/workflows/ci.yaml": `version: 1
@@ -360,10 +346,10 @@ jobs:
     guest: linux-amd64
     steps:
       - run: echo local
-  reusable:
-    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+  shared:
+    uses: factory/.vole/jobs/reviewer.yaml@` + callCommitA + `
   dependent:
-    needs: [reusable]
+    needs: [shared]
     image-file: verify
     guest: linux-amd64
     steps:
@@ -390,21 +376,21 @@ jobs:
 	if jobs["local"].SkipError() != "" || jobs["local"].ImageSHA == "" {
 		t.Fatalf("local job = %+v", jobs["local"])
 	}
-	if jobs["reusable"].CallError == "" || jobs["reusable"].ImageError != "" {
-		t.Fatalf("reusable job error = %+v", jobs["reusable"])
+	if jobs["shared"].DefinitionError == "" || jobs["shared"].ImageError != "" {
+		t.Fatalf("shared job error = %+v", jobs["shared"])
 	}
-	if !strings.Contains(jobs["dependent"].CallError, "dependency reusable was skipped") ||
-		!strings.Contains(jobs["chained"].CallError, "dependency dependent was skipped") {
+	if !strings.Contains(jobs["dependent"].DefinitionError, "dependency shared was skipped") ||
+		!strings.Contains(jobs["chained"].DefinitionError, "dependency dependent was skipped") {
 		t.Fatalf("dependent errors = %+v / %+v", jobs["dependent"], jobs["chained"])
 	}
 }
 
-func TestReusableWorkflowPropagatesResolutionFailuresBeforeInvariants(t *testing.T) {
+func TestJobDefinitionPropagatesResolutionFailuresBeforeInvariants(t *testing.T) {
 	t.Parallel()
 	withPages := strings.Replace(calledWorkflow("#!/bin/sh\n"),
-		"    steps:\n", "    pages:\n      path: dist\n    steps:\n", 1)
+		"  steps:\n", "  pages:\n    path: dist\n  steps:\n", 1)
 	library := []LibraryFile{
-		{Path: ".vole/workflows/reviewer.yaml", Content: []byte(withPages), Mode: LibraryFileMode},
+		{Path: ".vole/jobs/reviewer.yaml", Content: []byte(withPages), Mode: LibraryFileMode},
 		{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
 	}
 	res := callResolver{
@@ -435,7 +421,7 @@ jobs:
     steps:
       - run: true
   c:
-    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+    uses: factory/.vole/jobs/reviewer.yaml@` + callCommitA + `
     secrets:
       DEEPSEEK_API_KEY: KEY
 `,
@@ -454,7 +440,7 @@ jobs:
 	if !strings.Contains(jobs["b"].ImageError, "dependency a was skipped") {
 		t.Fatalf("dependent job b = %+v, want dependency skip", jobs["b"])
 	}
-	if jobs["c"].CallError != "" || jobs["c"].Pages == nil {
+	if jobs["c"].DefinitionError != "" || jobs["c"].Pages == nil {
 		t.Fatalf("independent called job c was suppressed: %+v", jobs["c"])
 	}
 }
@@ -462,20 +448,20 @@ jobs:
 func TestValidateWorkflowInvariantsIgnoresRuntimeSkippedJobs(t *testing.T) {
 	t.Parallel()
 	withPages := strings.Replace(calledWorkflow("#!/bin/sh\n"),
-		"    steps:\n", "    pages:\n      path: dist\n    steps:\n", 1)
+		"  steps:\n", "  pages:\n    path: dist\n  steps:\n", 1)
 	files := []LibraryFile{
-		{Path: ".vole/workflows/reviewer.yaml", Content: []byte(withPages), Mode: LibraryFileMode},
+		{Path: ".vole/jobs/reviewer.yaml", Content: []byte(withPages), Mode: LibraryFileMode},
 		{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
 	}
 	res := callResolver{files: map[string][]LibraryFile{callCommitA: files}}
 	caller := `version: 1
 jobs:
   first:
-    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+    uses: factory/.vole/jobs/reviewer.yaml@` + callCommitA + `
     secrets:
       DEEPSEEK_API_KEY: KEY
   second:
-    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+    uses: factory/.vole/jobs/reviewer.yaml@` + callCommitA + `
     secrets:
       DEEPSEEK_API_KEY: KEY
 `
@@ -486,14 +472,14 @@ jobs:
 		t.Fatalf("deferred resolution problems: %v", problems)
 	}
 	for _, job := range deferred[0].Jobs {
-		if job.CallError != "" || job.Pages == nil {
+		if job.DefinitionError != "" || job.Pages == nil {
 			t.Fatalf("deferred job %s = %+v, want unvalidated resolved job", job.ID, job)
 		}
 	}
 	ValidateWorkflowInvariants(deferred[0], map[string]bool{"first": true})
 	for _, job := range deferred[0].Jobs {
-		if job.CallError != "" {
-			t.Fatalf("job %s was skipped despite runtime skip of first: %q", job.ID, job.CallError)
+		if job.DefinitionError != "" {
+			t.Fatalf("job %s was skipped despite runtime skip of first: %q", job.ID, job.DefinitionError)
 		}
 	}
 
@@ -502,23 +488,23 @@ jobs:
 	if len(problems) > 0 {
 		t.Fatalf("per-job resolution problems: %v", problems)
 	}
-	if checked[0].Jobs[1].CallError == "" {
+	if checked[0].Jobs[1].DefinitionError == "" {
 		t.Fatalf("pages collision did not skip second job: %+v", checked[0].Jobs)
 	}
 }
 
-func TestReusableWorkflowDefaultNameUsesCallerJobID(t *testing.T) {
+func TestJobDefinitionDefaultNameUsesCallerJobID(t *testing.T) {
 	t.Parallel()
-	called := strings.Replace(calledWorkflow("#!/bin/sh\n"), "    name: Review the change\n", "", 1)
+	called := strings.Replace(calledWorkflow("#!/bin/sh\n"), "  name: Review the change\n", "", 1)
 	files := []LibraryFile{
-		{Path: ".vole/workflows/reviewer.yaml", Content: []byte(called), Mode: LibraryFileMode},
+		{Path: ".vole/jobs/reviewer.yaml", Content: []byte(called), Mode: LibraryFileMode},
 		{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
 	}
 	res := callResolver{files: map[string][]LibraryFile{callCommitA: files}}
 	caller := `version: 1
 jobs:
   caller-review:
-    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+    uses: factory/.vole/jobs/reviewer.yaml@` + callCommitA + `
     secrets:
       DEEPSEEK_API_KEY: KEY
 `
@@ -537,7 +523,7 @@ jobs:
 	}
 }
 
-func TestReusableWorkflowPreReceiveAcceptsUnresolvedSyntax(t *testing.T) {
+func TestJobDefinitionPreReceiveAcceptsUnresolvedSyntax(t *testing.T) {
 	t.Parallel()
 	_, problems := checkWithImages(
 		map[string]string{".vole/workflows/ci.yaml": callerWorkflow(callCommitA, "")},
@@ -558,7 +544,7 @@ func TestLibraryMaterializationIsReadOnlyAndPreservesExecutableBits(t *testing.T
 	dir := filepath.Join(t.TempDir(), "library")
 	files := []LibraryFile{
 		{Path: ".vole/agents/review.sh", Content: []byte("#!/bin/sh\necho hi\n"), Mode: LibraryFileExec},
-		{Path: ".vole/workflows/reviewer.yaml", Content: []byte("version: 1\n"), Mode: LibraryFileMode},
+		{Path: ".vole/jobs/reviewer.yaml", Content: []byte("version: 1\n"), Mode: LibraryFileMode},
 	}
 	if err := MaterializeLibrary(dir, files); err != nil {
 		t.Fatalf("materialize: %v", err)
@@ -571,7 +557,7 @@ func TestLibraryMaterializationIsReadOnlyAndPreservesExecutableBits(t *testing.T
 	if script.Mode().Perm()&0o111 == 0 || script.Mode().Perm()&0o222 != 0 {
 		t.Fatalf("script mode = %o, want executable read-only", script.Mode().Perm())
 	}
-	wf, err := os.Stat(filepath.Join(dir, ".vole/workflows/reviewer.yaml"))
+	wf, err := os.Stat(filepath.Join(dir, ".vole/jobs/reviewer.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -781,20 +767,20 @@ func TestLegacyWorkflowStillHasNoLibraryFields(t *testing.T) {
 		t.Fatalf("local workflow problems: %v", problems)
 	}
 	job := wfs[0].Jobs[0]
-	if job.Library != nil || job.SecretSources != nil || job.InputValues != nil ||
-		job.Uses != nil || job.CallError != "" {
-		t.Fatalf("legacy job gained reusable workflow fields: %+v", job)
+	if job.JobDefinition != nil || job.SecretSources != nil || job.InputValues != nil ||
+		job.Uses != nil || job.DefinitionError != "" {
+		t.Fatalf("legacy job gained job definition fields: %+v", job)
 	}
 }
 
-func TestReusableWorkflowSubstitutionRevalidatesWorkflowInvariants(t *testing.T) {
+func TestJobDefinitionSubstitutionRevalidatesWorkflowInvariants(t *testing.T) {
 	t.Parallel()
 	verifyImage := strings.Replace(validScratchImage, "name: go", "name: verify", 1)
 	images := map[string]string{".vole/images/verify.yaml": verifyImage}
 	withPages := strings.Replace(calledWorkflow("#!/bin/sh\n"),
-		"    steps:\n", "    pages:\n      path: dist\n    steps:\n", 1)
+		"  steps:\n", "  pages:\n    path: dist\n  steps:\n", 1)
 	withArtifact := strings.Replace(calledWorkflow("#!/bin/sh\n"),
-		"    steps:\n", "    artifacts:\n      - name: report\n        path: report.txt\n    steps:\n", 1)
+		"  steps:\n", "  artifacts:\n    - name: report\n      path: report.txt\n  steps:\n", 1)
 
 	cases := []struct {
 		name       string
@@ -833,7 +819,7 @@ func TestReusableWorkflowSubstitutionRevalidatesWorkflowInvariants(t *testing.T)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			files := []LibraryFile{
-				{Path: ".vole/workflows/reviewer.yaml", Content: []byte(tc.called), Mode: LibraryFileMode},
+				{Path: ".vole/jobs/reviewer.yaml", Content: []byte(tc.called), Mode: LibraryFileMode},
 				{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
 			}
 			res := callResolver{files: map[string][]LibraryFile{callCommitA: files}}
@@ -843,7 +829,7 @@ on:
     types: [opened]
 jobs:
   review:
-    uses: factory/.vole/workflows/reviewer.yaml@` + callCommitA + `
+    uses: factory/.vole/jobs/reviewer.yaml@` + callCommitA + `
     secrets:
       DEEPSEEK_API_KEY: KEY
 ` + tc.callerJobs
@@ -875,5 +861,95 @@ jobs:
 					skipped, runnable, wfs[0].Jobs)
 			}
 		})
+	}
+}
+
+func TestOldCallableWorkflowIsRejectedPointingToJobDefinitions(t *testing.T) {
+	t.Parallel()
+	_, problems := Parse(".vole/workflows/old.yaml", `version: 1
+on:
+  workflow-call:
+    inputs:
+      model:
+        type: string
+jobs:
+  review:
+    image-file: agent
+    guest: linux-amd64
+    steps:
+      - run: true
+`)
+	if len(problems) == 0 {
+		t.Fatal("old callable workflow was accepted")
+	}
+	if joined := strings.Join(problems, "\n"); !strings.Contains(joined, ".vole/jobs") {
+		t.Fatalf("problems = %v, want a pointer to .vole/jobs", problems)
+	}
+}
+
+func TestCheckWithImagesValidatesSharedJobDefinitions(t *testing.T) {
+	t.Parallel()
+	images := map[string]string{".vole/images/agent.yaml": calledLibraryImage}
+	valid := calledWorkflow("#!/bin/sh\n")
+
+	if _, problems := CheckWithImages(map[string]string{".vole/jobs/reviewer.yaml": valid}, images); len(problems) > 0 {
+		t.Fatalf("valid job definition rejected: %v", problems)
+	}
+
+	// An old callable workflow under .vole/jobs points at the new shape.
+	oldCallable := "version: 1\non:\n  workflow-call:\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n"
+	if _, problems := CheckWithImages(map[string]string{".vole/jobs/reviewer.yaml": oldCallable}, images); len(problems) == 0 ||
+		!strings.Contains(strings.Join(problems, "\n"), ".vole/jobs") {
+		t.Fatalf("old callable definition problems = %v", problems)
+	}
+
+	// Nested paths and missing library images are rejected on the definition file.
+	if _, problems := CheckWithImages(map[string]string{".vole/jobs/sub/reviewer.yaml": valid}, images); len(problems) == 0 ||
+		!strings.Contains(strings.Join(problems, "\n"), "directly in .vole/jobs") {
+		t.Fatalf("nested job definition problems = %v", problems)
+	}
+	if _, problems := CheckWithImages(map[string]string{".vole/jobs/reviewer.yaml": valid}, nil); len(problems) == 0 ||
+		!strings.Contains(strings.Join(problems, "\n"), "has no .vole/images/agent.yaml") {
+		t.Fatalf("missing library image problems = %v", problems)
+	}
+}
+
+func TestParseJobDefinitionRootMetadataAndInputs(t *testing.T) {
+	t.Parallel()
+	def, problems := ParseJobDefinition(".vole/jobs/review.yaml", `version: 1
+name: Review change
+description: Review a change request.
+inputs:
+  model:
+    type: string
+    default: deepseek/deepseek-flash
+  dry-run:
+    type: boolean
+    default: "false"
+secrets:
+  API_KEY:
+    required: true
+job:
+  name: Review the change
+  guest: linux-amd64
+  image-file: agent
+  secrets: [API_KEY]
+  steps:
+    - run: true
+`)
+	if len(problems) > 0 {
+		t.Fatalf("valid job definition rejected: %v", problems)
+	}
+	if def.Name != "Review change" || def.Description != "Review a change request." ||
+		def.Secrets["API_KEY"].Required != true || def.Job.Name != "Review the change" ||
+		def.Job.ImageFile != "agent" {
+		t.Fatalf("parsed definition = %+v", def)
+	}
+	values, problems := def.ResolveInputs(map[string]string{"model": "custom-model"})
+	if len(problems) > 0 {
+		t.Fatalf("resolve inputs: %v", problems)
+	}
+	if values["model"] != "custom-model" || values["dry-run"] != "false" {
+		t.Fatalf("resolved inputs = %v", values)
 	}
 }

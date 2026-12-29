@@ -260,7 +260,7 @@ Guest paths:
 - `/cache` is the reusable job cache;
 - `/run/vole` contains the event and the run credential; when a job declares
   secrets, `/tmp/vole-secrets.env` is a read-only mount of the file each step
-  sources. A job that calls a reusable workflow also sees the pinned library
+  sources. A job using a shared job definition also sees the pinned library
   `.vole/` tree read-only at `/opt/vole-library`, exposed as
   `$VOLE_LIBRARY_ROOT`.
 
@@ -420,7 +420,7 @@ SHA-256, and materializes them at their declared checkout paths (refusing
 collisions and symlinks). The VM has:
 
 - no host mount other than the job tree, cache, pinned event directory, and (for
-  a reusable workflow call) the read-only pinned library tree;
+  a job using a shared job definition) the read-only pinned library tree;
 - no SSH agent, host environment, or added capabilities;
 - the guest kernel as its isolation boundary;
 - a writable rootfs overlay that is discarded afterward;
@@ -444,12 +444,13 @@ step. Named artifact sets are uploaded with the attempt and keep their manifest
 digest and executable bits for later jobs or workflow-run-triggered workflows.
 The step carries the machine's own output and how long it took, so a job that
 stops there shows its error where the build output is, and a running job shows
-the image build as it happens. For a reusable workflow call the setup log also
-names the pinned library repository, workflow path, commit, workflow digest,
-materialized files digest, and secret alias/source names (never values). A
-runner that does not report that library provenance for a library-pinned job is
-refused rather than having its record backfilled by the server, so an older
-runner cannot record a call it never materialized as successful.
+the image build as it happens. For a job using a shared job definition the setup
+log also names the pinned library repository, definition path, commit,
+definition digest, materialized files digest, and secret alias/source names
+(never values). A runner that does not report that library provenance for a
+definition-pinned job is refused rather than having its record backfilled by the
+server, so an older runner cannot record a definition it never materialized as
+successful.
 
 ## Network
 
@@ -470,14 +471,15 @@ instance and internal services. Review both workflow changes and image builds
 before allowing contributor CI. A no-network job cannot exfiltrate over the
 network, but it can still publish declared artifacts or sites.
 
-## Reusable workflow libraries
+## Shared job definition libraries
 
-A job using `uses:` executes a callable workflow definition from a public library
-repository at a full 40-character commit SHA. The server resolves the library
-before queueing and pins its workflow path, exact commit, workflow blob and
-SHA-256 digest, and the entire `.vole/` tree's files and digest into the job. The
-runner never resolves a ref or fetches the library itself, so a later library
-commit cannot affect an already-queued job.
+A job using `uses:` executes a shared job definition from a public library
+repository at a full 40-character commit SHA. Definitions live directly under
+`.vole/jobs/<name>.yaml` or `.yml`; `.vole/workflows` paths are rejected. The
+server resolves the library before queueing and pins the definition path, exact
+commit, definition blob and SHA-256 digest, and the entire `.vole/` tree's files
+and digest into the job. The runner never resolves a ref or fetches the library
+itself, so a later library commit cannot affect an already-queued job.
 
 Before starting the VM the runner materializes those pinned bytes under a fresh
 host directory, preserving executable bits and making files and directories
@@ -501,10 +503,10 @@ Jobs that do not use `uses:` do not get a library share, do not get
 output as before. `VOLE_LIBRARY_ROOT` is a reserved environment variable, so a
 workflow cannot override it.
 
-A local definition referenced inside the called workflow (for example
+A local definition referenced inside the shared job definition (for example
 `image-file: agent`) is resolved from the same pinned library commit's
 `.vole/images/agent.yaml` and pinned with the job. Cross-repository image
-mappings inside the called workflow remain supported and follow the same
+mappings inside the shared job definition remain supported and follow the same
 public-only resolution rules as other shared images.
 
 ## Images and image builds
@@ -523,7 +525,7 @@ local-image workflows. The runner never resolves a referenced commit or fetches 
 mutable ref; it builds the pinned text with
 `paca build` on the first job that needs it and Paca writes the host-local image
 named from a structural digest of the build-affecting fields. A local
-`image-file` inside a called reusable workflow is resolved from the pinned library
+`image-file` inside a shared job definition is resolved from the pinned library
 commit and pinned the same way, with library repository/path/commit provenance. Later jobs with
 the same fields reuse that image; comments, formatting, and the definition name
 do not force a rebuild. Referenced images show provenance as `repo:path@commit`
@@ -557,7 +559,7 @@ installation media; see the [image reference](workflows.md#image-reference).
 | VMs | `--memory` and `--cpus` apply per VM, so parallel jobs multiply them |
 | Checkout disk | `--disk-reserve` checks free space once per second and stops a job below the reserve |
 | Images | `--image-max-age` prunes unused images older than the age (default `168h`; `0` keeps every image) |
-| Reusable workflow library | Only `.vole/` files, at most 256 files and 1 MiB total, with ASCII-only portable paths (components at most 255 bytes, relative path at most 240 bytes) free of traversal, unsafe characters, case-variant `.git` metadata and ASCII case aliases, materialized read-only and revalidated against pinned paths, modes, and digests |
+| Shared job definition library | Only `.vole/` files, at most 256 files and 1 MiB total, with ASCII-only portable paths (components at most 255 bytes, relative path at most 240 bytes) free of traversal, unsafe characters, case-variant `.git` metadata and ASCII case aliases, materialized read-only and revalidated against pinned paths, modes, and digests |
 
 Set an explicit memory limit; Paca's image default is 2 GiB. The disk reserve is
 a detected threshold, not a hard filesystem quota. Put `--dir` on a dedicated

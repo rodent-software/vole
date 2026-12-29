@@ -280,8 +280,8 @@ func (g Gate) CheckSummary(sha, branch string) ([]string, bool, error) {
 			run := results[runs.Key(wf.Path, job.ID)]
 			if run == nil && job.SkipError() != "" {
 				what := "its image reference could not be resolved"
-				if job.CallError != "" {
-					what = "its reusable workflow could not be resolved"
+				if job.DefinitionError != "" {
+					what = "its shared job definition could not be resolved"
 				}
 				add(fmt.Sprintf("%s: job %q was skipped for %s because %s: %s",
 					wf.Path, job.ID, format.SHA(sha), what, job.SkipError()), false)

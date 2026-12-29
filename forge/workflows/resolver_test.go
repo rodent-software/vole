@@ -103,9 +103,9 @@ func newLibraryRepo(t *testing.T, name string, acl func(*access.ACL), files map[
 func TestResolverReadsPublicExactCommitWithModes(t *testing.T) {
 	t.Parallel()
 	files := map[string]treeFile{
-		".vole/workflows/reviewer.yaml": {content: "version: 1\nname: reviewer\n"},
-		".vole/images/agent.yaml":       {content: "version: v1alpha3\nname: agent\n"},
-		".vole/agents/review.sh":        {content: "#!/bin/sh\necho a\n", mode: "100755"},
+		".vole/jobs/reviewer.yaml": {content: "version: 1\nname: reviewer\n"},
+		".vole/images/agent.yaml":  {content: "version: v1alpha3\nname: agent\n"},
+		".vole/agents/review.sh":   {content: "#!/bin/sh\necho a\n", mode: "100755"},
 	}
 	st, m, commit := newLibraryRepo(t, "factory", func(a *access.ACL) { a.Default = access.Read.String() }, files)
 	r := Resolver{Repos: st}
@@ -120,7 +120,7 @@ func TestResolverReadsPublicExactCommitWithModes(t *testing.T) {
 	for _, f := range got {
 		modes[f.Path] = f.Mode
 	}
-	if modes[".vole/agents/review.sh"] != ci.LibraryFileExec || modes[".vole/workflows/reviewer.yaml"] != ci.LibraryFileMode {
+	if modes[".vole/agents/review.sh"] != ci.LibraryFileExec || modes[".vole/jobs/reviewer.yaml"] != ci.LibraryFileMode {
 		t.Fatalf("modes = %v", modes)
 	}
 	if _, err := ci.ValidateLibraryFiles(got); err != nil {

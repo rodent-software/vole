@@ -12,7 +12,7 @@ import (
 	"rodent.software/vole/ci"
 )
 
-func TestWorkflowRunResolvesReusableWorkflowLocally(t *testing.T) {
+func TestWorkflowRunResolvesSharedJobDefinitionLocally(t *testing.T) {
 	fakeRuntime(t)
 	base := t.TempDir()
 	src := t.TempDir()
@@ -51,32 +51,29 @@ build:
     - run: true
 `
 	const called = `version: 1
-on:
-  workflow-call:
-    inputs:
-      model:
-        type: string
-        default: default-model
-      extra:
-        type: string
-        default: from-default
-jobs:
-  review:
-    guest: linux-amd64
-    image-file: verify
-    steps:
-      - run: |
-          set -eu
-          test -n "$VOLE_LIBRARY_ROOT"
-          test -n "$VOLE_EVENT_PATH"
-          echo "$VOLE_LIBRARY_ROOT" > library-root.txt
-          printf '%s|%s' "$VOLE_EVENT" "$VOLE_EVENT_ACTION" > event-env.txt
-          cp "$VOLE_EVENT_PATH" event.json
-          /opt/vole-library/.vole/agents/review.sh
+inputs:
+  model:
+    type: string
+    default: default-model
+  extra:
+    type: string
+    default: from-default
+job:
+  guest: linux-amd64
+  image-file: verify
+  steps:
+    - run: |
+        set -eu
+        test -n "$VOLE_LIBRARY_ROOT"
+        test -n "$VOLE_EVENT_PATH"
+        echo "$VOLE_LIBRARY_ROOT" > library-root.txt
+        printf '%s|%s' "$VOLE_EVENT" "$VOLE_EVENT_ACTION" > event-env.txt
+        cp "$VOLE_EVENT_PATH" event.json
+        /opt/vole-library/.vole/agents/review.sh
 `
 	write(src, ".vole/images/verify.yaml", image, 0o644)
 	write(src, ".vole/agents/review.sh", "#!/bin/sh\necho library-local > local.txt\n", 0o755)
-	write(src, ".vole/workflows/reviewer.yaml", called, 0o644)
+	write(src, ".vole/jobs/reviewer.yaml", called, 0o644)
 	runGitCmd(src, "add", "-A")
 	runGitCmd(src, "commit", "-qm", "library")
 	commit := runGitCmd(src, "rev-parse", "HEAD")
@@ -88,7 +85,7 @@ jobs:
 	write(root, ".vole/workflows/ci.yaml", `version: 1
 jobs:
   review:
-    uses: factory/.vole/workflows/reviewer.yaml@`+commit+`
+    uses: factory/.vole/jobs/reviewer.yaml@`+commit+`
     with:
       model: deepseek/deepseek-flash
 `, 0o644)
@@ -97,7 +94,7 @@ jobs:
 		return cmdWorkflow([]string{"run", "--dir", root, "--guest", "linux-amd64", "--remote", remote})
 	})
 	if err != nil {
-		t.Fatalf("local reusable run: %v\n%s", err, stderr)
+		t.Fatalf("local job definition run: %v\n%s", err, stderr)
 	}
 	if got := strings.TrimSpace(readTestFile(t, filepath.Join(root, "library-root.txt"))); got != "/opt/vole-library" {
 		t.Fatalf("VOLE_LIBRARY_ROOT = %q", got)
@@ -120,12 +117,12 @@ jobs:
 		payload.Inputs["model"] != "deepseek/deepseek-flash" || payload.Inputs["extra"] != "from-default" {
 		t.Fatalf("local call event payload = %+v", payload)
 	}
-	if !strings.Contains(stderr, "library source: factory/.vole/workflows/reviewer.yaml@"+commit) {
+	if !strings.Contains(stderr, "job definition source: factory/.vole/jobs/reviewer.yaml@"+commit) {
 		t.Fatalf("local run lacks library provenance:\n%s", stderr)
 	}
 }
 
-func TestWorkflowRunReportsUnresolvableReusableWorkflow(t *testing.T) {
+func TestWorkflowRunReportsUnresolvableJobDefinition(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, body string) {
 		t.Helper()
@@ -140,13 +137,13 @@ func TestWorkflowRunReportsUnresolvableReusableWorkflow(t *testing.T) {
 	write(".vole/workflows/ci.yaml", `version: 1
 jobs:
   review:
-    uses: factory/.vole/workflows/reviewer.yaml@0123456789abcdef0123456789abcdef01234567
+    uses: factory/.vole/jobs/reviewer.yaml@0123456789abcdef0123456789abcdef01234567
 `)
 	stderr, err := captureStderrErr(t, func() error {
 		return cmdWorkflow([]string{"run", "--dir", root})
 	})
 	if err == nil {
-		t.Fatal("unresolvable reusable workflow was ignored")
+		t.Fatal("unresolvable job definition was ignored")
 	}
 	if !strings.Contains(stderr, "not a git checkout") || !strings.Contains(stderr, "factory@0123456789abcdef0123456789abcdef01234567") {
 		t.Fatalf("local run error is not actionable:\n%s", stderr)
@@ -196,18 +193,15 @@ build:
 		fmt.Fprintf(&inputs, "      in%d:\n        type: string\n", i)
 	}
 	called := fmt.Sprintf(`version: 1
-on:
-  workflow-call:
-    inputs:
-%sjobs:
-  review:
-    guest: linux-amd64
-    image-file: verify
-    steps:
-      - run: printf ran > ran.txt
+inputs:
+%sjob:
+  guest: linux-amd64
+  image-file: verify
+  steps:
+    - run: printf ran > ran.txt
 `, inputs.String())
 	write(src, ".vole/images/verify.yaml", image, 0o644)
-	write(src, ".vole/workflows/reviewer.yaml", called, 0o644)
+	write(src, ".vole/jobs/reviewer.yaml", called, 0o644)
 	runGitCmd(src, "add", "-A")
 	runGitCmd(src, "commit", "-qm", "library")
 	commit := runGitCmd(src, "rev-parse", "HEAD")
@@ -223,7 +217,7 @@ on:
 	write(root, ".vole/workflows/ci.yaml", fmt.Sprintf(`version: 1
 jobs:
   review:
-    uses: factory/.vole/workflows/reviewer.yaml@%s
+    uses: factory/.vole/jobs/reviewer.yaml@%s
     with:
 %s`, commit, with.String()), 0o644)
 

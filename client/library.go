@@ -21,7 +21,7 @@ func ResolveLibrary(gitDir, remote, repoName, commit string) ([]ci.LibraryFile, 
 	if remote == "" {
 		remote = "origin"
 	}
-	if err := ci.ValidateWorkflowRepo(repoName); err != nil {
+	if err := ci.ValidateJobDefinitionRepo(repoName); err != nil {
 		return nil, fmt.Errorf("cannot resolve library %s@%s: %w", repoName, commit, err)
 	}
 	if err := ci.ValidateImageRef(commit); err != nil {
@@ -32,7 +32,7 @@ func ResolveLibrary(gitDir, remote, repoName, commit string) ([]ci.LibraryFile, 
 		return nil, fmt.Errorf("cannot resolve library %s@%s: %w", repoName, commit, err)
 	}
 	if host, port, _, err := ParseSSHRemote(target); err == nil {
-		command := "vole-workflow-library " + quoteSSHArg(repoName+".git") + " " + quoteSSHArg(commit)
+		command := "vole-job-definition-library " + quoteSSHArg(repoName+".git") + " " + quoteSSHArg(commit)
 		out, err := RunSSH(host, port, command)
 		if err != nil {
 			return nil, fmt.Errorf("cannot resolve library %s@%s: %w", repoName, commit, err)

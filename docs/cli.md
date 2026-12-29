@@ -771,7 +771,7 @@ cache directory and reused by later runs of the same repository and image.
 As on a runner, nothing is cached until the image's env: (or the step) points
 a tool at /cache; --no-cache mounts it and empties it after every job.
 
-`check` — The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents.
+`check` — Validates workflows and shared job definitions under .vole/jobs. The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents.
 
 `list` — Shows what each workflow in the tree runs on.
 
@@ -782,7 +782,7 @@ a tool at /cache; --no-cache mounts it and empties it after every job.
 | Option | Used by | Meaning |
 |---|---|---|
 | `-c, --config <path>` | all | the vole.toml to read; default is ./vole.toml, then ~/.vole/vole.toml |
-| `-C, --dir <path>` | all | the working tree to read .vole/workflows from (default the current directory) |
+| `-C, --dir <path>` | all | the working tree to read .vole/workflows and .vole/jobs from (default the current directory) |
 | `--remote <name\|url>` | all | the remote naming the instance |
 | `--workflow <path>` | dispatch | the workflow file to queue |
 | `--ref <branch>` | dispatch | the branch to run it on; default the default branch |

@@ -125,9 +125,10 @@ type Record struct {
 	ImageRepo string `json:"image_repo,omitempty"`
 	ImagePath string `json:"image_path,omitempty"`
 	ImageRef  string `json:"image_ref,omitempty"`
-	// LibraryRepo, LibraryPath, LibraryRef, and the workflow/files digests pin the
-	// reusable workflow library the job ran against. They are empty for ordinary
-	// jobs, keeping their record bytes unchanged.
+	// LibraryRepo, LibraryPath, LibraryRef, and the definition/files digests pin
+	// the shared job definition library the job ran against. They are empty for
+	// ordinary jobs, keeping their record bytes unchanged; the field and JSON names
+	// stay as they were so existing run records remain readable.
 	LibraryRepo           string `json:"library_repo,omitempty"`
 	LibraryPath           string `json:"library_path,omitempty"`
 	LibraryRef            string `json:"library_ref,omitempty"`
@@ -171,9 +172,9 @@ type Record struct {
 type SecretRef struct {
 	Name    string `json:"name"`
 	Version int    `json:"version"`
-	// Source names the caller-repository secret a reused workflow alias read,
-	// when it differs from Name or the job was a reusable call. Empty for ordinary
-	// jobs, preserving their record bytes.
+	// Source names the caller-repository secret a shared job definition alias read,
+	// when it differs from Name or the job used a shared definition. Empty for
+	// ordinary jobs, preserving their record bytes.
 	Source string `json:"source,omitempty"`
 }
 
@@ -222,14 +223,14 @@ func (r Record) Validate() error {
 	librarySet := r.LibraryRepo != "" || r.LibraryPath != "" || r.LibraryRef != "" ||
 		r.LibraryWorkflowSHA != "" || r.LibraryWorkflowDigest != "" || r.LibraryDigest != ""
 	if librarySet {
-		if _, err := ci.ValidateWorkflowSource(r.LibraryRepo, r.LibraryPath, r.LibraryRef); err != nil {
-			return fmt.Errorf("runs: library source: %w", err)
+		if _, err := ci.ValidateJobDefinitionSource(r.LibraryRepo, r.LibraryPath, r.LibraryRef); err != nil {
+			return fmt.Errorf("runs: job definition source: %w", err)
 		}
 		if !ci.ValidObjectID(r.LibraryWorkflowSHA) {
-			return fmt.Errorf("runs: library workflow revision %q is not a blob id", r.LibraryWorkflowSHA)
+			return fmt.Errorf("runs: job definition revision %q is not a blob id", r.LibraryWorkflowSHA)
 		}
 		if len(r.LibraryWorkflowDigest) != 64 || !isHexDigest(r.LibraryWorkflowDigest) {
-			return fmt.Errorf("runs: library workflow digest %q is not a sha256 digest", r.LibraryWorkflowDigest)
+			return fmt.Errorf("runs: job definition digest %q is not a sha256 digest", r.LibraryWorkflowDigest)
 		}
 		if len(r.LibraryDigest) != 64 || !isHexDigest(r.LibraryDigest) {
 			return fmt.Errorf("runs: library files digest %q is not a sha256 digest", r.LibraryDigest)

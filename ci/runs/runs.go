@@ -295,7 +295,7 @@ type Run struct {
 	// it reads. Empty for ordinary jobs, where a secret reads itself.
 	SecretSources map[string]string
 	// LibraryRepo, LibraryPath, LibraryRef, and the workflow/files digests name the
-	// pinned reusable workflow library this job runs against. Empty for ordinary
+	// pinned shared job definition library this job runs against. Empty for ordinary
 	// jobs, keeping their rows and behavior unchanged.
 	LibraryRepo           string
 	LibraryPath           string
@@ -861,7 +861,7 @@ CREATE TABLE IF NOT EXISTS run_needs (
   PRIMARY KEY (run_id, job)
 );
 -- run_skips records a job that was skipped at queue time for a reason that cannot
--- be recomputed from the repository alone, such as a reusable workflow call whose
+-- be recomputed from the repository alone, such as a shared job definition call whose
 -- resolved inputs push the event payload over the limit. The landing gate reads it
 -- so a skipped required job is a non-wait gap instead of a run that never appears.
 CREATE TABLE IF NOT EXISTS run_skips (
@@ -2180,10 +2180,10 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 	if rec.ImageRepo == "" && rec.ImagePath == "" && rec.ImageRef == "" {
 		rec.ImageRepo, rec.ImagePath, rec.ImageRef = imageRepo, imagePath, imageRef
 	}
-	// Unlike the image provenance above, the library fields are never inferred
+	// Unlike the image provenance above, the job definition library fields are never inferred
 	// when a runner omits them. A runner that does not understand the library
 	// lease fields never materialized LibraryFiles or set VOLE_LIBRARY_ROOT, so
-	// filling them in would record a pinned library as if it had run. checkRecord
+	// filling them in would record a pinned job definition as if it had run. checkRecord
 	// below refuses such a record.
 	digest := recordDigest(rec)
 	already := storedErr == nil && stored == digest
@@ -2482,11 +2482,11 @@ func checkRecord(rec Record, repoName, ref, sha, workflow, workflowSHA, job, ste
 	case (libRepo != "" || libPath != "" || libRef != "" || libWorkflowSHA != "" || libWorkflowDigest != "" || libDigest != "") &&
 		(rec.LibraryRepo != libRepo || rec.LibraryPath != libPath || rec.LibraryRef != libRef ||
 			rec.LibraryWorkflowSHA != libWorkflowSHA || rec.LibraryWorkflowDigest != libWorkflowDigest || rec.LibraryDigest != libDigest):
-		return fmt.Errorf("runs: the record describes a different library than the one queued")
+		return fmt.Errorf("runs: the record describes a different job definition than the one queued")
 	case libRepo == "" && libPath == "" && libRef == "" && libWorkflowSHA == "" && libWorkflowDigest == "" && libDigest == "" &&
 		(rec.LibraryRepo != "" || rec.LibraryPath != "" || rec.LibraryRef != "" ||
 			rec.LibraryWorkflowSHA != "" || rec.LibraryWorkflowDigest != "" || rec.LibraryDigest != ""):
-		return fmt.Errorf("runs: the record names a library the job did not use")
+		return fmt.Errorf("runs: the record names a job definition the job did not use")
 	}
 	if rec.Coverage != nil {
 		if coveragePath == "" || coverageFormat == "" {

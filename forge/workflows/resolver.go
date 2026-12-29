@@ -1,4 +1,4 @@
-// Package workflows resolves reusable workflow libraries from the instance's
+// Package workflows resolves shared job definition libraries from the instance's
 // repository store.
 //
 // Resolution reads the .vole/ tree at an exact commit from a public source
@@ -16,7 +16,7 @@ import (
 	"rodent.software/vole/forge/repo"
 )
 
-// Resolver reads reusable workflow libraries and image definitions from public
+// Resolver reads shared job definition libraries and image definitions from public
 // repositories in the repository store. It implements ci.ImageResolver and
 // ci.LibraryResolver so every queue and landing path can use one value.
 type Resolver struct {
@@ -33,7 +33,7 @@ func (r Resolver) ResolveImage(repoName, imagePath, commit string) (string, erro
 // the workflow parser's rules, checks that the source repository is public, and
 // reads its pinned .vole/ tree with the shared path and size limits.
 func (r Resolver) ResolveLibrary(repoName, commit string) ([]ci.LibraryFile, error) {
-	if err := ci.ValidateWorkflowRepo(repoName); err != nil {
+	if err := ci.ValidateJobDefinitionRepo(repoName); err != nil {
 		return nil, err
 	}
 	if err := ci.ValidateImageRef(commit); err != nil {

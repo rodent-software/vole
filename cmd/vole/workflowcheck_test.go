@@ -92,7 +92,7 @@ build:
     - run: true
 `
 
-func TestWorkflowCheckResolvesReusableWorkflowFromPinnedLibrary(t *testing.T) {
+func TestWorkflowCheckResolvesSharedJobDefinitionFromPinnedLibrary(t *testing.T) {
 	base := t.TempDir()
 	src := t.TempDir()
 	lib := filepath.Join(base, "factory.git")
@@ -131,26 +131,23 @@ build:
     - run: true
 `
 	const called = `version: 1
-on:
-  workflow-call:
-    inputs:
-      model:
-        type: string
-        default: default-model
-    secrets:
-      API_KEY:
-        required: true
-jobs:
-  review:
-    guest: linux-amd64
-    image-file: agent
-    secrets: [API_KEY]
-    steps:
-      - run: bash "$VOLE_LIBRARY_ROOT/.vole/agents/review.sh"
+inputs:
+  model:
+    type: string
+    default: default-model
+secrets:
+  API_KEY:
+    required: true
+job:
+  guest: linux-amd64
+  image-file: agent
+  secrets: [API_KEY]
+  steps:
+    - run: bash "$VOLE_LIBRARY_ROOT/.vole/agents/review.sh"
 `
 	write(".vole/images/agent.yaml", image, 0o644)
 	write(".vole/agents/review.sh", "#!/bin/sh\ntrue\n", 0o755)
-	write(".vole/workflows/reviewer.yaml", called, 0o644)
+	write(".vole/jobs/reviewer.yaml", called, 0o644)
 	run(src, "add", "-A")
 	run(src, "commit", "-qm", "library")
 	commit := run(src, "rev-parse", "HEAD")
@@ -162,7 +159,7 @@ on:
   issue:
 jobs:
   review:
-    uses: factory/.vole/workflows/reviewer.yaml@` + commit + `
+    uses: factory/.vole/jobs/reviewer.yaml@` + commit + `
     with:
       model: deepseek/deepseek-flash
     secrets:

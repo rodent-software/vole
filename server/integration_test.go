@@ -3334,6 +3334,53 @@ func TestInvalidWorkflowRejectedAtPush(t *testing.T) {
 	}
 }
 
+// A broken shared job definition, and a caller that still references the old
+// .vole/workflows callable shape, fail the push before any commit or run is
+// written.
+func TestInvalidJobDefinitionRejectedAtPush(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+
+	oldCallable := workRepo(t, map[string]string{
+		".vole/jobs/review.yaml": "version: 1\non:\n  workflow-call:\njobs:\n  review:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: true\n",
+	})
+	_, errs, err := f.git(oldCallable, "push", f.sshURL(f.repo), "main:refs/heads/main")
+	if err == nil {
+		t.Fatal("an old callable workflow under .vole/jobs was accepted")
+	}
+	for _, want := range []string{".vole/jobs/review.yaml", ".vole/jobs"} {
+		if !strings.Contains(errs, want) {
+			t.Fatalf("rejection does not mention %q:\n%s", want, errs)
+		}
+	}
+
+	oldUse := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml": `version: 1
+jobs:
+  review:
+    uses: factory/.vole/workflows/reviewer.yaml@0123456789abcdef0123456789abcdef01234567
+`,
+		".vole/images/verify.yaml": defaultVerifyImage,
+	})
+	_, errs, err = f.git(oldUse, "push", f.sshURL(f.repo), "main:refs/heads/main")
+	if err == nil {
+		t.Fatal("a caller referencing .vole/workflows was accepted")
+	}
+	if !strings.Contains(errs, ".vole/jobs") {
+		t.Fatalf("rejection does not point at .vole/jobs:\n%s", errs)
+	}
+
+	waitSpoolEmpty(t, f)
+	list, err := f.srv.Runs.Recent(f.repo, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("rejected workflow syntax queued runs: %+v", list)
+	}
+}
+
 // ---------- CI ----------
 
 // ciEnv is the environment a runner needs: the same key git would push with.
@@ -3890,12 +3937,12 @@ jobs:
 	}
 }
 
-// A workflow job can call a reusable workflow from another public repository at
-// an exact commit. Queueing pins the callable workflow, its library tree and its
+// A workflow job can use a shared job definition from another public repository
+// at an exact commit. Queueing pins the definition, its library tree and its
 // local image; the runner materializes the library read-only, exposes
 // $VOLE_LIBRARY_ROOT, delivers only explicitly mapped caller secrets, and pins
 // provenance in records, logs, the CLI and the run page.
-func TestReusableWorkflowCallResolvesPinsAndRuns(t *testing.T) {
+func TestJobDefinitionResolvesPinsAndRuns(t *testing.T) {
 	t.Parallel()
 	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
 	f.publish(f.repo)
@@ -3919,40 +3966,37 @@ build:
 `
 	called := `version: 1
 name: Change reviewer
-on:
-  workflow-call:
-    inputs:
-      model:
-        type: string
-        default: default-model
-      dry-run:
-        type: boolean
-        default: "false"
-    secrets:
-      API_KEY:
-        required: true
-      OPTIONAL:
-        required: false
-jobs:
-  review:
-    name: Review the change
-    guest: linux-amd64
-    image-file: agent
-    timeout: 45m
-    secrets: [API_KEY]
-    steps:
-      - run: |
-          test -n "$VOLE_LIBRARY_ROOT"
-          test "$API_KEY" = "s3cret"
-          echo "library root $VOLE_LIBRARY_ROOT"
-          /opt/vole-library/.vole/agents/review.sh
-          grep -q '"model":"deepseek/deepseek-flash"' /run/vole/event.json
-          grep -q '"dry-run":"false"' /run/vole/event.json
+inputs:
+  model:
+    type: string
+    default: default-model
+  dry-run:
+    type: boolean
+    default: "false"
+secrets:
+  API_KEY:
+    required: true
+  OPTIONAL:
+    required: false
+job:
+  name: Review the change
+  guest: linux-amd64
+  image-file: agent
+  timeout: 45m
+  secrets: [API_KEY]
+  steps:
+    - run: |
+        test -n "$VOLE_LIBRARY_ROOT"
+        test "$API_KEY" = "s3cret"
+        echo "library root $VOLE_LIBRARY_ROOT"
+        /opt/vole-library/.vole/agents/review.sh
+        grep -q '"model":"deepseek/deepseek-flash"' /run/vole/event.json
+        grep -q '"dry-run":"false"' /run/vole/event.json
 `
 	libraryWork := workRepo(t, map[string]string{
-		".vole/workflows/reviewer.yaml": called,
-		".vole/images/agent.yaml":       libraryImage,
-		".vole/agents/review.sh":        "#!/bin/sh\necho library-script-ran\n",
+		".vole/jobs/reviewer.yaml": called,
+		".vole/images/agent.yaml":  libraryImage,
+		".vole/agents/review.sh":   "#!/bin/sh\necho library-script-ran\n",
 	})
 	if err := os.Chmod(filepath.Join(libraryWork, ".vole/agents/review.sh"), 0o755); err != nil {
 		t.Fatal(err)
@@ -3973,7 +4017,7 @@ name: Caller
 jobs:
   review:
     name: Caller review
-    uses: factory/.vole/workflows/reviewer.yaml@%s
+    uses: factory/.vole/jobs/reviewer.yaml@%s
     with:
       model: deepseek/deepseek-flash
     secrets:
@@ -4015,7 +4059,7 @@ jobs:
 		return r.Status == runs.StatusQueued && r.WorkflowName == "Caller 2"
 	})
 	if queued.Job != "review" || queued.JobName != "Caller review" ||
-		queued.LibraryRepo != "factory" || queued.LibraryPath != ".vole/workflows/reviewer.yaml" ||
+		queued.LibraryRepo != "factory" || queued.LibraryPath != ".vole/jobs/reviewer.yaml" ||
 		queued.LibraryRef != commit || queued.LibraryDigest == "" ||
 		queued.LibraryWorkflowSHA != ci.GitBlobSHA([]byte(called)) ||
 		queued.LibraryWorkflowDigest != ci.ContentDigest([]byte(called)) ||
@@ -4030,14 +4074,14 @@ jobs:
 		!strings.Contains(queued.EventPayload, `"dry-run":"false"`) {
 		t.Fatalf("queued event payload lacks resolved inputs: %s", queued.EventPayload)
 	}
-	provenance := "factory/.vole/workflows/reviewer.yaml@" + commit
+	provenance := "factory/.vole/jobs/reviewer.yaml@" + commit
 	if code, page := f.get("/" + f.repo + "/runs/" + queued.ID); code != 200 ||
 		!strings.Contains(page, provenance) || !strings.Contains(page, "MODEL_API_KEY") ||
 		!strings.Contains(page, queued.LibraryDigest) {
 		t.Fatalf("queued run page lacks call provenance: %d\n%s", code, page)
 	}
 
-	// workflow check resolves the remote callable workflow, its secrets/inputs
+	// workflow check resolves the remote job definition, its secrets/inputs
 	// and its local library image reference.
 	clone := filepath.Join(t.TempDir(), "check-clone")
 	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
@@ -4061,7 +4105,7 @@ jobs:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec == nil || rec.LibraryRepo != "factory" || rec.LibraryPath != ".vole/workflows/reviewer.yaml" ||
+	if rec == nil || rec.LibraryRepo != "factory" || rec.LibraryPath != ".vole/jobs/reviewer.yaml" ||
 		rec.LibraryRef != commit || rec.LibraryDigest != queued.LibraryDigest ||
 		rec.LibraryWorkflowSHA != queued.LibraryWorkflowSHA {
 		t.Fatalf("call record = %+v", rec)
@@ -4085,9 +4129,9 @@ jobs:
 	}
 }
 
-// A private library repository is not a reusable workflow source, even for its
+// A private library repository is not a shared job definition source, even for its
 // owner, and the refusal never exposes the library's files.
-func TestReusableWorkflowRejectsPrivateLibrary(t *testing.T) {
+func TestJobDefinitionRejectsPrivateLibrary(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -4097,18 +4141,15 @@ func TestReusableWorkflowRejectsPrivateLibrary(t *testing.T) {
 	const marker = "PRIVATE-LIBRARY-MARKER-DO-NOT-LEAK"
 	called := fmt.Sprintf(`version: 1
 name: %s
-on:
-  workflow-call:
-jobs:
-  review:
-    guest: linux-amd64
-    image-file: verify
-    steps:
-      - run: echo ok
+job:
+  guest: linux-amd64
+  image-file: verify
+  steps:
+    - run: echo ok
 `, marker)
 	libWork := workRepo(t, map[string]string{
-		".vole/workflows/reviewer.yaml": called,
-		".vole/images/verify.yaml":      defaultVerifyImage,
+		".vole/jobs/reviewer.yaml": called,
+		".vole/images/verify.yaml": defaultVerifyImage,
 	})
 	if _, errs, err := f.git(libWork, "push", f.sshURL("privatelib"), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push private library: %v\n%s", err, errs)
@@ -4118,7 +4159,7 @@ jobs:
 		".vole/workflows/ci.yaml": fmt.Sprintf(`version: 1
 jobs:
   review:
-    uses: privatelib/.vole/workflows/reviewer.yaml@%s
+    uses: privatelib/.vole/jobs/reviewer.yaml@%s
 `, commit),
 		".vole/images/verify.yaml": defaultVerifyImage,
 	})
@@ -4150,10 +4191,10 @@ jobs:
 	}
 }
 
-// A called workflow that declares no inputs runs with an empty inputs object,
-// not the caller's workflow-dispatch inputs: the caller's dispatch values belong
-// to the caller workflow and must not leak into the called job's event payload.
-func TestReusableWorkflowReplacesCallerDispatchInputsWhenCallHasNone(t *testing.T) {
+// A shared job definition that declares no inputs runs with an empty inputs
+// object, not the caller's workflow-dispatch inputs: the caller's dispatch values
+// belong to the caller workflow and must not leak into the defined job's payload.
+func TestJobDefinitionReplacesCallerDispatchInputsWhenDefinitionHasNone(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
@@ -4174,18 +4215,15 @@ build:
     - run: echo factory-image
 `
 	called := `version: 1
-on:
-  workflow-call:
-jobs:
-  review:
-    guest: linux-amd64
-    image-file: agent
-    steps:
-      - run: echo ok
+job:
+  guest: linux-amd64
+  image-file: agent
+  steps:
+    - run: echo ok
 `
 	libraryWork := workRepo(t, map[string]string{
-		".vole/workflows/reviewer.yaml": called,
-		".vole/images/agent.yaml":       libraryImage,
+		".vole/jobs/reviewer.yaml": called,
+		".vole/images/agent.yaml":  libraryImage,
 	})
 	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push factory: %v\n%s", err, errs)
@@ -4202,7 +4240,7 @@ on:
         required: true
 jobs:
   review:
-    uses: factory/.vole/workflows/reviewer.yaml@%s
+    uses: factory/.vole/jobs/reviewer.yaml@%s
 `, commit),
 	})
 	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
@@ -4242,7 +4280,7 @@ jobs:
 // caller job and its transitive dependents rather than leaving them queued. The
 // landing gate reports the skip as a non-wait gap instead of waiting for runs
 // that will never appear.
-func TestReusableWorkflowPayloadLimitSkipsDependentsAndGateDoesNotWait(t *testing.T) {
+func TestJobDefinitionPayloadLimitSkipsDependentsAndGateDoesNotWait(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	writerKey := f.addWriter(t)
@@ -4272,19 +4310,16 @@ build:
 		fmt.Fprintf(&inputs, "      in%d:\n        type: string\n", i)
 	}
 	called := fmt.Sprintf(`version: 1
-on:
-  workflow-call:
-    inputs:
-%sjobs:
-  review:
-    guest: linux-amd64
-    image-file: agent
-    steps:
-      - run: echo ok
+inputs:
+%sjob:
+  guest: linux-amd64
+  image-file: agent
+  steps:
+    - run: echo ok
 `, inputs.String())
 	libraryWork := workRepo(t, map[string]string{
-		".vole/workflows/reviewer.yaml": called,
-		".vole/images/agent.yaml":       libraryImage,
+		".vole/jobs/reviewer.yaml": called,
+		".vole/images/agent.yaml":  libraryImage,
 	})
 	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
 		t.Fatalf("push factory: %v\n%s", err, errs)
@@ -4301,7 +4336,7 @@ on:
 	workflow := fmt.Sprintf(`version: 1
 jobs:
   review:
-    uses: factory/.vole/workflows/reviewer.yaml@%s
+    uses: factory/.vole/jobs/reviewer.yaml@%s
     with:
 %s  dependent:
     needs: [review]

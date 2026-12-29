@@ -234,54 +234,57 @@ record should run `vole issue show "$ISSUE_ID"` (which fetches the `vole` branch
 using the run credential) or `vole change list` rather than relying on the
 clipped text.
 
-### Share workflows from a library repository
+### Share job definitions from a library repository
 
-Keep shared agent workflows and scripts in one public library repository and call
-them from consumer repositories at an exact commit instead of copying files:
+Keep shared agent job definitions and scripts in one public library repository
+and use them from consumer repositories at an exact commit instead of copying
+files:
 
 ```yaml
 jobs:
   review:
-    uses: factory/.vole/workflows/reviewer.yaml@0123456789abcdef0123456789abcdef01234567
+    uses: factory/.vole/jobs/review.yaml@0123456789abcdef0123456789abcdef01234567
     with:
       model: deepseek/deepseek-flash
     secrets:
       DEEPSEEK_API_KEY: MODEL_API_KEY
 ```
 
-The library's callable workflow declares `on.workflow-call` inputs/secrets and
-uses the pinned `.vole/` tree exposed as `$VOLE_LIBRARY_ROOT`:
+The library's shared job definition lives under `.vole/jobs/`, declares
+inputs/secrets at the root, and uses the pinned `.vole/` tree exposed as
+`$VOLE_LIBRARY_ROOT`:
 
 ```yaml
 version: 1
-on:
-  workflow-call:
-    inputs:
-      model:
-        type: string
-        default: deepseek/deepseek-flash
-    secrets:
-      DEEPSEEK_API_KEY:
-        required: true
-jobs:
-  review:
-    guest: linux-amd64
-    image-file: agent
-    acts-as: rodent-reviewer
-    secrets: [DEEPSEEK_API_KEY]
-    steps:
-      - run: bash "$VOLE_LIBRARY_ROOT/.vole/agents/review.sh"
+name: Review change
+description: Review a change request with rodent-reviewer.
+inputs:
+  model:
+    type: string
+    default: deepseek/deepseek-flash
+secrets:
+  DEEPSEEK_API_KEY:
+    required: true
+job:
+  name: Review the change
+  guest: linux-amd64
+  image-file: agent
+  acts-as: rodent-reviewer
+  secrets: [DEEPSEEK_API_KEY]
+  steps:
+    - run: bash "$VOLE_LIBRARY_ROOT/.vole/agents/review.sh"
 ```
 
 The run still belongs to the calling repository: its event, concurrency, roles,
 runner labels, and secrets apply, and the server checks `acts-as` in the caller.
-Only explicitly mapped caller secrets are delivered, under the called workflow's
+Only explicitly mapped caller secrets are delivered, under the job definition's
 alias name; there is no implicit `inherit` or library secret access. Library
 sources are public-only and pinned to the full commit; `image-file: agent` inside
-the called workflow resolves from the library at that same commit and the library
-tree is mounted read-only. A missing or private library skips only that job and
-its dependents. Multi-job callable workflows, outputs, nested calls, mutable refs,
-private library sources, and shared secret scopes are out of scope for v1.
+the shared job definition resolves from the library at that same commit and the
+library tree is mounted read-only. A missing or private library skips only that
+job and its dependents. Multi-job shared definitions, outputs, nested `uses:`,
+mutable refs, private library sources, and shared secret scopes are out of scope
+for v1.
 
 ### Triggers and filters
 

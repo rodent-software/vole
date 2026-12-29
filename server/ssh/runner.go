@@ -153,7 +153,7 @@ type runnerCredential struct {
 type runnerSecret struct {
 	Version int    `json:"version"`
 	Value   string `json:"value"`
-	// Source names the caller-repository secret a reusable workflow alias read.
+	// Source names the caller-repository secret a shared job definition alias read.
 	Source string `json:"source,omitempty"`
 }
 
@@ -222,7 +222,7 @@ type runnerJob struct {
 	ImageRepo       string `json:"image_repo,omitempty"`
 	ImagePath       string `json:"image_path,omitempty"`
 	ImageRef        string `json:"image_ref,omitempty"`
-	// Library provenance and pinned .vole/ tree for a reused workflow job. Empty
+	// Library provenance and pinned .vole/ tree for a job from a shared definition. Empty
 	// for ordinary jobs.
 	LibraryRepo           string           `json:"library_repo,omitempty"`
 	LibraryPath           string           `json:"library_path,omitempty"`

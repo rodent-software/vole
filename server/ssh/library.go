@@ -8,18 +8,18 @@ import (
 	"rodent.software/vole/forge/workflows"
 )
 
-// serveWorkflowLibrary resolves a public repository's pinned .vole/ tree for
+// serveJobDefinitionLibrary resolves a public repository's pinned .vole/ tree for
 // `vole workflow check` and local runs.
 //
-//	vole-workflow-library <repository> <commit>
+//	vole-job-definition-library <repository> <commit>
 //
 // Library sources are public-only in this version: resolution is anonymous and
 // never uses the channel account's repository access. Contents are written only
 // on success; errors name the repository, path or commit and never include file
 // bytes.
-func (s *Server) serveWorkflowLibrary(ch Session, argv []string) int {
+func (s *Server) serveJobDefinitionLibrary(ch Session, argv []string) int {
 	if len(argv) != 3 {
-		fmt.Fprint(ch, "vole: usage: vole-workflow-library <repository> <commit>\n")
+		fmt.Fprint(ch, "vole: usage: vole-job-definition-library <repository> <commit>\n")
 		return 129
 	}
 	name, ok := repoName(argv[1])

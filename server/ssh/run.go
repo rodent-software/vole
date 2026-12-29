@@ -253,7 +253,7 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 			run.ImageRepo, run.ImagePath, run.ImageRef, run.ImageSHA)
 	}
 	if run.LibraryRepo != "" {
-		fmt.Fprintf(ch, "library:    %s/%s@%s (workflow blob %s sha256 %s; files sha256 %s)\n",
+		fmt.Fprintf(ch, "job definition: %s/%s@%s (blob %s sha256 %s; files sha256 %s)\n",
 			run.LibraryRepo, run.LibraryPath, run.LibraryRef,
 			run.LibraryWorkflowSHA, run.LibraryWorkflowDigest, run.LibraryDigest)
 	}

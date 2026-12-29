@@ -7,7 +7,7 @@ import (
 	"rodent.software/vole/client"
 )
 
-// workflowImageResolver resolves cross-repository image and reusable workflow
+// workflowImageResolver resolves cross-repository image and shared job definition
 // references through the clone's configured remote. It is lazy so local-only
 // workflows still validate outside a checkout and without a forge.
 type workflowImageResolver struct {
@@ -36,7 +36,7 @@ func (r workflowImageResolver) ResolveLibrary(repo, ref string) ([]ci.LibraryFil
 	}
 	gitDir, err := client.GitDirOf(r.dir)
 	if err != nil {
-		return nil, fmt.Errorf("cannot resolve library %s@%s: %s is not a git checkout, and reusable workflow references need repository access; run this from a clone or pass a --remote ssh URL", repo, ref, r.dir)
+		return nil, fmt.Errorf("cannot resolve library %s@%s: %s is not a git checkout, and shared job definition references need repository access; run this from a clone or pass a --remote ssh URL", repo, ref, r.dir)
 	}
 	return client.ResolveLibrary(gitDir, r.remote, repo, ref)
 }

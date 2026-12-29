@@ -1,14 +1,14 @@
 package ci
 
-// Reusable workflows from pinned public library repositories.
+// Shared job definitions and their pinned public library trees.
 //
-// A caller job names one workflow file in another repository at a full commit:
+// A caller job names one definition file in another repository at a full commit:
 //
-//	uses: factory/.vole/workflows/reviewer.yaml@<40-char-commit-sha>
+//	uses: factory/.vole/jobs/review.yaml@<40-char-commit-sha>
 //
-// The server resolves the exact commit and pins the callable workflow and the
-// library's whole .vole/ tree into the queued job. The runner materializes those
-// pinned bytes read-only and exposes their root as $VOLE_LIBRARY_ROOT. It never
+// The server resolves the exact commit and pins the definition and the library's
+// whole .vole/ tree into the queued job. The runner materializes those pinned
+// bytes read-only and exposes their root as $VOLE_LIBRARY_ROOT. It never
 // re-resolves a ref, and the caller repository remains the working checkout.
 
 import (
@@ -50,22 +50,21 @@ const (
 // Library file modes are the only two a git blob can represent in this policy:
 // regular, or regular with any executable bit. Git stores no others for files.
 const (
-	LibraryFileMode    uint32 = 0o644
-	LibraryFileExec    uint32 = 0o755
-	LibraryWorkflowDir        = Dir
-	libraryRootDir            = ".vole"
+	LibraryFileMode uint32 = 0o644
+	LibraryFileExec uint32 = 0o755
+	libraryRootDir         = ".vole"
 )
 
-// WorkflowCallRef names one callable workflow in another repository at an exact
-// commit. It is the parsed form of a caller's `uses:` string.
-type WorkflowCallRef struct {
+// JobDefinitionRef names one shared job definition in another repository at an
+// exact commit. It is the parsed form of a caller's `uses:` string.
+type JobDefinitionRef struct {
 	Repo string
 	Path string
 	Ref  string
 }
 
 // String is the canonical provenance form used in errors, logs and run pages.
-func (s WorkflowCallRef) String() string {
+func (s JobDefinitionRef) String() string {
 	return s.Repo + "/" + s.Path + "@" + s.Ref
 }
 
@@ -85,106 +84,109 @@ type LibraryResolver interface {
 	ResolveLibrary(repo, ref string) ([]LibraryFile, error)
 }
 
-// LibraryPin is the resolved library a reused job runs against. It pins the
-// workflow source and blob digest beside the whole materialized .vole/ tree and
-// its digest, so later commits in the library cannot change a queued run.
-type LibraryPin struct {
-	Repo           string        `json:"repo"`
-	Path           string        `json:"path"`
-	Ref            string        `json:"ref"`
-	WorkflowSHA    string        `json:"workflow_sha"`
-	WorkflowDigest string        `json:"workflow_digest"`
-	Digest         string        `json:"digest"`
-	Files          []LibraryFile `json:"files"`
+// JobDefinitionPin is the resolved shared job definition a job runs against. It
+// pins the definition source and blob digest beside the whole materialized .vole/
+// tree and its digest, so later commits in the library cannot change a queued run.
+type JobDefinitionPin struct {
+	Repo             string        `json:"repo"`
+	Path             string        `json:"path"`
+	Ref              string        `json:"ref"`
+	DefinitionSHA    string        `json:"definition_sha"`
+	DefinitionDigest string        `json:"definition_digest"`
+	Digest           string        `json:"digest"`
+	Files            []LibraryFile `json:"files"`
 }
 
-// ValidateWorkflowRepo reports why repo is not a repository name for a library
-// reference. It is the same repository-name rule as images.
-func ValidateWorkflowRepo(repo string) error {
+// ValidateJobDefinitionRepo reports why repo is not a repository name for a
+// shared job definition reference. It is the same repository-name rule as images.
+func ValidateJobDefinitionRepo(repo string) error {
 	return ValidateImageRepo(repo)
 }
 
-// ValidateWorkflowPath reports why p is not a callable workflow path. A callable
-// workflow lives directly under .vole/workflows/ and ends in .yaml or .yml.
-func ValidateWorkflowPath(p string) error {
+// ValidateJobDefinitionPath reports why p is not a shared job definition path. A
+// job definition lives directly under .vole/jobs/ and ends in .yaml or .yml.
+func ValidateJobDefinitionPath(p string) error {
 	switch {
 	case p == "":
-		return fmt.Errorf("a workflow path is required")
+		return fmt.Errorf("a job definition path is required")
 	case strings.ContainsAny(p, "\\\x00\r\n"):
-		return fmt.Errorf("%q is not a workflow path", p)
+		return fmt.Errorf("%q is not a job definition path", p)
 	case strings.HasPrefix(p, "/") || path.Clean(p) != p:
-		return fmt.Errorf("%q must be a relative path directly under %s/", p, Dir)
+		return fmt.Errorf("%q must be a relative path directly under %s/", p, JobDefinitionDir)
 	}
 	parts := strings.Split(p, "/")
-	if len(parts) != 3 || parts[0] != ".vole" || parts[1] != "workflows" {
-		return fmt.Errorf("%q must be a file directly under %s/, not a subdirectory or another path", p, Dir)
+	if len(parts) != 3 || parts[0] != ".vole" || parts[1] != "jobs" {
+		if strings.HasPrefix(p, Dir+"/") {
+			return fmt.Errorf("%q is a workflow path, not a shared job definition path; shared job definitions live directly under %s/", p, JobDefinitionDir)
+		}
+		return fmt.Errorf("%q must be a file directly under %s/, not a subdirectory or another path", p, JobDefinitionDir)
 	}
 	base := parts[2]
 	if base == "." || base == ".." || !strings.HasSuffix(base, ".yaml") && !strings.HasSuffix(base, ".yml") {
-		return fmt.Errorf("%q must name a .yaml or .yml file directly under %s/", p, Dir)
+		return fmt.Errorf("%q must name a .yaml or .yml file directly under %s/", p, JobDefinitionDir)
 	}
 	if len(base) > 128 {
 		return fmt.Errorf("%q is too long (limit 128 bytes)", p)
 	}
 	if !isASCII(base) {
-		return fmt.Errorf("%q contains a character a workflow path cannot contain; library paths are ASCII-only", p)
+		return fmt.Errorf("%q contains a character a job definition path cannot contain; library paths are ASCII-only", p)
 	}
 	if strings.ContainsAny(base, " @<>:\"|?*") || strings.ContainsFunc(base, func(r rune) bool {
 		return r < 0x20 || r == 0x7f || r == '\u2028' || r == '\u2029'
 	}) {
-		return fmt.Errorf("%q contains a character a workflow path cannot contain", p)
+		return fmt.Errorf("%q contains a character a job definition path cannot contain", p)
 	}
 	for i := 0; i < len(base); i++ {
 		if !isPortableLibraryPathChar(base[i]) {
-			return fmt.Errorf("%q contains a character a workflow path cannot contain; use ASCII letters, digits, '.', '_' and '-'", p)
+			return fmt.Errorf("%q contains a character a job definition path cannot contain; use ASCII letters, digits, '.', '_' and '-'", p)
 		}
 	}
 	if base == ".yaml" || base == ".yml" {
-		return fmt.Errorf("%q names no workflow file", p)
+		return fmt.Errorf("%q names no job definition file", p)
 	}
 	return nil
 }
 
-// ValidateWorkflowSource validates all three fields of a reusable workflow
-// reference.
-func ValidateWorkflowSource(repo, workflowPath, ref string) (WorkflowCallRef, error) {
-	if err := ValidateWorkflowRepo(repo); err != nil {
-		return WorkflowCallRef{}, err
+// ValidateJobDefinitionSource validates all three fields of a shared job
+// definition reference.
+func ValidateJobDefinitionSource(repo, definitionPath, ref string) (JobDefinitionRef, error) {
+	if err := ValidateJobDefinitionRepo(repo); err != nil {
+		return JobDefinitionRef{}, err
 	}
-	if err := ValidateWorkflowPath(workflowPath); err != nil {
-		return WorkflowCallRef{}, err
+	if err := ValidateJobDefinitionPath(definitionPath); err != nil {
+		return JobDefinitionRef{}, err
 	}
 	if err := ValidateImageRef(ref); err != nil {
-		return WorkflowCallRef{}, err
+		return JobDefinitionRef{}, err
 	}
-	return WorkflowCallRef{Repo: repo, Path: workflowPath, Ref: ref}, nil
+	return JobDefinitionRef{Repo: repo, Path: definitionPath, Ref: ref}, nil
 }
 
-// ParseWorkflowUse parses repo/.vole/workflows/<file>.yaml@<full-commit-sha>.
+// ParseJobDefinitionUse parses repo/.vole/jobs/<file>.yaml@<full-commit-sha>.
 // URLs, traversal, subdirectories, branches, tags and short SHAs are refused.
-func ParseWorkflowUse(raw string) (WorkflowCallRef, error) {
+func ParseJobDefinitionUse(raw string) (JobDefinitionRef, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return WorkflowCallRef{}, fmt.Errorf("a reusable workflow reference is required")
+		return JobDefinitionRef{}, fmt.Errorf("a shared job definition reference is required")
 	}
 	if strings.ContainsAny(s, " \t\r\n\x00") {
-		return WorkflowCallRef{}, fmt.Errorf("%q is not a reusable workflow reference", raw)
+		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference", raw)
 	}
 	if strings.Contains(s, "://") || strings.HasPrefix(s, "git@") || strings.Contains(s, "\\") || strings.Contains(s, "..") {
-		return WorkflowCallRef{}, fmt.Errorf("%q is not a reusable workflow reference; use <repo>/.vole/workflows/<file>.yaml@<40-char-commit-sha>", raw)
+		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<40-char-commit-sha>", raw)
 	}
 	repo, rest, ok := strings.Cut(s, "/")
 	if !ok || repo == "" || rest == "" {
-		return WorkflowCallRef{}, fmt.Errorf("%q is not a reusable workflow reference; use <repo>/.vole/workflows/<file>.yaml@<40-char-commit-sha>", raw)
+		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<40-char-commit-sha>", raw)
 	}
 	if strings.Contains(rest, "@") && strings.Count(rest, "@") != 1 {
-		return WorkflowCallRef{}, fmt.Errorf("%q is not a reusable workflow reference; use <repo>/.vole/workflows/<file>.yaml@<40-char-commit-sha>", raw)
+		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<40-char-commit-sha>", raw)
 	}
-	workflowPath, ref, ok := strings.Cut(rest, "@")
-	if !ok || workflowPath == "" || ref == "" {
-		return WorkflowCallRef{}, fmt.Errorf("%q is not a reusable workflow reference; use <repo>/.vole/workflows/<file>.yaml@<40-char-commit-sha>", raw)
+	definitionPath, ref, ok := strings.Cut(rest, "@")
+	if !ok || definitionPath == "" || ref == "" {
+		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<40-char-commit-sha>", raw)
 	}
-	return ValidateWorkflowSource(repo, workflowPath, ref)
+	return ValidateJobDefinitionSource(repo, definitionPath, ref)
 }
 
 // ValidateLibraryPath reports why p is not a safe path in a materialized library
@@ -404,14 +406,14 @@ func libraryFilesDigest(files []LibraryFile) string {
 }
 
 // ContentDigest is the SHA-256 digest of one byte slice, used for pinned
-// workflow content.
+// job definition content.
 func ContentDigest(content []byte) string {
 	sum := sha256.Sum256(content)
 	return fmt.Sprintf("%x", sum)
 }
 
 // GitBlobSHA returns the git blob object id for content bytes. It lets a caller
-// pin the workflow blob id from content without another git process.
+// pin the job definition blob id from content without another git process.
 func GitBlobSHA(content []byte) string {
 	h := sha1.New()
 	fmt.Fprintf(h, "blob %d\x00", len(content))

@@ -22,7 +22,7 @@ func (f errorResolver) ResolveImage(repo, path, ref string) (string, error) {
 	return "", errors.New(`repository "` + repo + `" does not exist or is not accessible`)
 }
 
-func TestRequiredReusableWorkflowJobSkippedIsNotAWait(t *testing.T) {
+func TestRequiredJobDefinitionJobSkippedIsNotAWait(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	base := f.commit("", "readme.md", "v1\n", "base")
@@ -32,7 +32,7 @@ func TestRequiredReusableWorkflowJobSkippedIsNotAWait(t *testing.T) {
 	workflow := `version: 1
 jobs:
   review:
-    uses: factory/.vole/workflows/reviewer.yaml@0123456789abcdef0123456789abcdef01234567
+    uses: factory/.vole/jobs/reviewer.yaml@0123456789abcdef0123456789abcdef01234567
 `
 	blob, err := f.g.HashObject([]byte(workflow))
 	if err != nil {
@@ -80,11 +80,11 @@ jobs:
 		t.Fatal(err)
 	}
 	if wait {
-		t.Fatalf("skipped reusable workflow job was reported as a wait: %v", gaps)
+		t.Fatalf("skipped job definition job was reported as a wait: %v", gaps)
 	}
 	if len(gaps) != 1 || !strings.Contains(gaps[0], "not accessible") ||
-		!strings.Contains(gaps[0], "reusable workflow") || !strings.Contains(gaps[0], "review") {
-		t.Fatalf("gaps = %v, want one reusable-workflow gap naming the error and job", gaps)
+		!strings.Contains(gaps[0], "job definition") || !strings.Contains(gaps[0], "review") {
+		t.Fatalf("gaps = %v, want one job-definition gap naming the error and job", gaps)
 	}
 
 	f.review("keenan", head, "reviewer")

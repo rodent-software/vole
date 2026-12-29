@@ -10,9 +10,9 @@ import (
 func libraryJob(t *testing.T) *runnerJob {
 	t.Helper()
 	job := goodJob(t)
-	workflow := []byte("version: 1\non:\n  workflow-call:\njobs:\n  review:\n    image-file: verify\n    guest: linux-amd64\n    steps:\n      - run: true\n")
+	definition := []byte("version: 1\njob:\n  image-file: verify\n  guest: linux-amd64\n  steps:\n    - run: true\n")
 	files := []ci.LibraryFile{
-		{Path: ".vole/workflows/reviewer.yaml", Content: workflow, Mode: ci.LibraryFileMode},
+		{Path: ".vole/jobs/reviewer.yaml", Content: definition, Mode: ci.LibraryFileMode},
 		{Path: ".vole/agents/review.sh", Content: []byte("#!/bin/sh\n"), Mode: ci.LibraryFileExec},
 	}
 	digest, err := ci.ValidateLibraryFiles(files)
@@ -20,10 +20,10 @@ func libraryJob(t *testing.T) *runnerJob {
 		t.Fatal(err)
 	}
 	job.LibraryRepo = "factory"
-	job.LibraryPath = ".vole/workflows/reviewer.yaml"
+	job.LibraryPath = ".vole/jobs/reviewer.yaml"
 	job.LibraryRef = strings.Repeat("a", 40)
-	job.LibraryWorkflowSHA = ci.GitBlobSHA(workflow)
-	job.LibraryWorkflowDigest = ci.ContentDigest(workflow)
+	job.LibraryWorkflowSHA = ci.GitBlobSHA(definition)
+	job.LibraryWorkflowDigest = ci.ContentDigest(definition)
 	job.LibraryDigest = digest
 	job.LibraryFiles = files
 	return job
@@ -43,23 +43,23 @@ func TestLeasedLibraryIsRevalidated(t *testing.T) {
 		mutate func(*runnerJob)
 		want   string
 	}{
-		{"bad source", func(j *runnerJob) { j.LibraryRef = "main" }, "library source"},
-		{"bad workflow blob", func(j *runnerJob) { j.LibraryWorkflowSHA = "nope" }, "blob id"},
-		{"bad workflow digest", func(j *runnerJob) { j.LibraryWorkflowDigest = "nope" }, "sha256"},
+		{"bad source", func(j *runnerJob) { j.LibraryRef = "main" }, "job definition source"},
+		{"bad definition blob", func(j *runnerJob) { j.LibraryWorkflowSHA = "nope" }, "blob id"},
+		{"bad definition digest", func(j *runnerJob) { j.LibraryWorkflowDigest = "nope" }, "sha256"},
 		{"bad files digest", func(j *runnerJob) { j.LibraryDigest = strings.Repeat("0", 64) }, "does not match"},
 		{"traversal path", func(j *runnerJob) {
 			j.LibraryFiles[0].Path = ".vole/../escape"
 			j.LibraryDigest = ci.LibraryDigest(j.LibraryFiles)
 		}, "library files"},
-		{"missing workflow file", func(j *runnerJob) {
+		{"missing definition file", func(j *runnerJob) {
 			j.LibraryFiles = j.LibraryFiles[1:]
 			d, _ := ci.ValidateLibraryFiles(j.LibraryFiles)
 			j.LibraryDigest = d
 		}, "missing from the pinned files"},
-		{"tampered workflow bytes", func(j *runnerJob) {
+		{"tampered definition bytes", func(j *runnerJob) {
 			j.LibraryFiles[0].Content = []byte("tampered")
 			j.LibraryDigest = ci.LibraryDigest(j.LibraryFiles)
-		}, "workflow digest"},
+		}, "job definition digest"},
 		{"reserved library root", func(j *runnerJob) {
 			j.Env = map[string]string{"VOLE_LIBRARY_ROOT": "/tmp/fake"}
 		}, "set by the runner"},
