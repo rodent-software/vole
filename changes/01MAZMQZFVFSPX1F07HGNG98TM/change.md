@@ -3,7 +3,7 @@ title: "Address #651: Rename reusable workflows to shared job definitions"
 state: open
 author: rodent-coder
 base: main
-head: 1f59e5f6cda1fd62b1c08f0a2019b708e0f96c0b
+head: fa7f1ddd0c1a990553af5e1052ca7c7db8575f97
 head_ref: contrib/rodent-coder/issue-01MAZKY3ASKVEZQJXRR9JKZDYD
 closes:
   - 01MAZKY3ASKVEZQJXRR9JKZDYD
