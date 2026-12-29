@@ -1,6 +1,6 @@
 ---
 title: "Address #651: Rename reusable workflows to shared job definitions"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 6347abfc1098e24ea252474e15c052b302e697ff
@@ -8,6 +8,10 @@ head_ref: contrib/rodent-coder/issue-01MAZKY3ASKVEZQJXRR9JKZDYD
 closes:
   - 01MAZKY3ASKVEZQJXRR9JKZDYD
 created: 2026-12-29T00:55:58Z
+merged_base: 284c8d022376a2609fc611fe6b903b83272f57c5
+merged_head: 6347abfc1098e24ea252474e15c052b302e697ff
+merged_by: keenan
+merged_at: 2026-12-29T02:12:36Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZKY3ASKVEZQJXRR9JKZDYD`.
 

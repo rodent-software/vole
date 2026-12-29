@@ -1,6 +1,6 @@
 ---
 title: "Rename reusable workflows to shared job definitions"
-state: open
+state: closed
 author: keenan
 created: 2026-12-29T00:41:50Z
 assignees:
