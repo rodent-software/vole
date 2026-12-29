@@ -3,7 +3,7 @@ title: "Let a shared job caller choose acts-as"
 state: open
 author: rodent-coder
 base: main
-head: dec99b4ea45d74fe500158597f5c6e4edbf7941b
+head: 77261c418b1bd3a50903931d4f4e92c2303ba4c4
 head_ref: contrib/rodent-coder/caller-acts-as
 created: 2026-12-29T22:48:58Z
 ---
