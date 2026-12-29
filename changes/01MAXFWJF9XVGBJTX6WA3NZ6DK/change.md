@@ -3,7 +3,7 @@ title: "Address #497: ci: use Paca egress network policy in workflows"
 state: open
 author: rodent-coder
 base: main
-head: 6970e2593591eb09f66a9633932c5955595d5e63
+head: 4396eafdaef4205046acd21492d1e99e51e1060f
 head_ref: contrib/rodent-coder/issue-01MA5PN8K81AESV6AZ5K6FNS6B
 closes:
   - 01MA5PN8K81AESV6AZ5K6FNS6B
