@@ -11,35 +11,24 @@ created: 2026-12-29T00:55:58Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZKY3ASKVEZQJXRR9JKZDYD`.
 
-Run: `01MAZN4B97WPMZ7NQM7R933GGA`
+Run: `01MAZPBATHSQCXQGNGWEYT179K`
 
 ### Summary
 
-Implemented all four review findings:
+Implemented the remaining review fixes on the same branch:
 
-1. **SSH verb compatibility**
-   - Server now accepts both `vole-job-definition-library` and the legacy `vole-workflow-library` alias.
-   - Client continues sending `vole-workflow-library` so new clients also work against older servers.
-   - Added server alias tests and client command compatibility test.
-
-2. **Remote image validation in `.vole/jobs` definitions**
-   - `ci/workflow.go` now resolves remote `image-file` references inside shared job definitions through the configured resolver, honoring `allowUnresolvedRemote`, and reports failures against the definition file.
-   - Added tests covering valid remote images, private/missing sources, invalid images, wrong-platform images, and pre-receive unresolved behavior, plus a `vole workflow check` test.
-
-3. **Legacy in-flight run record compatibility**
-   - Added `ci.ValidateJobDefinitionSourceLegacy` accepting both `.vole/jobs/...` and flat legacy `.vole/workflows/...` paths.
-   - Records and leased runner jobs accept the legacy path while `checkRecord` still enforces exact matching against the queued row.
-   - Added run-store upgrade compatibility test and runner validation test, including forged/mismatched legacy path rejection.
-
-4. **`.vole/jobs/**` security guidance**
-   - Added `.vole/jobs/**` to path-rule examples and guidance in `docs/accounts-and-access.md`, `docs/change-requests.md`, `docs/guides/software-factory.md`, `docs/guides/open-source.md`, `docs/guides/private-teams.md`, and the access settings placeholder.
+- **Per-job remote image isolation**: skipped repository-local `.vole/jobs` remote image resolution in per-job mode (`ci/workflow.go`), so unused broken definitions no longer suppress unrelated workflows. Resolution still happens per job when a workflow actually uses the definition.
+- **YAML merge-key bypass**: added post-parse validation for `uses`, `with`, and `concurrency` on shared job definitions (`ci/job_definition.go`), plus regression cases in `ci/job_definition_test.go`.
+- **Regression coverage**: added `TestJobDefinitionPerJobIgnoresUnusedBrokenRemoteImage` covering an unrelated valid workflow, an unused broken definition, a caller using the broken definition, and non-per-job strict validation.
+- **Docs/guardrails**: added `.vole/jobs/**` to the remaining example in `docs/change-requests.md` and the protected paths list in `AGENTS.md`. Did not touch `.vole/agents/implement.sh`.
 
 Checks run:
 - `gofmt -l .` — clean
 - `go vet ./...` — passed
 - `GOOS=windows go vet ./...` — passed
-- `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...` — 0 issues
+- `golangci-lint run ./...` — 0 issues
 - `python3 scripts/check-links.py` — passed
-- `go run ./cmd/vole help --markdown` vs `docs/cli.md` — no diff
-- `go test ./... -count=1` — all passed except the pre-existing environment-dependent `server/TestAdminCLIForwardsToRemote` (`Permission denied (publickey)`)
+- `go run ./cmd/vole help --markdown` diff against `docs/cli.md` — clean
+- `go test ./ci/... ./server/ssh/... -count=1` — passed
+- `go test ./... -count=1` — passed except the known environment-dependent `server/TestAdminCLIForwardsToRemote` (`Permission denied (publickey)`)
 - `mkdocs build --strict` — not run because `mkdocs` is not installed in this VM.
