@@ -1,0 +1,145 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/metadata"
+)
+
+func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, head)
+
+	// One blocking finding and one ordinary anchored comment.
+	rw := f.do(t, "alice", f.web.AddRequestComment, "POST", "/demo/changes/"+req.ID+"/comments", url.Values{
+		"body": {"Please fix this."}, "path": {"README.md"}, "line": {"1"}, "side": {"new"},
+		"kind": {"finding"}, "severity": {"blocking"},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("add finding = %d: %s", rw.Code, rw.Body)
+	}
+	findingLoc := rw.Header().Get("Location")
+	if !strings.Contains(findingLoc, "/files/README.md") {
+		t.Fatalf("finding location = %q", findingLoc)
+	}
+	rw = f.do(t, "alice", f.web.AddRequestComment, "POST", "/demo/changes/"+req.ID+"/comments", url.Values{
+		"body": {"Just a note."}, "path": {"README.md"}, "line": {"1"}, "side": {"new"},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("add comment = %d: %s", rw.Code, rw.Body)
+	}
+	loaded, err := metadata.GetRequest(m.Git(), req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var finding, comment *metadata.Comment
+	for i := range loaded.Comments {
+		c := &loaded.Comments[i]
+		if strings.TrimSpace(c.Body) == "Please fix this." {
+			finding = c
+		} else {
+			comment = c
+		}
+	}
+	if finding == nil || comment == nil {
+		t.Fatalf("comments = %+v", loaded.Comments)
+	}
+	if finding.Kind != metadata.CommentKindFinding || finding.Severity != metadata.SeverityBlocking || finding.Head != head {
+		t.Fatalf("finding metadata = %+v", finding)
+	}
+	if comment.Kind != metadata.CommentKindComment || comment.Severity != "" || comment.Head != head {
+		t.Fatalf("comment metadata = %+v", comment)
+	}
+
+	// The default page shows finding status and the plain comment without
+	// counting the comment as review debt.
+	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
+	}
+	body := rw.Body.String()
+	for _, want := range []string{"1 open finding", "0 resolved", "Finding", "Blocking", "head " + shortCommit(head), "Just a note."} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("page missing %q:\n%s", want, body)
+		}
+	}
+	if !strings.Contains(body, "/comments/"+finding.ID+"/resolve") {
+		t.Fatalf("finding has no resolve form:\n%s", body)
+	}
+	if strings.Contains(body, "/comments/"+comment.ID+"/resolve") {
+		t.Fatalf("plain comment has a resolve form:\n%s", body)
+	}
+
+	// A filtered view excludes the other kind.
+	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID+"?threads=open", nil, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "Please fix this.") || strings.Contains(rw.Body.String(), "Just a note.") {
+		t.Fatalf("open filter = %d:\n%s", rw.Code, rw.Body)
+	}
+
+	// Resolve and reopen through the web handlers; comments refuse both.
+	rw = f.do(t, "alice", f.web.ResolveRequestThread, "POST", "/demo/changes/"+req.ID+"/comments/"+finding.ID+"/resolve", nil,
+		map[string]string{"name": "demo", "id": req.ID, "comment": finding.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("resolve = %d: %s", rw.Code, rw.Body)
+	}
+	loaded, _ = metadata.GetRequest(m.Git(), req.ID)
+	if ts := loaded.Threads[finding.ID]; ts.State != metadata.ThreadResolved || ts.By != "alice" || ts.Head != head {
+		t.Fatalf("resolution = %+v", loaded.Threads)
+	}
+	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
+	for _, want := range []string{"0 open findings", "1 resolved", "Resolved by", "/comments/" + finding.ID + "/unresolve"} {
+		if !strings.Contains(rw.Body.String(), want) {
+			t.Fatalf("resolved page missing %q:\n%s", want, rw.Body)
+		}
+	}
+	rw = f.do(t, "alice", f.web.ResolveRequestThread, "POST", "/demo/changes/"+req.ID+"/comments/"+comment.ID+"/resolve", nil,
+		map[string]string{"name": "demo", "id": req.ID, "comment": comment.ID})
+	if rw.Code != http.StatusBadRequest {
+		t.Fatalf("resolve comment = %d: %s", rw.Code, rw.Body)
+	}
+	rw = f.do(t, "alice", f.web.UnresolveRequestThread, "POST", "/demo/changes/"+req.ID+"/comments/"+finding.ID+"/unresolve", nil,
+		map[string]string{"name": "demo", "id": req.ID, "comment": finding.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("unresolve = %d: %s", rw.Code, rw.Body)
+	}
+
+	// Move the head: both comments are now from an older revision and their
+	// anchors are outdated. The conversation and Files tab both say so.
+	newHead, err := git.CommitFiles(m.Git(), "refs/heads/feature", func(files map[string][]byte) error {
+		files["README.md"] = []byte("# Demo changed\n")
+		return nil
+	}, "second feature commit", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.SetRequestHead(m.Git(), req.ID, newHead, "feature", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
+	body = rw.Body.String()
+	for _, want := range []string{"older revision", "outdated anchor", "2 from earlier revisions", "Earlier revisions"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("moved-head page missing %q:\n%s", want, body)
+		}
+	}
+	// Outdated filter shows them; Files tab shows the notice instead of a stale inline line.
+	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID+"?threads=outdated", nil, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "Please fix this.") {
+		t.Fatalf("outdated filter = %d", rw.Code)
+	}
+	rw = f.do(t, "alice", f.web.RequestFiles, "GET", "/demo/changes/"+req.ID+"/files/README.md", nil,
+		map[string]string{"name": "demo", "id": req.ID, "path": "README.md"})
+	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "outdated thread") || strings.Contains(rw.Body.String(), `id="inline-c-`+finding.ID+`"`) {
+		t.Fatalf("files tab = %d:\n%s", rw.Code, rw.Body)
+	}
+}

@@ -4612,3 +4612,66 @@ textarea:focus-visible {
 .user-list td.count { text-align: right; font-variant-numeric: tabular-nums; }
 .user-list td.count { color: var(--fg-muted); }
 .user-list .state { margin-left: var(--space-1); vertical-align: 1px; }
+
+/* Review thread kinds, revision state, and resolution. Plain comments have no
+   status chrome; findings carry open/resolved state and the head they reviewed. */
+article.comment.finding { border-left: 3px solid var(--warn, var(--accent)); }
+article.comment.finding.resolved { border-left-color: var(--good, var(--border)); background: var(--bg-panel); }
+article.comment.finding.resolved > .comment-body { opacity: 0.82; }
+.chip-finding { color: var(--bad); border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.chip-resolved { color: var(--good, var(--fg-muted)); border-color: var(--border); }
+.chip-older { color: var(--fg-muted); border-color: var(--border); border-style: dashed; }
+.chip-current { color: var(--fg-muted); border-color: var(--border); }
+.severity-blocking { color: var(--bad); border-color: var(--bad); }
+.severity-non-blocking { color: var(--fg-muted); }
+.comment-resolution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 10px;
+  font-size: var(--text-sm);
+}
+.thread-state-form { margin: 0 0 0 auto; }
+.thread-state-form button { padding: 3px 9px; font-size: var(--text-sm); }
+.review-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+.review-summary-counts, .thread-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.thread-round { margin: 14px 0; }
+.thread-round-title { margin: 0 0 8px; font-size: var(--text-lg); }
+.thread-round > summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+}
+.thread-round-body { min-width: 0; }
+.comment-kind-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 8px 0;
+  font-size: var(--text-sm);
+}
+.comment-kind-fields label { display: flex; align-items: center; gap: 6px; color: var(--fg-muted); }
+.comment-kind-fields select { font-size: var(--text-sm); }
+.outdated-comments {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  font-size: var(--text-sm);
+}
+.outdated-comments ul { margin: 5px 0 0; padding-left: 18px; }
+.outdated-comments li { margin: 2px 0; }
+.inline-note-links { margin-top: 5px; font-size: var(--text-sm); }

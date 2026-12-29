@@ -55,6 +55,73 @@ jobs:
 	}
 }
 
+func TestChangeRequestCommentTriggerCarriesReviewContext(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	main := workRepo(t, workflowFile(`version: 1
+on:
+  comment:
+    types: [created]
+    mentioned: [rodent-reviewer]
+    replied-to: [rodent-reviewer]
+    author:
+      role: maintainer
+jobs:
+  review:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: cat "$VOLE_EVENT_PATH"
+`))
+	if _, errs, err := f.git(main, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+
+	feature, _ := f.cloneWithChange(t, map[string]string{"feature.txt": "a change\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("push feature: %s", errs)
+	}
+	out, errs, err := f.cli(feature, "change", "new", "--title", "A feature", "--base", "main", "--head", "feature", "-m", "body")
+	if err != nil {
+		t.Fatalf("change new: %v\n%s", err, errs)
+	}
+	changeID := strings.Fields(out)[0]
+	if _, errs, err := f.cli(feature, "change", "comment", changeID, "-m", "@rodent-reviewer please take another look."); err != nil {
+		t.Fatalf("change comment: %v\n%s", err, errs)
+	}
+	comment := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "comment" && r.TriggerAction == "created" &&
+			strings.Contains(r.EventPayload, `"comment_on":"request"`)
+	})
+	var payload struct {
+		BaseSHA      string   `json:"base_sha"`
+		HeadSHA      string   `json:"head_sha"`
+		ChangedFiles []string `json:"changed_files"`
+		Comment      struct {
+			Mentions []string `json:"mentions"`
+		} `json:"comment"`
+	}
+	if err := json.Unmarshal([]byte(comment.EventPayload), &payload); err != nil {
+		t.Fatalf("payload: %v\n%s", err, comment.EventPayload)
+	}
+	if payload.BaseSHA == "" || payload.HeadSHA == "" || payload.BaseSHA == payload.HeadSHA {
+		t.Fatalf("base/head = %q/%q\n%s", payload.BaseSHA, payload.HeadSHA, comment.EventPayload)
+	}
+	if len(payload.Comment.Mentions) != 1 || payload.Comment.Mentions[0] != "rodent-reviewer" {
+		t.Fatalf("mentions = %v", payload.Comment.Mentions)
+	}
+	found := false
+	for _, path := range payload.ChangedFiles {
+		if path == "feature.txt" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("changed files = %v", payload.ChangedFiles)
+	}
+}
+
 func TestChangeRequestTriggerCarriesBaseAndChangedFiles(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

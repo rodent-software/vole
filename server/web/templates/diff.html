@@ -14,6 +14,16 @@
     <span class="path">{{if and .OldPath .NewPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}}<span class="label">binary</span>{{end}}
     <span class="diffstat">{{if .Added}}<span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}}<span class="dels">−{{.Removed}}</span>{{end}}</span>
   </h3>
+  {{if .OutdatedComments}}
+  <div class="outdated-comments">
+    <span class="conflict">{{len .OutdatedComments}} outdated thread{{if ne (len .OutdatedComments) 1}}s{{end}} — original line changed</span>
+    <ul>
+      {{range .OutdatedComments}}
+      <li><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">{{if .Finding}}{{.Severity}} finding{{else}}comment{{end}} by {{who .Author}}</a> on <code>{{.Path}}:{{.Line}}</code>{{if .OlderRevision}} · older revision {{.HeadShort}}{{end}}</li>
+      {{end}}
+    </ul>
+  </div>
+  {{end}}
   {{/* A picture or a model has no lines to read, so git calls it binary. The
        two sides are still in the repository, and the raw route can show both
        of them; the line diff stays below for an SVG, an OBJ or a glTF, which
@@ -69,12 +79,16 @@
     {{if .Comments}}
     <tr class="note"><td colspan="4">
       {{range .Comments}}
-      <div class="inline-note" id="inline-c-{{.ID}}">
+      <div class="inline-note{{if .Finding}} finding{{if .Resolved}} resolved{{end}}{{end}}" id="inline-c-{{.ID}}">
         <div class="inline-note-head">
           <a class="comment-author" href="#c-{{.ID}}">{{who .Author}}</a>
           <span class="muted">{{since .Created.Unix}}</span>
+          {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}">{{if .Resolved}}Resolved{{else}}Finding{{end}}</span>{{end}}
+          {{if and .Finding .Severity}}<span class="chip severity-{{.Severity}}">{{.Severity}}</span>{{end}}
+          {{if .OlderRevision}}<span class="chip chip-older">older revision {{.HeadShort}}</span>{{end}}
         </div>
         <div class="comment-body md">{{.Body}}</div>
+        <div class="inline-note-links"><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">Open in discussion</a></div>
         {{template "attachment_list" .Attachments}}
       </div>
       {{end}}
