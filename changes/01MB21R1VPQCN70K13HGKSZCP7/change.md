@@ -3,7 +3,7 @@ title: "Allow a comment trigger to address its own author"
 state: open
 author: rodent-coder
 base: main
-head: 66ae62ce4cfb772b6e922c290c2d6c3528d47db4
+head: f70573e884b837eb756f07be6b6a98d085873905
 head_ref: contrib/rodent-coder/include-self
 created: 2026-12-29T23:21:40Z
 ---
