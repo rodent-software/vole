@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"rodent.software/vole/ci/runs"
@@ -487,30 +488,47 @@ func ensureFrontDoorDir(socket string) (bool, error) {
 // but only after checking that nothing answers on it, because removing a live
 // socket would leave a running instance unreachable.
 func listenFrontDoor(path string) (net.Listener, error) {
-	if st, err := os.Lstat(path); err == nil {
-		if st.Mode()&os.ModeSocket == 0 {
-			return nil, fmt.Errorf("ssh socket %s exists and is not a socket", path)
+	for attempt := 0; ; attempt++ {
+		st, err := os.Lstat(path)
+		switch {
+		case err == nil:
+			if st.Mode()&os.ModeSocket == 0 {
+				return nil, fmt.Errorf("ssh socket %s exists and is not a socket", path)
+			}
+			conn, dialErr := net.DialTimeout("unix", path, time.Second)
+			if dialErr == nil {
+				conn.Close()
+				return nil, fmt.Errorf("ssh socket %s is in use by another vole serve", path)
+			}
+			switch {
+			case errors.Is(dialErr, syscall.ECONNREFUSED), errors.Is(dialErr, syscall.ENOENT):
+				// Nobody is listening: the file is stale and can be replaced.
+			default:
+				return nil, fmt.Errorf("ssh socket %s: cannot check whether it is in use: %w", path, dialErr)
+			}
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("ssh socket %s is stale and cannot be removed: %w", path, err)
+			}
+		case !errors.Is(err, os.ErrNotExist):
+			return nil, fmt.Errorf("ssh socket %s: %w", path, err)
 		}
-		conn, dialErr := net.DialTimeout("unix", path, time.Second)
-		if dialErr == nil {
-			conn.Close()
-			return nil, fmt.Errorf("ssh socket %s is in use by another vole serve", path)
+		ln, err := net.Listen("unix", path)
+		if err != nil {
+			// Another start may have bound the path between the stale check and
+			// ours. Check again instead of removing what may now be live.
+			if attempt < 2 && errors.Is(err, syscall.EADDRINUSE) {
+				continue
+			}
+			return nil, fmt.Errorf("ssh socket %s: %w", path, err)
 		}
-		if err := os.Remove(path); err != nil {
-			return nil, fmt.Errorf("ssh socket %s is stale and cannot be removed: %w", path, err)
+		// The service account creates it; the `git` group sshd runs the forced
+		// command as connects to it. Nobody else on the host gets either.
+		if err := os.Chmod(path, 0o660); err != nil {
+			ln.Close()
+			return nil, fmt.Errorf("ssh socket %s: %w", path, err)
 		}
+		return ln, nil
 	}
-	ln, err := net.Listen("unix", path)
-	if err != nil {
-		return nil, fmt.Errorf("ssh socket %s: %w", path, err)
-	}
-	// The service account creates it; the `git` group sshd runs the forced command
-	// as connects to it. Nobody else on the host gets either.
-	if err := os.Chmod(path, 0o660); err != nil {
-		ln.Close()
-		return nil, fmt.Errorf("ssh socket %s: %w", path, err)
-	}
-	return ln, nil
 }
 
 func (s *Server) watchRoster(ctx context.Context) {

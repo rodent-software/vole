@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // shortDir returns a directory short enough for a Unix socket path.
@@ -72,6 +73,7 @@ func TestFrontDoorSocketIsPrivateAndReplaceable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
+	t.Cleanup(func() { _ = ln.Close() })
 	st, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +87,26 @@ func TestFrontDoorSocketIsPrivateAndReplaceable(t *testing.T) {
 		second.Close()
 		t.Error("a live socket was taken over")
 	}
-	ln.Close()
+	// The refused instance's probe is queued on ln. Accept it before closing the
+	// listener so the close is not leaving an unaccepted connection behind.
+	ul, ok := ln.(*net.UnixListener)
+	if !ok {
+		t.Fatalf("listener type = %T, want *net.UnixListener", ln)
+	}
+	if err := ul.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := ul.Accept()
+	if err != nil {
+		t.Fatalf("accept live probe: %v", err)
+	}
+	probe.Close()
+	if err := ul.SetDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ln.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
 
 	// A socket file whose listener is gone is in the way of the next start, and
 	// Close removes it — so make one that survives, the way a killed process would.
@@ -94,7 +115,9 @@ func TestFrontDoorSocketIsPrivateAndReplaceable(t *testing.T) {
 		t.Fatalf("stale listen: %v", err)
 	}
 	stale.SetUnlinkOnClose(false)
-	stale.Close()
+	if err := stale.Close(); err != nil {
+		t.Fatalf("stale close: %v", err)
+	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("the stale socket is missing: %v", err)
 	}
@@ -102,7 +125,10 @@ func TestFrontDoorSocketIsPrivateAndReplaceable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a stale socket was not replaced: %v", err)
 	}
-	replace.Close()
+	t.Cleanup(func() { _ = replace.Close() })
+	if err := replace.Close(); err != nil {
+		t.Fatalf("close replacement: %v", err)
+	}
 
 	// Something that is not a socket is never removed: it is somebody's file.
 	file := filepath.Join(shortDir(t), "not-a-socket")

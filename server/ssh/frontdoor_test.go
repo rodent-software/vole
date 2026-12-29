@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -276,6 +277,66 @@ func TestFrontDoorRefusesUnusableTokens(t *testing.T) {
 	}
 	if _, _, _, err := exec(t, sshwire.Hello{Session: token, Command: "", Remote: testConnection}); err == nil {
 		t.Error("a request with no command was accepted")
+	}
+}
+
+// TestLocalTransportFinishSurvivesUnreadInput checks that a session which ends
+// without consuming the client's input still delivers a clean EOF after its
+// last frame. Closing the socket with input queued makes Linux reset the
+// connection, which can lose the exit status the client is waiting for.
+func TestLocalTransportFinishSurvivesUnreadInput(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(shortTempDir(t), "s.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { ln.Close() })
+
+	unread := make(chan struct{})
+	serverDone := make(chan error, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			serverDone <- err
+			return
+		}
+		defer conn.Close()
+		if err := sshwire.WriteFrame(conn, sshwire.KindStdout, []byte("done")); err != nil {
+			serverDone <- err
+			return
+		}
+		<-unread
+		finishLocal(conn)
+		serverDone <- nil
+	}()
+
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write(bytes.Repeat([]byte("x"), 1024)); err != nil {
+		t.Fatalf("write input: %v", err)
+	}
+	close(unread)
+
+	kind, payload, err := sshwire.ReadFrame(conn)
+	if err != nil {
+		t.Fatalf("read stdout: %v", err)
+	}
+	if kind != sshwire.KindStdout || string(payload) != "done" {
+		t.Fatalf("frame = %q %q, want stdout done", kind, payload)
+	}
+	if _, _, err := sshwire.ReadFrame(conn); !errors.Is(err, io.EOF) {
+		t.Fatalf("connection ended with %v, want EOF", err)
+	}
+	conn.Close()
+	if err := <-serverDone; err != nil {
+		t.Fatalf("server: %v", err)
 	}
 }
 
