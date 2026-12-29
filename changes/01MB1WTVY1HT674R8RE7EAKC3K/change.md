@@ -3,7 +3,7 @@ title: "Address #653: Fix flaky tests in CI"
 state: open
 author: rodent-coder
 base: main
-head: c9307fe98b29abf231b570c8ff548ae3487800af
+head: 0663a7c3c8182c1ae737542c8914db5ebc3253f1
 head_ref: contrib/rodent-coder/issue-01MAZS3E90Z4YN5C2RRHGFCTAZ
 closes:
   - 01MAZS3E90Z4YN5C2RRHGFCTAZ
