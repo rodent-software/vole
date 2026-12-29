@@ -1,6 +1,6 @@
 ---
 title: "Address #657: Stat card alternative"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 824c308b6249316b95445825342f7fa3d7a1eb6b
@@ -8,6 +8,10 @@ head_ref: ci/merge-658
 closes:
   - 01MB1BDKD0NEY9ZCQPY1Y01W99
 created: 2026-12-29T16:57:37Z
+merged_base: a4f95421a3e94e170973feb239d724ab87ca24c4
+merged_head: 824c308b6249316b95445825342f7fa3d7a1eb6b
+merged_by: keenan
+merged_at: 2026-12-29T20:37:38Z
 ---
 Automated implementation by `rodent-coder` for issue `01MB1BDKD0NEY9ZCQPY1Y01W99`.
 
