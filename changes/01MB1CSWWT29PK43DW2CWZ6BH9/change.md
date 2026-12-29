@@ -1,11 +1,15 @@
 ---
 title: "Add review thread kinds, resolution, and revision state"
-state: open
+state: merged
 author: keenan
 base: main
 head: 5611686361b4c35e1dac0016255a75490c9fa746
 head_ref: feat/review-thread-ux
 created: 2026-12-29T17:15:41Z
+merged_base: b0e2a79102710f1b2d7a3d59d70d02b7753912ea
+merged_head: 5611686361b4c35e1dac0016255a75490c9fa746
+merged_by: keenan
+merged_at: 2026-12-29T17:29:24Z
 ---
 Improve review-thread UX and give the automated reviewer/coder a shared conversation model.
 
