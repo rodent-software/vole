@@ -1,6 +1,6 @@
 ---
 title: "Reusable workflows from pinned public library repositories"
-state: open
+state: closed
 author: keenan
 created: 2026-12-28T21:19:25Z
 assignees:

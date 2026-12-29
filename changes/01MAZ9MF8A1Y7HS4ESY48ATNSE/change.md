@@ -1,6 +1,6 @@
 ---
 title: "Address #649: Reusable workflows from pinned public library repositories"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 284c8d022376a2609fc611fe6b903b83272f57c5
@@ -8,6 +8,10 @@ head_ref: contrib/rodent-coder/issue-01MAZ8BFQJHC8JP5HHYGAZHCHF
 closes:
   - 01MAZ8BFQJHC8JP5HHYGAZHCHF
 created: 2026-12-28T21:41:48Z
+merged_base: d94be1c8de4f8e0bddd171cf1a2850b8977dea26
+merged_head: 284c8d022376a2609fc611fe6b903b83272f57c5
+merged_by: keenan
+merged_at: 2026-12-29T00:01:22Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZ8BFQJHC8JP5HHYGAZHCHF`.
 
