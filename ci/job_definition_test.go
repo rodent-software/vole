@@ -172,6 +172,36 @@ func TestJobDefinitionResolvesInputsSecretsImageAndLibrary(t *testing.T) {
 	}
 }
 
+// A shared job definition names the job's behavior, not the deployment's bot
+// account. The caller's acts-as wins whether or not the definition names one,
+// and a definition without acts-as is valid when the caller supplies it.
+func TestCallerActsAsOverridesJobDefinition(t *testing.T) {
+	t.Parallel()
+	withDefault := calledWorkflow("#!/bin/sh\n")
+	withoutDefault := strings.Replace(withDefault, "  acts-as: rodent-reviewer\n", "", 1)
+	for name, definition := range map[string]string{
+		"definition has default":    withDefault,
+		"definition has no default": withoutDefault,
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := []LibraryFile{
+				{Path: ".vole/jobs/reviewer.yaml", Content: []byte(definition), Mode: LibraryFileMode},
+				{Path: ".vole/images/agent.yaml", Content: []byte(calledLibraryImage), Mode: LibraryFileMode},
+			}
+			res := callResolver{files: map[string][]LibraryFile{callCommitA: files}}
+			wfs, problems := CheckWithResolver(map[string]string{
+				".vole/workflows/review.yaml": callerWorkflow(callCommitA, "    acts-as: coding-agent\n"),
+			}, res)
+			if len(problems) > 0 {
+				t.Fatalf("problems: %v", problems)
+			}
+			if got := wfs[0].Jobs[0].Bot; got != "coding-agent" {
+				t.Fatalf("resolved acts-as = %q, want coding-agent", got)
+			}
+		})
+	}
+}
+
 func TestJobDefinitionSyntaxValidation(t *testing.T) {
 	t.Parallel()
 	validCalled := calledWorkflow("#!/bin/sh\n")
@@ -204,6 +234,7 @@ func TestJobDefinitionSyntaxValidation(t *testing.T) {
 		{"caller runs-on", callerWorkflow(callCommitA, "    runs-on: linux\n"), "may not declare runs-on"},
 		{"caller needs", callerWorkflow(callCommitA, "    needs: [review]\n"), "may not declare needs"},
 		{"caller description", callerWorkflow(callCommitA, "    description: nope\n"), "may not declare description"},
+		{"caller bad acts-as", callerWorkflow(callCommitA, "    acts-as: Coding-Agent\n"), "acts-as"},
 		{"caller secrets list", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/r.yaml@" + callCommitA + "\n    secrets: [KEY]\n", "must map secrets"},
 		{"caller unknown key", callerWorkflow(callCommitA, "    unknown-key: x\n"), "not a known key"},
 		{"caller with expression", "version: 1\njobs:\n  review:\n    uses: factory/.vole/jobs/r.yaml@" + callCommitA + "\n    with:\n      model:\n        nested: x\n", "literal string"},

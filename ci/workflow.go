@@ -1371,7 +1371,7 @@ func jobKeyPresence(content string) map[string]map[string]bool {
 
 func parseUsesJob(id string, jr rawJob, keys map[string]bool, bad func(string, ...any)) Job {
 	job := Job{ID: id, Name: id, Interruptible: true}
-	allowed := map[string]bool{"name": true, "uses": true, "with": true, "secrets": true}
+	allowed := map[string]bool{"name": true, "uses": true, "with": true, "secrets": true, "acts-as": true}
 	var present []string
 	for key := range keys {
 		present = append(present, key)
@@ -1379,7 +1379,14 @@ func parseUsesJob(id string, jr rawJob, keys map[string]bool, bad func(string, .
 	sort.Strings(present)
 	for _, key := range present {
 		if !allowed[key] {
-			bad("jobs.%s.%s: a job using uses may not declare %s; only name, uses, with and secrets are allowed", id, key, key)
+			bad("jobs.%s.%s: a job using uses may not declare %s; only name, uses, with, secrets and acts-as are allowed", id, key, key)
+		}
+	}
+	if actsAs := strings.TrimSpace(jr.ActsAs); actsAs != "" {
+		if !accountRE.MatchString(actsAs) {
+			bad("jobs.%s.acts-as: %q is not an account name (2-32 characters: lowercase letters, digits, - and _)", id, actsAs)
+		} else {
+			job.Bot = actsAs
 		}
 	}
 	if name, problem := displayText("jobs."+id+".name", jr.Name, MaxNameBytes); problem != "" {
@@ -2397,6 +2404,12 @@ func resolveJobDefinition(wf *Workflow, job *Job, resolver ImageResolver, opts c
 		return false
 	}
 	effective := definition.Job
+	if job.Bot != "" {
+		// The caller owns the deployment identity: a shared definition can name
+		// a default, but a consumer repository decides which bot account acts
+		// for it.
+		effective.Bot = job.Bot
+	}
 	if !resolveDefinitionImage(&effective, source, libImages, resolver, func(msg string) {
 		problem("%s: jobs.%s.uses: %s: %s", wf.Path, job.ID, source, msg)
 	}) {

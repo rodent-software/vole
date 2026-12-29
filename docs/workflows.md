@@ -1371,7 +1371,7 @@ local `--job` selection.
 |---|---|---|---|---|
 | `name` | string | no | the job ID | Display name on the run page. |
 | `description` | string | no | none | One-line summary of what the job does. |
-| `uses` | string | uses only | — | Pin a shared job definition in another repository: `<repo>/.vole/jobs/<file>.yaml@<40-char-sha>`. May not be combined with the other job fields except `name`, `with`, and `secrets`. |
+| `uses` | string | uses only | — | Pin a shared job definition in another repository: `<repo>/.vole/jobs/<file>.yaml@<40-char-sha>`. May not be combined with the other job fields except `name`, `with`, `secrets`, and `acts-as`. |
 | `with` | mapping | no | none | Literal input values for a `uses:` job; validated against the shared job definition's `inputs`. |
 | `image-file` | string or mapping | yes* | — | Name of a self-contained PacaFile under `.vole/images/`, or `{repo, path, ref}` naming one in another repository at an exact commit. Inside a shared job definition a local name resolves in the library repository at the pinned commit. |
 | `guest` | string | yes* | — | Guest the job runs in, as `<os>-<arch>`: `linux-amd64`, `linux-arm64`, `macos-arm64`, or `windows-amd64`. |
@@ -1776,6 +1776,10 @@ jobs:
     steps:
       - run: vole issue comment "$ISSUE" --reply-to "$COMMENT" -F reply.md
 ```
+
+On a `uses:` job, `acts-as` belongs to the caller rather than to the shared
+definition, because the account is deployment-specific. If both name one, the
+caller's `acts-as` wins.
 
 The account must be a bot account (see
 [Accounts and access § Bot accounts](accounts-and-access.md#bot-accounts)), and
