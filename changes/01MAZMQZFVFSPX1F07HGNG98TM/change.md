@@ -11,36 +11,35 @@ created: 2026-12-29T00:55:58Z
 ---
 Automated implementation by `rodent-coder` for issue `01MAZKY3ASKVEZQJXRR9JKZDYD`.
 
-Run: `01MAZKYGD2TR8ER4CDACRTWQ0V`
+Run: `01MAZN4B97WPMZ7NQM7R933GGA`
 
 ### Summary
 
-Implemented issue #651: replaced callable/reusable workflows with **shared job definitions** under `.vole/jobs/`.
+Implemented all four review findings:
 
-### Changed
-- Added `ci/job_definition.go`:
-  - `JobDefinition`, `JobDefinitionRef`, `JobDefinitionPin`, `JobDefinitionSecret`.
-  - `ci.JobDefinitionDir = ".vole/jobs"`.
-  - Strict root parsing accepting only `version`, `name`, `description`, `inputs`, `secrets`, `job`.
-  - Rejection of `on`, triggers, `jobs`, root concurrency, duplicate/unknown fields, nested `uses:`/`with:`, job-level concurrency, undeclared secrets, and old `on.workflow-call` files with messages pointing to `.vole/jobs`.
-  - Job body reuses existing single-job schema and validation.
-- Updated `ci/library.go` to validate/parse only `.vole/jobs/<flat-name>.yaml|yml` at full commit SHAs, rejecting `.vole/workflows`, traversal, subdirectories, URLs, branches/tags/short SHAs, and malformed repo names.
-- Updated workflow parsing/resolution:
-  - Caller jobs use shared definitions via `repo/.vole/jobs/file.yaml@sha`.
-  - `.vole/jobs` files are validated by `workflow check`, tree checks, and pre-receive.
-  - Preserved pinning, resolution, provenance, per-job skip propagation, landing gate, local runs, and read-only library materialization.
-- Renamed terminology and output across CI, server, runner logs, CLI, run pages, SSH output, landing gate, and docs.
-- Preserved existing run record storage/JSON field names and DB columns so old records remain readable.
-- Updated and renamed tests, and added rejection/validation coverage for old callable workflows, root shape failures, nested fields, `.vole/workflows` references, and pre-receive rejection before queue writes.
-- Updated `docs/workflows.md`, `docs/runner.md`, `docs/guides/software-factory.md`, and regenerated `docs/cli.md`.
+1. **SSH verb compatibility**
+   - Server now accepts both `vole-job-definition-library` and the legacy `vole-workflow-library` alias.
+   - Client continues sending `vole-workflow-library` so new clients also work against older servers.
+   - Added server alias tests and client command compatibility test.
 
-### Checks run
+2. **Remote image validation in `.vole/jobs` definitions**
+   - `ci/workflow.go` now resolves remote `image-file` references inside shared job definitions through the configured resolver, honoring `allowUnresolvedRemote`, and reports failures against the definition file.
+   - Added tests covering valid remote images, private/missing sources, invalid images, wrong-platform images, and pre-receive unresolved behavior, plus a `vole workflow check` test.
+
+3. **Legacy in-flight run record compatibility**
+   - Added `ci.ValidateJobDefinitionSourceLegacy` accepting both `.vole/jobs/...` and flat legacy `.vole/workflows/...` paths.
+   - Records and leased runner jobs accept the legacy path while `checkRecord` still enforces exact matching against the queued row.
+   - Added run-store upgrade compatibility test and runner validation test, including forged/mismatched legacy path rejection.
+
+4. **`.vole/jobs/**` security guidance**
+   - Added `.vole/jobs/**` to path-rule examples and guidance in `docs/accounts-and-access.md`, `docs/change-requests.md`, `docs/guides/software-factory.md`, `docs/guides/open-source.md`, `docs/guides/private-teams.md`, and the access settings placeholder.
+
+Checks run:
 - `gofmt -l .` — clean
 - `go vet ./...` — passed
 - `GOOS=windows go vet ./...` — passed
-- `go build ./...` — passed
 - `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...` — 0 issues
 - `python3 scripts/check-links.py` — passed
-- `go run ./cmd/vole help --markdown` diff against `docs/cli.md` — clean
-- `mkdocs build --strict` — passed
-- `go test ./... -count=1` — all passed except the pre-existing environment-dependent `server/TestAdminCLIForwardsToRemote` (`Permission denied (publickey)`).
+- `go run ./cmd/vole help --markdown` vs `docs/cli.md` — no diff
+- `go test ./... -count=1` — all passed except the pre-existing environment-dependent `server/TestAdminCLIForwardsToRemote` (`Permission denied (publickey)`)
+- `mkdocs build --strict` — not run because `mkdocs` is not installed in this VM.
