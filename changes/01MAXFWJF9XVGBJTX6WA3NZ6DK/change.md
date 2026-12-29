@@ -4,7 +4,7 @@ state: open
 author: rodent-coder
 base: main
 head: 4396eafdaef4205046acd21492d1e99e51e1060f
-head_ref: contrib/rodent-coder/issue-01MA5PN8K81AESV6AZ5K6FNS6B
+head_ref: ci/merge-645
 closes:
   - 01MA5PN8K81AESV6AZ5K6FNS6B
 created: 2026-12-28T04:52:36Z
