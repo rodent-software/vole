@@ -158,10 +158,14 @@ jobs:
       # here. Nothing is linked from the system but the race runtime itself.
       # The coverage profile is checked by the next step, which keeps a change
       # from lowering the tested statement total without noticing.
+      # Integration tests spend most of their time waiting on child processes,
+      # so they benefit from a higher parallel limit even on a small VM. Go's
+      # defaults follow GOMAXPROCS, which left only two of them running on the
+      # 2-vCPU macOS guest and made the server package take over five minutes.
       - name: test
         run: |
           set -eu
-          CGO_ENABLED=1 go test -race -count=1 -covermode=atomic \
+          CGO_ENABLED=1 go test -race -count=1 -p 8 -parallel 16 -covermode=atomic \
             -coverprofile="${TMPDIR:-/tmp}/vole-coverage.out" ./...
         timeout: 30m
       - name: coverage
@@ -199,7 +203,7 @@ jobs:
         run: go vet ./...
         timeout: 10m
       - name: test
-        run: go test -count=1 ./...
+        run: go test -count=1 -p 8 -parallel 16 ./...
         timeout: 35m
 
   # Native Windows tests. The Windows-specific platform files and tests are
