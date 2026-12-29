@@ -223,7 +223,10 @@ func (r Record) Validate() error {
 	librarySet := r.LibraryRepo != "" || r.LibraryPath != "" || r.LibraryRef != "" ||
 		r.LibraryWorkflowSHA != "" || r.LibraryWorkflowDigest != "" || r.LibraryDigest != ""
 	if librarySet {
-		if _, err := ci.ValidateJobDefinitionSource(r.LibraryRepo, r.LibraryPath, r.LibraryRef); err != nil {
+		// A run queued before shared job definitions moved to .vole/jobs records
+		// the legacy .vole/workflows path; accept both here and let the store's
+		// check against the queued row prevent a forged or mismatched path.
+		if _, err := ci.ValidateJobDefinitionSourceLegacy(r.LibraryRepo, r.LibraryPath, r.LibraryRef); err != nil {
 			return fmt.Errorf("runs: job definition source: %w", err)
 		}
 		if !ci.ValidObjectID(r.LibraryWorkflowSHA) {

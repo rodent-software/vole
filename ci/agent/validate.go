@@ -111,7 +111,10 @@ func validateJob(job *runnerJob) error {
 	librarySet := job.LibraryRepo != "" || job.LibraryPath != "" || job.LibraryRef != "" ||
 		job.LibraryWorkflowSHA != "" || job.LibraryWorkflowDigest != "" || job.LibraryDigest != "" || len(job.LibraryFiles) > 0
 	if librarySet {
-		if _, err := ci.ValidateJobDefinitionSource(job.LibraryRepo, job.LibraryPath, job.LibraryRef); err != nil {
+		// A job queued before shared job definitions moved to .vole/jobs still
+		// carries the legacy .vole/workflows path; accept it while pinning every
+		// file and digest the same way.
+		if _, err := ci.ValidateJobDefinitionSourceLegacy(job.LibraryRepo, job.LibraryPath, job.LibraryRef); err != nil {
 			add("job definition source: %v", err)
 		} else {
 			if !ci.ValidObjectID(job.LibraryWorkflowSHA) {

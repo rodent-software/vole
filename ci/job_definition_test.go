@@ -953,3 +953,82 @@ job:
 		t.Fatalf("resolved inputs = %v", values)
 	}
 }
+
+func TestSharedJobDefinitionRemoteImageValidatedAgainstDefinitionFile(t *testing.T) {
+	t.Parallel()
+	definition := `version: 1
+job:
+  guest: linux-amd64
+  image-file:
+    repo: factory
+    path: .vole/images/agent.yaml
+    ref: ` + callCommitA + `
+  steps:
+    - run: true
+`
+	files := map[string]string{".vole/jobs/reviewer.yaml": definition}
+	good := ImageResolverFunc(func(repo, imagePath, ref string) (string, error) {
+		if repo != "factory" || imagePath != ".vole/images/agent.yaml" || ref != callCommitA {
+			return "", errString("unexpected image source")
+		}
+		return calledLibraryImage, nil
+	})
+	if _, problems := CheckWithImagesAndResolver(files, nil, good); len(problems) > 0 {
+		t.Fatalf("valid remote image in job definition rejected: %v", problems)
+	}
+
+	// The same definition-check path runs in a working tree for workflow check.
+	root := t.TempDir()
+	path := filepath.Join(root, ".vole", "jobs", "reviewer.yaml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(definition), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, problems, err := CheckDirWithResolver(root, good); err != nil || len(problems) > 0 {
+		t.Fatalf("CheckDirWithResolver valid def = %v, %v", problems, err)
+	}
+
+	// Private or missing sources fail against the definition file, not silently.
+	private := ImageResolverFunc(func(string, string, string) (string, error) {
+		return "", errString(`repository "factory" does not exist or is not accessible`)
+	})
+	for _, tc := range []struct {
+		name string
+		res  ImageResolver
+		want string
+	}{
+		{"private source", private, "not accessible"},
+		{"invalid image", ImageResolverFunc(func(string, string, string) (string, error) {
+			return "version: v1alpha3\nname: wrong\nbootstrap: ubuntu-24.04.5-amd64\n", nil
+		}), "must match the definition name"},
+		{"wrong platform", ImageResolverFunc(func(string, string, string) (string, error) {
+			arm := strings.Replace(calledLibraryImage, "platform: linux/amd64", "platform: linux/arm64", 1)
+			return strings.Replace(arm, "ubuntu-24.04.5-amd64", "ubuntu-24.04.5-arm64", 1), nil
+		}), "does not match"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, problems, err := CheckDirWithResolver(root, tc.res)
+			if err != nil || len(problems) == 0 {
+				t.Fatalf("CheckDirWithResolver = %v, %v; want a problem", problems, err)
+			}
+			joined := strings.Join(problems, "\n")
+			for _, want := range []string{".vole/jobs/reviewer.yaml", "job", tc.want} {
+				if !strings.Contains(joined, want) {
+					t.Fatalf("problems = %v, want %q", problems, want)
+				}
+			}
+		})
+	}
+
+	// Without a resolver the definition is rejected unless the caller explicitly
+	// allows unresolved remote syntax (pre-receive/At).
+	if _, problems := CheckWithImages(files, nil); len(problems) == 0 ||
+		!strings.Contains(strings.Join(problems, "\n"), "no repository resolver is configured") {
+		t.Fatalf("unresolved definition image problems = %v", problems)
+	}
+	if _, problems := checkWithImages(files, nil, nil, true); len(problems) > 0 {
+		t.Fatalf("pre-receive rejected valid remote image syntax in job definition: %v", problems)
+	}
+}

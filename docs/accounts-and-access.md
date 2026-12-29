@@ -205,8 +205,10 @@ Add rules with the `acl path` commands:
 
 ```sh
 vole admin acl path add demo '.vole/workflows/** approvals=2 role=maintainer human'
+vole admin acl path add demo '.vole/jobs/** approvals=2 role=maintainer human'
 vole admin acl path add demo '.vole/images/** approvers=alice,bob role=maintainer human'
 vole admin acl path list demo
+vole admin acl path remove demo '.vole/jobs/**'
 vole admin acl path remove demo '.vole/workflows/**'
 vole admin acl path set demo 'release/** approvals=1 role=admin'
 vole admin acl path clear demo
@@ -217,6 +219,7 @@ connection quote it the same way for the local shell:
 
 ```sh
 vole admin --remote origin acl path add demo '.vole/workflows/** approvals=2 role=maintainer human'
+vole admin --remote origin acl path add demo '.vole/jobs/** approvals=2 role=maintainer human'
 ```
 
 Each rule has this shape:
@@ -228,9 +231,9 @@ Each rule has this shape:
 - **Pattern** is repository-relative, with no leading or trailing slash and no
   whitespace or control characters. `*`, `?` and character classes match within
   one path segment; a whole `**` segment matches zero or more segments. For
-  example `.vole/workflows/**` matches every file below that directory and
-  `docs/*.md` matches Markdown files directly in `docs/`. A pattern without a
-  slash is rooted at the repository root.
+  example `.vole/workflows/**` and `.vole/jobs/**` match every file below those
+  directories and `docs/*.md` matches Markdown files directly in `docs/`. A
+  pattern without a slash is rooted at the repository root.
 - **`approvals=<n>`** asks for `n` distinct eligible approvals from active
   accounts holding **`role`** or higher. It defaults to one approval. `role`
   defaults to `maintainer` and may only be `maintainer` or `admin`; a path rule
@@ -240,7 +243,8 @@ Each rule has this shape:
   `role` or higher. Names are sorted and de-duplicated when saved.
 - **`human`** refuses bot accounts as approvers for that rule, even if a bot
   holds a maintainer or admin role. It is useful for `.vole/workflows/**`,
-  `.vole/images/**`, release configuration, and other automation contracts.
+  `.vole/jobs/**`, `.vole/images/**`, release configuration, and other
+  executable policy or automation contracts.
 
 An approval counts for a path rule only when it names the request's current base
 and head, comes from an account that is still active and has the required role,
@@ -277,9 +281,9 @@ capability rules as the browser.
 
 !!! warning "Contributor CI runs the proposed code"
     CI waits until a maintainer chooses **Allow CI** for the exact commit. That
-    decision executes the proposed workflow and image builds and delivers any
-    declared repository secrets. Review all of them before allowing a run. Every
-    new tip needs a new decision.
+    decision executes the proposed workflow, shared job definition and image
+    builds and delivers any declared repository secrets. Review all of them
+    before allowing a run. Every new tip needs a new decision.
 
 ## Remote administration
 
@@ -519,8 +523,8 @@ other paths and authorship changes.
 
 CI allow decisions name the exact contributor head and are stored in the CI
 queue database. A replacement or force-pushed tip waits for another decision.
-Allowing a tip authorizes its workflow and image build and grants declared
-repository secrets to the job.
+Allowing a tip authorizes its workflow, shared job definition and image build
+and grants declared repository secrets to the job.
 
 ### Bot capabilities
 

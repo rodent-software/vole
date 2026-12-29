@@ -523,3 +523,50 @@ func TestASetupFailureHasToBeConsistent(t *testing.T) {
 		t.Fatal("a setup step overlapping the first workflow step was accepted")
 	}
 }
+
+// A run queued before the rename records the old .vole/workflows library path.
+// An old runner finishing it after upgrade must still be able to store its
+// result, but a different or forged library path is still refused.
+func TestRecordAttemptAcceptsLegacyWorkflowLibraryPathForQueuedRun(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	queued := run(mustID(t), "demo", now)
+	queued.Image = "file:agent"
+	queued.ImageFile = "agent"
+	queued.ImageDefinition = "version: v1alpha3\nname: agent\n"
+	queued.ImageSHA = strings.Repeat("a", 64)
+	queued.LibraryRepo = "factory"
+	queued.LibraryPath = ".vole/workflows/reviewer.yaml"
+	queued.LibraryRef = strings.Repeat("b", 40)
+	queued.LibraryWorkflowSHA = strings.Repeat("c", 40)
+	queued.LibraryWorkflowDigest = strings.Repeat("d", 64)
+	queued.LibraryDigest = strings.Repeat("e", 64)
+	if _, err := s.Enqueue(queued, nil); err != nil {
+		t.Fatal(err)
+	}
+	leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+	if err != nil || leased == nil {
+		t.Fatalf("lease: %v %v", leased, err)
+	}
+	rec := recordFor(leased, "runner", 0, now)
+	rec.Image, rec.ImageFile, rec.ImageSHA = leased.Image, leased.ImageFile, leased.ImageSHA
+	rec.LibraryRepo, rec.LibraryPath, rec.LibraryRef = leased.LibraryRepo, leased.LibraryPath, leased.LibraryRef
+	rec.LibraryWorkflowSHA, rec.LibraryWorkflowDigest, rec.LibraryDigest =
+		leased.LibraryWorkflowSHA, leased.LibraryWorkflowDigest, leased.LibraryDigest
+
+	// A valid but different legacy path does not match the queued row.
+	forged := rec
+	forged.LibraryPath = ".vole/workflows/other.yaml"
+	if ok, err := s.RecordAttempt(leased.ID, "runner", forged, now); err == nil || ok {
+		t.Fatalf("mismatched legacy library path accepted: ok=%v err=%v", ok, err)
+	}
+
+	if ok, err := s.RecordAttempt(leased.ID, "runner", rec, now); err != nil || !ok {
+		t.Fatalf("legacy in-flight record refused: ok=%v err=%v", ok, err)
+	}
+	stored, err := s.Attempt(leased.ID, leased.Attempts)
+	if err != nil || stored == nil || stored.LibraryPath != ".vole/workflows/reviewer.yaml" {
+		t.Fatalf("stored attempt = %+v, %v", stored, err)
+	}
+}

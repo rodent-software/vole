@@ -194,8 +194,9 @@ git commit -m "Run tests in CI"
 git push -u origin main
 ```
 
-Workflow and image definitions are code: they execute on a runner. Review changes
-to `.vole/workflows/` and `.vole/images/` the same way you review source.
+Workflow, shared job definition, and image definitions are code: they execute on
+a runner. Review changes to `.vole/workflows/`, `.vole/jobs/`, and
+`.vole/images/` the same way you review source.
 
 ## 5. Protect branches and require review
 
@@ -228,9 +229,10 @@ override in `data/audit.log`. Use `vole change approve`, `vole change merge`, or
 the browser's review page; landing a linked request closes its issues.
 
 A contributor's branch does not run CI until a maintainer chooses **Allow CI**
-for that exact commit. Allowing a run executes the proposed workflow and image
-definitions and delivers the repository secrets those jobs declare, so review
-them before allowing it. Every new commit waits for another decision.
+for that exact commit. Allowing a run executes the proposed workflow, shared job
+definition and image definitions and delivers the repository secrets those jobs
+declare, so review them before allowing it. Every new commit waits for another
+decision.
 Maintainers who push shared branches trigger CI immediately.
 
 ## 6. Add a CI runner

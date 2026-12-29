@@ -102,8 +102,8 @@ such as `vole run list`, `vole change show`, `vole workflow dispatch`, or
     allows. A maintainer bot can push shared branches, approve other accounts'
     requests, and receive secrets its workflows declare; a contributor bot needs
     a person to allow CI and cannot move shared branches. Grant the role you
-    intend to trust, review workflow and image changes, and keep repository
-    secrets limited to what the job needs.
+    intend to trust, review workflow, shared job definition and image changes,
+    and keep repository secrets limited to what the job needs.
 
 Create separate identities for separate jobs when their access differs, for
 example `coder` and `reviewer`. A reviewer bot with the maintainer role can
@@ -417,12 +417,14 @@ A review agent can be triggered by `change-request` events. Because that run
 checks out the base, it must fetch the head by `head_sha` before reading the
 diff. It can post general or line comments with `vole change comment`, and its
 comments are attributable to its bot account. Enforce a human approval for
-changes that touch workflows, image definitions, secrets, or release channels
-with path merge rules instead of relying on convention:
+changes that touch workflows, shared job definitions, image definitions, secrets,
+or release channels with path merge rules instead of relying on convention:
 
 ```sh
 vole admin --remote ssh://git@forge.example.com:2222 \
   acl path add demo '.vole/workflows/** approvals=1 role=maintainer human'
+vole admin --remote ssh://git@forge.example.com:2222 \
+  acl path add demo '.vole/jobs/** approvals=1 role=maintainer human'
 vole admin --remote ssh://git@forge.example.com:2222 \
   acl path add demo '.vole/images/** approvals=1 role=maintainer human'
 ```

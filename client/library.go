@@ -32,7 +32,7 @@ func ResolveLibrary(gitDir, remote, repoName, commit string) ([]ci.LibraryFile, 
 		return nil, fmt.Errorf("cannot resolve library %s@%s: %w", repoName, commit, err)
 	}
 	if host, port, _, err := ParseSSHRemote(target); err == nil {
-		command := "vole-job-definition-library " + quoteSSHArg(repoName+".git") + " " + quoteSSHArg(commit)
+		command := jobDefinitionLibraryCommand(repoName, commit)
 		out, err := RunSSH(host, port, command)
 		if err != nil {
 			return nil, fmt.Errorf("cannot resolve library %s@%s: %w", repoName, commit, err)
@@ -88,4 +88,11 @@ func ResolveLibrary(gitDir, remote, repoName, commit string) ([]ci.LibraryFile, 
 		return nil, fmt.Errorf("cannot resolve library %s@%s: invalid library: %w", repoName, commit, err)
 	}
 	return files, nil
+}
+
+// jobDefinitionLibraryCommand builds the SSH verb that resolves a pinned library.
+// New clients keep sending the pre-rename verb so they still work against an
+// older instance; the current server accepts both spellings.
+func jobDefinitionLibraryCommand(repoName, commit string) string {
+	return "vole-workflow-library " + quoteSSHArg(repoName+".git") + " " + quoteSSHArg(commit)
 }

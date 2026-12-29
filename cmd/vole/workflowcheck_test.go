@@ -195,3 +195,105 @@ jobs:
 		t.Fatalf("wrong commit check = %v\n%s", err, stderr)
 	}
 }
+
+func TestWorkflowCheckValidatesRemoteImagesInsideSharedJobDefinitions(t *testing.T) {
+	base := t.TempDir()
+	src := t.TempDir()
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.test",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.test")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run(src, "init", "-q", "-b", "main")
+	writeSrc := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(src, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commitSrc := func() string {
+		t.Helper()
+		run(src, "add", "-A")
+		run(src, "commit", "-qm", "library")
+		return run(src, "rev-parse", "HEAD")
+	}
+
+	image := `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: true
+`
+	writeSrc(".vole/images/agent.yaml", image)
+	commit := commitSrc()
+	run("", "clone", "-q", "--bare", src, filepath.Join(base, "factory.git"))
+	remote := "file://" + filepath.ToSlash(filepath.Join(base, "caller.git"))
+
+	root := t.TempDir()
+	definitionPath := filepath.Join(root, ".vole", "jobs", "reviewer.yaml")
+	if err := os.MkdirAll(filepath.Dir(definitionPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	definition := func(ref string) string {
+		return `version: 1
+job:
+  guest: linux-amd64
+  image-file:
+    repo: factory
+    path: .vole/images/agent.yaml
+    ref: ` + ref + `
+  steps:
+    - run: true
+`
+	}
+	if err := os.WriteFile(definitionPath, []byte(definition(commit)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, errs, err := captureCommand(t, func() error {
+		return cmdWorkflow([]string{"check", "--dir", root, "--remote", remote})
+	})
+	if err != nil {
+		t.Fatalf("valid remote image in job definition rejected: %v\n%s\n%s", err, out, errs)
+	}
+
+	// A broken remote image is reported against the definition file.
+	writeSrc(".vole/images/agent.yaml", strings.Replace(image, "name: agent", "name: wrong", 1))
+	badCommit := commitSrc()
+	run("", "clone", "-q", "--bare", src, filepath.Join(base, "factory-bad.git"))
+	if err := os.Rename(filepath.Join(base, "factory.git"), filepath.Join(base, "factory-old.git")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(base, "factory-bad.git"), filepath.Join(base, "factory.git")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(definitionPath, []byte(definition(badCommit)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errs, err = captureCommand(t, func() error {
+		return cmdWorkflow([]string{"check", "--dir", root, "--remote", remote})
+	})
+	if err == nil {
+		t.Fatal("broken remote image in job definition was accepted")
+	}
+	for _, want := range []string{".vole/jobs/reviewer.yaml", "job.image-file", "must match the definition name"} {
+		if !strings.Contains(errs, want) {
+			t.Fatalf("workflow check error does not mention %q:\n%s", want, errs)
+		}
+	}
+}

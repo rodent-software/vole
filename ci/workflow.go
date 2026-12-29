@@ -2536,7 +2536,40 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 
 	for _, def := range defs {
 		job := def.Job
-		if job.ImageFile == "" || job.ImageRepo != "" {
+		if job.ImageFile == "" {
+			continue
+		}
+		if job.ImageRepo != "" {
+			source := ImageSource{Repo: job.ImageRepo, Path: job.ImagePath, Ref: job.ImageRef}
+			if resolver == nil {
+				if !opts.allowUnresolvedRemote {
+					problems = append(problems, fmt.Sprintf(
+						"%s: job.image-file: cannot resolve %s: no repository resolver is configured",
+						def.Path, source))
+				}
+				continue
+			}
+			content, err := resolver.ResolveImage(source.Repo, source.Path, source.Ref)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf(
+					"%s: job.image-file: cannot resolve %s: %v",
+					def.Path, source, err))
+				continue
+			}
+			parsed, probs := ParseImage(source.Path, content)
+			if len(probs) > 0 {
+				for _, p := range probs {
+					problems = append(problems, fmt.Sprintf(
+						"%s: job.image-file: %s: %s", def.Path, source, p))
+				}
+				continue
+			}
+			if job.Platform != parsed.Platform.OS || job.Architecture != parsed.Platform.Arch {
+				problems = append(problems, fmt.Sprintf(
+					"%s: job: platform %s/%s does not match %s, which builds %s/%s",
+					def.Path, job.Platform, job.Architecture, source,
+					parsed.Platform.OS, parsed.Platform.Arch))
+			}
 			continue
 		}
 		found, ok := byName[job.ImageFile]

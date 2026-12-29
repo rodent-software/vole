@@ -241,11 +241,12 @@ account's issue, approve, push a shared branch, or publish artifacts.
 ### A maintainer reviews and allows CI
 
 Contributor pushes do not start CI automatically. On the change request, a
-maintainer reviews the proposed workflow and image changes and chooses **Allow
-CI** for that exact commit. Allowing a run executes the proposed workflow and
-image definitions and delivers the repository secrets those jobs declare, so
-review `.vole/workflows/` and `.vole/images/` before allowing it. Every new
-commit waits for another decision.
+maintainer reviews the proposed workflow, shared job definition and image changes
+and chooses **Allow CI** for that exact commit. Allowing a run executes the
+proposed workflow, shared job definition and image definitions and delivers the
+repository secrets those jobs declare, so review `.vole/workflows/`,
+`.vole/jobs/`, and `.vole/images/` before allowing it. Every new commit waits
+for another decision.
 
 A maintainer who is not the author approves the displayed head, and either
 approves then merges or uses **Merge when ready**:

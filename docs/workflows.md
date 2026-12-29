@@ -757,8 +757,9 @@ describes retries and storage.
     maintainer must choose **Allow CI** on the change request for that exact
     commit, and every new commit needs another decision.
 
-    Allowing CI executes the proposed workflow and image definitions and delivers
-    any declared repository secrets. Review all three before allowing the run.
+    Allowing CI executes the proposed workflow, shared job definition and image
+    definitions and delivers any declared repository secrets. Review all of them
+    before allowing the run.
     Protected branches and contributor branches use separate cache namespaces.
 
 ## Workflow reference

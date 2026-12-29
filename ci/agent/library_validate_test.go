@@ -81,3 +81,28 @@ func TestLeasedLibraryIsRevalidated(t *testing.T) {
 		})
 	}
 }
+
+// A job queued before the rename still carries the legacy .vole/workflows
+// library path. A runner upgraded before the job finishes must accept and pin it
+// the same way as a current .vole/jobs definition.
+func TestLegacyWorkflowLibraryPathStillValidatesForInFlightJob(t *testing.T) {
+	t.Parallel()
+	job := libraryJob(t)
+	job.LibraryPath = ".vole/workflows/reviewer.yml"
+	job.LibraryFiles[0].Path = job.LibraryPath
+	digest, err := ci.ValidateLibraryFiles(job.LibraryFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.LibraryDigest = digest
+	if err := validateJob(job); err != nil {
+		t.Fatalf("legacy in-flight library job refused: %v", err)
+	}
+
+	// A path outside the flat legacy workflow directory is still rejected.
+	bad := libraryJob(t)
+	bad.LibraryPath = ".vole/workflows/sub/reviewer.yaml"
+	if err := validateJob(bad); err == nil || !strings.Contains(err.Error(), "job definition source") {
+		t.Fatalf("nested legacy path error = %v", err)
+	}
+}

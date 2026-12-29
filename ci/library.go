@@ -106,13 +106,8 @@ func ValidateJobDefinitionRepo(repo string) error {
 // ValidateJobDefinitionPath reports why p is not a shared job definition path. A
 // job definition lives directly under .vole/jobs/ and ends in .yaml or .yml.
 func ValidateJobDefinitionPath(p string) error {
-	switch {
-	case p == "":
-		return fmt.Errorf("a job definition path is required")
-	case strings.ContainsAny(p, "\\\x00\r\n"):
-		return fmt.Errorf("%q is not a job definition path", p)
-	case strings.HasPrefix(p, "/") || path.Clean(p) != p:
-		return fmt.Errorf("%q must be a relative path directly under %s/", p, JobDefinitionDir)
+	if err := validateJobDefinitionPathShape(p, JobDefinitionDir); err != nil {
+		return err
 	}
 	parts := strings.Split(p, "/")
 	if len(parts) != 3 || parts[0] != ".vole" || parts[1] != "jobs" {
@@ -121,9 +116,39 @@ func ValidateJobDefinitionPath(p string) error {
 		}
 		return fmt.Errorf("%q must be a file directly under %s/, not a subdirectory or another path", p, JobDefinitionDir)
 	}
-	base := parts[2]
+	return validateJobDefinitionBase(p, parts[2], JobDefinitionDir)
+}
+
+// ValidateLegacyJobDefinitionPath reports why p is not the legacy callable
+// workflow path recorded for jobs queued before shared job definitions moved to
+// .vole/jobs. It is deliberately narrower than a general workflow path: one flat
+// .yaml or .yml file directly under .vole/workflows/.
+func ValidateLegacyJobDefinitionPath(p string) error {
+	if err := validateJobDefinitionPathShape(p, Dir); err != nil {
+		return err
+	}
+	parts := strings.Split(p, "/")
+	if len(parts) != 3 || parts[0] != ".vole" || parts[1] != "workflows" {
+		return fmt.Errorf("%q is not a legacy workflow path directly under %s/", p, Dir)
+	}
+	return validateJobDefinitionBase(p, parts[2], Dir)
+}
+
+func validateJobDefinitionPathShape(p, dir string) error {
+	switch {
+	case p == "":
+		return fmt.Errorf("a job definition path is required")
+	case strings.ContainsAny(p, "\\\x00\r\n"):
+		return fmt.Errorf("%q is not a job definition path", p)
+	case strings.HasPrefix(p, "/") || path.Clean(p) != p:
+		return fmt.Errorf("%q must be a relative path directly under %s/", p, dir)
+	}
+	return nil
+}
+
+func validateJobDefinitionBase(p, base, dir string) error {
 	if base == "." || base == ".." || !strings.HasSuffix(base, ".yaml") && !strings.HasSuffix(base, ".yml") {
-		return fmt.Errorf("%q must name a .yaml or .yml file directly under %s/", p, JobDefinitionDir)
+		return fmt.Errorf("%q must name a .yaml or .yml file directly under %s/", p, dir)
 	}
 	if len(base) > 128 {
 		return fmt.Errorf("%q is too long (limit 128 bytes)", p)
@@ -155,6 +180,25 @@ func ValidateJobDefinitionSource(repo, definitionPath, ref string) (JobDefinitio
 	}
 	if err := ValidateJobDefinitionPath(definitionPath); err != nil {
 		return JobDefinitionRef{}, err
+	}
+	if err := ValidateImageRef(ref); err != nil {
+		return JobDefinitionRef{}, err
+	}
+	return JobDefinitionRef{Repo: repo, Path: definitionPath, Ref: ref}, nil
+}
+
+// ValidateJobDefinitionSourceLegacy validates a pinned library source from a run
+// record or leased job. It accepts the current .vole/jobs path and the legacy
+// .vole/workflows path from jobs queued before the rename, so an in-flight run
+// can finish after upgrade; callers still match the path against the queued row.
+func ValidateJobDefinitionSourceLegacy(repo, definitionPath, ref string) (JobDefinitionRef, error) {
+	if err := ValidateJobDefinitionRepo(repo); err != nil {
+		return JobDefinitionRef{}, err
+	}
+	if err := ValidateJobDefinitionPath(definitionPath); err != nil {
+		if legacyErr := ValidateLegacyJobDefinitionPath(definitionPath); legacyErr != nil {
+			return JobDefinitionRef{}, err
+		}
 	}
 	if err := ValidateImageRef(ref); err != nil {
 		return JobDefinitionRef{}, err

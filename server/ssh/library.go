@@ -12,6 +12,7 @@ import (
 // `vole workflow check` and local runs.
 //
 //	vole-job-definition-library <repository> <commit>
+//	vole-workflow-library <repository> <commit>   (accepted legacy alias)
 //
 // Library sources are public-only in this version: resolution is anonymous and
 // never uses the channel account's repository access. Contents are written only
@@ -19,7 +20,11 @@ import (
 // bytes.
 func (s *Server) serveJobDefinitionLibrary(ch Session, argv []string) int {
 	if len(argv) != 3 {
-		fmt.Fprint(ch, "vole: usage: vole-job-definition-library <repository> <commit>\n")
+		verb := "vole-job-definition-library"
+		if len(argv) > 0 && argv[0] == "vole-workflow-library" {
+			verb = argv[0]
+		}
+		fmt.Fprintf(ch, "vole: usage: %s <repository> <commit>\n", verb)
 		return 129
 	}
 	name, ok := repoName(argv[1])

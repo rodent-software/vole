@@ -685,7 +685,10 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		ch.Exit(s.serveWorkflowImage(ch, argv))
 		return
 	}
-	if len(argv) >= 1 && argv[0] == "vole-job-definition-library" {
+	// The library resolver was renamed with shared job definitions. Accept the
+	// old verb as an alias until the compatibility window ends: older clients
+	// still send it, and newer clients send it so they can talk to older servers.
+	if len(argv) >= 1 && (argv[0] == "vole-job-definition-library" || argv[0] == "vole-workflow-library") {
 		s.acceptSession(ch, user)
 		ch.Exit(s.serveJobDefinitionLibrary(ch, argv))
 		return
@@ -780,7 +783,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch, vole-workflow-image, vole-job-definition-library and vole-channel are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch, vole-workflow-image, vole-job-definition-library, vole-workflow-library and vole-channel are available")
 		return
 	}
 	verb := argv[0]
