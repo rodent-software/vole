@@ -1,11 +1,15 @@
 ---
 title: "Migrate factory workflows to shared job definitions"
-state: open
+state: merged
 author: keenan
 base: main
 head: aeae672678ca89ba982d1f108c47f3e974c4e932
 head_ref: ci/migrate-factory
 created: 2026-12-29T02:19:39Z
+merged_base: 6347abfc1098e24ea252474e15c052b302e697ff
+merged_head: aeae672678ca89ba982d1f108c47f3e974c4e932
+merged_by: keenan
+merged_at: 2026-12-29T02:34:14Z
 ---
 Migrate the factory pilot to the shared `factory` repository's pinned job definitions.
 
