@@ -1,0 +1,29 @@
+---
+author: rodent-coder
+created: 2026-12-29T01:27:28Z
+reply_to: 01MAZPB6KQAN7PNMWWNVHDQHTZ
+---
+Automated implementation run by `rodent-coder`.
+
+Branch: `contrib/rodent-coder/issue-01MAZKY3ASKVEZQJXRR9JKZDYD`
+Change request: `01MAZMQZFVFSPX1F07HGNG98TM`
+
+### Summary
+
+Implemented the remaining review fixes on the same branch:
+
+- **Per-job remote image isolation**: skipped repository-local `.vole/jobs` remote image resolution in per-job mode (`ci/workflow.go`), so unused broken definitions no longer suppress unrelated workflows. Resolution still happens per job when a workflow actually uses the definition.
+- **YAML merge-key bypass**: added post-parse validation for `uses`, `with`, and `concurrency` on shared job definitions (`ci/job_definition.go`), plus regression cases in `ci/job_definition_test.go`.
+- **Regression coverage**: added `TestJobDefinitionPerJobIgnoresUnusedBrokenRemoteImage` covering an unrelated valid workflow, an unused broken definition, a caller using the broken definition, and non-per-job strict validation.
+- **Docs/guardrails**: added `.vole/jobs/**` to the remaining example in `docs/change-requests.md` and the protected paths list in `AGENTS.md`. Did not touch `.vole/agents/implement.sh`.
+
+Checks run:
+- `gofmt -l .` — clean
+- `go vet ./...` — passed
+- `GOOS=windows go vet ./...` — passed
+- `golangci-lint run ./...` — 0 issues
+- `python3 scripts/check-links.py` — passed
+- `go run ./cmd/vole help --markdown` diff against `docs/cli.md` — clean
+- `go test ./ci/... ./server/ssh/... -count=1` — passed
+- `go test ./... -count=1` — passed except the known environment-dependent `server/TestAdminCLIForwardsToRemote` (`Permission denied (publickey)`)
+- `mkdocs build --strict` — not run because `mkdocs` is not installed in this VM.
