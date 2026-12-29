@@ -1,6 +1,6 @@
 ---
 title: "Address #497: ci: use Paca egress network policy in workflows"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 4396eafdaef4205046acd21492d1e99e51e1060f
@@ -8,6 +8,10 @@ head_ref: ci/merge-645
 closes:
   - 01MA5PN8K81AESV6AZ5K6FNS6B
 created: 2026-12-28T04:52:36Z
+merged_base: 824c308b6249316b95445825342f7fa3d7a1eb6b
+merged_head: c2099ebed19cd31da8f419b21c249452e7a2d4c0
+merged_by: keenan
+merged_at: 2026-12-29T20:40:10Z
 ---
 Automated implementation by `rodent-coder` for issue `01MA5PN8K81AESV6AZ5K6FNS6B`.
 

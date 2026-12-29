@@ -1,6 +1,6 @@
 ---
 title: "ci: use Paca egress network policy in workflows"
-state: open
+state: closed
 author: keenan
 created: 2026-12-18T23:09:11Z
 labels:
