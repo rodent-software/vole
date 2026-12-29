@@ -174,8 +174,11 @@ set or to be explicit.
 With sshd on port 22, use `--remote ssh://git@forge.example.com` instead.
 
 At startup the runner probes `paca version`. It refuses to serve when Paca is not
-installed. A Linux job also needs the guest assets; a missing kernel, initramfs,
-or Cloud Hypervisor fails the job with a sentence instead of a half-started VM.
+installed. `--policy` sources are validated at startup too, and require
+`--network bridge`; a bad operator policy is a startup error rather than an
+unrestricted job. A Linux job also needs the guest assets; a missing kernel,
+initramfs, or Cloud Hypervisor fails the job with a sentence instead of a
+half-started VM.
 The runner reuses Paca's host-local images and prunes unused ones older than
 `--image-max-age` (default `168h`; `0` keeps every image).
 
@@ -184,6 +187,10 @@ Useful variations:
 ```sh
 # Let jobs request a NAT network for downloads.
 vole runner --remote ssh://git@forge.example.com:2222 --network bridge
+
+# Add an operator default-deny egress layer that jobs cannot widen.
+vole runner --remote ssh://git@forge.example.com:2222 \
+  --network bridge --policy closed
 
 # Advertise a Linux/arm64 guest and restrict the repositories it serves.
 vole runner --remote ssh://git@forge.example.com:2222 \
@@ -321,8 +328,9 @@ jobs:
 
 Windows guests run only on a Windows amd64 host with Hyper-V; Linux and macOS
 hosts do not offer them. Vole passes `--network nat` for a job that asks for
-`network: bridge` and omits Paca's `--user` selection because Windows guests run
-as the guest's configured administrator.
+`network: bridge` and `--policy` layers for a job with a policy, and omits Paca's
+`--user` selection because Windows guests run as the guest's configured
+administrator.
 
 The guest paths are `C:\workspace`, `C:\cache`, and `C:\run\vole`. Paca caches
 the installed Windows base on the runner and keeps rebuilt images as VHDX chains
@@ -368,9 +376,11 @@ Paca's Linux guest assets are not replaced by the package; update them with
 
 The forge queues one run per job. A job is only leased to a runner that
 advertises its guest; a job with `runs-on` also needs
-every requested label, and a job with `network: bridge` needs a runner that offers
-bridge networking. A queue that never matches a runner stays queued; `vole run
-list` and the Admin → Runners page show which slots are connected.
+every requested label, a job with `network: bridge` needs a runner that offers
+bridge networking, and a job with an egress policy (`policy:`/`policy-file:`) also
+needs a runner that advertises policy enforcement. A queue that never matches a
+runner stays queued; `vole run list` and the Admin → Runners page show which slots
+are connected.
 
 ## Running several jobs at once
 
@@ -462,14 +472,47 @@ successful.
 | Unset | bridge | none |
 | `none` | none | none |
 | `bridge` | bridge | job is not leased |
+| Any `policy`/`policy-file` | job is not leased unless the runner advertises policy support | job is not leased |
 
 A bridge request waits for a capable runner rather than silently running without
 its required network. A `none` request remains isolated on either runner.
 
-Networked repository code can reach anything the runner can reach, including the
-instance and internal services. Review both workflow changes and image builds
-before allowing contributor CI. A no-network job cannot exfiltrate over the
-network, but it can still publish declared artifacts or sites.
+### Egress policy
+
+A workflow declares a job's policy with `policy:` (a preset `closed`/`open`, a
+file reference, or an inline v1 policy) or `policy-file:` naming a file under
+`.vole/policies/`. Vole validates and pins the declaration when a run is queued,
+and only leases the job to a runner whose executor reports policy support. An
+unsupported or invalid policy is refused with a clear setup error; it never falls
+back to unrestricted NAT. See [workflow egress policy](workflows.md#egress-network-policy)
+for the schema and examples.
+
+`--policy <preset|file>` on the runner is an operator layer. Repeat it to add
+several; it requires `--network bridge` and applies to every networked job on that
+machine, layered with the job's own policy. Paca merges layers monotonically:
+explicit denies win and a `default: deny` in any layer remains binding, so a
+repository policy cannot widen an operator's policy. With no policy from either
+side, a bridge job keeps the existing unrestricted NAT behavior.
+
+Policy load and validation errors appear in the **Set up runner** step log before
+any VM starts. When a policy is active, the setup log names the layers and points
+at the decision log with `paca network log <run>` (the run's `network.jsonl` under
+Paca's state directory); it records destination IP, port, protocol, action, and
+rule matches, never payloads, DNS names, or secret values. Windows HCS guests
+enforce policy through HCN endpoint ACLs and record the policy load but not
+per-flow decisions.
+
+!!! warning "Policy limits and trust boundary"
+    Paca policy is a host-enforced L3/L4 IP/CIDR filter on destination address,
+    port, and protocol. It does **not** inspect DNS names, TLS SNI, HTTP hosts,
+    payloads, or paths, and domain allowlists are not supported; DNS resolution
+    is not an enforcement boundary. It does not restrict Paca `--share` or
+    `--publish`, and it does not replace VM isolation. Networked repository code
+    that is allowed to reach an address still reaches every service on that
+    address and port, including internal services and the instance if allowed.
+    Review workflow changes, policy changes, and image builds before allowing
+    contributor CI. A no-network job cannot exfiltrate over the network, but it
+    can still publish declared artifacts or sites.
 
 ## Shared job definition libraries
 
@@ -566,9 +609,9 @@ a detected threshold, not a hard filesystem quota. Put `--dir` on a dedicated
 filesystem when a hard boundary is required.
 
 The runner revalidates repository, commit, ref, path, artifact, coverage, environment,
-and step fields before acting on a lease. Absolute paths, traversal, malformed
-commit ids, and values unsafe for a guest command are rejected even if a
-server-side check was bypassed.
+policy, and step fields before acting on a lease. Absolute paths, traversal,
+malformed commit ids, invalid policies, and values unsafe for a guest command are
+rejected even if a server-side check was bypassed.
 
 A job that declares `coverage:` writes that exact file in its checkout. After the
 steps pass, the runner uploads it through the same object transfer as artifacts

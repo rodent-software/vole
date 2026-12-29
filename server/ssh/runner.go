@@ -111,6 +111,9 @@ type runnerRequest struct {
 	// the network it asked for. A runner that claims more than it can give only fails
 	// its own jobs, which is the same trade as a label.
 	Network string `json:"network,omitempty"`
+	// Policy reports that this runner can enforce a host-side egress policy. A job
+	// that declares a policy is only leased to a runner that says it can enforce one.
+	Policy bool `json:"policy,omitempty"`
 	// Version is the runner binary's version, reported with ping and every lease so
 	// the admin page can tell an old agent from a current one.
 	Version string `json:"version,omitempty"`
@@ -199,6 +202,13 @@ type runnerJob struct {
 	// workflow did not say. The runner applies it to the container it starts, so a job
 	// that asks for none gets none even on a machine that could provide a bridge.
 	Network string `json:"network,omitempty"`
+	// Policy, PolicyFile, PolicyDefinition and PolicySHA are the pinned egress policy
+	// declaration. A runner refuses a job whose policy it cannot enforce or validate
+	// rather than running it with unrestricted NAT.
+	Policy           string `json:"policy,omitempty"`
+	PolicyFile       string `json:"policy_file,omitempty"`
+	PolicyDefinition string `json:"policy_definition,omitempty"`
+	PolicySHA        string `json:"policy_sha,omitempty"`
 	// Bot is the account this job acts as, and Credential is the key it may do it with.
 	// The private half is here and nowhere else: the queue holds the public half and
 	// the account name, so a credential can be refused the moment the run ends.
@@ -412,8 +422,8 @@ func (s *Server) serveRunner(ch Session, user string) {
 			wake := cfg.Runs.Work()
 			lease := runs.LeaseRequest{
 				Owner: owner, Repos: want, Labels: req.Labels, Guests: guestStrings,
-				Network: req.Network,
-				TTL:     cfg.Lease, MaxPerRepo: cfg.MaxJobsPerRepo,
+				Network: req.Network, Policy: req.Policy,
+				TTL: cfg.Lease, MaxPerRepo: cfg.MaxJobsPerRepo,
 			}
 			run, err := cfg.Runs.Lease(lease, now)
 			if err != nil {
@@ -468,12 +478,12 @@ func (s *Server) serveRunner(ch Session, user string) {
 				LibraryRepo: run.LibraryRepo, LibraryPath: run.LibraryPath, LibraryRef: run.LibraryRef,
 				LibraryWorkflowSHA: run.LibraryWorkflowSHA, LibraryWorkflowDigest: run.LibraryWorkflowDigest,
 				LibraryDigest: run.LibraryDigest, LibraryFiles: run.LibraryFiles,
-				Platform:     run.Platform,
-				Architecture: run.Architecture,
-				Network:      run.Network,
-				Timeout:      run.Timeout,
-				Env:          run.Env,
-				Secrets:      secrets, Missing: missing,
+				Platform: run.Platform, Architecture: run.Architecture,
+				Network: run.Network,
+				Policy:  run.Policy, PolicyFile: run.PolicyFile, PolicyDefinition: run.PolicyDefinition, PolicySHA: run.PolicySHA,
+				Timeout: run.Timeout,
+				Env:     run.Env,
+				Secrets: secrets, Missing: missing,
 				Tag: run.Tag, TagAnnotated: run.TagAnnotated, ReleaseArtifacts: run.ReleaseArtifacts,
 			}
 			if run.PagesPath != "" {

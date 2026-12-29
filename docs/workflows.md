@@ -416,6 +416,85 @@ jobs:
 gets the runner's default, which is `none` unless the runner was started with
 `--network bridge`.
 
+### Egress network policy
+
+A networked job can require a host-enforced L3/L4 egress policy. The runner
+passes the pinned declaration to Paca as `--policy`, and only leases the job to a
+runner that advertises policy support. There are three spellings:
+
+```yaml
+jobs:
+  download:
+    guest: linux-amd64
+    image-file: go
+    network: bridge
+    # Built-in preset: closed is default-deny with no allow rules; open allows
+    # by default while still recording every decision.
+    policy: closed
+    steps:
+      - run: go mod download
+
+  mirror:
+    guest: linux-amd64
+    image-file: go
+    network: bridge
+    # A file under .vole/policies/mirror.yaml, pinned with the run.
+    policy-file: mirror
+    steps:
+      - run: ./fetch-from-mirror.sh
+
+  model-api:
+    guest: linux-amd64
+    image-file: go
+    # Declaring a policy implies network: bridge; network: none with a policy is
+    # refused because there is no network to filter.
+    policy:
+      version: 1
+      default: deny
+      rules:
+        - id: model-api
+          action: allow
+          ip: 203.0.113.0/24
+          ports: [443]
+          protocols: [tcp]
+    steps:
+      - run: ./call-model.sh
+```
+
+`policy:` accepts a preset name (`closed` or `open`), a policy file reference, or
+an inline v1 policy mapping. `policy-file:` is the explicit file spelling. A
+policy file lives directly under `.vole/policies/` and uses Paca's v1 policy
+schema: `version: 1`, `default: allow|deny`, and rules with `action`, `ip` (a
+literal IP or CIDR; wildcard/unspecified selectors are rejected), `ports` (a port,
+range or list), and `protocols` (`tcp`, `udp`). Every policy file is validated at
+push time, and the exact file or inline document is pinned with the queued run.
+
+A runner can add an operator layer with `--policy <preset|file>` (repeatable).
+Operator layers apply to every networked job and layer with the job's own
+declaration. Paca's merge is monotonic: an explicit `deny` or a `default: deny`
+in any layer stays binding, so a repository policy cannot widen an operator's
+policy. A job with no policy on a runner with no operator policy keeps the
+existing unrestricted NAT behavior.
+
+Policy load or validation errors fail setup before the guest runs rather than
+falling back to unrestricted NAT. The setup log names the active layers and
+points at the decision log (`paca network log <run>`, backed by `network.jsonl`
+in the Paca run directory) without printing policy contents or secret values.
+
+!!! warning "What a policy does and does not restrict"
+    Paca policy is a host-enforced **L3/L4 IP/CIDR filter** on destination
+    address, port, and protocol. It does **not** inspect DNS names, TLS SNI,
+    HTTP hosts, payloads, or request paths, and domain allowlists are not part
+    of the model; DNS resolution itself is not an enforcement boundary. It does
+    not restrict Paca `--share` or `--publish` (Vole uses shares for the job
+    tree, cache, event directory, and secrets file), and it is not a substitute
+    for VM isolation. Keep allowed destination IPs/ports explicit and review
+    jobs that need network access.
+
+Local `vole workflow run` accepts and enforces the same job declaration and the
+same `--policy` operator layers. A policy job needs bridge networking there too;
+`--network none` cannot be combined with a policy.
+
 Service containers were removed with the container runtime. A Paca VM has no
 sidecar to start one in, so a workflow that still declares `services:` fails
 validation instead of queueing a run that cannot start. Start the server in a step
@@ -1298,7 +1377,9 @@ local `--job` selection.
 | `guest` | string | yes* | — | Guest the job runs in, as `<os>-<arch>`: `linux-amd64`, `linux-arm64`, `macos-arm64`, or `windows-amd64`. |
 | `runs-on` | string or list of strings | no | any runner of the right guest | Machine or pool labels the job requires, such as `gpu`. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
-| `secrets` | string, list, or mapping | no | none | Repository secrets the job reads by name; on a `uses:` caller job, an `ALIAS: SOURCE_SECRET_NAME` mapping for the shared job definition's declared secrets. |
+| `policy` | preset, file, or v1 policy mapping | no | none | Host-enforced L3/L4 egress policy; implies `network: bridge` and requires a policy-capable runner. |
+| `policy-file` | string | no | none | A policy file directly under `.vole/policies/`, pinned with the run. |
+| `secrets` | string, list, or mapping | no | none | Repository secrets the job reads by name; on a `uses:` caller job, an `ALIAS: SOURCE_SECRET_NAME` mapping for the shared job definition's declared secrets. Each name is also the variable a step finds it in. |
 | `acts-as` | account name | no | none | A bot account the job acts as, with a credential for that run. |
 | `env` | mapping | no | none | Environment every step of the job runs with. |
 | `timeout` | duration string | no | none | Wall clock the job's steps share. |
@@ -2068,23 +2149,25 @@ A local `vole workflow run` skips triggers and `runs-on`, publishes no artifacts
 does not resolve artifact inputs, deploys no site, and has no event payload for
 ordinary jobs. A `uses:` job writes the resolved-input event payload described
 in [Shared job definitions](#shared-job-definitions). It applies a job's `network:`
-request, so a `bridge` job needs `--network bridge` here too. It refuses a job
-whose `guest` this machine does not offer, unless `--guest <os>-<arch>` names
-one deliberately. It reads the secrets its jobs declare from the instance the
-checkout's remote names, and leaves the variables unset — with a note — where it
-cannot. A `uses:` job is resolved through the checkout's remote or `--remote`
-before running and materializes the same read-only library root; when no remote
-can provide the library it fails clearly instead of ignoring `uses:`.
+and egress `policy:` declaration, so a `bridge` or policy job needs
+`--network bridge` here too, and accepts `--policy <preset|file>` operator layers
+just like a runner. It refuses a job whose `guest` this machine does not offer,
+unless `--guest <os>-<arch>` names one deliberately. It reads the secrets its jobs
+declare from the instance the checkout's remote names, and leaves the variables
+unset — with a note — where it cannot. A `uses:` job is resolved through the
+checkout's remote or `--remote` before running and materializes the same read-only
+library root; when no remote can provide the library it fails clearly instead of
+ignoring `uses:`.
 
 ### Validation and pinning
 
 - The whole file is validated before a push is accepted.
 - Unknown keys are errors; use the field names on this page.
 - `version` must be `1`.
-- The commit, workflow blob, image definition, display names, descriptions, steps,
-  environment, `needs`, inputs, artifact declarations, concurrency group/policy,
-  retry policy, and `interruptible` flag are pinned when a run is queued. Later
-  edits do not change that run.
+- The commit, workflow blob, image definition, egress policy declaration/file,
+  display names, descriptions, steps, environment, `needs`, inputs, artifact
+  declarations, concurrency group/policy, retry policy, and `interruptible` flag
+  are pinned when a run is queued. Later edits do not change that run.
 - A `uses:` job additionally pins the library repository, definition path, exact
   commit, definition blob and digest, resolved inputs, explicit secret
   alias/source mapping, and the materialized read-only `.vole/` file tree and
@@ -2092,9 +2175,9 @@ can provide the library it fails clearly instead of ignoring `uses:`.
   ref.
 - `vole workflow check` and `vole workflow run` use the same validation as a push.
   A local run executes in the job's image and skips `on.push` and `runs-on`; it does
-  apply the job's `network:`, and refuses a `bridge` job when the run was started with
-  `--network none`. It also refuses a job whose guest this machine does not offer
-  unless `--guest <os>-<arch>` overrides the check.
+  apply the job's `network:` and egress `policy:`, and refuses a `bridge` or policy
+  job when the run was started with `--network none`. It also refuses a job whose
+  guest this machine does not offer unless `--guest <os>-<arch>` overrides the check.
 
 ### Complete example
 
