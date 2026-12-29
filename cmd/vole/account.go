@@ -397,7 +397,7 @@ func cmdAccount(args []string) error {
 			shown = append(shown, a)
 		}
 		if len(shown) == 0 {
-			if f.has("all") {
+			if len(all) == 0 {
 				fmt.Println("no accounts")
 			} else {
 				fmt.Println("no active accounts (use --all to include retired)")

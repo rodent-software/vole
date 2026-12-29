@@ -148,8 +148,9 @@ func (s *Server) adminAccount(action string, args []string, actor string, in io.
 		if len(f.rest) > 0 {
 			return nil, nil, &adminUsageError{msg: fmt.Sprintf("unexpected argument %q", f.rest[0])}
 		}
-		all := make([]*identity.Account, 0)
-		for _, a := range s.cfg.Identity.All() {
+		roster := s.cfg.Identity.All()
+		all := make([]*identity.Account, 0, len(roster))
+		for _, a := range roster {
 			if !f.has("all") && !a.Active() {
 				continue
 			}
@@ -161,7 +162,7 @@ func (s *Server) adminAccount(action string, args []string, actor string, in io.
 		}
 		return data, func(out, _ io.Writer) {
 			if len(all) == 0 {
-				if f.has("all") {
+				if len(roster) == 0 {
 					fmt.Fprintln(out, "no accounts")
 				} else {
 					fmt.Fprintln(out, "no active accounts (use --all to include retired)")

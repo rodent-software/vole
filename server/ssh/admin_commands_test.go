@@ -332,6 +332,54 @@ func TestAdminAccountCommands(t *testing.T) {
 	}
 }
 
+func TestAdminAccountListEmptyAndAllRetiredInstance(t *testing.T) {
+	cfg, err := config.Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.DataDir = t.TempDir()
+	if err := identity.Init(cfg.InstanceDB()); err != nil {
+		t.Fatal(err)
+	}
+	ident, err := identity.Open(cfg.InstanceDB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ident.AuditPath = cfg.AuditLog()
+	t.Cleanup(func() { ident.Close() })
+	s := &Server{cfg: Config{Identity: ident}}
+
+	renderList := func(args ...string) string {
+		t.Helper()
+		_, render, err := s.adminAccount("list", args, "admin", strings.NewReader(""))
+		if err != nil {
+			t.Fatalf("account list %v: %v", args, err)
+		}
+		var out, errOut strings.Builder
+		render(&out, &errOut)
+		return out.String()
+	}
+
+	if got := strings.TrimSpace(renderList()); got != "no accounts" {
+		t.Fatalf("empty account list = %q", got)
+	}
+	if got := strings.TrimSpace(renderList("--all")); got != "no accounts" {
+		t.Fatalf("empty account list --all = %q", got)
+	}
+	if _, _, err := ident.CreateWithInvite("alice", "setup", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ident.Retire("alice", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if got := renderList(); !strings.Contains(got, "no active accounts") {
+		t.Fatalf("all-retired account list = %q", got)
+	}
+	if got := renderList("--all"); !strings.Contains(got, "alice") || !strings.Contains(got, "retired") {
+		t.Fatalf("all-retired account list --all = %q", got)
+	}
+}
+
 func TestAdminRepoAndACLCommands(t *testing.T) {
 	f := newAdminFixture(t)
 	f.mustRun(t, "", "account", "create", "--no-key", "alice")

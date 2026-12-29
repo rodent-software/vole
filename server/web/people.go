@@ -79,6 +79,7 @@ type peopleView struct {
 	Dir           string
 	ShowRole      bool
 	HiddenRetired int
+	ShowAllHref   string
 }
 
 // peopleSort is the order the table is read in.
@@ -232,6 +233,7 @@ func (w *Web) PeoplePage(rw http.ResponseWriter, r *http.Request) {
 	matched := make([]*identity.Account, 0, len(accounts))
 	hiddenRetired := 0
 	for _, acct := range accounts {
+		inSearch := needle == "" || strings.Contains(strings.ToLower(acct.Name), needle)
 		switch status {
 		case "all":
 		case "retired":
@@ -240,11 +242,13 @@ func (w *Web) PeoplePage(rw http.ResponseWriter, r *http.Request) {
 			}
 		default:
 			if !acct.Active() {
-				hiddenRetired++
+				if inSearch {
+					hiddenRetired++
+				}
 				continue
 			}
 		}
-		if needle != "" && !strings.Contains(strings.ToLower(acct.Name), needle) {
+		if !inSearch {
 			continue
 		}
 		matched = append(matched, acct)
@@ -295,6 +299,7 @@ func (w *Web) PeoplePage(rw http.ResponseWriter, r *http.Request) {
 		Filters: peopleFilters(query, order, status),
 		Rows:    rows[from:to], ShowRole: page.InstanceAdmin,
 		HiddenRetired: hiddenRetired,
+		ShowAllHref:   peopleURL(query, "all", order, 1),
 	}
 	if order.key != sortName || order.desc {
 		view.Sort = order.key

@@ -383,6 +383,50 @@ func TestRetiredAccountsAreHiddenByDefaultAndFilterable(t *testing.T) {
 	}
 }
 
+// Empty directory states distinguish an instance with no accounts, an instance
+// whose accounts are all retired, and a search that only a hidden retired
+// account would have matched.
+func TestDirectoryHiddenRetiredEmptyStatesAndSearch(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	if _, err := s.ident.Retire("bob", "alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	search := s.serve(t, nil, "/-/u?q=bob").Body.String()
+	for _, want := range []string{
+		"No one matches this view.",
+		"No active account name contains “bob”.",
+		"Retired accounts are hidden by default.",
+		`href="/-/u?q=bob&amp;status=all"`,
+	} {
+		if !strings.Contains(search, want) {
+			t.Fatalf("retired-only search is missing %q:\n%s", want, search)
+		}
+	}
+
+	noMatch := s.serve(t, nil, "/-/u?q=nobody").Body.String()
+	if strings.Contains(noMatch, "Show all accounts") {
+		t.Fatalf("a search matching no retired account showed the retired hint:\n%s", noMatch)
+	}
+
+	for _, name := range []string{"alice", "adam"} {
+		if _, err := s.ident.Retire(name, "operator"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	empty := s.serve(t, nil, "/-/u").Body.String()
+	for _, want := range []string{
+		"No active accounts.",
+		"Retired accounts are hidden by default.",
+		`href="/-/u?status=all"`,
+	} {
+		if !strings.Contains(empty, want) {
+			t.Fatalf("all-retired directory is missing %q:\n%s", want, empty)
+		}
+	}
+}
+
 // The header is the control: each column links to itself in the other direction,
 // and the current one is marked for a screen reader.
 func TestDirectorySortsByItsHeaders(t *testing.T) {

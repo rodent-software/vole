@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -29,5 +30,29 @@ func TestAccountListHidesRetiredByDefault(t *testing.T) {
 	all := captureStdout(t, func() error { return cmdAccount([]string{"list", "--all", "--config", cfg}) })
 	if !strings.Contains(all, "bob") || !strings.Contains(all, "retired") {
 		t.Fatalf("account list --all did not include the retired account: %q", all)
+	}
+}
+
+func TestAccountListEmptyAndAllRetiredInstance(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "vole")
+	if err := cmdInit([]string{"--dir", root}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	cfg := filepath.Join(root, "vole.toml")
+	out := captureStdout(t, func() error { return cmdAccount([]string{"list", "--config", cfg}) })
+	if strings.TrimSpace(out) != "no accounts" {
+		t.Fatalf("empty account list = %q", out)
+	}
+
+	key := writePublicKey(t)
+	if err := cmdAccount([]string{"create", "alice", "--key", key, "--config", cfg}); err != nil {
+		t.Fatalf("create alice: %v", err)
+	}
+	if err := cmdAccount([]string{"retire", "alice", "--config", cfg}); err != nil {
+		t.Fatalf("retire alice: %v", err)
+	}
+	out = captureStdout(t, func() error { return cmdAccount([]string{"list", "--config", cfg}) })
+	if !strings.Contains(out, "no active accounts") {
+		t.Fatalf("all-retired account list = %q", out)
 	}
 }
