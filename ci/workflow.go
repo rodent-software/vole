@@ -613,8 +613,9 @@ func workflowRefMatches(want, wfPath, name string) bool {
 
 // matches applies the filters to one event. Author and AssignedTo are requirements;
 // Mentioned and RepliedTo are alternatives, because a comment can address someone
-// either by naming them or by answering them. A comment never addresses its own
-// author, which is what keeps an agent's reply from waking itself.
+// either by naming them or by answering them. By default a comment never addresses
+// its own author, which keeps an agent's reply from waking itself; include-self opts
+// in for a deliberate single-account handoff comment.
 func (t *EventTrigger) matches(ev EventContext) bool {
 	if len(t.Author.Names) > 0 && !containsString(t.Author.Names, ev.Sender) {
 		return false

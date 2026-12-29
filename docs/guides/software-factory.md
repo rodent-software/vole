@@ -291,15 +291,17 @@ for v1.
 | Trigger | Actions | Useful filters |
 |---|---|---|
 | `on.issue` | `opened`, `edited`, `assigned`, `closed`, `reopened` | `assigned-to`, `mentioned`, `author.name`, `author.role` |
-| `on.comment` | `created`, `edited`, `deleted` | `mentioned`, `replied-to`, `author.name`, `author.role` |
+| `on.comment` | `created`, `edited`, `deleted` | `mentioned`, `replied-to`, `include-self`, `author.name`, `author.role` |
 | `on.change-request` | `opened`, `updated`, `ready`, `closed`, `merged` | `mentioned`, `author.name`, `author.role` |
 | `on.workflow-run` | `succeeded`, `failed`, `canceled` | `workflows`, `jobs` |
 | `on.schedule` | cron in UTC | at most 5 schedules |
 | `on.workflow-dispatch` | manual run | typed inputs, at most 10 |
 
 `mentioned` and `replied-to` are alternatives for a comment; a comment matches
-when it names an account or answers one. A comment is never treated as addressed
-to its own author, so an agent's reply does not wake itself. Mentions inside
+when it names an account or answers one. By default a comment is never treated
+as addressed to its own author, so an agent's reply does not wake itself; set
+`include-self: true` on `on.comment` when a single-account agent intentionally
+wakes itself with a handoff comment. Mentions inside
 inline code or fenced code blocks are ignored. `author.role: maintainer` admits
 maintainers and admins; use `author.name` for an explicit list. A comment can be
 both a mention and a reply to different accounts in the same trigger.
