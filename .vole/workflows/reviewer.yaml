@@ -9,6 +9,12 @@ on:
     types: [opened, updated]
     author:
       name: [rodent-coder]
+  comment:
+    types: [created]
+    mentioned: [rodent-reviewer]
+    replied-to: [rodent-reviewer]
+    author:
+      role: maintainer
 concurrency:
   group: [workflow, entity]
   policy: latest
