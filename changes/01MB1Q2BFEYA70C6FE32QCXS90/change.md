@@ -1,11 +1,15 @@
 ---
 title: "Run integration tests with higher explicit parallelism"
-state: open
+state: merged
 author: keenan
 base: main
 head: 6cf2f66ca5ae8b705ac84dbdcb0d76cd67f1c0b8
 head_ref: ci/test-parallelism
 created: 2026-12-29T20:15:04Z
+merged_base: c2099ebed19cd31da8f419b21c249452e7a2d4c0
+merged_head: 6cf2f66ca5ae8b705ac84dbdcb0d76cd67f1c0b8
+merged_by: keenan
+merged_at: 2026-12-29T20:48:57Z
 ---
 Increase integration test parallelism in the verify workflow.
 
