@@ -199,6 +199,53 @@ func TestEventFilters(t *testing.T) {
 	}
 }
 
+// A single-account agent can opt in to a comment addressing itself so an explicit
+// handoff comment starts the next run. The default remains off to prevent loops.
+func TestCommentIncludeSelfOptIn(t *testing.T) {
+	t.Parallel()
+	src := `version: 1
+on:
+  comment:
+    types: [created]
+    mentioned: [coding-agent]
+    replied-to: [coding-agent]
+    include-self: true
+jobs:
+  build:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo hi
+`
+	wf, problems := Parse(".vole/workflows/self.yaml", src)
+	if len(problems) > 0 {
+		t.Fatalf("include-self rejected: %v", problems)
+	}
+	selfMention := EventContext{Kind: "comment", Action: "created", Sender: "coding-agent", Mentions: []string{"coding-agent"}}
+	if !wf.AppliesToEvent(selfMention) {
+		t.Fatal("include-self did not accept a self mention")
+	}
+	selfReply := EventContext{Kind: "comment", Action: "created", Sender: "coding-agent", ReplyToAuthor: "coding-agent"}
+	if !wf.AppliesToEvent(selfReply) {
+		t.Fatal("include-self did not accept a self reply")
+	}
+	bad := `version: 1
+on:
+  issue:
+    types: [opened]
+    include-self: true
+jobs:
+  build:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo hi
+`
+	if _, problems := Parse(".vole/workflows/bad.yaml", bad); len(problems) == 0 || !strings.Contains(strings.Join(problems, " "), "include-self") {
+		t.Fatalf("include-self on issue was not rejected: %v", problems)
+	}
+}
+
 func TestInvalidTriggersRejected(t *testing.T) {
 	t.Parallel()
 	base := "version: 1\non:\n"

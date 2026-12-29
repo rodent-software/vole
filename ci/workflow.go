@@ -423,6 +423,10 @@ type EventTrigger struct {
 	// issue author, or the maintainer who assigned it. Name is an allowlist; Role
 	// is the minimum repository role, which is the ACL filter.
 	Author AuthorFilter
+	// IncludeSelf lets a comment address its own author. It is off by default so
+	// an agent's reply does not wake itself; a single-account agent that emits an
+	// explicit handoff comment can opt in.
+	IncludeSelf bool
 }
 
 // AuthorFilter is the two things a trigger can say about the event sender. A
@@ -624,21 +628,22 @@ func (t *EventTrigger) matches(ev EventContext) bool {
 	if len(t.Mentioned) == 0 && len(t.RepliedTo) == 0 {
 		return true
 	}
-	if len(t.Mentioned) > 0 && mentionsAccount(t.Mentioned, ev.Mentions, ev.Sender) {
+	if len(t.Mentioned) > 0 && mentionsAccount(t.Mentioned, ev.Mentions, ev.Sender, t.IncludeSelf) {
 		return true
 	}
-	if len(t.RepliedTo) > 0 && ev.ReplyToAuthor != "" && ev.ReplyToAuthor != ev.Sender &&
+	if len(t.RepliedTo) > 0 && ev.ReplyToAuthor != "" && (t.IncludeSelf || ev.ReplyToAuthor != ev.Sender) &&
 		containsString(t.RepliedTo, ev.ReplyToAuthor) {
 		return true
 	}
 	return false
 }
 
-// mentionsAccount reports whether names contains one of want, ignoring a name the
-// event's own sender carries: a comment is not addressed to its author.
-func mentionsAccount(want, names []string, sender string) bool {
+// mentionsAccount reports whether names contains one of want. Unless includeSelf
+// is set, a name carried by the event's own sender is ignored: a comment is not
+// addressed to its author.
+func mentionsAccount(want, names []string, sender string, includeSelf bool) bool {
 	for _, name := range names {
-		if name == sender {
+		if !includeSelf && name == sender {
 			continue
 		}
 		if containsString(want, name) {
@@ -779,12 +784,13 @@ type rawPages struct {
 // what makes the two spellings possible, and the outer decoder's KnownFields
 // cannot see inside the node.
 type rawEventTrigger struct {
-	Set        bool
-	Types      []string
-	Mentioned  *[]string
-	RepliedTo  *[]string
-	AssignedTo *[]string
-	Author     *rawAuthorFilter
+	Set         bool
+	Types       []string
+	Mentioned   *[]string
+	RepliedTo   *[]string
+	AssignedTo  *[]string
+	IncludeSelf *bool
+	Author      *rawAuthorFilter
 }
 
 func (t *rawEventTrigger) UnmarshalYAML(node *yaml.Node) error {
@@ -821,6 +827,12 @@ func (t *rawEventTrigger) UnmarshalYAML(node *yaml.Node) error {
 				return fmt.Errorf("assigned-to: %w", err)
 			}
 			t.AssignedTo = &list
+		case "include-self":
+			var enabled bool
+			if err := value.Decode(&enabled); err != nil {
+				return fmt.Errorf("include-self: %w", err)
+			}
+			t.IncludeSelf = &enabled
 		case "author":
 			var filter rawAuthorFilter
 			if err := value.Decode(&filter); err != nil {
@@ -1543,7 +1555,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 		wf.Issues = trigger
 	}
 	if trigger, problem := parseEventNode(&rw.On.Comment, "on.comment",
-		commentActions, defaultCommentActions, []string{"mentioned", "replied-to", "author"}); problem != "" {
+		commentActions, defaultCommentActions, []string{"mentioned", "replied-to", "include-self", "author"}); problem != "" {
 		bad("%s", problem)
 	} else {
 		wf.Comments = trigger
@@ -3140,6 +3152,12 @@ func parseEventTrigger(raw rawEventTrigger, where string, allowed, defaults, all
 			return nil, problem
 		}
 		*filter.dest = names
+	}
+	if raw.IncludeSelf != nil {
+		if !containsString(allowedFilters, "include-self") {
+			return nil, fmt.Sprintf("%s.include-self is not available on this trigger", where)
+		}
+		trigger.IncludeSelf = *raw.IncludeSelf
 	}
 	if raw.Author != nil {
 		if !containsString(allowedFilters, "author") {

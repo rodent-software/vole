@@ -916,6 +916,7 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `on.issue.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
 | `on.comment.mentioned` | string or list | no | none | Body must mention one of these accounts. |
 | `on.comment.replied-to` | string or list | no | none | Parent comment must be by one of these accounts. |
+| `on.comment.include-self` | boolean | no | `false` | Let a comment mention or reply to its own author. |
 | `on.comment.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
 | `on.workflow-run` | mapping or empty | no | none | A job run result that triggers this workflow. |
 | `on.workflow-run.types` | list of strings | no | `[succeeded]` | `succeeded`, `failed`, or `canceled`. |
@@ -1125,6 +1126,7 @@ on:
 | `mentioned` | change request, issue, comment | The event body names one of these accounts. |
 | `replied-to` | comment | The comment answers a comment written by one of these accounts. |
 | `assigned-to` | issue | This event added one of these accounts as an assignee, including assignees set when the issue was opened. |
+| `include-self` | comment | Let a comment address its own author; `mentioned`/`replied-to` otherwise ignore self-addresses. |
 | `author.name` | change request, issue, comment | The account that caused the event is one of these. |
 | `author.role` | change request, issue, comment | The account that caused the event holds at least this repository role. |
 
@@ -1145,8 +1147,9 @@ author: [keenan, wilbur]
 `author.name`, `author.role`, and `assigned-to` must match when present.
 `mentioned` and `replied-to` are alternatives: a comment qualifies if it mentions
 an account or answers an account, so a workflow that should run for either can
-declare both. A comment is never treated as addressed to its own author, which
-keeps an agent's reply from waking itself.
+declare both. By default a comment is never treated as addressed to its own
+author, which keeps an agent's reply from waking itself. A single-account agent
+that emits an explicit handoff comment can opt in with `include-self: true`.
 
 `author.role` is the ACL filter. Its value is one role — `reader`, `contributor`,
 `runner`, `maintainer`, or `admin` — and it means "at least this role" for the
