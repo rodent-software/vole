@@ -488,6 +488,15 @@ func ensureFrontDoorDir(socket string) (bool, error) {
 // but only after checking that nothing answers on it, because removing a live
 // socket would leave a running instance unreachable.
 func listenFrontDoor(path string) (net.Listener, error) {
+	// Hold a lock in the socket directory across the check, removal, and bind.
+	// Without it two starts could both see the same stale socket, one could bind
+	// a fresh live socket, and the other could then remove that live socket
+	// before binding its own.
+	unlock, err := lockFrontDoor(path)
+	if err != nil {
+		return nil, fmt.Errorf("ssh socket %s: cannot lock for startup: %w", path, err)
+	}
+	defer unlock()
 	for attempt := 0; ; attempt++ {
 		st, err := os.Lstat(path)
 		switch {
