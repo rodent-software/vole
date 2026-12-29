@@ -1,27 +1,35 @@
 {{define "status_body"}}
 {{if eq .Tab "overview"}}
-<div class="status-grid">
-  <div class="card">
-    <span class="muted">Storage used</span>
-    <strong>{{bytes .Storage.Used}}</strong>
-    {{if .Storage.Disk.Total}}<span class="status-note">of {{bytes .Storage.Disk.Total}} total</span>{{end}}
+<dl class="stat-list status-summary">
+  <div class="stat-row">
+    <dt class="stat-label">Storage used</dt>
+    <dd class="stat-detail">
+      <span class="stat-value">{{bytes .Storage.Used}}</span>
+      {{if .Storage.Disk.Total}}<span class="status-note">of {{bytes .Storage.Disk.Total}} total</span>{{end}}
+    </dd>
   </div>
-  <div class="card">
-    <span class="muted">Free space</span>
-    <strong>{{if .Storage.DiskErr}}—{{else}}{{bytes .Storage.Disk.Available}}{{end}}</strong>
-    {{if .Storage.DiskErr}}<span class="status-note bad">unavailable</span>{{else}}<span class="status-note">available of {{bytes .Storage.Disk.Total}}</span>{{end}}
+  <div class="stat-row">
+    <dt class="stat-label">Free space</dt>
+    <dd class="stat-detail">
+      <span class="stat-value">{{if .Storage.DiskErr}}—{{else}}{{bytes .Storage.Disk.Available}}{{end}}</span>
+      {{if .Storage.DiskErr}}<span class="status-note bad">unavailable</span>{{else}}<span class="status-note">available of {{bytes .Storage.Disk.Total}}</span>{{end}}
+    </dd>
   </div>
-  <div class="card">
-    <span class="muted">Users</span>
-    <strong>{{.Accounts}}</strong>
-    <span class="status-note">{{.AccountSummary.UsersNote}}</span>
+  <div class="stat-row">
+    <dt class="stat-label">Users</dt>
+    <dd class="stat-detail">
+      <span class="stat-value">{{.Accounts}}</span>
+      <span class="status-note">{{.AccountSummary.UsersNote}}</span>
+    </dd>
   </div>
-  <div class="card">
-    <span class="muted">Repositories</span>
-    <strong>{{.Repos}}</strong>
-    <span class="status-note">hosted here</span>
+  <div class="stat-row">
+    <dt class="stat-label">Repositories</dt>
+    <dd class="stat-detail">
+      <span class="stat-value">{{.Repos}}</span>
+      <span class="status-note">hosted here</span>
+    </dd>
   </div>
-</div>
+</dl>
 
 <h2>Recent admin activity</h2>
 {{if .RecentAudit.Err}}<div class="flash bad" role="alert">The audit log could not be read: {{.RecentAudit.Err}}</div>{{end}}

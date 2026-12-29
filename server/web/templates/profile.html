@@ -31,22 +31,22 @@
   {{end}}
 
   {{if .Repos}}
-  <div class="stat-grid">
-    <a class="stat" href="/-/u/{{.Name}}?type=issues">
-      <span class="stat-num">{{.Stats.Issues}}</span>
+  <div class="stat-list profile-stats">
+    <a class="stat-row" href="/-/u/{{.Name}}?type=issues">
       <span class="stat-label">Issues opened</span>
+      <span class="stat-value">{{.Stats.Issues}}</span>
     </a>
-    <a class="stat" href="/-/u/{{.Name}}?type=changes">
-      <span class="stat-num">{{.Stats.Changes}}</span>
+    <a class="stat-row" href="/-/u/{{.Name}}?type=changes">
       <span class="stat-label">Changes opened</span>
+      <span class="stat-value">{{.Stats.Changes}}</span>
     </a>
-    <a class="stat" href="/-/u/{{.Name}}?type=reviews">
-      <span class="stat-num">{{.Stats.Reviews}}</span>
+    <a class="stat-row" href="/-/u/{{.Name}}?type=reviews">
       <span class="stat-label">Changes reviewed</span>
+      <span class="stat-value">{{.Stats.Reviews}}</span>
     </a>
-    <a class="stat" href="/-/u/{{.Name}}?type=comments">
-      <span class="stat-num">{{.Stats.Comments}}</span>
+    <a class="stat-row" href="/-/u/{{.Name}}?type=comments">
       <span class="stat-label">Comments</span>
+      <span class="stat-value">{{.Stats.Comments}}</span>
     </a>
   </div>
   <p class="muted profile-scope">Counted across the repositories you can read.</p>

@@ -48,62 +48,74 @@
 </div>
 
 <div class="run-summary">
-  <div class="card">
-    <span class="run-summary-label">{{icon "history"}}Duration</span>
-    {{if .Run.WaitingForRetry}}
-    <strong>{{duration .Run.Duration}}</strong>
-    <span class="status-note">attempt {{.Run.Attempts}} failed; retrying at {{.Run.NextAttemptAt.Format "2006-01-02 15:04:05 UTC"}}</span>
-    {{else if .Run.Started.IsZero}}
-    <strong>{{if .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Created.Unix}}">{{duration .Wait}}</span>{{else}}{{duration .Wait}}{{end}}</strong>
-    {{else}}
-    <strong>{{if .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Started.Unix}}">{{duration .Duration}}</span>{{else}}{{duration .Duration}}{{end}}</strong>
-    {{end}}
-    {{if eq .Run.Status "error"}}
-    <span class="status-note">never started</span>
-    {{else if .Run.Started.IsZero}}
-      {{if ne .Run.Status "canceled"}}
-      <span class="status-note">{{if eq .Run.Status "queued"}}waiting for a runner{{else}}queued{{end}}</span>
-      {{end}}
-    {{else}}
-    <span class="status-note">{{if .Run.Finished.IsZero}}running<span class="live-only"> now</span>{{else}}finished <span data-since="{{.Run.Finished.Unix}}">{{since .Run.Finished.Unix}}</span>{{end}}</span>
-    {{end}}
-    {{if eq .Run.Status "canceled"}}
-    <span class="status-note">{{if .Run.CancelRequested}}Stopped while running{{else}}Canceled while queued{{end}}{{if .Run.CancelActor}} by <strong>{{.Run.CancelActor}}</strong>{{end}}</span>
-    {{if .Run.SupersededBy}}<span class="status-note">Superseded by <a href="/{{.Name}}/runs/{{.Run.SupersededBy}}"><code>{{.Run.SupersededBy}}</code></a></span>{{end}}
-    {{else if and (eq .Run.Status "running") .Run.CancelRequested}}
-    <span class="status-note">Stopping{{if .Run.CancelActor}} at the request of <strong>{{.Run.CancelActor}}</strong>{{end}} at the runner's next heartbeat</span>
-    {{if .Run.SupersededBy}}<span class="status-note">Superseded by <a href="/{{.Name}}/runs/{{.Run.SupersededBy}}"><code>{{.Run.SupersededBy}}</code></a></span>{{end}}
-    {{end}}
-  </div>
-  <div class="card">
-    <span class="run-summary-label">{{icon "history"}}Queue wait</span>
-    <strong>{{if and .Run.Started.IsZero .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Created.Unix}}">{{duration .Wait}}</span>{{else}}{{duration .Wait}}{{end}}</strong>
-    <span class="status-note">{{if .Run.Started.IsZero}}so far{{else}}before it started{{end}}</span>
-  </div>
-  <div class="card">
-    <span class="run-summary-label">{{icon "server"}}Environment</span>
-    {{if .Run.Platform}}<strong>{{.Run.Platform}}/{{.Run.Architecture}}</strong>{{if .Run.OS}}<span class="status-note">built on {{.Run.OS}}/{{.Run.Arch}}</span>{{end}}{{else if .Run.OS}}<strong>{{.Run.OS}}/{{.Run.Arch}}</strong>{{else}}<strong class="muted">not reported</strong>{{end}}
-    {{if .Run.Runtime}}<span class="status-note">via {{.Run.Runtime}}</span>{{end}}
-    {{if .Run.ImageRepo}}<span class="status-note">image <code>{{.Run.ImageRepo}}:{{.Run.ImagePath}}@{{.Run.ImageRef}}</code></span>
-    <span class="status-note">digest <code>{{.Run.ImageSHA}}</code></span>{{end}}
-    {{if .Run.LibraryRepo}}<span class="status-note">job definition <code>{{.Run.LibraryRepo}}/{{.Run.LibraryPath}}@{{.Run.LibraryRef}}</code></span>
-    <span class="status-note">blob <code>{{.Run.LibraryWorkflowSHA}}</code> / <code>{{.Run.LibraryWorkflowDigest}}</code> · files <code>{{.Run.LibraryDigest}}</code></span>{{end}}
-    {{if .Run.SecretBindings}}<span class="status-note">secrets {{range .Run.SecretBindings}}<code>{{.Name}}&larr;{{.Source}}</code> {{end}}</span>{{end}}
-  </div>
-  <div class="card">
-    <span class="run-summary-label">{{icon "git-commit-horizontal"}}Commit</span>
-    <strong><a class="sha" href="/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a></strong>
-    <span class="status-note">{{if .Run.Tag}}tag {{.Run.Tag}}{{else}}branch {{.Run.Branch}}{{end}}{{if eq .Run.Status "failed"}} · exit {{.Run.ExitCode}}{{end}}</span>
-    {{if .CountsWhy}}<span class="status-note">not a check: {{.CountsWhy}}</span>{{end}}
-  </div>
-  <div class="card">
-    <span class="run-summary-label">{{icon "file-code"}}Workflow</span>
-    <strong><a href="/{{.Name}}/blob/{{.Run.SHA}}/{{pathurl .Run.Workflow}}">{{.Run.WorkflowTitle}}</a></strong>
-    {{if .Run.Bot}}<span class="status-note">acted as <strong>{{.Run.Bot}}</strong></span>{{end}}
-    {{if gt .Run.RetryMaxAttempts 0}}<span class="status-note">retries: up to {{.Run.RetryMaxAttempts}} attempts{{if .Run.RetryBackoff}}, backoff {{duration .Run.RetryBackoff}}{{end}}</span>{{end}}
-    {{if .Run.ConcurrencyGroup}}<span class="status-note">concurrency <code>{{.Run.ConcurrencyGroup}}</code> ({{if .Run.ConcurrencyScope}}{{.Run.ConcurrencyScope}} {{end}}{{.Run.ConcurrencyPolicy}}{{if .Run.ConcurrencyCancelInProgress}}, cancel in progress{{end}}{{if .Run.NonInterruptible}}, non-interruptible{{end}})</span>{{end}}
-    {{if .Attestation}}<span class="status-note">reported by <strong>{{.Signer}}</strong></span>{{end}}
-  </div>
+  <dl class="stat-list">
+    <div class="stat-row">
+      <dt class="run-summary-label">{{icon "history"}}Duration</dt>
+      <dd class="stat-detail">
+        {{if .Run.WaitingForRetry}}
+        <strong>{{duration .Run.Duration}}</strong>
+        <span class="status-note">attempt {{.Run.Attempts}} failed; retrying at {{.Run.NextAttemptAt.Format "2006-01-02 15:04:05 UTC"}}</span>
+        {{else if .Run.Started.IsZero}}
+        <strong>{{if .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Created.Unix}}">{{duration .Wait}}</span>{{else}}{{duration .Wait}}{{end}}</strong>
+        {{else}}
+        <strong>{{if .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Started.Unix}}">{{duration .Duration}}</span>{{else}}{{duration .Duration}}{{end}}</strong>
+        {{end}}
+        {{if eq .Run.Status "error"}}
+        <span class="status-note">never started</span>
+        {{else if .Run.Started.IsZero}}
+          {{if ne .Run.Status "canceled"}}
+          <span class="status-note">{{if eq .Run.Status "queued"}}waiting for a runner{{else}}queued{{end}}</span>
+          {{end}}
+        {{else}}
+        <span class="status-note">{{if .Run.Finished.IsZero}}running<span class="live-only"> now</span>{{else}}finished <span data-since="{{.Run.Finished.Unix}}">{{since .Run.Finished.Unix}}</span>{{end}}</span>
+        {{end}}
+        {{if eq .Run.Status "canceled"}}
+        <span class="status-note">{{if .Run.CancelRequested}}Stopped while running{{else}}Canceled while queued{{end}}{{if .Run.CancelActor}} by <strong>{{.Run.CancelActor}}</strong>{{end}}</span>
+        {{if .Run.SupersededBy}}<span class="status-note">Superseded by <a href="/{{.Name}}/runs/{{.Run.SupersededBy}}"><code>{{.Run.SupersededBy}}</code></a></span>{{end}}
+        {{else if and (eq .Run.Status "running") .Run.CancelRequested}}
+        <span class="status-note">Stopping{{if .Run.CancelActor}} at the request of <strong>{{.Run.CancelActor}}</strong>{{end}} at the runner's next heartbeat</span>
+        {{if .Run.SupersededBy}}<span class="status-note">Superseded by <a href="/{{.Name}}/runs/{{.Run.SupersededBy}}"><code>{{.Run.SupersededBy}}</code></a></span>{{end}}
+        {{end}}
+      </dd>
+    </div>
+    <div class="stat-row">
+      <dt class="run-summary-label">{{icon "history"}}Queue wait</dt>
+      <dd class="stat-detail">
+        <strong>{{if and .Run.Started.IsZero .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Created.Unix}}">{{duration .Wait}}</span>{{else}}{{duration .Wait}}{{end}}</strong>
+        <span class="status-note">{{if .Run.Started.IsZero}}so far{{else}}before it started{{end}}</span>
+      </dd>
+    </div>
+    <div class="stat-row">
+      <dt class="run-summary-label">{{icon "server"}}Environment</dt>
+      <dd class="stat-detail">
+        {{if .Run.Platform}}<strong>{{.Run.Platform}}/{{.Run.Architecture}}</strong>{{if .Run.OS}}<span class="status-note">built on {{.Run.OS}}/{{.Run.Arch}}</span>{{end}}{{else if .Run.OS}}<strong>{{.Run.OS}}/{{.Run.Arch}}</strong>{{else}}<strong class="muted">not reported</strong>{{end}}
+        {{if .Run.Runtime}}<span class="status-note">via {{.Run.Runtime}}</span>{{end}}
+        {{if .Run.ImageRepo}}<span class="status-note">image <code>{{.Run.ImageRepo}}:{{.Run.ImagePath}}@{{.Run.ImageRef}}</code></span>
+        <span class="status-note">digest <code>{{.Run.ImageSHA}}</code></span>{{end}}
+        {{if .Run.LibraryRepo}}<span class="status-note">job definition <code>{{.Run.LibraryRepo}}/{{.Run.LibraryPath}}@{{.Run.LibraryRef}}</code></span>
+        <span class="status-note">blob <code>{{.Run.LibraryWorkflowSHA}}</code> / <code>{{.Run.LibraryWorkflowDigest}}</code> · files <code>{{.Run.LibraryDigest}}</code></span>{{end}}
+        {{if .Run.SecretBindings}}<span class="status-note">secrets {{range .Run.SecretBindings}}<code>{{.Name}}&larr;{{.Source}}</code> {{end}}</span>{{end}}
+      </dd>
+    </div>
+    <div class="stat-row">
+      <dt class="run-summary-label">{{icon "git-commit-horizontal"}}Commit</dt>
+      <dd class="stat-detail">
+        <strong><a class="sha" href="/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a></strong>
+        <span class="status-note">{{if .Run.Tag}}tag {{.Run.Tag}}{{else}}branch {{.Run.Branch}}{{end}}{{if eq .Run.Status "failed"}} · exit {{.Run.ExitCode}}{{end}}</span>
+        {{if .CountsWhy}}<span class="status-note">not a check: {{.CountsWhy}}</span>{{end}}
+      </dd>
+    </div>
+    <div class="stat-row">
+      <dt class="run-summary-label">{{icon "file-code"}}Workflow</dt>
+      <dd class="stat-detail">
+        <strong><a href="/{{.Name}}/blob/{{.Run.SHA}}/{{pathurl .Run.Workflow}}">{{.Run.WorkflowTitle}}</a></strong>
+        {{if .Run.Bot}}<span class="status-note">acted as <strong>{{.Run.Bot}}</strong></span>{{end}}
+        {{if gt .Run.RetryMaxAttempts 0}}<span class="status-note">retries: up to {{.Run.RetryMaxAttempts}} attempts{{if .Run.RetryBackoff}}, backoff {{duration .Run.RetryBackoff}}{{end}}</span>{{end}}
+        {{if .Run.ConcurrencyGroup}}<span class="status-note">concurrency <code>{{.Run.ConcurrencyGroup}}</code> ({{if .Run.ConcurrencyScope}}{{.Run.ConcurrencyScope}} {{end}}{{.Run.ConcurrencyPolicy}}{{if .Run.ConcurrencyCancelInProgress}}, cancel in progress{{end}}{{if .Run.NonInterruptible}}, non-interruptible{{end}})</span>{{end}}
+        {{if .Attestation}}<span class="status-note">reported by <strong>{{.Signer}}</strong></span>{{end}}
+      </dd>
+    </div>
+  </dl>
 </div>
 </div>
 {{end}}
