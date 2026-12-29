@@ -278,6 +278,16 @@ type Job struct {
 	// that could provide bridge. The job decides, so the same workflow behaves the same
 	// way on every runner.
 	Network string
+	// Policy, PolicyFile, PolicyDefinition and PolicySHA are the job's egress
+	// policy declaration, if any. Policy is a built-in preset (`closed` or `open`);
+	// PolicyFile names a declaration pinned from `.vole/policies`; PolicyDefinition
+	// is the exact v1 policy YAML (from a file or declared inline) and PolicySHA
+	// its digest. A job with any of these requires a runner that can enforce policy
+	// and runs with network: bridge (declared or implied).
+	Policy           string
+	PolicyFile       string
+	PolicyDefinition string
+	PolicySHA        string
 	// Timeout is the wall clock the job's steps share, from `timeout:`, or zero when
 	// the job does not budget one. It is spent by the steps in order: a step that
 	// declares its own timeout is still cut short when the budget ends first, and a
@@ -1193,6 +1203,14 @@ type rawJob struct {
 	Architecture string    `yaml:"architecture"`
 	RunsOn       rawLabels `yaml:"runs-on"`
 	Network      string    `yaml:"network"`
+	// Policy accepts a preset name, a .vole/policies reference, a mapping with
+	// file/preset, or an inline v1 policy document. PolicyFile is the explicit
+	// spelling for a file reference. EgressPolicy and NetworkPolicy are aliases
+	// accepted for the same declaration.
+	Policy        yaml.Node `yaml:"policy"`
+	PolicyFile    string    `yaml:"policy-file"`
+	EgressPolicy  yaml.Node `yaml:"egress-policy"`
+	NetworkPolicy yaml.Node `yaml:"network-policy"`
 	// Services is kept only so a workflow that still declares it gets the
 	// migration note instead of a bare unknown-key error. Nothing reads it.
 	Services      yaml.Node         `yaml:"services"`
@@ -1810,6 +1828,25 @@ func Parse(file string, content string) (*Workflow, []string) {
 				job.Network = network
 			}
 		}
+		// An egress policy is a per-job declaration. A preset or inline document is
+		// validated here; a file reference is resolved and pinned in
+		// CheckWithPolicies against .vole/policies. A declared policy implies the
+		// bridge/NAT network because Paca cannot filter a network the VM does not
+		// have, and combining it with network: none is refused.
+		preset, policyFile, policyDoc, declared := parseJobPolicy(id, jr, bad)
+		if declared {
+			job.Policy, job.PolicyFile = preset, policyFile
+			if policyDoc != "" {
+				job.PolicyDefinition = policyDoc
+				job.PolicySHA = PolicyDigest(policyDoc)
+			}
+			if job.Network == "" {
+				job.Network = NetworkBridge
+			}
+			if job.Network == NetworkNone {
+				bad("jobs.%s.policy: an egress policy requires network: bridge; network: none has no network to filter", id)
+			}
+		}
 		// acts-as names the bot account the job acts as. The name is checked here so
 		// a typo fails the push; whether it is a bot account, is active, and may act
 		// in this repository is checked when the job is leased, because a roster
@@ -2216,10 +2253,21 @@ type checkOptions struct {
 	allowUnresolvedRemote   bool
 	perJobImageErrors       bool
 	deferWorkflowInvariants bool
+	// policies are the .vole/policies files from the same tree, when the
+	// caller has them. CheckWithPolicies supplies them explicitly; At and
+	// ValidateTree read them beside the workflows.
+	policies map[string]string
 }
 
 func checkWithImages(files, images map[string]string, resolver ImageResolver, allowUnresolvedRemote bool) ([]*Workflow, []string) {
 	return checkWithImagesOptions(files, images, resolver, checkOptions{allowUnresolvedRemote: allowUnresolvedRemote})
+}
+
+// CheckWithPolicies validates workflows, image definitions, and egress policy
+// files. Every policy file under .vole/policies is parsed, even when unreferenced,
+// so a broken policy fails the push that introduced it rather than a later job.
+func CheckWithPolicies(files, images, policies map[string]string) ([]*Workflow, []string) {
+	return checkWithImagesOptions(files, images, nil, checkOptions{policies: policies})
 }
 
 type libraryImage struct {
@@ -2534,6 +2582,49 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 		byName[name] = foundImage{path: p, content: images[p], def: def}
 	}
 
+	type foundPolicy struct {
+		path    string
+		content string
+		ok      bool
+	}
+	policyByName := map[string]foundPolicy{}
+	policyPaths := make([]string, 0, len(opts.policies))
+	for p := range opts.policies {
+		policyPaths = append(policyPaths, p)
+	}
+	sort.Strings(policyPaths)
+	for _, p := range policyPaths {
+		if !strings.HasPrefix(p, PolicyDir+"/") {
+			continue
+		}
+		rel := strings.TrimPrefix(p, PolicyDir+"/")
+		if strings.Contains(rel, "/") {
+			problems = append(problems, fmt.Sprintf(
+				"%s: policy files live directly in %s, not in subdirectories", p, PolicyDir))
+			continue
+		}
+		if !strings.HasSuffix(rel, ".yaml") && !strings.HasSuffix(rel, ".yml") {
+			problems = append(problems, fmt.Sprintf(
+				"%s: a policy file must end in .yaml or .yml", p))
+			continue
+		}
+		name, err := PolicyName(rel)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", p, err))
+			continue
+		}
+		validateErr := ValidatePolicy(p, opts.policies[p])
+		if validateErr != nil {
+			problems = append(problems, validateErr.Error())
+		}
+		if prev, exists := policyByName[name]; exists {
+			problems = append(problems, fmt.Sprintf(
+				"%s: policy name %q is already defined by %s", p, name, prev.path))
+			continue
+		}
+		policyByName[name] = foundPolicy{path: p, content: opts.policies[p], ok: validateErr == nil}
+	}
+
 	for _, def := range defs {
 		job := def.Job
 		if job.ImageFile == "" {
@@ -2615,6 +2706,17 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 				}
 				resolveJobDefinition(wf, job, resolver, opts, definitionProblem)
 				continue
+			}
+			if job.PolicyFile != "" {
+				found, ok := policyByName[job.PolicyFile]
+				if !ok {
+					problems = append(problems, fmt.Sprintf(
+						"%s: jobs.%s.policy-file: %q has no %s",
+						wf.Path, job.ID, job.PolicyFile, PolicyPath(job.PolicyFile)))
+				} else if found.ok {
+					job.PolicyDefinition = found.content
+					job.PolicySHA = PolicyDigest(found.content)
+				}
 			}
 			if job.ImageFile == "" {
 				continue
@@ -2702,6 +2804,135 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 		propagateImageErrors(wf)
 	}
 	return out, problems
+}
+
+// parseJobPolicy reads one job's policy declaration from whichever spelling it
+// used. It reports whether a policy was declared at all; errors are added to bad.
+func parseJobPolicy(id string, jr rawJob, bad func(string, ...any)) (preset, file, document string, declared bool) {
+	var sources []struct {
+		name string
+		node yaml.Node
+	}
+	for _, candidate := range []struct {
+		name string
+		node yaml.Node
+	}{
+		{"policy", jr.Policy},
+		{"egress-policy", jr.EgressPolicy},
+		{"network-policy", jr.NetworkPolicy},
+	} {
+		if candidate.node.Kind != 0 {
+			sources = append(sources, struct {
+				name string
+				node yaml.Node
+			}{candidate.name, candidate.node})
+		}
+	}
+	policyFile := strings.TrimSpace(jr.PolicyFile)
+	count := len(sources)
+	if policyFile != "" {
+		count++
+	}
+	if count == 0 {
+		return "", "", "", false
+	}
+	if count > 1 {
+		bad("jobs.%s: declare the egress policy once, using either policy or policy-file", id)
+		return "", "", "", true
+	}
+	if policyFile != "" {
+		name, err := PolicyName(policyFile)
+		if err != nil {
+			bad("jobs.%s.policy-file: %v", id, err)
+			return "", "", "", true
+		}
+		return "", name, "", true
+	}
+	field := sources[0].name
+	node := &sources[0].node
+	where := "jobs." + id + "." + field
+	if node.Tag == "!!null" {
+		bad("%s: name a preset (closed or open), a policy file, or a rules mapping", where)
+		return "", "", "", true
+	}
+	switch node.Kind {
+	case yaml.ScalarNode:
+		value := strings.TrimSpace(node.Value)
+		if value == "" {
+			bad("%s: name a preset (closed or open), a policy file, or a rules mapping", where)
+			return "", "", "", true
+		}
+		if IsPolicyPreset(value) {
+			return value, "", "", true
+		}
+		name, err := PolicyName(value)
+		if err != nil {
+			bad("%s: %v (or use the closed/open preset)", where, err)
+			return "", "", "", true
+		}
+		return "", name, "", true
+	case yaml.MappingNode:
+		// A small wrapper mapping can name a preset or file explicitly; anything
+		// else is an inline v1 policy document.
+		wrapper := map[string]string{}
+		onlyWrapper := true
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			key := node.Content[i].Value
+			if key != "preset" && key != "file" {
+				onlyWrapper = false
+				break
+			}
+			wrapper[key] = strings.TrimSpace(node.Content[i+1].Value)
+		}
+		if onlyWrapper {
+			if wrapper["preset"] != "" && wrapper["file"] != "" {
+				bad("%s: give preset or file, not both", where)
+				return "", "", "", true
+			}
+			if preset := wrapper["preset"]; preset != "" {
+				if !IsPolicyPreset(preset) {
+					bad("%s.preset: %q is not a policy preset; use %q or %q", where, preset, PolicyClosed, PolicyOpen)
+					return "", "", "", true
+				}
+				return preset, "", "", true
+			}
+			if file := wrapper["file"]; file != "" {
+				name, err := PolicyName(file)
+				if err != nil {
+					bad("%s.file: %v", where, err)
+					return "", "", "", true
+				}
+				return "", name, "", true
+			}
+			bad("%s: the mapping needs preset, file, or policy rules", where)
+			return "", "", "", true
+		}
+		encoded, err := encodePolicyNode(node)
+		if err != nil {
+			bad("%s: %v", where, err)
+			return "", "", "", true
+		}
+		if err := ValidatePolicy(where, encoded); err != nil {
+			bad("%v", err)
+			return "", "", "", true
+		}
+		return "", "", encoded, true
+	default:
+		bad("%s: name a preset (closed or open), a policy file, or a rules mapping", where)
+		return "", "", "", true
+	}
+}
+
+func encodePolicyNode(node *yaml.Node) (string, error) {
+	var value any
+	if err := node.Decode(&value); err != nil {
+		return "", err
+	}
+	data, err := yaml.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
 }
 
 // validateResolvedWorkflow re-checks the workflow-wide invariants Parse enforces
@@ -3323,6 +3554,7 @@ func at(g *git.Repo, commit string, resolver ImageResolver, opts checkOptions) (
 	}
 	files := map[string]string{}
 	images := map[string]string{}
+	policies := map[string]string{}
 	shas := map[string]string{}
 	for _, e := range blobs {
 		switch {
@@ -3339,8 +3571,15 @@ func at(g *git.Repo, commit string, resolver ImageResolver, opts checkOptions) (
 				return nil, []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
 			}
 			images[e.Name] = string(data)
+		case strings.HasPrefix(e.Name, PolicyDir+"/"):
+			data, err := g.BlobBySHA(e.SHA)
+			if err != nil {
+				return nil, []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
+			}
+			policies[e.Name] = string(data)
 		}
 	}
+	opts.policies = policies
 	wfs, problems := checkWithImagesOptions(files, images, resolver, opts)
 	for _, wf := range wfs {
 		wf.BlobSHA = shas[wf.Path]
@@ -3362,6 +3601,7 @@ func ValidateTree(g *git.Repo, commit string) []string {
 	}
 	files := map[string]string{}
 	images := map[string]string{}
+	policies := map[string]string{}
 	for _, e := range blobs {
 		switch {
 		case strings.HasPrefix(e.Name, Dir+"/"), strings.HasPrefix(e.Name, JobDefinitionDir+"/"):
@@ -3376,9 +3616,15 @@ func ValidateTree(g *git.Repo, commit string) []string {
 				return []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
 			}
 			images[e.Name] = string(data)
+		case strings.HasPrefix(e.Name, PolicyDir+"/"):
+			data, err := g.BlobBySHA(e.SHA)
+			if err != nil {
+				return []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
+			}
+			policies[e.Name] = string(data)
 		}
 	}
-	_, problems := checkWithImages(files, images, nil, true)
+	_, problems := checkWithImagesOptions(files, images, nil, checkOptions{allowUnresolvedRemote: true, policies: policies})
 	return problems
 }
 
@@ -3418,6 +3664,7 @@ func CheckDirWithResolver(root string, resolver ImageResolver) ([]*Workflow, []s
 	}
 	files := map[string]string{}
 	images := map[string]string{}
+	policies := map[string]string{}
 	if err := read(Dir, files); err != nil {
 		return nil, nil, err
 	}
@@ -3427,6 +3674,9 @@ func CheckDirWithResolver(root string, resolver ImageResolver) ([]*Workflow, []s
 	if err := read(ImageDir, images); err != nil {
 		return nil, nil, err
 	}
-	wfs, problems := checkWithImages(files, images, resolver, false)
+	if err := read(PolicyDir, policies); err != nil {
+		return nil, nil, err
+	}
+	wfs, problems := checkWithImagesOptions(files, images, resolver, checkOptions{policies: policies})
 	return wfs, problems, nil
 }

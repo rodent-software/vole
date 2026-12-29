@@ -847,6 +847,44 @@ img { max-width: 100%; }
   box-shadow: var(--bevel-plate);
 }
 
+/* Facts that belong in rows rather than cards: one bordered surface keeps each
+   label and value together, lets long notes use the full width, and never
+   stretches a short fact to match the tallest thing beside it. */
+.stat-list {
+  margin: var(--space-3) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: var(--bevel-plate);
+  overflow: hidden;
+}
+.stat-row {
+  display: grid;
+  grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+  gap: 2px var(--space-4);
+  align-items: baseline;
+  min-width: 0;
+  padding: 10px var(--space-4);
+  color: var(--fg);
+  border-bottom: 1px solid var(--border);
+}
+.stat-row:last-child { border-bottom: 0; }
+a.stat-row:hover { color: var(--fg); background: var(--bg-raised); text-decoration: none; }
+a.stat-row:focus-visible { outline-offset: -2px; }
+.stat-label { min-width: 0; color: var(--fg-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.stat-detail { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; }
+.stat-value {
+  min-width: 0;
+  color: var(--fg);
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .stat-row { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 10px var(--space-3); }
+}
+
 /* A release's files are an outline around the table, not a padded card: the
    table itself is the surface, so the rows stay flush with the rounded edge. */
 .release-files {
@@ -2403,38 +2441,27 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 
 /* ---------- run detail ---------- */
 
-/* A run's summary is a row of facts, not a paragraph: how long it took, how
-   long it waited, what it ran on, which commit it tested, and the workflow
-   definition it ran. The grid stretches every card to the tallest in the row,
-   and each card reads the same way: a faint label, one value, then muted notes
-   pinned to the bottom edge. */
-.run-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-  gap: 10px;
-  margin: var(--space-4) 0;
-}
-.run-summary > .card {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
+/* A run's summary is a list of facts, not a row of cards: how long it took, how
+   long it waited, what it ran on, which commit it tested, and the workflow it
+   ran. Long environment and workflow notes get the full row width instead of
+   stretching every neighbouring card to their height. */
+.run-summary { margin: var(--space-4) 0; }
+.run-summary .stat-list { margin: 0; }
 .run-summary-label {
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   color: var(--fg-faint);
   font-size: var(--text-2xs);
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.run-summary-label .icon { width: 12px; height: 12px; }
-/* Only the card's own value is large. A <strong> inside a note names an account
+.run-summary-label .icon { width: 12px; height: 12px; flex: 0 0 auto; }
+/* Only the fact's own value is large. A <strong> inside a note names an account
    and must keep the note's size, or one name dwarfs the sentence around it. */
-.run-summary > .card > strong {
+.run-summary .stat-detail > strong {
   font-size: var(--text-lg);
   font-weight: 600;
   color: var(--fg);
@@ -2442,19 +2469,11 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   overflow-wrap: anywhere;
 }
 /* A linked value reads like the plain values beside it; colour and underline
-   wait for hover so the row is one type scale, not four. */
-.run-summary > .card > strong a { color: inherit; }
-.run-summary > .card > strong a:hover { color: var(--accent); text-decoration: underline; }
-.run-summary > .card > strong .sha { font-size: inherit; color: inherit; }
-.run-summary .status-note {
-  margin: 0;
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-}
-/* The first note absorbs the slack in a taller card, so notes share one baseline
-   instead of leaving the extra space under the shorter card's last line. */
-.run-summary > .card > strong + .status-note { margin-top: auto; }
+   wait for hover so the list is one type scale, not several. */
+.run-summary .stat-detail > strong a { color: inherit; }
+.run-summary .stat-detail > strong a:hover { color: var(--accent); text-decoration: underline; }
+.run-summary .stat-detail > strong .sha { font-size: inherit; color: inherit; }
+.run-summary .status-note { margin: 0; line-height: 1.45; }
 .run-summary .status-note strong { color: var(--fg); font-weight: 600; }
 .run-summary code { font-size: inherit; overflow-wrap: anywhere; }
 
@@ -4429,9 +4448,6 @@ textarea:focus-visible {
 
 /* No rule under the header itself; the tab row keeps its rule. */
 .status-head { border-bottom: 0; margin-bottom: 8px; }
-.status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 10px; margin: 14px 0; }
-.status-grid .card { margin: 0; display: flex; flex-direction: column; gap: 4px; }
-.status-grid strong { font-size: var(--text-2xl); font-weight: 600; font-variant-numeric: tabular-nums; }
 .status-note { color: var(--fg-muted); font-size: var(--text-sm); }
 .status-total td { font-weight: 600; border-top: 1px solid var(--border-strong); }
 /* Audit detail is attacker-influenced text: wrap it instead of widening the page. */
@@ -4571,23 +4587,13 @@ textarea:focus-visible {
 }
 
 
-/* The four numbers a profile leads with. Each one is a link to the feed it
-   counts, so a number is a door rather than a dead end. */
-.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 10px; margin: 18px 0 0; }
-.stat {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 14px var(--space-4);
-  color: var(--fg);
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--bevel-plate);
+/* The four numbers a profile leads with. Each row links to the feed it counts,
+   so a number is a door rather than a dead end. */
+.profile-stats { margin: 18px 0 0; }
+.profile-stats .stat-value { justify-self: end; text-align: right; }
+@media (max-width: 720px) {
+  .profile-stats .stat-value { justify-self: start; text-align: left; }
 }
-.stat:hover { color: var(--fg); background: var(--bg-raised); border-color: var(--border-strong); text-decoration: none; }
-.stat-num { font-size: var(--text-3xl); font-weight: 600; font-variant-numeric: tabular-nums; }
-.stat-label { color: var(--fg-muted); font-size: var(--text-sm); }
 
 .profile-bio { padding: 14px var(--space-4); margin: 0 0 18px; }
 .profile-repos, .profile-activity { margin-top: 26px; }
@@ -4606,10 +4612,6 @@ textarea:focus-visible {
 .user-list td.count { text-align: right; font-variant-numeric: tabular-nums; }
 .user-list td.count { color: var(--fg-muted); }
 .user-list .state { margin-left: var(--space-1); vertical-align: 1px; }
-
-@media (max-width: 720px) {
-  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 
 /* Review thread kinds, revision state, and resolution. Plain comments have no
    status chrome; findings carry open/resolved state and the head they reviewed. */

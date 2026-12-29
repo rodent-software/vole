@@ -31,6 +31,8 @@ var runnerGroup = &group{
 		{long: "jobs", arg: "<n>", desc: "how many jobs to run at once (default 1)"},
 		{long: "executor", arg: "<name>", desc: "accepted for compatibility; the only backend is paca"},
 		{long: "network", arg: "<mode>", desc: "none (default) or bridge: the most this machine offers a job"},
+		{long: "policy", arg: "<preset|file>", desc: "egress policy layer for networked jobs (closed, open, or a policy file); repeatable"},
+		{long: "network-policy", arg: "<preset|file>", desc: "alias for --policy"},
 		{long: "memory", arg: "<size>", desc: "memory limit per job (for example 4G); empty uses the image's default"},
 		{long: "cpus", arg: "<n>", desc: "CPU limit per job; empty uses the image's default"},
 		{long: "container-network", arg: "<mode>", desc: "deprecated alias for --network"},
@@ -45,8 +47,8 @@ var runnerGroup = &group{
 		{long: "insecure-host-key", boolean: true, desc: "accept any host key; for tests and throwaway instances only"},
 	},
 	Subs: []subcommand{{
-		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--log-file <path>] [--repos <name>]... [--label <name>]... [--guest <platform>/<arch>]... [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
-		Flags:    []string{"remote", "dir", "log-file", "repos", "label", "guest", "once", "jobs", "executor", "network", "memory", "cpus", "container-network", "container-memory", "container-cpus", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
+		Synopsis: "runner --remote ssh://git@host[:port] [--once] [--jobs <n>] [--dir <path>] [--log-file <path>] [--repos <name>]... [--label <name>]... [--guest <platform>/<arch>]... [--network <mode>] [--policy <preset|file>]... [--memory <size>] [--cpus <n>] [--cache-size <size>] [--git-cache-size <size>] [--image-max-age <duration>] [--no-cache] [--known-hosts <path> | --insecure-host-key]",
+		Flags:    []string{"remote", "dir", "log-file", "repos", "label", "guest", "once", "jobs", "executor", "network", "policy", "network-policy", "memory", "cpus", "container-network", "container-memory", "container-cpus", "disk-reserve", "cache-size", "git-cache-size", "image-max-age", "no-cache", "known-hosts", "insecure-host-key"},
 	}},
 	Notes: []string{
 		"Leases CI jobs from a Vole instance and runs them. Authentication is the SSH\n" +
@@ -68,7 +70,9 @@ var runnerGroup = &group{
 			"A workflow's image-file: names a PacaFile under .vole/images; the runner\n" +
 			"builds it on this host with Paca and caches the local image by definition\n" +
 			"digest. Vole stores no images. Network none withholds the VM\n" +
-			"network device; network bridge uses the VM's NAT. Memory and CPU limits become\n" +
+			"network device; network bridge uses the VM's NAT. A job's network policy is\n" +
+			"a host-enforced L3/L4 IP/CIDR filter; --policy adds operator layers that a\n" +
+			"repository policy cannot widen. Memory and CPU limits become\n" +
 			"VM settings. Service containers are not available, so a job that declares one\n" +
 			"is refused before it starts. POSIX guest paths are /workspace, /cache and\n" +
 			"/run/vole; Windows guest paths are C:\\workspace, C:\\cache and\n" +
@@ -267,6 +271,7 @@ func runnerOptionsFromFlags(f *flags) (agent.Options, error) {
 		Jobs:             jobs,
 		Executor:         f.one("executor"),
 		Network:          network,
+		Policies:         append(f.all("policy"), f.all("network-policy")...),
 		Version:          buildVersion(),
 		Memory:           memory,
 		CPUs:             cpus,

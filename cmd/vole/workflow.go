@@ -23,6 +23,8 @@ var workflowGroup = &group{
 		{long: "executor", arg: "<name>", desc: "accepted for compatibility; the only backend is paca"},
 		{long: "guest", arg: "<os>-<arch>", desc: "the guest this local run offers, such as linux-amd64"},
 		{long: "network", arg: "<mode>", desc: "none, or bridge (the default for a local run)"},
+		{long: "policy", arg: "<preset|file>", desc: "operator egress policy layer for networked jobs (closed, open, or a policy file); repeatable"},
+		{long: "network-policy", arg: "<preset|file>", desc: "alias for --policy"},
 		{long: "memory", arg: "<size>", desc: "memory limit per VM (for example 4G)"},
 		{long: "cpus", arg: "<n>", desc: "CPU count per VM"},
 		{long: "container-network", arg: "<mode>", desc: "deprecated alias for --network"},
@@ -34,7 +36,7 @@ var workflowGroup = &group{
 	Subs: []subcommand{
 		{Name: "check", Synopsis: "workflow check [--dir <path>] [--remote <name|url>]", Flags: []string{"config", "dir", "remote"}, Notes: []string{"Validates workflows and shared job definitions under .vole/jobs. The same validator runs in pre-receive, so a file that passes check will not be rejected at push time for its contents."}},
 		{Name: "list", Synopsis: "workflow list [--dir <path>] [--remote <name|url>]", Flags: []string{"config", "dir", "remote"}, Notes: []string{"Shows what each workflow in the tree runs on."}},
-		{Name: "run", Synopsis: "workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache] [--remote <name|url>]", Flags: []string{"config", "dir", "remote", "job", "executor", "guest", "network", "memory", "cpus", "container-network", "container-memory", "container-cpus", "cache-size", "no-cache"}, Notes: []string{"Runs workflows locally, without a server: the steps run in the job's environment against this checkout, and it stops at the first failure."}},
+		{Name: "run", Synopsis: "workflow run [--dir <path>] [<workflow>...] [--job <id>]... [--guest <os>-<arch>] [--network <mode>] [--policy <preset|file>]... [--memory <size>] [--cpus <n>] [--cache-size <size>] [--no-cache] [--remote <name|url>]", Flags: []string{"config", "dir", "remote", "job", "executor", "guest", "network", "policy", "network-policy", "memory", "cpus", "container-network", "container-memory", "container-cpus", "cache-size", "no-cache"}, Notes: []string{"Runs workflows locally, without a server: the steps run in the job's environment against this checkout, and it stops at the first failure."}},
 		{Name: "dispatch", Synopsis: "workflow dispatch --remote <name|url> --workflow <path> [--ref <branch>] [--input k=v]...", Flags: []string{"config", "dir", "remote", "workflow", "ref", "input"}, Notes: []string{"Queues a manual run on the instance; the workflow must declare `on.workflow-dispatch`. Only a maintainer or instance admin may dispatch."}},
 	},
 	Notes: []string{

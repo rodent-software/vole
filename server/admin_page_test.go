@@ -207,22 +207,22 @@ func TestAdminAuditLogEscapesDetailAndIsNotCached(t *testing.T) {
 	}
 }
 
-// cardValue reads the <strong> value that follows a card's muted label. The
-// overview repeats counts as cards, so a test has to look past the label to say
-// which number belongs to it.
+// cardValue reads the value from the overview stat row with the given label.
+// The overview lists its counts as label/value rows, so a test has to look past
+// the label to say which number belongs to it.
 func cardValue(body, label string) string {
-	marker := `<span class="muted">` + label + `</span>`
+	marker := `<dt class="stat-label">` + label + `</dt>`
 	idx := strings.Index(body, marker)
 	if idx < 0 {
 		return ""
 	}
-	rest := body[idx:]
-	start := strings.Index(rest, "<strong>")
+	rest := body[idx+len(marker):]
+	start := strings.Index(rest, `<span class="stat-value">`)
 	if start < 0 {
 		return ""
 	}
-	rest = rest[start+len("<strong>"):]
-	end := strings.Index(rest, "</strong>")
+	rest = rest[start+len(`<span class="stat-value">`):]
+	end := strings.Index(rest, "</span>")
 	if end < 0 {
 		return ""
 	}
@@ -250,8 +250,8 @@ func TestAdminOverviewSummarizesAccountsAndRecentActivity(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /admin = %d:\n%s", resp.StatusCode, body)
 	}
-	// The row is one card per metric now: active accounts, repositories, and the
-	// account mix as a note rather than four separate cards.
+	// The overview lists each metric once: active accounts, repositories, and the
+	// account mix as a note rather than four separate rows.
 	if got := cardValue(body, "Users"); got != "2" {
 		t.Errorf("Users = %q, want the two active accounts:\n%s", got, body)
 	}
@@ -260,7 +260,7 @@ func TestAdminOverviewSummarizesAccountsAndRecentActivity(t *testing.T) {
 	}
 	for _, want := range []string{"1 person", "1 bot", "1 admin", "1 retired"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("the Users card does not describe the roster with %q:\n%s", want, body)
+			t.Fatalf("the Users row does not describe the roster with %q:\n%s", want, body)
 		}
 	}
 	// The overview shows the newest few records, not the whole log.

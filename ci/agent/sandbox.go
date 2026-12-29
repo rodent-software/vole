@@ -28,6 +28,11 @@ import (
 type boxConfig struct {
 	// Network is this machine's default for a job that does not name one.
 	Network string
+	// Policies are the operator's egress policy layers, applied to every networked
+	// job on this runner in addition to whatever the job declares. Paca merges layers
+	// monotonically, so an operator's deny or default-deny cannot be widened by a
+	// repository policy.
+	Policies []string
 	// Memory and CPUs are the VM limits passed to every job. Empty leaves Paca's
 	// own image defaults.
 	Memory string
@@ -57,16 +62,38 @@ func newRunnerBox(opts Options, cache string) (runnerBox, error) {
 	if executor := strings.TrimSpace(opts.Executor); executor != "" && executor != "paca" {
 		return runnerBox{}, fmt.Errorf("--executor %q is not supported; Vole runs every job on Paca", executor)
 	}
-	switch network := strings.TrimSpace(opts.Network); network {
+	network := strings.TrimSpace(opts.Network)
+	switch network {
 	case "", ci.NetworkNone, ci.NetworkBridge:
 	default:
 		return runnerBox{}, fmt.Errorf("--network %q is not supported; use none or bridge", network)
+	}
+	var policies []string
+	for _, raw := range opts.Policies {
+		source := strings.TrimSpace(raw)
+		if source == "" {
+			continue
+		}
+		if err := ci.ValidatePolicySource(source); err != nil {
+			return runnerBox{}, fmt.Errorf("--policy %q: %w", source, err)
+		}
+		policies = append(policies, source)
+	}
+	if len(policies) > 0 && network != ci.NetworkBridge {
+		offered := network
+		if offered == "" {
+			offered = ci.NetworkNone
+		}
+		return runnerBox{}, fmt.Errorf("--policy requires --network bridge; this runner offers network %q", offered)
 	}
 	exec, err := paca.NewWithRemote("", opts.Remote)
 	if err != nil {
 		return runnerBox{}, err
 	}
 	caps := exec.Capabilities()
+	if len(policies) > 0 && !caps.Policy {
+		return runnerBox{}, fmt.Errorf("--policy: this executor cannot enforce egress policies")
+	}
 	guests, err := ci.ParseGuests(caps.Guests)
 	if err != nil {
 		return runnerBox{}, fmt.Errorf("the executor advertises an invalid guest: %w", err)
@@ -84,9 +111,10 @@ func newRunnerBox(opts Options, cache string) (runnerBox, error) {
 	return runnerBox{
 		exec: exec, caps: caps, guests: guests,
 		cfg: boxConfig{
-			Network: strings.TrimSpace(opts.Network),
-			Memory:  strings.TrimSpace(opts.Memory),
-			CPUs:    strings.TrimSpace(opts.CPUs),
+			Network:  network,
+			Policies: policies,
+			Memory:   strings.TrimSpace(opts.Memory),
+			CPUs:     strings.TrimSpace(opts.CPUs),
 		},
 		id: id,
 	}, nil
@@ -110,6 +138,74 @@ func (b runnerBox) networkFor(job *runnerJob) (string, error) {
 			"with %s", job.ID, b.caps.Backend)
 	}
 	return job.Network, nil
+}
+
+// capabilityPolicy reports whether this runner can enforce an egress policy. It
+// needs both an executor that supports policy and the NAT/bridge network the
+// policy filters; a runner advertised without a network cannot enforce one.
+func (b runnerBox) capabilityPolicy() bool {
+	return b.caps.Policy && b.cfg.Network == ci.NetworkBridge
+}
+
+// policiesFor resolves the ordered egress policy layers for one job. Operator
+// layers apply first and the job's own pinned declaration is layered on top; Paca's
+// merge is monotonic, so neither can widen an explicit deny or default-deny in the
+// other. A job policy without a network is refused here instead of silently
+// running with unrestricted NAT. A none-network job has no network to filter and
+// needs no policy layer, so operator layers are omitted just as Paca requires.
+func (b runnerBox) policiesFor(job *runnerJob, network string) ([]execute.PolicyLayer, error) {
+	hasJobPolicy := ci.HasPolicyDeclaration(job.Policy, job.PolicyFile, job.PolicyDefinition)
+	if hasJobPolicy {
+		if err := ci.ValidatePolicyDeclaration(job.Policy, job.PolicyFile, job.PolicyDefinition, job.PolicySHA); err != nil {
+			return nil, fmt.Errorf("job %s: policy: %w", job.ID, err)
+		}
+		if network != ci.NetworkBridge {
+			return nil, fmt.Errorf("job %s declares an egress policy but its network is %q; a policy requires network: bridge", job.ID, network)
+		}
+	}
+	if network != ci.NetworkBridge {
+		return nil, nil
+	}
+	if (hasJobPolicy || len(b.cfg.Policies) > 0) && !b.caps.Policy {
+		return nil, fmt.Errorf("job %s requires an egress policy, but this runner cannot enforce one", job.ID)
+	}
+	layers := make([]execute.PolicyLayer, 0, len(b.cfg.Policies)+1)
+	for _, source := range b.cfg.Policies {
+		layers = append(layers, execute.PolicyLayer{Source: source})
+	}
+	if job.Policy != "" {
+		layers = append(layers, execute.PolicyLayer{Source: job.Policy})
+	} else if job.PolicyDefinition != "" {
+		layers = append(layers, execute.PolicyLayer{Document: job.PolicyDefinition})
+	}
+	return layers, nil
+}
+
+// policyDescription is the one-line summary written to the job's setup log. It
+// names sources and pinned digests, never policy contents or secret values.
+func (b runnerBox) policyDescription(job *runnerJob) string {
+	parts := make([]string, 0, len(b.cfg.Policies)+1)
+	for _, source := range b.cfg.Policies {
+		if ci.IsPolicyPreset(source) {
+			parts = append(parts, "runner:"+source)
+		} else {
+			parts = append(parts, "runner:file:"+source)
+		}
+	}
+	switch {
+	case job.Policy != "":
+		parts = append(parts, "job:"+job.Policy)
+	case job.PolicyDefinition != "":
+		label := "job:inline"
+		if job.PolicyFile != "" {
+			label = "job:file:" + job.PolicyFile
+		}
+		if len(job.PolicySHA) >= 12 {
+			label += " (sha256:" + job.PolicySHA[:12] + ")"
+		}
+		parts = append(parts, label)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // guestFor is the platform contract for one job. The scheduler should only hand
