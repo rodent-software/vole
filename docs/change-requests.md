@@ -263,6 +263,7 @@ approval count when a protected-branch landing changes matching files:
 
 ```sh
 vole admin acl path add demo '.vole/workflows/** approvals=2 role=maintainer human'
+vole admin acl path add demo '.vole/jobs/** approvals=2 role=maintainer human'
 vole admin acl path add demo '.vole/images/** approvals=1 role=maintainer human'
 ```
 

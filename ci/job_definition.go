@@ -290,12 +290,29 @@ func ParseJobDefinition(file string, content string) (*JobDefinition, []string) 
 				}
 				if wf != nil && len(wf.Jobs) == 1 {
 					job := wf.Jobs[0]
-					for _, name := range job.Secrets {
-						if _, ok := secrets[name]; !ok {
-							bad("job.secrets: %s is not declared under secrets", name)
-						}
+					// Check parsed fields as well as raw keys: YAML merge keys can
+					// expand uses, with or concurrency after the raw mapping is
+					// inspected.
+					if job.Uses != nil {
+						bad("job.uses: a shared job definition may not call another shared job definition")
+						forbidden = true
 					}
-					def.Job = job
+					if job.With != nil {
+						bad("job.with: only a job using uses may declare with")
+						forbidden = true
+					}
+					if job.Concurrency != nil {
+						bad("job.concurrency: a shared job definition may not declare concurrency")
+						forbidden = true
+					}
+					if !forbidden {
+						for _, name := range job.Secrets {
+							if _, ok := secrets[name]; !ok {
+								bad("job.secrets: %s is not declared under secrets", name)
+							}
+						}
+						def.Job = job
+					}
 				}
 			}
 		}

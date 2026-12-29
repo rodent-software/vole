@@ -2540,6 +2540,13 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 			continue
 		}
 		if job.ImageRepo != "" {
+			// Queue-time resolution keeps failures per job. An unused definition
+			// with a broken remote image must not fail unrelated workflows; a
+			// workflow that uses this definition resolves it in
+			// resolveJobDefinition and reports the failure on the calling job.
+			if opts.perJobImageErrors {
+				continue
+			}
 			source := ImageSource{Repo: job.ImageRepo, Path: job.ImagePath, Ref: job.ImageRef}
 			if resolver == nil {
 				if !opts.allowUnresolvedRemote {

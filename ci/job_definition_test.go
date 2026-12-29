@@ -235,6 +235,9 @@ func TestJobDefinitionSyntaxValidation(t *testing.T) {
 		{"root jobs map", "version: 1\njobs:\n  review:\n    image-file: agent\n    guest: linux-amd64\n    steps:\n      - run: true\n", "declare the single job under job"},
 		{"top concurrency", "version: 1\nconcurrency:\n  group: [workflow]\njob:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "concurrency is not allowed"},
 		{"job concurrency", "version: 1\njob:\n  concurrency:\n    group: [job]\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "may not declare concurrency"},
+		{"merge key concurrency", "version: 1\njob:\n  <<: {concurrency: {group: [job]}}\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "may not declare concurrency"},
+		{"merge key uses", "version: 1\njob:\n  <<: {uses: factory/.vole/jobs/other.yaml@" + callCommitA + "}\n", "may not"},
+		{"merge key with", "version: 1\njob:\n  <<: {with: {model: x}}\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "only a job using uses"},
 		{"nested uses", "version: 1\njob:\n  uses: factory/.vole/jobs/other.yaml@" + callCommitA + "\n", "may not call another shared job definition"},
 		{"nested with", "version: 1\njob:\n  with:\n    model: x\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "only a job using uses"},
 		{"undeclared job secret", "version: 1\nsecrets:\n  DECLARED:\n    required: false\njob:\n  image-file: agent\n  guest: linux-amd64\n  secrets: [UNDECLARED]\n  steps:\n    - run: true\n", "not declared under secrets"},
@@ -490,6 +493,76 @@ jobs:
 	}
 	if checked[0].Jobs[1].DefinitionError == "" {
 		t.Fatalf("pages collision did not skip second job: %+v", checked[0].Jobs)
+	}
+}
+
+func TestJobDefinitionPerJobIgnoresUnusedBrokenRemoteImage(t *testing.T) {
+	t.Parallel()
+	definition := `version: 1
+job:
+  guest: linux-amd64
+  image-file:
+    repo: factory
+    path: .vole/images/broken.yaml
+    ref: ` + callCommitA + `
+  steps:
+    - run: true
+`
+	verifyImage := strings.Replace(validScratchImage, "name: go", "name: verify", 1)
+	images := map[string]string{".vole/images/verify.yaml": verifyImage}
+	files := map[string]string{
+		".vole/jobs/broken.yaml": definition,
+		".vole/workflows/ci.yaml": `version: 1
+jobs:
+  local:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo local
+`,
+		".vole/workflows/used.yaml": `version: 1
+jobs:
+  call:
+    uses: factory/.vole/jobs/broken.yaml@` + callCommitA + `
+`,
+	}
+	library := []LibraryFile{
+		{Path: ".vole/jobs/broken.yaml", Content: []byte(definition), Mode: LibraryFileMode},
+	}
+	broken := ImageResolverFunc(func(string, string, string) (string, error) {
+		return "", errString("image source is not accessible")
+	})
+	res := callResolver{
+		files: map[string][]LibraryFile{callCommitA: library},
+		image: broken,
+	}
+	wfs, problems := checkWithImagesOptions(files, images, res, checkOptions{perJobImageErrors: true})
+	if len(problems) > 0 {
+		t.Fatalf("unused broken job definition leaked a global problem: %v", problems)
+	}
+	byPath := map[string]*Workflow{}
+	for _, wf := range wfs {
+		byPath[wf.Path] = wf
+	}
+	local := byPath[".vole/workflows/ci.yaml"]
+	if local == nil || len(local.Jobs) != 1 {
+		t.Fatalf("unrelated workflow = %+v", local)
+	}
+	if job := local.Jobs[0]; job.SkipError() != "" || job.ImageSHA == "" {
+		t.Fatalf("unrelated local job was suppressed: %+v", job)
+	}
+	used := byPath[".vole/workflows/used.yaml"]
+	if used == nil || len(used.Jobs) != 1 {
+		t.Fatalf("workflow using broken definition = %+v", used)
+	}
+	if !strings.Contains(used.Jobs[0].DefinitionError, "not accessible") {
+		t.Fatalf("used broken definition error = %+v", used.Jobs[0])
+	}
+
+	// Non-per-job checks still report the broken unused definition globally.
+	_, problems = CheckWithImagesAndResolver(files, images, res)
+	if len(problems) == 0 || !strings.Contains(strings.Join(problems, "\n"), ".vole/jobs/broken.yaml") {
+		t.Fatalf("workflow check problems = %v, want the broken definition file", problems)
 	}
 }
 
