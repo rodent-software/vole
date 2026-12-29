@@ -3,7 +3,7 @@ title: "Run integration tests with higher explicit parallelism"
 state: open
 author: keenan
 base: main
-head: e347b8dab752a789ed3648f954edef1bc01f9d31
+head: 6cf2f66ca5ae8b705ac84dbdcb0d76cd67f1c0b8
 head_ref: ci/test-parallelism
 created: 2026-12-29T20:15:04Z
 ---
