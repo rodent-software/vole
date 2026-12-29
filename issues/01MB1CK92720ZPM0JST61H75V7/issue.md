@@ -1,6 +1,6 @@
 ---
 title: "Comment workflow triggers not working"
-state: open
+state: closed
 author: keenan
 created: 2026-12-29T17:12:04Z
 labels:

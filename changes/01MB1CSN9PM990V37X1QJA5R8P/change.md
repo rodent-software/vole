@@ -1,6 +1,6 @@
 ---
 title: "Address #659: Comment workflow triggers not working"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 6315a8136638cdcc66e94d6b67d1f47ef0d03dda
@@ -8,6 +8,10 @@ head_ref: contrib/rodent-coder/issue-01MB1CK92720ZPM0JST61H75V7
 closes:
   - 01MB1CK92720ZPM0JST61H75V7
 created: 2026-12-29T17:15:33Z
+merged_base: 2d360a89246d51a1b8a3785fa5fc80958a44798e
+merged_head: a4f95421a3e94e170973feb239d724ab87ca24c4
+merged_by: keenan
+merged_at: 2026-12-29T20:12:18Z
 ---
 Automated implementation by `rodent-coder` for issue `01MB1CK92720ZPM0JST61H75V7`.
 
