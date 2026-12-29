@@ -75,9 +75,10 @@ type peopleView struct {
 	// Sort and Dir are what the search form has to carry so a search does not
 	// reset the order. They are empty for the default order, which keeps the
 	// common URL short.
-	Sort     string
-	Dir      string
-	ShowRole bool
+	Sort          string
+	Dir           string
+	ShowRole      bool
+	HiddenRetired int
 }
 
 // peopleSort is the order the table is read in.
@@ -120,13 +121,17 @@ func peopleSortDescFirst(key string) bool {
 	return key != sortName
 }
 
-// peopleStatus narrows the table to active or retired accounts. An unknown value
-// is the whole directory rather than an error, so a stale link still shows
-// something.
+// peopleStatus narrows the table to active or retired accounts. The default is
+// active only; "all" includes retired accounts. An unknown value falls back to
+// the default rather than erroring, so a stale link still shows something.
 func parsePeopleStatus(value string) string {
 	switch value {
-	case "active", "retired":
-		return value
+	case "retired":
+		return "retired"
+	case "all":
+		return "all"
+	case "", "active":
+		return ""
 	}
 	return ""
 }
@@ -194,8 +199,8 @@ func peopleColumns(query, status string, order peopleSort) []peopleColumn {
 // peopleFilters builds the status chips, each keeping the search and the order.
 func peopleFilters(query string, order peopleSort, status string) []peopleFilter {
 	defs := []struct{ value, label string }{
-		{"", "Everyone"},
-		{"active", "Active"},
+		{"", "Active"},
+		{"all", "All accounts"},
 		{"retired", "No longer active"},
 	}
 	out := make([]peopleFilter, 0, len(defs))
@@ -225,9 +230,19 @@ func (w *Web) PeoplePage(rw http.ResponseWriter, r *http.Request) {
 	accounts := w.Ident.All()
 	needle := strings.ToLower(query)
 	matched := make([]*identity.Account, 0, len(accounts))
+	hiddenRetired := 0
 	for _, acct := range accounts {
-		if status != "" && acct.Status != status {
-			continue
+		switch status {
+		case "all":
+		case "retired":
+			if acct.Active() {
+				continue
+			}
+		default:
+			if !acct.Active() {
+				hiddenRetired++
+				continue
+			}
 		}
 		if needle != "" && !strings.Contains(strings.ToLower(acct.Name), needle) {
 			continue
@@ -279,6 +294,7 @@ func (w *Web) PeoplePage(rw http.ResponseWriter, r *http.Request) {
 		Columns: peopleColumns(query, status, order),
 		Filters: peopleFilters(query, order, status),
 		Rows:    rows[from:to], ShowRole: page.InstanceAdmin,
+		HiddenRetired: hiddenRetired,
 	}
 	if order.key != sortName || order.desc {
 		view.Sort = order.key

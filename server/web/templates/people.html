@@ -3,7 +3,7 @@
 <div class="page-head">
   <div class="page-head-main">
     <h1>Users</h1>
-    <p class="page-sub">Everyone with an account here, and what they have been working on.</p>
+    <p class="page-sub">Accounts here, and what they have been working on.</p>
   </div>
 </div>
 
@@ -57,6 +57,11 @@
 <div class="empty-state">
   <p>No one matches this view.</p>
   {{if .Query}}<p class="muted">No account name contains “{{.Query}}”.</p>{{else}}<p class="muted">No accounts have that status.</p>{{end}}
+</div>
+{{else if .HiddenRetired}}
+<div class="empty-state">
+  <p>No active accounts.</p>
+  <p class="muted">Retired accounts are hidden by default. <a href="/-/u?status=all">Show all accounts</a>.</p>
 </div>
 {{else}}
 <div class="empty-state">

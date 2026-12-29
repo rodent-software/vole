@@ -141,14 +141,31 @@ func (s *Server) runAdmin(args []string, actor string, in io.Reader) (any, admin
 func (s *Server) adminAccount(action string, args []string, actor string, in io.Reader) (any, adminRender, error) {
 	switch action {
 	case "list":
-		all := s.cfg.Identity.All()
+		f, err := parseAdminFlags(args, adminFlagSpec{long: "all", boolean: true})
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(f.rest) > 0 {
+			return nil, nil, &adminUsageError{msg: fmt.Sprintf("unexpected argument %q", f.rest[0])}
+		}
+		all := make([]*identity.Account, 0)
+		for _, a := range s.cfg.Identity.All() {
+			if !f.has("all") && !a.Active() {
+				continue
+			}
+			all = append(all, a)
+		}
 		data := make([]map[string]any, 0, len(all))
 		for _, a := range all {
 			data = append(data, accountData(a))
 		}
 		return data, func(out, _ io.Writer) {
 			if len(all) == 0 {
-				fmt.Fprintln(out, "no accounts")
+				if f.has("all") {
+					fmt.Fprintln(out, "no accounts")
+				} else {
+					fmt.Fprintln(out, "no active accounts (use --all to include retired)")
+				}
 				return
 			}
 			for _, a := range all {

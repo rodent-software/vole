@@ -23,7 +23,7 @@ var accountGroup = &group{
 		{long: "key", short: "k", arg: "<file|->", desc: "the public key to use; - reads standard input"},
 		{long: "role", arg: "<role>", desc: "instance-wide role: none, reader, contributor, runner, maintainer, or admin"},
 		{long: "bot", boolean: true, desc: "an automation account: no browser sign-in, and a key is required"},
-		{long: "all", boolean: true, desc: "revoke every account's sessions, not just one account's"},
+		{long: "all", boolean: true, desc: "include retired accounts in list, or revoke every account's sessions"},
 	},
 	Subs: []subcommand{
 		{Name: "create", Synopsis: "admin account create [--key <file|->] [--role <role>] [--bot] <name>", Flags: []string{"config", "key", "role", "bot"}},
@@ -38,7 +38,7 @@ var accountGroup = &group{
 		{Name: "retire|rm|delete", Synopsis: "admin account retire <name>", Flags: []string{"config"}, Notes: []string{"Retiring is the closest thing to deleting an account: its keys stop working within five seconds, and the name is never reissued. `rm` and `delete` are accepted for the same command."}},
 		{Name: "grant-admin|revoke-admin", Synopsis: "admin account grant-admin <name>", Flags: []string{"config"}},
 		{Name: "show", Synopsis: "admin account show <name>", Flags: []string{"config"}},
-		{Name: "list", Synopsis: "admin account list", Flags: []string{"config"}},
+		{Name: "list", Synopsis: "admin account list [--all]", Flags: []string{"config", "all"}, Notes: []string{"Retired accounts are hidden by default; --all includes them."}},
 		{Name: "rename|display", Synopsis: "admin account rename <name>", Flags: []string{"config"}, Notes: []string{"Refused: an account name is permanent. It is the folder a contribute account's branches live under, so it is fixed at creation and never reissued."}},
 	},
 	Notes: []string{
@@ -389,11 +389,22 @@ func cmdAccount(args []string) error {
 			return usagef("unexpected argument %q", f.rest[0])
 		}
 		all := st.Identity.All()
-		if len(all) == 0 {
-			fmt.Println("no accounts")
+		shown := make([]*identity.Account, 0, len(all))
+		for _, a := range all {
+			if !f.has("all") && !a.Active() {
+				continue
+			}
+			shown = append(shown, a)
+		}
+		if len(shown) == 0 {
+			if f.has("all") {
+				fmt.Println("no accounts")
+			} else {
+				fmt.Println("no active accounts (use --all to include retired)")
+			}
 			return nil
 		}
-		for _, a := range all {
+		for _, a := range shown {
 			status := a.Status
 			passkeys := 0
 			if creds, err := st.Identity.Credentials(a.Name); err == nil {

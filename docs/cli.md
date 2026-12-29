@@ -136,7 +136,7 @@ vole admin account rm-key <name> <fingerprint>
 vole admin account retire <name>
 vole admin account grant-admin <name>
 vole admin account show <name>
-vole admin account list
+vole admin account list [--all]
 vole admin account rename <name>
 ```
 
@@ -154,6 +154,8 @@ sets the account's instance-wide role; it applies to public repositories, while
 
 `retire`, `rm`, `delete` — Retiring is the closest thing to deleting an account: its keys stop working within five seconds, and the name is never reissued. `rm` and `delete` are accepted for the same command.
 
+`list` — Retired accounts are hidden by default; --all includes them.
+
 `rename`, `display` — Refused: an account name is permanent. It is the folder a contribute account's branches live under, so it is fixed at creation and never reissued.
 
 | Option | Used by | Meaning |
@@ -162,7 +164,7 @@ sets the account's instance-wide role; it applies to public repositories, while
 | `-k, --key <file\|->` | create, add-key | the public key to use; - reads standard input |
 | `--role <role>` | create | instance-wide role: none, reader, contributor, runner, maintainer, or admin |
 | `--bot` | create | an automation account: no browser sign-in, and a key is required |
-| `--all` | revoke-sessions | revoke every account's sessions, not just one account's |
+| `--all` | revoke-sessions, list | include retired accounts in list, or revoke every account's sessions |
 
 See [Accounts and access](accounts-and-access.md).
 

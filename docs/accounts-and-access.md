@@ -302,7 +302,11 @@ vole admin --remote origin repo edit demo --default-branch trunk --visibility pu
 vole admin --remote origin acl set-role demo bob admin
 vole admin --remote origin acl set-default-role demo reader
 vole admin --remote origin --json account list
+vole admin --remote origin account list --all
 ```
+
+`account list` shows active accounts by default; `--all` includes retired
+accounts and their key history.
 
 An instance admin can manage every account and repository. Vole refuses to
 remove or retire the last active instance admin. Backups, garbage collection,
@@ -352,6 +356,7 @@ Instance admins can inspect and revoke credentials:
 
 ```sh
 vole admin account list
+vole admin account list --all
 vole admin account add-key alice --key alice-work.pub
 vole admin account rm-key alice SHA256:<fingerprint>
 vole admin account credentials alice
@@ -372,12 +377,14 @@ includes the secrets key.
 
 ## Profiles and the user directory
 
-`/-/u` lists accounts, and `/-/u/<name>` shows an account's profile. The profile
-has Overview, Repositories, and Activity tabs: Overview carries the account's bio,
-visible totals, and a recent activity preview; Repositories lists repositories
-where the account has visible work; Activity holds the filterable feed. Counts
-and events include only repositories the current reader may access. Retired
-profiles remain available because issues and reviews still refer to their names.
+`/-/u` lists active accounts by default, and `/-/u/<name>` shows an account's
+profile. The **All accounts** and **No longer active** filters include retired
+accounts; retired profiles remain available because issues and reviews still
+refer to their names. The profile has Overview, Repositories, and Activity tabs:
+Overview carries the account's bio, visible totals, and a recent activity
+preview; Repositories lists repositories where the account has visible work;
+Activity holds the filterable feed. Counts and events include only repositories
+the current reader may access.
 
 A signed-in account manages its own account on `/-/account`, which has Profile
 and Security tabs. Profile shows the permanent account name, status, join date,
@@ -561,8 +568,8 @@ row in `data/instance.db`, and it is public. Keys, passkeys, sessions, and
 instance roles are not public. An instance admin can see the role because that
 account can already manage it.
 
-The directory supports name search, active or retired filters, sortable columns,
-and pagination. Filter, order, and page state lives in the URL so a link
+The directory supports name search, active, all, and retired filters, sortable
+columns, and pagination. Filter, order, and page state lives in the URL so a link
 reproduces the same view. Both directory and profile pages ask crawlers not to
 index them.
 

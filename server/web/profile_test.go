@@ -333,7 +333,7 @@ func TestPeopleListsEveryAccountAndFilters(t *testing.T) {
 		t.Fatalf("directory = %d: %s", all.Code, all.Body)
 	}
 	body := all.Body.String()
-	for _, want := range []string{"alice", "adam", "bob", "Everyone with an account here",
+	for _, want := range []string{"alice", "adam", "bob", "Accounts here, and what they have been working on.",
 		"Counts only include repositories you can read."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("directory is missing %q:\n%s", want, body)
@@ -354,18 +354,23 @@ func TestPeopleListsEveryAccountAndFilters(t *testing.T) {
 	}
 }
 
-// The directory is one table now, so a retired account is marked in its row and
-// the status chips are how a reader narrows the list to one kind.
-func TestRetiredAccountsAreMarkedAndFilterable(t *testing.T) {
+// The directory hides retired accounts by default, marks them when the All or
+// Retired filter includes them, and keeps the status chips as the way to ask.
+func TestRetiredAccountsAreHiddenByDefaultAndFilterable(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 	if _, err := s.ident.Retire("bob", "alice"); err != nil {
 		t.Fatal(err)
 	}
 
-	everyone := s.serve(t, nil, "/-/u").Body.String()
-	if !strings.Contains(everyone, `href="/-/u/bob"`) || !strings.Contains(everyone, `class="state retired"`) {
-		t.Fatalf("the retired account is not marked in the table:\n%s", everyone)
+	defaultView := s.serve(t, nil, "/-/u").Body.String()
+	if strings.Contains(defaultView, `href="/-/u/bob"`) || !strings.Contains(defaultView, `href="/-/u/alice"`) {
+		t.Fatalf("the default directory did not hide the retired account:\n%s", defaultView)
+	}
+
+	all := s.serve(t, nil, "/-/u?status=all").Body.String()
+	if !strings.Contains(all, `href="/-/u/bob"`) || !strings.Contains(all, `class="state retired"`) {
+		t.Fatalf("the all filter did not mark the retired account:\n%s", all)
 	}
 
 	active := s.serve(t, nil, "/-/u?status=active").Body.String()

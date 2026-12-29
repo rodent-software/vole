@@ -301,10 +301,19 @@ func TestAdminAccountCommands(t *testing.T) {
 	if !strings.Contains(out, "retired bob") {
 		t.Fatalf("retire = %q", out)
 	}
+	out = f.mustRun(t, "", "account", "list")
+	if strings.Contains(out, "bob") || !strings.Contains(out, "admin") {
+		t.Fatalf("account list showed a retired account: %q", out)
+	}
+	out = f.mustRun(t, "", "account", "list", "--all")
+	if !strings.Contains(out, "bob") || !strings.Contains(out, "retired") {
+		t.Fatalf("account list --all did not include retired accounts: %q", out)
+	}
 	for _, bad := range [][]string{
 		{"account", "retire"},
 		{"account", "retire", "missing"},
 		{"account", "rename", "alice", "x"},
+		{"account", "list", "extra"},
 		{"account", "backup"},
 		{"account", "bogus"},
 	} {

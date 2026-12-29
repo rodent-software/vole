@@ -255,6 +255,20 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 	if a, err := f.srv.Identity.Find("alice"); err == nil && a.Active() {
 		t.Fatal("retired account is still active")
 	}
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "account", "list")
+	if err != nil {
+		t.Fatalf("account list: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	if strings.Contains(out, "alice") {
+		t.Fatalf("account list showed the retired account: %s", out)
+	}
+	out, errOut, err = f.adminSSH(f.keyPath, nil, "account", "list", "--all")
+	if err != nil {
+		t.Fatalf("account list --all: %v\nstdout: %s\nstderr: %s", err, out, errOut)
+	}
+	if !strings.Contains(out, "alice") || !strings.Contains(out, "retired") {
+		t.Fatalf("account list --all did not include retired accounts: %s", out)
+	}
 }
 
 func TestRemoteAdminManagesPathRules(t *testing.T) {
