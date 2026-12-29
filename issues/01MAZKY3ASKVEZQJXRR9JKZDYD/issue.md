@@ -3,6 +3,8 @@ title: "Rename reusable workflows to shared job definitions"
 state: open
 author: keenan
 created: 2026-12-29T00:41:50Z
+assignees:
+  - rodent-coder
 ---
 ## Goal
 
