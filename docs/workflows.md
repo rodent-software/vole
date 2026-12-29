@@ -351,9 +351,10 @@ instance secret scope. Values are delivered under the definition's declared
 alias name, and records, run pages and `vole run show` display the alias and
 source names, never values.
 
-The caller job may contain only optional `name`, `uses`, `with`, and `secrets`.
-It may not add `steps`, `image-file`, `runs-on`, `needs`, `env`, `concurrency`,
-or any other field. After definitions are resolved, the combined workflow still
+The caller job may contain only optional `name`, `uses`, `with`, `secrets`, and
+`acts-as`. Its `acts-as` overrides any default in the shared job definition. It
+may not add `steps`, `image-file`, `runs-on`, `needs`, `env`, `concurrency`, or
+any other field. After definitions are resolved, the combined workflow still
 allows only one job with `pages:` and unique named artifacts, so a defined job
 that duplicates a caller job's site publisher or named artifact is rejected.
 Multi-job shared definitions, outputs, `needs` between caller and defined jobs,
@@ -1440,7 +1441,9 @@ The value is one string of the form
 `<repo>/.vole/jobs/<file>.yaml@<40-char-lowercase-commit-sha>` (or `.yml`).
 Branches, tags, short SHAs, URLs, traversal, subdirectories, `.vole/workflows`
 paths, and malformed repository names are rejected. A caller job may declare
-only optional `name`, `uses`, `with`, and `secrets`; any other key is an error.
+only optional `name`, `uses`, `with`, `secrets`, and `acts-as`; any other key is
+an error, and the caller's `acts-as` overrides a default in the shared job
+definition.
 A shared job definition v1 defines exactly one job, so there are no multi-job
 definitions, outputs, or caller-to-definition `needs`. See
 [Shared job definitions](#shared-job-definitions).
