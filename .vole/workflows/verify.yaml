@@ -165,7 +165,7 @@ jobs:
       - name: test
         run: |
           set -eu
-          CGO_ENABLED=1 go test -race -count=1 -p 8 -parallel 16 -covermode=atomic \
+          CGO_ENABLED=1 go test -race -count=1 -parallel 8 -covermode=atomic \
             -coverprofile="${TMPDIR:-/tmp}/vole-coverage.out" ./...
         timeout: 30m
       - name: coverage
@@ -203,7 +203,7 @@ jobs:
         run: go vet ./...
         timeout: 10m
       - name: test
-        run: go test -count=1 -p 8 -parallel 16 ./...
+        run: go test -count=1 -parallel 8 ./...
         timeout: 35m
 
   # Native Windows tests. The Windows-specific platform files and tests are
