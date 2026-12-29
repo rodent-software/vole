@@ -621,6 +621,22 @@ func validateComment(c *Comment) error {
 	if strings.TrimSpace(c.Author) == "" {
 		return fmt.Errorf("requests: a comment needs an author")
 	}
+	switch c.Kind {
+	case "", CommentKindComment, CommentKindFinding:
+	default:
+		return fmt.Errorf("requests: comment kind must be %q or %q", CommentKindComment, CommentKindFinding)
+	}
+	switch c.Severity {
+	case "", SeverityBlocking, SeverityNonBlocking:
+	default:
+		return fmt.Errorf("requests: finding severity must be %q or %q", SeverityBlocking, SeverityNonBlocking)
+	}
+	if c.Severity != "" && !c.IsFinding() {
+		return fmt.Errorf("requests: severity only belongs on a finding")
+	}
+	if c.Head != "" && !shaRE.MatchString(c.Head) {
+		return fmt.Errorf("requests: comment head must be a full commit id")
+	}
 	if err := validateAttachments("comment", c.Attachments); err != nil {
 		return fmt.Errorf("requests: %w", err)
 	}
@@ -729,6 +745,7 @@ func DeleteRequestComment(g *git.Repo, requestID, commentID, actor string) (*Com
 			return "", err
 		}
 		files[path] = raw
+		delete(files, RequestThreadPath(requestID, commentID))
 		deleteAttachmentPointers(files, requestAttachmentPrefix(requestID, commentID))
 		out = c
 		return actorOr(actor, c.Author), nil

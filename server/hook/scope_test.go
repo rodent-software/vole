@@ -660,3 +660,51 @@ func TestAMaintainerCannotApproveItsOwnChange(t *testing.T) {
 		t.Fatalf("refusal does not explain self-approval: %s", out)
 	}
 }
+
+func TestAContributorMayResolveAFindingButNotSpoofTheResolver(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	g := s.m.Git()
+	head := s.head
+	req, err := metadata.NewRequest("Change", "body", "alice", "main", head, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(g, req, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	finding, err := metadata.NewRequestComment("Fix this", "alice", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding.Kind = metadata.CommentKindFinding
+	finding.Head = head
+	if err := metadata.AddRequestComment(g, req.ID, finding, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	code, out := s.pushAs("coding-agent", "", func() {
+		if _, err := metadata.SetRequestThreadState(g, req.ID, finding.ID, metadata.ThreadResolved, "coding-agent", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code != 0 {
+		t.Fatalf("a contributor could not resolve a finding: %s", out)
+	}
+
+	// A resolution record claiming somebody else as the resolver is refused.
+	spoof := "---\nstate: resolved\nby: alice\nhead: " + head + "\ncreated: 2026-11-02T12:00:00Z\n---\n"
+	code, out = s.pushAs("coding-agent", "", func() {
+		if _, err := git.CommitFiles(g, metadata.Ref, func(files map[string][]byte) error {
+			files[metadata.RequestThreadPath(req.ID, finding.ID)] = []byte(spoof)
+			return nil
+		}, "spoof resolution", "coding-agent"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("a contributor spoofed the resolver name")
+	}
+	if !strings.Contains(out, "this resolution says alice") {
+		t.Fatalf("spoof refusal = %s", out)
+	}
+}

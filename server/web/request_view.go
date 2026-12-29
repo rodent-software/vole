@@ -559,19 +559,129 @@ func (w *Web) requestThread(r *http.Request, m *repo.Meta, req *metadata.Request
 // requestThreadFrom is requestThread for a caller that already has the comments:
 // the page needs the same list to mark the diff lines they are anchored to.
 func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Request, target *commentTarget, errMsg string, views []commentView) threadView {
-	return w.thread(r, m, threadView{
-		Name:        m.Name,
-		Section:     "request-discussion",
-		Composer:    "request-comment-form",
-		PostURL:     "/" + m.Name + "/changes/" + req.ID + "/comments",
-		PushURL:     "/" + m.Name + "/changes/" + req.ID,
-		BackURL:     "/" + m.Name + "/changes/" + req.ID,
-		Title:       "Comments",
-		EmptyText:   "No comments yet.",
-		Topic:       req.ID,
-		Target:      target,
-		ThreadError: errMsg,
+	v := w.thread(r, m, threadView{
+		Name:         m.Name,
+		Section:      "request-discussion",
+		Composer:     "request-comment-form",
+		PostURL:      "/" + m.Name + "/changes/" + req.ID + "/comments",
+		PushURL:      "/" + m.Name + "/changes/" + req.ID,
+		BackURL:      "/" + m.Name + "/changes/" + req.ID,
+		Title:        "Comments",
+		EmptyText:    "No comments yet.",
+		Topic:        req.ID,
+		AllowFinding: true,
+		Target:       target,
+		ThreadError:  errMsg,
 	}, views)
+	return w.decorateReviewThread(r, m, req, v)
+}
+
+// decorateReviewThread adds the review summary, filters, and revision sections
+// to a change-request discussion. Issues keep the plain comment thread.
+func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.Request, v threadView) threadView {
+	v.Review = true
+	summary := reviewThreadSummary{}
+	for _, c := range v.Comments {
+		if c.Finding {
+			summary.Findings++
+			if c.Resolved {
+				summary.Resolved++
+			} else {
+				summary.Open++
+			}
+		}
+		if c.Anchor != nil && !c.Deleted && !c.Current {
+			summary.Outdated++
+		}
+		if c.OlderRevision && c.ReplyTo == "" {
+			summary.Earlier++
+		}
+	}
+	v.ReviewSummary = summary
+	filter := strings.TrimSpace(r.URL.Query().Get("threads"))
+	switch filter {
+	case "open", "resolved", "outdated", "all":
+	default:
+		filter = "all"
+	}
+	base := "/" + m.Name + "/changes/" + req.ID
+	counts := map[string]int{
+		"all":      len(v.Comments),
+		"open":     summary.Open,
+		"resolved": summary.Resolved,
+		"outdated": summary.Outdated,
+	}
+	for _, item := range []struct{ key, label string }{
+		{"all", "All threads"},
+		{"open", "Open findings"},
+		{"resolved", "Resolved findings"},
+		{"outdated", "Outdated"},
+	} {
+		u := base + "#request-discussion"
+		if item.key != "all" {
+			u = base + "?threads=" + item.key + "#request-discussion"
+		}
+		v.Filters = append(v.Filters, threadFilter{
+			Key: item.key, Label: item.label, URL: u, Active: filter == item.key, Count: counts[item.key],
+		})
+	}
+	var current, earlier []commentView
+	for _, c := range v.Comments {
+		if c.ReplyTo != "" {
+			continue
+		}
+		match := true
+		switch filter {
+		case "open":
+			match = c.Finding && !c.Resolved
+		case "resolved":
+			match = c.Finding && c.Resolved
+		case "outdated":
+			match = c.Anchor != nil && !c.Deleted && !c.Current
+		}
+		if !match {
+			continue
+		}
+		if c.OlderRevision {
+			earlier = append(earlier, c)
+		} else {
+			current = append(current, c)
+		}
+	}
+	rank := func(c commentView) int {
+		switch {
+		case c.Finding && !c.Resolved:
+			return 0
+		case !c.Finding:
+			return 1
+		default:
+			return 2
+		}
+	}
+	sortSection := func(list []commentView) {
+		sort.SliceStable(list, func(i, j int) bool {
+			return rank(list[i]) < rank(list[j])
+		})
+	}
+	sortSection(current)
+	sortSection(earlier)
+	if len(current) > 0 {
+		v.Sections = append(v.Sections, threadSection{
+			Title: "Current head " + shortCommit(req.Head), Comments: current,
+		})
+	}
+	if len(earlier) > 0 {
+		open := filter != "all"
+		for _, c := range earlier {
+			if c.Finding && !c.Resolved {
+				open = true
+			}
+		}
+		v.Sections = append(v.Sections, threadSection{
+			Title: "Earlier revisions", Older: true, Open: open, Comments: earlier,
+		})
+	}
+	return v
 }
 
 func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
@@ -765,24 +875,39 @@ func (w *Web) reviewPathFor(m *repo.Meta, req *metadata.Request, path string) st
 // names. A comment on a deleted line belongs to the file as it stood at the
 // merge base; stale comments stay in the discussion and lose their line note.
 func attachRequestComments(files []diffFile, comments []commentView) {
-	for i := range files {
-		f := &files[i]
-		for h := range f.Hunks {
-			lines := f.Hunks[h].Lines
-			for l := range lines {
-				for _, rc := range comments {
-					if rc.Anchor == nil || rc.Deleted || !rc.Current {
-						continue
-					}
+	diffOf := func(rc commentView) diffComment {
+		return diffComment{
+			ID: rc.ID, Author: rc.Author, Created: rc.Created, Body: rc.Body,
+			Attachments: rc.Attachments, Finding: rc.Finding, Severity: rc.Severity,
+			Resolved: rc.Resolved, HeadShort: rc.HeadShort, OlderRevision: rc.OlderRevision,
+			Path: rc.Anchor.Path, Line: rc.Anchor.Line, Side: rc.Anchor.Side,
+		}
+	}
+	for _, rc := range comments {
+		if rc.Anchor == nil || rc.Deleted {
+			continue
+		}
+		if !rc.Current {
+			for i := range files {
+				f := &files[i]
+				if f.OldPath == rc.Anchor.Path || f.NewPath == rc.Anchor.Path {
+					f.OutdatedComments = append(f.OutdatedComments, diffOf(rc))
+					break
+				}
+			}
+			continue
+		}
+		for i := range files {
+			f := &files[i]
+			for h := range f.Hunks {
+				lines := f.Hunks[h].Lines
+				for l := range lines {
 					path, no := f.NewPath, lines[l].NewNo
 					if rc.Anchor.Side == "old" {
 						path, no = f.OldPath, lines[l].OldNo
 					}
 					if path == rc.Anchor.Path && no == rc.Anchor.Line {
-						lines[l].Comments = append(lines[l].Comments, diffComment{
-							ID: rc.ID, Author: rc.Author, Created: rc.Created, Body: rc.Body,
-							Attachments: rc.Attachments,
-						})
+						lines[l].Comments = append(lines[l].Comments, diffOf(rc))
 					}
 				}
 			}

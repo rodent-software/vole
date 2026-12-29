@@ -41,6 +41,11 @@ type commentTopic struct {
 	// anchorFor resolves a line anchor; nil on a surface that keeps none (an issue
 	// has no diff to point into).
 	anchorFor func(path string, line int, side string) (*metadata.Anchor, error)
+	// head is the change-request head new comments are stamped with; empty on an
+	// issue. supportsFindings enables the comment/finding distinction.
+	head             string
+	supportsFindings bool
+	resolve          func(commentID, state, author string) error
 	// validate re-checks the metadata branch after a write. Problems are logged,
 	// never shown to the browser. It is nil on a surface whose writer already
 	// validated everything it wrote.
@@ -151,6 +156,12 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 		anchorFor: func(path string, line int, side string) (*metadata.Anchor, error) {
 			return w.commentAnchor(m, req, path, line, side)
 		},
+		head:             req.Head,
+		supportsFindings: true,
+		resolve: func(commentID, state, author string) error {
+			_, err := metadata.SetRequestThreadState(m.Git(), id, commentID, state, author, time.Now().UTC())
+			return err
+		},
 		validate:    func() []string { return metadata.ValidateRequests(m.Git(), metadata.Ref) },
 		auditAdd:    "web.request.comment",
 		auditEdit:   "web.request.comment.edit",
@@ -205,6 +216,55 @@ func (w *Web) DeleteIssueComment(rw http.ResponseWriter, r *http.Request) {
 
 func (w *Web) DeleteRequestComment(rw http.ResponseWriter, r *http.Request) {
 	w.deleteComment(rw, r, w.requestTopic)
+}
+
+// ResolveRequestThread marks one review finding resolved at the current head.
+func (w *Web) ResolveRequestThread(rw http.ResponseWriter, r *http.Request) {
+	w.setThreadState(rw, r, metadata.ThreadResolved)
+}
+
+// UnresolveRequestThread reopens a resolved review finding.
+func (w *Web) UnresolveRequestThread(rw http.ResponseWriter, r *http.Request) {
+	w.setThreadState(rw, r, metadata.ThreadOpen)
+}
+
+func (w *Web) setThreadState(rw http.ResponseWriter, r *http.Request, state string) {
+	ctx, ok := w.beginWrite(rw, r, maxSmallForm)
+	if !ok {
+		return
+	}
+	if !ctx.canDiscuss() {
+		w.refuse(rw, r, "you do not have permission to resolve findings here")
+		return
+	}
+	t, ok := w.requestTopic(rw, r, ctx.Repo)
+	if !ok {
+		return
+	}
+	commentID := r.PathValue("comment")
+	c := t.lookup(commentID)
+	if c == nil {
+		w.notFound(rw, r)
+		return
+	}
+	if c.ReplyTo != "" || !c.IsFinding() {
+		w.fail(rw, r, http.StatusBadRequest, "only a top-level finding can be resolved or reopened", t.view)
+		return
+	}
+	if t.resolve == nil {
+		w.notFound(rw, r)
+		return
+	}
+	if err := t.resolve(commentID, state, ctx.Name); err != nil {
+		w.fail(rw, r, http.StatusBadRequest, "cannot change the finding state: "+err.Error(), t.view)
+		return
+	}
+	action := "web.request.thread.resolve"
+	if state == metadata.ThreadOpen {
+		action = "web.request.thread.reopen"
+	}
+	w.finishComment(rw, r, ctx, t, action, ctx.Repo.Name, t.id+" "+commentID,
+		"/"+ctx.Repo.Name+"/changes/"+t.id+"#c-"+commentID)
 }
 
 // topicLoader is how a handler names which surface's comments it writes.
@@ -264,6 +324,28 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 		c.Attachments = arts
 	}
 	c.Anchor, c.ReplyTo = anchor, replyTo
+	if t.supportsFindings {
+		c.Head = t.head
+		kind := strings.TrimSpace(r.PostFormValue("kind"))
+		severity := strings.TrimSpace(r.PostFormValue("severity"))
+		if replyTo != "" || kind == "" || kind == metadata.CommentKindComment {
+			c.Kind = metadata.CommentKindComment
+			c.Severity = ""
+		} else if kind == metadata.CommentKindFinding {
+			if severity == "" {
+				severity = metadata.SeverityNonBlocking
+			}
+			if severity != metadata.SeverityBlocking && severity != metadata.SeverityNonBlocking {
+				w.fail(rw, r, http.StatusBadRequest, "a finding's severity must be blocking or non-blocking", t.view)
+				return
+			}
+			c.Kind = metadata.CommentKindFinding
+			c.Severity = severity
+		} else {
+			w.fail(rw, r, http.StatusBadRequest, "kind must be comment or finding", t.view)
+			return
+		}
+	}
 	if err := t.add(c, ctx.Name); err != nil {
 		// Nothing was written, so the anchor the reader was shown is not where the
 		// comment went; drop it before re-rendering.
