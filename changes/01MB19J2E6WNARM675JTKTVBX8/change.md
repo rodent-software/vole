@@ -1,11 +1,15 @@
 ---
 title: "Migrate shared jobs to lemming"
-state: open
+state: merged
 author: keenan
 base: main
 head: b0e2a79102710f1b2d7a3d59d70d02b7753912ea
 head_ref: ci/migrate-lemming
 created: 2026-12-29T16:18:59Z
+merged_base: a90f620e1e6163959562cd6cc24e4a12ab78f494
+merged_head: b0e2a79102710f1b2d7a3d59d70d02b7753912ea
+merged_by: keenan
+merged_at: 2026-12-29T16:31:00Z
 ---
 Migrate the shared agent and reviewer workflows to the renamed **lemming** repository.
 
