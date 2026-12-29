@@ -1,11 +1,15 @@
 ---
 title: "Hide retired accounts by default"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 27477a7ca19967e06f1d4d17b468617d3dcf7e18
 head_ref: contrib/rodent-coder/hide-retired-accounts
 created: 2026-12-29T21:16:50Z
+merged_base: 6cf2f66ca5ae8b705ac84dbdcb0d76cd67f1c0b8
+merged_head: 27477a7ca19967e06f1d4d17b468617d3dcf7e18
+merged_by: keenan
+merged_at: 2026-12-29T21:24:05Z
 ---
 Retired accounts were cluttering normal views after repeated one-off approvals.
 
