@@ -3,7 +3,7 @@ title: "Hide retired accounts by default"
 state: open
 author: rodent-coder
 base: main
-head: a6f7abab1dad99728546365e3c5c98002636fb32
+head: 27477a7ca19967e06f1d4d17b468617d3dcf7e18
 head_ref: contrib/rodent-coder/hide-retired-accounts
 created: 2026-12-29T21:16:50Z
 ---
