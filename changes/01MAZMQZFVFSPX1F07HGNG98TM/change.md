@@ -32,3 +32,5 @@ Checks run:
 - `go test ./ci/... ./server/ssh/... -count=1` — passed
 - `go test ./... -count=1` — passed except the known environment-dependent `server/TestAdminCLIForwardsToRemote` (`Permission denied (publickey)`)
 - `mkdocs build --strict` — not run because `mkdocs` is not installed in this VM.
+
+Guardrail note: `.vole/agents/implement.sh` also protects `.vole/jobs/**` alongside the other protected paths.
