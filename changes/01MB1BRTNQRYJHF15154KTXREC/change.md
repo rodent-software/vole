@@ -4,7 +4,7 @@ state: open
 author: rodent-coder
 base: main
 head: 824c308b6249316b95445825342f7fa3d7a1eb6b
-head_ref: contrib/rodent-coder/issue-01MB1BDKD0NEY9ZCQPY1Y01W99
+head_ref: ci/merge-658
 closes:
   - 01MB1BDKD0NEY9ZCQPY1Y01W99
 created: 2026-12-29T16:57:37Z
