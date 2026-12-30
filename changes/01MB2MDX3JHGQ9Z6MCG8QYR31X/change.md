@@ -3,7 +3,7 @@ title: "Emit a conflicted change-request event for merge conflicts"
 state: open
 author: rodent-coder
 base: main
-head: b4e7b64bee528e2ab05097cbe9edb1a0f959008c
+head: 6e3753bcc976a1bd14daea6f6a680291b0ee9672
 head_ref: contrib/rodent-coder/conflict-trigger
 created: 2026-12-30T04:48:11Z
 ---
