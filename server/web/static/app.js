@@ -256,10 +256,16 @@ const fitTextarea = (area) => {
     let lastSource = '';
     let requestSeq = 0;
     let objectURLs = [];
+    const thumbURLs = new Map();
 
     const releaseObjectURLs = () => {
       objectURLs.forEach((url) => URL.revokeObjectURL(url));
       objectURLs = [];
+    };
+
+    const releaseThumbURLs = () => {
+      thumbURLs.forEach((url) => URL.revokeObjectURL(url));
+      thumbURLs.clear();
     };
 
     const refreshPreviewIfOpen = () => {
@@ -270,6 +276,14 @@ const fitTextarea = (area) => {
 
     const renderFiles = () => {
       if (!filesList || !fileInput) return;
+      // Reuse each selected file's thumbnail URL and revoke any whose file was
+      // removed or replaced, so repeated renders do not leak blob URLs.
+      thumbURLs.forEach((url, file) => {
+        if (!selectedFiles.includes(file)) {
+          URL.revokeObjectURL(url);
+          thumbURLs.delete(file);
+        }
+      });
       filesList.textContent = '';
       selectedFiles.forEach((file, index) => {
         const item = document.createElement('li');
@@ -289,10 +303,15 @@ const fitTextarea = (area) => {
         remove.title = `Remove ${file.name}`;
         remove.textContent = '×';
         if (file.type && file.type.startsWith('image/')) {
+          let src = thumbURLs.get(file);
+          if (!src) {
+            src = URL.createObjectURL(file);
+            thumbURLs.set(file, src);
+          }
           const thumb = document.createElement('img');
           thumb.className = 'md-editor-file-thumb';
           thumb.alt = '';
-          thumb.src = URL.createObjectURL(file);
+          thumb.src = src;
           item.append(thumb);
         }
         item.append(name, size, remove);
@@ -489,6 +508,7 @@ const fitTextarea = (area) => {
       form.addEventListener('reset', () => {
         selectedFiles = [];
         releaseObjectURLs();
+        releaseThumbURLs();
         syncFiles();
         // The reset event fires before the browser restores the controls, so
         // return to Write mode instead of rendering a preview from the old text.
