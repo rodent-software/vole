@@ -2940,54 +2940,59 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .contributors .contrib-stat:focus::after,
 .contributors .contrib-stat:focus-visible::after { display: block; }
 
-/* One conversation panel holds the description and every thread. Comments
-   are flat rows separated by rules, not cards inside cards; replies sit on a
-   subtle rail without their own frames. */
-.conversation-panel {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-panel);
-  margin: 0 0 var(--space-5);
-  overflow: visible;
-}
-.conversation-panel > article.comment { border-bottom: 1px solid var(--border); }
+/* The conversation is a feed of individual cards: the description and each
+   comment have their own surface, and comments sit under their own subsection
+   header rather than inside one shared panel. */
+.conversation-feed { margin: 0 0 var(--space-5); min-width: 0; }
+.conversation-feed > article.comment { margin: 0 0 var(--space-4); }
 .comment-thread { min-width: 0; }
+.comment-thread-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin: 0 0 10px;
+}
 .comment-thread-title {
   display: flex;
   align-items: center;
   gap: 6px;
   margin: 0;
-  padding: 9px 14px;
-  background: var(--bg-raised);
-  border-bottom: 1px solid var(--border);
-  color: var(--fg-muted);
+  color: var(--fg);
   font-size: var(--text-ui);
   font-weight: 600;
 }
-.comment-thread-item { border-bottom: 1px solid var(--border); }
-.comment-thread > .empty-state { margin: 12px 14px; }
+.comment-thread-title .muted { font-weight: 400; font-size: var(--text-sm); }
+.comment-thread-item { margin: 0 0 14px; min-width: 0; }
+.comment-thread > .empty-state { margin: 0 0 var(--space-4); }
 
 /* Scope the card to the article that renders it. Prism calls a syntax token
    "comment" too, and an unscoped .comment rule put a rounded panel behind every
    comment-coloured line in a blob or diff. */
 article.comment {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   margin: 0;
   overflow: visible;
   scroll-margin-top: 16px;
 }
 article.comment:target {
-  background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 var(--focus-ring-width) var(--accent-soft);
 }
+article.comment:target .comment-head { background: var(--accent-soft); }
 .comment-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  padding: 10px 14px 0;
+  gap: 6px var(--space-2);
+  padding: 7px var(--space-3);
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+  border-top-left-radius: calc(var(--radius-lg) - 1px);
+  border-top-right-radius: calc(var(--radius-lg) - 1px);
   font-size: var(--text-md);
 }
 .comment-author { font-weight: 550; }
@@ -3005,11 +3010,11 @@ article.comment:target {
 .comment-hash { color: var(--accent); opacity: 0; transition: opacity var(--motion-fast) var(--ease-standard); }
 .comment-time:hover .comment-hash,
 .comment-time:focus-visible .comment-hash { opacity: 1; }
-.comment-body { padding: 6px 14px 12px; }
+.comment-body { padding: 10px 14px 12px; }
 .comment-body > :first-child { margin-top: 0; }
 .comment-body > :last-child { margin-bottom: 0; }
 
-article.comment.deleted { background: transparent; }
+article.comment.deleted { background: transparent; border-style: dashed; }
 .comment-deleted {
   display: flex;
   align-items: center;
@@ -3070,12 +3075,12 @@ article.comment.deleted { background: transparent; }
 .comment-replies {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin: 0 var(--space-3) var(--space-3) 22px;
+  gap: var(--space-2);
+  margin: 0;
   padding-left: 12px;
   border-left: 2px solid var(--border);
 }
-.comment-replies article.comment { background: transparent; }
+.comment-replies article.comment { background: var(--bg-raised); }
 .comment-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .comment-reply-button {
   display: inline-flex;
@@ -3245,29 +3250,39 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
   letter-spacing: -0.005em;
 }
 
-/* A thread keeps its root visible and lets the replies fold away. */
-.thread-replies { margin: 0 0 var(--space-2) 22px; }
+/* A thread keeps its root card visible and folds its replies away by default. */
+.thread-replies { margin: 8px 0 0 22px; }
 .thread-replies > summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   width: max-content;
-  padding: 2px 0;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
   color: var(--fg-muted);
   font-size: var(--text-sm);
+  font-weight: 500;
   cursor: pointer;
   list-style: none;
 }
 .thread-replies > summary::-webkit-details-marker { display: none; }
-.thread-replies > summary:hover { color: var(--accent); }
-.thread-replies[open] > summary { margin-bottom: 4px; }
+.thread-replies > summary:hover { border-color: var(--border-strong); color: var(--fg); }
+.thread-replies[open] > summary { margin-bottom: 8px; }
 .thread-chevron { display: inline-flex; color: var(--fg-faint); transition: transform var(--motion-fast) var(--ease-standard); }
 .thread-chevron .icon { width: 12px; height: 12px; }
-.thread-replies[open] .thread-chevron { transform: rotate(90deg); }
-.thread-replies .comment-replies { margin: 0 0 var(--space-2); }
+.thread-replies[open] .thread-chevron,
+.thread-round[open] > summary .thread-chevron { transform: rotate(90deg); }
+.thread-replies .comment-replies { margin: 0; }
 
-.form-block.discussion-composer { margin: 0; padding: var(--space-3) 14px var(--space-4); }
-.comment-thread > .empty-state + .discussion-composer { border-top: 1px solid var(--border); }
+.form-block.discussion-composer {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) 14px var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+}
 .discussion-composer textarea {
   width: 100%;
   max-width: none;
@@ -4212,23 +4227,20 @@ button.link, .link { min-height: 0; }
   .md-help-list > div { grid-template-columns: 1fr; gap: 2px; }
 }
 
-/* Replies stay readable on narrow screens: a smaller rail, visible touch
-   actions, and no card-inside-card borders. */
+/* Replies stay readable on narrow screens with a smaller rail and visible
+   touch actions. */
 @media (max-width: 720px) {
-  .conversation-panel { border-radius: var(--radius); }
-  .comment-head { padding: 10px 12px 0; }
-  .comment-body { padding: 6px 12px 10px; }
+  .comment-head { padding: 7px 12px; }
+  .comment-body { padding: 10px 12px; }
   .attachments { padding: 0 12px 10px; }
   .comment-reply { padding: 0 12px 12px; }
   .form-block.discussion-composer { padding: var(--space-3) 12px var(--space-4); }
-  .comment-replies { margin: 0 10px var(--space-2) 12px; padding-left: 8px; }
-  .thread-replies { margin: 0 0 var(--space-2) 12px; }
+  .comment-replies { padding-left: 8px; }
+  .thread-replies { margin: 8px 0 0 12px; }
   .comment-menu-toggle { width: 36px; height: 36px; }
   .attachment-image .attachment-link { width: 100%; }
   .comment-snippet { margin: 0 12px var(--space-3); }
   .comment-resolution { padding: 0 12px 10px; }
-  .thread-round-title, .thread-round > summary { padding: 8px 12px; }
-  .review-filters { padding: 8px 12px; }
   .anchor-note { padding: 8px 12px; }
 }
 
@@ -4914,31 +4926,36 @@ article.comment.finding.resolved > .comment-body { opacity: 0.82; }
 .thread-state-form button { padding: 3px 9px; font-size: var(--text-sm); }
 .review-filters {
   margin: 0;
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--border);
+  padding: 0;
+  border: 0;
 }
-.thread-round { margin: 0; }
-.thread-round-title {
-  margin: 0;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
+.thread-round { margin: 16px 0 0; }
+.thread-round-title,
+.thread-round > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.01em;
 }
-.thread-round > summary {
-  cursor: pointer;
-  margin: 0;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
+.thread-round > summary { cursor: pointer; list-style: none; }
+.thread-round > summary::-webkit-details-marker { display: none; }
+.thread-round > summary:hover { color: var(--fg); }
 .thread-round-body { min-width: 0; }
-.anchor-note { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: var(--text-md); }
+.anchor-note {
+  margin: 0 0 var(--space-2);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  font-size: var(--text-md);
+}
 .outdated-comments {
   margin: 8px 0;
   padding: 8px 10px;

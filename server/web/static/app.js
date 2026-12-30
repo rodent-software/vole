@@ -1162,8 +1162,32 @@ const fitTextarea = (area) => {
   const draftStore = new Map();
   let pendingThreadSwap = false;
   let submitting = null;
+  let openReplyThreads = new Set();
 
   const threadRootOf = (el) => (el && el.closest ? el.closest('[data-comment-thread]') : null);
+  const revealInReplies = (element) => {
+    const details = element && element.closest ? element.closest('details.thread-replies') : null;
+    if (details) details.open = true;
+  };
+  const captureOpenReplies = () => {
+    openReplyThreads = new Set(Array.from(document.querySelectorAll('details.thread-replies[open][data-replies-for]'))
+      .map((details) => details.getAttribute('data-replies-for'))
+      .filter(Boolean));
+  };
+  const restoreOpenReplies = (root) => {
+    root.querySelectorAll('details.thread-replies[data-replies-for]').forEach((details) => {
+      if (openReplyThreads.has(details.getAttribute('data-replies-for'))) details.open = true;
+    });
+  };
+  const revealHashTarget = () => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (!id) return;
+    const target = document.getElementById(id);
+    if (!target) return;
+    revealInReplies(target);
+    const round = target.closest && target.closest('details.thread-round');
+    if (round) round.open = true;
+  };
   const formTextarea = (form) => form.querySelector('textarea[name="body"]');
   const rootKey = (root) => root.dataset.section || root.id;
   const formKey = (form, root) => {
@@ -1210,7 +1234,10 @@ const fitTextarea = (area) => {
       if (!draft) return;
       if (draft.open) {
         const box = form.closest('[data-comment-reply]');
-        if (box) box.hidden = false;
+        if (box) {
+          box.hidden = false;
+          revealInReplies(box);
+        }
       }
       applyDraft(form, draft);
     });
@@ -1221,6 +1248,7 @@ const fitTextarea = (area) => {
     root.removeAttribute('data-posted');
     const comment = document.getElementById('c-' + id);
     if (!comment) return;
+    revealInReplies(comment);
     if (!comment.hasAttribute('tabindex')) comment.setAttribute('tabindex', '-1');
     comment.scrollIntoView({ block: 'nearest' });
     comment.focus({ preventScroll: true });
@@ -1228,6 +1256,7 @@ const fitTextarea = (area) => {
   const focusError = (root) => {
     const alert = root.querySelector('[data-form-error]');
     if (!alert) return false;
+    revealInReplies(alert);
     alert.focus({ preventScroll: true });
     alert.scrollIntoView({ block: 'nearest' });
     return true;
@@ -1301,6 +1330,7 @@ const fitTextarea = (area) => {
     const root = form ? threadRootOf(form) : threadRootOf(elt);
     if (!root) return;
     captureDrafts();
+    captureOpenReplies();
     pendingThreadSwap = true;
     if (form && form.matches('[data-comment-form]')) {
       submitting = { section: rootKey(root), key: formKey(form, root) };
@@ -1314,6 +1344,7 @@ const fitTextarea = (area) => {
     pendingThreadSwap = false;
     const roots = Array.from(document.querySelectorAll('[data-comment-thread]'));
     roots.forEach((root) => {
+      restoreOpenReplies(root);
       const failed = focusError(root);
       const posted = root.hasAttribute('data-posted');
       let skip = null;
@@ -1330,7 +1361,11 @@ const fitTextarea = (area) => {
       }
     });
     submitting = null;
+    openReplyThreads = new Set();
+    revealHashTarget();
   });
+  window.addEventListener('hashchange', revealHashTarget);
+  revealHashTarget();
 })();
 
 // Review composers post either a comment or a request for changes. htmx

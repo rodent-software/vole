@@ -240,7 +240,7 @@
 <div class="comment-thread-item">
 {{template "comment_card" .}}
 {{if .Replies}}
-<details class="thread-replies" open>
+<details class="thread-replies" data-replies-for="{{.ID}}">
   <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
   <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
 </details>
@@ -251,18 +251,20 @@
 {{define "comment_thread"}}
 <div id="{{.Section}}">
 <div class="comment-thread" data-comment-thread data-section="{{.Section}}"{{if .PostedComment}} data-posted="{{.PostedComment}}"{{end}}>
-  <h2 class="comment-thread-title">{{icon "message-square"}}{{.Title}}{{if not .Review}} <span class="muted">({{.CommentCount}})</span>{{end}}</h2>
-  {{if .Review}}
-  <nav class="chips review-filters" aria-label="Review thread filters">
-    {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.URL}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}} <span class="chip-count">{{.Count}}</span></a>{{end}}
-  </nav>
-  {{end}}
+  <header class="comment-thread-head">
+    <h2 class="comment-thread-title">{{icon "message-square"}}{{.Title}} <span class="muted">({{.CommentCount}})</span></h2>
+    {{if .Review}}
+    <nav class="chips review-filters" aria-label="Review thread filters">
+      {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.URL}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}} <span class="chip-count">{{.Count}}</span></a>{{end}}
+    </nav>
+    {{end}}
+  </header>
   {{with .Target}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="{{$.BackURL}}#{{$.Composer}}">cancel</a></p>{{end}}
   {{if .Review}}
     {{range .Sections}}
       {{if .Older}}
-      <details class="thread-round"{{if .Open}} open{{end}}>
-        <summary>{{.Title}} <span class="muted">({{len .Comments}})</span></summary>
+      <details class="thread-round" open>
+        <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{.Title}} <span class="muted">({{len .Comments}})</span></summary>
         <div class="thread-round-body">{{range .Comments}}{{template "comment_thread_root" .}}{{end}}</div>
       </details>
       {{else}}

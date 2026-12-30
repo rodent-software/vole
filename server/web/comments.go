@@ -374,7 +374,6 @@ type threadFilter struct {
 type threadSection struct {
 	Title    string
 	Older    bool
-	Open     bool
 	Comments []commentView
 }
 

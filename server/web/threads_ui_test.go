@@ -72,6 +72,7 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 	}
 	body := rw.Body.String()
 	for _, want := range []string{
+		`class="conversation-feed"`, `class="comment-thread-head"`,
 		`class="chips review-filters"`, `All <span class="chip-count">2</span>`,
 		`Open <span class="chip-count">1</span>`, `Resolved <span class="chip-count">0</span>`,
 		`Outdated <span class="chip-count">0</span>`, "Changes requested", "Request changes",
@@ -141,7 +142,7 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 	}
 	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
 	body = rw.Body.String()
-	for _, want := range []string{"older revision", "outdated anchor", `Outdated <span class="chip-count">2</span>`, "Earlier revisions"} {
+	for _, want := range []string{"older revision", "outdated anchor", `Outdated <span class="chip-count">2</span>`, "Earlier revisions", `<details class="thread-round" open>`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("moved-head page missing %q:\n%s", want, body)
 		}
@@ -291,5 +292,10 @@ func TestInlineReplyComposerDraftAndFindingControls(t *testing.T) {
 	body = rw.Body.String()
 	if !strings.Contains(body, "Posted reply.") || !strings.Contains(body, `data-posted="`) {
 		t.Fatalf("posted reply response missing post marker:\n%s", body)
+	}
+	if !strings.Contains(body, `<details class="thread-replies" data-replies-for="`+rootID+`">`) ||
+		strings.Contains(body, `class="thread-replies" open`) ||
+		strings.Contains(body, `data-replies-for="`+rootID+`" open`) {
+		t.Fatalf("posted reply should render in a collapsed replies toggle:\n%s", body)
 	}
 }

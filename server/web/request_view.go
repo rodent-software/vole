@@ -672,14 +672,8 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 		})
 	}
 	if len(earlier) > 0 {
-		open := filter != "all"
-		for _, c := range earlier {
-			if c.Finding && !c.Resolved {
-				open = true
-			}
-		}
 		v.Sections = append(v.Sections, threadSection{
-			Title: "Earlier revisions", Older: true, Open: open, Comments: earlier,
+			Title: "Earlier revisions", Older: true, Comments: earlier,
 		})
 	}
 	return v
