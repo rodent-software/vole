@@ -2441,12 +2441,30 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 
 /* ---------- run detail ---------- */
 
-/* A run's summary is a list of facts, not a row of cards: how long it took, how
-   long it waited, what it ran on, which commit it tested, and the workflow it
-   ran. Long environment and workflow notes get the full row width instead of
-   stretching every neighbouring card to their height. */
-.run-summary { margin: var(--space-4) 0; }
-.run-summary .stat-list { margin: 0; }
+/* A run's summary is three bands: the clocks and platform at a glance, then the
+   source and execution provenance as labelled rows. Long hashes and workflow
+   notes belong in their own rows rather than in one stacked paragraph. */
+.run-summary {
+  margin: var(--space-4) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: var(--bevel-plate);
+  overflow: hidden;
+}
+.run-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+.run-metric {
+  min-width: 0;
+  padding: 12px var(--space-4);
+  border-right: 1px solid var(--border);
+}
+.run-metric:last-child { border-right: 0; }
+.run-metric-label,
+.run-detail-label,
 .run-summary-label {
   display: flex;
   align-items: center;
@@ -2458,24 +2476,94 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.run-summary-label .icon { width: 12px; height: 12px; flex: 0 0 auto; }
+.run-metric-label { margin-bottom: 5px; }
+.run-metric-label .icon,
+.run-detail-label .icon { width: 12px; height: 12px; flex: 0 0 auto; }
+.run-metric-value,
+.run-detail-value {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+}
 /* Only the fact's own value is large. A <strong> inside a note names an account
    and must keep the note's size, or one name dwarfs the sentence around it. */
-.run-summary .stat-detail > strong {
-  font-size: var(--text-lg);
-  font-weight: 600;
-  color: var(--fg);
+.run-summary strong {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+.run-metric-value > strong,
+.run-detail-value > strong {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--fg);
+}
 /* A linked value reads like the plain values beside it; colour and underline
    wait for hover so the list is one type scale, not several. */
-.run-summary .stat-detail > strong a { color: inherit; }
-.run-summary .stat-detail > strong a:hover { color: var(--accent); text-decoration: underline; }
-.run-summary .stat-detail > strong .sha { font-size: inherit; color: inherit; }
+.run-summary strong a { color: inherit; }
+.run-summary strong a:hover { color: var(--accent); text-decoration: underline; }
+.run-summary strong .sha { font-size: inherit; color: inherit; }
 .run-summary .status-note { margin: 0; line-height: 1.45; }
-.run-summary .status-note strong { color: var(--fg); font-weight: 600; }
+.run-summary .status-note strong { color: var(--fg); font-weight: 600; font-size: inherit; }
 .run-summary code { font-size: inherit; overflow-wrap: anywhere; }
+.run-details { border-top: 1px solid var(--border); }
+.run-detail-section + .run-detail-section { border-top: 1px solid var(--border); }
+.run-detail-heading {
+  margin: 0;
+  padding: 7px var(--space-4);
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--bevel-plate);
+  color: var(--fg-faint);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.run-detail-list { margin: 0; }
+.run-detail-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.run-detail-row {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 7.5rem) minmax(0, 1fr);
+  gap: 2px var(--space-4);
+  align-items: baseline;
+  min-width: 0;
+  padding: 10px var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.run-detail-row:last-child { border-bottom: 0; }
+.run-detail-pair .run-detail-row { border-bottom: 0; }
+.run-detail-pair .run-detail-row + .run-detail-row { border-left: 1px solid var(--border); }
+.run-detail-value code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: var(--text-md);
+}
+.run-detail-inline { min-width: 0; overflow-wrap: anywhere; }
+.run-secret-list { flex-direction: row; flex-wrap: wrap; gap: 4px 10px; }
+@media (max-width: 720px) {
+  .run-metrics { grid-template-columns: minmax(0, 1fr); }
+  .run-metric {
+    padding: 10px var(--space-3);
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .run-metric:last-child { border-bottom: 0; }
+  .run-detail-heading { padding: 7px var(--space-3); }
+  .run-detail-pair { grid-template-columns: minmax(0, 1fr); }
+  .run-detail-pair .run-detail-row + .run-detail-row {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+  .run-detail-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 10px var(--space-3);
+  }
+}
 
 /* Step logs are loaded on demand. The details element is the trigger; the pre is
    the target, and htmx uses textContent so a log can never become markup. */

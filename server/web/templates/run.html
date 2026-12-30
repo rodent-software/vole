@@ -48,10 +48,10 @@
 </div>
 
 <div class="run-summary">
-  <dl class="stat-list">
-    <div class="stat-row">
-      <dt class="run-summary-label">{{icon "history"}}Duration</dt>
-      <dd class="stat-detail">
+  <dl class="run-metrics">
+    <div class="run-metric">
+      <dt class="run-metric-label">{{icon "history"}}Duration</dt>
+      <dd class="run-metric-value">
         {{if .Run.WaitingForRetry}}
         <strong>{{duration .Run.Duration}}</strong>
         <span class="status-note">attempt {{.Run.Attempts}} failed; retrying at {{.Run.NextAttemptAt.Format "2006-01-02 15:04:05 UTC"}}</span>
@@ -78,44 +78,84 @@
         {{end}}
       </dd>
     </div>
-    <div class="stat-row">
-      <dt class="run-summary-label">{{icon "history"}}Queue wait</dt>
-      <dd class="stat-detail">
+    <div class="run-metric">
+      <dt class="run-metric-label">{{icon "history"}}Queue wait</dt>
+      <dd class="run-metric-value">
         <strong>{{if and .Run.Started.IsZero .Run.Finished.IsZero}}<span data-clock-from="{{.Run.Created.Unix}}">{{duration .Wait}}</span>{{else}}{{duration .Wait}}{{end}}</strong>
-        <span class="status-note">{{if .Run.Started.IsZero}}so far{{else}}before it started{{end}}</span>
+        <span class="status-note">{{if .Run.Started.IsZero}}{{if .Run.Finished.IsZero}}so far{{else if eq .Run.Status "canceled"}}while queued{{else}}before it stopped{{end}}{{else}}before it started{{end}}</span>
       </dd>
     </div>
-    <div class="stat-row">
-      <dt class="run-summary-label">{{icon "server"}}Environment</dt>
-      <dd class="stat-detail">
+    <div class="run-metric">
+      <dt class="run-metric-label">{{icon "server"}}Platform</dt>
+      <dd class="run-metric-value">
         {{if .Run.Platform}}<strong>{{.Run.Platform}}/{{.Run.Architecture}}</strong>{{if .Run.OS}}<span class="status-note">built on {{.Run.OS}}/{{.Run.Arch}}</span>{{end}}{{else if .Run.OS}}<strong>{{.Run.OS}}/{{.Run.Arch}}</strong>{{else}}<strong class="muted">not reported</strong>{{end}}
         {{if .Run.Runtime}}<span class="status-note">via {{.Run.Runtime}}</span>{{end}}
-        {{if .Run.ImageRepo}}<span class="status-note">image <code>{{.Run.ImageRepo}}:{{.Run.ImagePath}}@{{.Run.ImageRef}}</code></span>
-        <span class="status-note">digest <code>{{.Run.ImageSHA}}</code></span>{{end}}
-        {{if .Run.LibraryRepo}}<span class="status-note">job definition <code>{{.Run.LibraryRepo}}/{{.Run.LibraryPath}}@{{.Run.LibraryRef}}</code></span>
-        <span class="status-note">blob <code>{{.Run.LibraryWorkflowSHA}}</code> / <code>{{.Run.LibraryWorkflowDigest}}</code> · files <code>{{.Run.LibraryDigest}}</code></span>{{end}}
-        {{if .Run.SecretBindings}}<span class="status-note">secrets {{range .Run.SecretBindings}}<code>{{.Name}}&larr;{{.Source}}</code> {{end}}</span>{{end}}
-      </dd>
-    </div>
-    <div class="stat-row">
-      <dt class="run-summary-label">{{icon "git-commit-horizontal"}}Commit</dt>
-      <dd class="stat-detail">
-        <strong><a class="sha" href="/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a></strong>
-        <span class="status-note">{{if .Run.Tag}}tag {{.Run.Tag}}{{else}}branch {{.Run.Branch}}{{end}}{{if eq .Run.Status "failed"}} · exit {{.Run.ExitCode}}{{end}}</span>
-        {{if .CountsWhy}}<span class="status-note">not a check: {{.CountsWhy}}</span>{{end}}
-      </dd>
-    </div>
-    <div class="stat-row">
-      <dt class="run-summary-label">{{icon "file-code"}}Workflow</dt>
-      <dd class="stat-detail">
-        <strong><a href="/{{.Name}}/blob/{{.Run.SHA}}/{{pathurl .Run.Workflow}}">{{.Run.WorkflowTitle}}</a></strong>
-        {{if .Run.Bot}}<span class="status-note">acted as <strong>{{.Run.Bot}}</strong></span>{{end}}
-        {{if gt .Run.RetryMaxAttempts 0}}<span class="status-note">retries: up to {{.Run.RetryMaxAttempts}} attempts{{if .Run.RetryBackoff}}, backoff {{duration .Run.RetryBackoff}}{{end}}</span>{{end}}
-        {{if .Run.ConcurrencyGroup}}<span class="status-note">concurrency <code>{{.Run.ConcurrencyGroup}}</code> ({{if .Run.ConcurrencyScope}}{{.Run.ConcurrencyScope}} {{end}}{{.Run.ConcurrencyPolicy}}{{if .Run.ConcurrencyCancelInProgress}}, cancel in progress{{end}}{{if .Run.NonInterruptible}}, non-interruptible{{end}})</span>{{end}}
-        {{if .Attestation}}<span class="status-note">reported by <strong>{{.Signer}}</strong></span>{{end}}
       </dd>
     </div>
   </dl>
+
+  <div class="run-details">
+    <section class="run-detail-section">
+      <h2 class="run-detail-heading">Source</h2>
+      <dl class="run-detail-list run-detail-pair">
+        <div class="run-detail-row">
+          <dt class="run-detail-label">{{icon "git-commit-horizontal"}}Commit</dt>
+          <dd class="run-detail-value">
+            <strong><a class="sha" href="/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a></strong>
+            <span class="status-note">{{if .Run.Tag}}tag {{.Run.Tag}}{{else}}branch {{.Run.Branch}}{{end}}{{if eq .Run.Status "failed"}} · exit {{.Run.ExitCode}}{{end}}</span>
+            {{if .CountsWhy}}<span class="status-note">not a check: {{.CountsWhy}}</span>{{end}}
+          </dd>
+        </div>
+        <div class="run-detail-row">
+          <dt class="run-detail-label">{{icon "file-code"}}Workflow</dt>
+          <dd class="run-detail-value">
+            <strong><a href="/{{.Name}}/blob/{{.Run.SHA}}/{{pathurl .Run.Workflow}}">{{.Run.WorkflowTitle}}</a></strong>
+            {{if .Run.Bot}}<span class="status-note">acted as <strong>{{.Run.Bot}}</strong></span>{{end}}
+            {{if gt .Run.RetryMaxAttempts 0}}<span class="status-note">retries: up to {{.Run.RetryMaxAttempts}} attempts{{if .Run.RetryBackoff}}, backoff {{duration .Run.RetryBackoff}}{{end}}</span>{{end}}
+            {{if .Run.ConcurrencyGroup}}<span class="status-note">concurrency <code>{{.Run.ConcurrencyGroup}}</code> ({{if .Run.ConcurrencyScope}}{{.Run.ConcurrencyScope}} {{end}}{{.Run.ConcurrencyPolicy}}{{if .Run.ConcurrencyCancelInProgress}}, cancel in progress{{end}}{{if .Run.NonInterruptible}}, non-interruptible{{end}})</span>{{end}}
+            {{if .Attestation}}<span class="status-note">reported by <strong>{{.Signer}}</strong></span>{{end}}
+          </dd>
+        </div>
+      </dl>
+    </section>
+    {{if or .Run.ImageRepo .Run.LibraryRepo .Run.SecretBindings}}
+    <section class="run-detail-section">
+      <h2 class="run-detail-heading">Execution</h2>
+      <dl class="run-detail-list">
+        {{if .Run.ImageRepo}}
+        <div class="run-detail-row">
+          <dt class="run-detail-label">Image</dt>
+          <dd class="run-detail-value"><code>{{.Run.ImageRepo}}:{{.Run.ImagePath}}@{{.Run.ImageRef}}</code></dd>
+        </div>
+        <div class="run-detail-row">
+          <dt class="run-detail-label">Digest</dt>
+          <dd class="run-detail-value"><code>{{.Run.ImageSHA}}</code></dd>
+        </div>
+        {{end}}
+        {{if .Run.LibraryRepo}}
+        <div class="run-detail-row">
+          <dt class="run-detail-label">Job definition</dt>
+          <dd class="run-detail-value"><code>{{.Run.LibraryRepo}}/{{.Run.LibraryPath}}@{{.Run.LibraryRef}}</code></dd>
+        </div>
+        <div class="run-detail-row">
+          <dt class="run-detail-label">Blob</dt>
+          <dd class="run-detail-value"><span class="run-detail-inline"><code>{{.Run.LibraryWorkflowSHA}}</code> / <code>{{.Run.LibraryWorkflowDigest}}</code></span></dd>
+        </div>
+        <div class="run-detail-row">
+          <dt class="run-detail-label">Files</dt>
+          <dd class="run-detail-value"><code>{{.Run.LibraryDigest}}</code></dd>
+        </div>
+        {{end}}
+        {{if .Run.SecretBindings}}
+        <div class="run-detail-row">
+          <dt class="run-detail-label">Secrets</dt>
+          <dd class="run-detail-value run-secret-list">{{range .Run.SecretBindings}}<code>{{.Name}}&larr;{{.Source}}</code>{{end}}</dd>
+        </div>
+        {{end}}
+      </dl>
+    </section>
+    {{end}}
+  </div>
 </div>
 </div>
 {{end}}

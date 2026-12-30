@@ -499,6 +499,71 @@ func TestFinishedRunUsesStepAccordion(t *testing.T) {
 	}
 }
 
+// The run summary separates the clocks and platform from the source and the
+// pinned execution provenance. Each provenance field gets its own labelled row,
+// so long image references and digests are not buried in one paragraph, and a
+// run that never started reports its queue wait as finished rather than "so far".
+func TestRunSummarySeparatesMetricsFromProvenance(t *testing.T) {
+	w := newTestWeb(t)
+	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
+	now := time.Now().UTC()
+	run := &runs.Run{
+		ID: "r", Repo: "demo", Job: "agent", JobName: "Run the agent",
+		Workflow: ".vole/workflows/agent.yaml", WorkflowName: "Agent",
+		Branch: "main", SHA: "e57bdb5d1234567890abcdef1234567890abcdef",
+		Status: runs.StatusCanceled, Attempts: 1, Created: now.Add(-5 * time.Second), Finished: now,
+		Platform: "linux", Architecture: "amd64", OS: "linux", Arch: "amd64", Runtime: "paca",
+		ImageRepo: "lemmings", ImagePath: ".vole/images/agent.yaml", ImageRef: "099beff",
+		ImageSHA:    "535865",
+		LibraryRepo: "lemmings", LibraryPath: ".vole/jobs/agent.yaml", LibraryRef: "099beff",
+		LibraryWorkflowSHA: "aca1b8", LibraryWorkflowDigest: "5930c1", LibraryDigest: "e5875f",
+		SecretSources:    map[string]string{"DEPLOY_KEY": "PROD_DEPLOY_KEY"},
+		Bot:              "rodent-coder",
+		ConcurrencyGroup: "entity=abc;workflow=.vole/workflows/agent.yaml",
+		ConcurrencyScope: "workflow", ConcurrencyPolicy: "latest",
+	}
+	page := map[string]any{
+		"Page": Page{RepoName: "demo"}, "Name": "demo",
+		"CanAdmin": false, "CloneURL": "https://example.test/demo.git",
+		"SSHURL": "ssh://git@example.test/demo.git", "Site": "",
+		"Run": run, "Duration": run.Duration(), "Wait": run.Wait(),
+		"Steps": []runStepView{}, "Logs": []runs.LogRef{},
+		"LogAttempt": 1, "HasLog": false, "Live": false,
+	}
+	var out strings.Builder
+	if err := w.Tmpl.ExecuteTemplate(&out, "run", page); err != nil {
+		t.Fatalf("run template: %v", err)
+	}
+	body := out.String()
+	for _, want := range []string{
+		`class="run-metrics"`,
+		`<h2 class="run-detail-heading">Source</h2>`,
+		`<h2 class="run-detail-heading">Execution</h2>`,
+		`<dt class="run-detail-label">Image</dt>`,
+		`<dt class="run-detail-label">Digest</dt>`,
+		`<dt class="run-detail-label">Job definition</dt>`,
+		`<dt class="run-detail-label">Blob</dt>`,
+		`<dt class="run-detail-label">Files</dt>`,
+		`<dt class="run-detail-label">Secrets</dt>`,
+		"lemmings:.vole/images/agent.yaml@099beff",
+		"DEPLOY_KEY", "PROD_DEPLOY_KEY",
+		"while queued",
+		"acted as <strong>rodent-coder</strong>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the grouped run summary does not contain %q:\n%s", want, body)
+		}
+	}
+	start := strings.Index(body, `class="run-summary"`)
+	end := strings.Index(body, `<h2 class="with-more">`)
+	if start < 0 || end < start {
+		t.Fatalf("the page has no summary or log section:\n%s", body)
+	}
+	if summary := body[start:end]; strings.Contains(summary, "so far") {
+		t.Fatalf("a finished queue wait is still drawn as live:\n%s", summary)
+	}
+}
+
 // A record written before runs captured per-step ranges has nothing to put in the
 // accordion. The page still has the attempt log, so it shows that one pane rather
 // than a stack of empty steps.
