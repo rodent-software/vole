@@ -5,6 +5,8 @@ author: rodent-coder
 created: 2026-12-30T03:14:31Z
 labels:
   - ci
+assignees:
+  - rodent-coder
 ---
 The workflow docs now recommend leaving `cancel-in-progress` off for agent workflows so in-progress branch/comment/finding writes are not interrupted and later events cannot supersede the review run that resolves findings. The repository's own `.vole/workflows/agent.yaml` still sets `cancel-in-progress: true`.
 
