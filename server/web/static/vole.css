@@ -4892,7 +4892,8 @@ textarea:focus-visible {
 .user-list .state { margin-left: var(--space-1); vertical-align: 1px; }
 
 /* Review thread kinds, revision state, and resolution. Plain comments have no
-   status chrome; findings carry open/resolved state and the head they reviewed. */
+   status chrome; requests for changes carry open/resolved state and the head
+   they reviewed. */
 article.comment.finding { box-shadow: inset 3px 0 0 var(--warn, var(--accent)); }
 article.comment.finding:target { box-shadow: inset 3px 0 0 var(--warn, var(--accent)), inset 6px 0 0 var(--accent); }
 article.comment.finding.resolved { box-shadow: inset 3px 0 0 var(--good, var(--border)); }
@@ -4901,8 +4902,6 @@ article.comment.finding.resolved > .comment-body { opacity: 0.82; }
 .chip-resolved { color: var(--good, var(--fg-muted)); border-color: var(--border); }
 .chip-older { color: var(--fg-muted); border-color: var(--border); border-style: dashed; }
 .chip-current { color: var(--fg-muted); border-color: var(--border); }
-.severity-blocking { color: var(--bad); border-color: var(--bad); }
-.severity-non-blocking { color: var(--fg-muted); }
 .comment-resolution {
   display: flex;
   flex-wrap: wrap;
@@ -4940,70 +4939,6 @@ article.comment.finding.resolved > .comment-body { opacity: 0.82; }
 }
 .thread-round-body { min-width: 0; }
 .anchor-note { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: var(--text-md); }
-.comment-kind-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  margin: 0 0 10px;
-}
-.segmented {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  margin: 0;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
-}
-.segmented[hidden] { display: none; }
-/* Without scripts the server still renders Severity hidden, so reveal it from
-   the selected kind; app.js keeps the attribute and submit label in sync when
-   scripting is available. */
-.comment-kind-bar:has(.comment-kind input[value="finding"]:checked) .comment-severity { display: inline-flex; }
-.segmented-option {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0;
-  padding: 3px 9px;
-  border-radius: var(--shape-xs);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  cursor: pointer;
-  user-select: none;
-}
-.segmented-option input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-.segmented-option:has(input:checked) {
-  background: var(--bg-hover);
-  color: var(--fg);
-  box-shadow: var(--bevel-plate);
-}
-.segmented-option:has(input:focus-visible) {
-  outline: var(--focus-ring-width) solid var(--focus-ring-color);
-  outline-offset: 1px;
-}
-.segmented .help { margin-left: 3px; }
-.comment-kind-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 16px;
-  margin: 8px 0;
-  font-size: var(--text-sm);
-}
-.comment-kind-fields label { display: flex; align-items: center; gap: 6px; color: var(--fg-muted); }
-.comment-kind-fields select { font-size: var(--text-sm); }
 .outdated-comments {
   margin: 8px 0;
   padding: 8px 10px;

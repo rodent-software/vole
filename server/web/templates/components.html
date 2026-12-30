@@ -151,8 +151,7 @@
     {{$u := user .Author}}
     <span class="comment-author">{{template "userlink" $u}}</span>
     <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
-    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}">{{if .Resolved}}{{icon "check"}}Resolved{{else}}Finding{{end}}</span>{{end}}
-    {{if and .Finding .Severity}}<span class="chip chip-severity severity-{{.Severity}}">{{.Severity}}</span>{{end}}
+    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}">{{if .Resolved}}{{icon "check"}}Resolved{{else}}Changes requested{{end}}</span>{{end}}
     {{if and .OlderRevision .HeadShort}}<span class="sr-only">older revision {{.HeadShort}} (written against head {{.HeadShort}})</span>{{end}}
     {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="sr-only">head {{.HeadShort}}</span>{{end}}
     {{if and .Anchor (not .Current)}}<span class="conflict">the file has changed since this comment — outdated anchor</span>{{end}}
@@ -179,7 +178,7 @@
   {{template "attachment_list" .Attachments}}
   {{if .Finding}}
   <div class="comment-resolution">
-    {{if .Resolved}}{{if .Resolution}}<span class="muted">Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}</span>{{end}}{{else}}<span class="muted">Open finding — needs resolution</span>{{end}}
+    {{if .Resolved}}{{if .Resolution}}<span class="muted">Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}</span>{{end}}{{else}}<span class="muted">Changes requested — must be resolved before merging</span>{{end}}
     {{if .CanResolve}}
     <form class="thread-state-form" method="post" action="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-post="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-target="#request-discussion" hx-swap="outerHTML">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -287,24 +286,16 @@
     <input type="hidden" name="reply_to" value="" data-reply-input>
     {{with .Target}}<input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="line" value="{{.Line}}"><input type="hidden" name="side" value="{{.Side}}">{{end}}
     {{if and .ThreadError (not .Draft.ReplyTo)}}<p class="error form-error" role="alert" tabindex="-1" data-form-error>{{.ThreadError}}</p>{{end}}
-    {{if .AllowFinding}}
-    <div class="comment-kind-bar">
-      <fieldset class="comment-kind segmented" data-comment-kind>
-        <legend class="sr-only">Post as</legend>
-        <label class="segmented-option"><input type="radio" name="kind" value="comment"{{if ne .Draft.Kind "finding"}} checked{{end}}><span>Comment</span></label>
-        <label class="segmented-option"><input type="radio" name="kind" value="finding"{{if eq .Draft.Kind "finding"}} checked{{end}}><span>Finding</span></label>
-        {{template "help" "A comment is a normal note. A finding is review work that needs to be resolved before the change can land."}}
-      </fieldset>
-      <fieldset class="comment-severity segmented" data-comment-severity{{if ne .Draft.Kind "finding"}} hidden{{end}}>
-        <legend class="sr-only">Severity</legend>
-        <label class="segmented-option"><input type="radio" name="severity" value="non-blocking"{{if ne .Draft.Severity "blocking"}} checked{{end}}><span>Non-blocking</span></label>
-        <label class="segmented-option"><input type="radio" name="severity" value="blocking"{{if eq .Draft.Severity "blocking"}} checked{{end}}><span>Blocking</span></label>
-        {{template "help" "Blocking findings must be resolved before landing. Non-blocking findings are advisory and do not block landing."}}
-      </fieldset>
-    </div>
-    {{end}}
+    {{if .AllowFinding}}<input type="hidden" name="kind" value="comment" data-comment-kind-input>{{end}}
     {{template "markdown_editor" (mdEditor .Name "comment-body" "body" .Draft.Body "Leave a comment. Markdown is welcome." "" "Comment" "" true true (not (not .Target)) false)}}
-    <div class="form-actions"><button type="submit" data-comment-submit>{{icon "message-square"}}<span>{{if and .AllowFinding (eq .Draft.Kind "finding")}}Post finding{{else}}Post comment{{end}}</span></button></div>
+    <div class="form-actions">
+      {{if .AllowFinding}}
+      <button type="submit" name="kind" value="comment" data-comment-kind-value="comment">{{icon "message-square"}}<span>Post comment</span></button>
+      <button type="submit" name="kind" value="finding" data-comment-kind-value="finding" class="warn" title="Opens a review thread that must be resolved before merging" aria-label="Request changes — opens a review thread that must be resolved before merging">{{icon "git-pull-request"}}<span>Request changes</span></button>
+      {{else}}
+      <button type="submit" name="kind" value="comment">{{icon "message-square"}}<span>Post comment</span></button>
+      {{end}}
+    </div>
   </form>
   {{else if .ThreadError}}
   <p class="error form-error" role="alert" tabindex="-1" data-form-error>{{.ThreadError}}</p>

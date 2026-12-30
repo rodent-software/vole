@@ -1190,14 +1190,7 @@ const fitTextarea = (area) => {
           draftStore.delete(key);
           return;
         }
-        const kind = form.querySelector('input[name="kind"]:checked');
-        const severity = form.querySelector('input[name="severity"]:checked');
-        draftStore.set(key, {
-          body,
-          open,
-          kind: kind ? kind.value : '',
-          severity: severity ? severity.value : '',
-        });
+        draftStore.set(key, { body, open });
       });
     });
   };
@@ -1207,17 +1200,6 @@ const fitTextarea = (area) => {
       area.value = draft.body;
       area.dispatchEvent(new Event('input', { bubbles: true }));
       fitTextarea(area);
-    }
-    if (draft.kind) {
-      const radio = form.querySelector(`input[name="kind"][value="${draft.kind}"]`);
-      if (radio) {
-        radio.checked = true;
-        radio.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    }
-    if (draft.severity) {
-      const radio = form.querySelector(`input[name="severity"][value="${draft.severity}"]`);
-      if (radio) radio.checked = true;
     }
   };
   const restoreDrafts = (root, skipKey) => {
@@ -1351,33 +1333,18 @@ const fitTextarea = (area) => {
   });
 })();
 
-// Finding controls: the composer starts as a plain comment, reveals severity only
-// while Finding is selected, and the submit label names the action it will take.
+// Review composers post either a comment or a request for changes. htmx
+// serializes form fields without the clicked submit button, so mirror the active
+// action into the hidden field before the request is built.
 (() => {
-  const sync = (form) => {
-    const kind = form.querySelector('[data-comment-kind]');
-    if (!kind) return;
-    const checked = form.querySelector('input[name="kind"]:checked');
-    const finding = !!checked && checked.value === 'finding';
-    const severity = form.querySelector('[data-comment-severity]');
-    if (severity) severity.hidden = !finding;
-    const label = form.querySelector('[data-comment-submit] span');
-    if (label) label.textContent = finding ? 'Post finding' : 'Post comment';
-  };
-  const init = (scope = document) => {
-    if (scope instanceof Element && scope.matches('form')) sync(scope);
-    if (scope && typeof scope.querySelectorAll === 'function') {
-      scope.querySelectorAll('[data-comment-form], .inline-comment-form').forEach(sync);
-    }
-  };
-  document.addEventListener('change', (event) => {
-    const radio = event.target.closest && event.target.closest('[data-comment-kind] input');
-    if (!radio) return;
-    const form = radio.closest('form');
-    if (form) sync(form);
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest && event.target.closest('button[data-comment-kind-value]');
+    if (!button) return;
+    const form = button.closest('form');
+    if (!form) return;
+    const input = form.querySelector('input[data-comment-kind-input]');
+    if (input) input.value = button.getAttribute('data-comment-kind-value');
   });
-  init();
-  document.body.addEventListener('htmx:afterSwap', () => init(document));
 })();
 
 // Inline review comments: the composer is inserted beneath a diff line. Cancel

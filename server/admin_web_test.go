@@ -28,7 +28,7 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	if !strings.Contains(body, `id="access"`) {
 		t.Fatalf("settings page has no access section:\n%s", body)
 	}
-	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "Require review findings", "wilbur"} {
+	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "Require requested changes", "wilbur"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("access section does not show %q:\n%s", want, body)
 		}

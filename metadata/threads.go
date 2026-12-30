@@ -102,36 +102,16 @@ func renderThreadState(ts ThreadState) ([]byte, error) {
 	return d.Bytes("")
 }
 
-// IsBlockingFinding reports whether a finding gates landing. Non-blocking
-// findings remain review work with open/resolved state, but do not block a
-// merge. Legacy findings with no severity record remain blocking.
-func (c Comment) IsBlockingFinding() bool {
-	return c.IsFinding() && c.Severity != SeverityNonBlocking
-}
-
-// OpenFindings returns the ids of top-level findings that are still open. A
-// finding with no thread record is open; resolved records are not. Deleted
-// comments and ordinary comments are excluded.
+// OpenFindings returns the ids of top-level change requests that are still
+// open. A finding with no thread record is open; resolved records are not.
+// Deleted comments and ordinary comments are excluded.
 func (r *Request) OpenFindings() []string {
-	return r.openFindings(false)
-}
-
-// OpenBlockingFindings returns the ids of open top-level findings that block
-// landing. Non-blocking findings remain tracked but are advisory.
-func (r *Request) OpenBlockingFindings() []string {
-	return r.openFindings(true)
-}
-
-func (r *Request) openFindings(blockingOnly bool) []string {
 	if r == nil {
 		return nil
 	}
 	var open []string
 	for _, c := range r.Comments {
 		if c.Deleted || c.ReplyTo != "" || !c.IsFinding() {
-			continue
-		}
-		if blockingOnly && !c.IsBlockingFinding() {
 			continue
 		}
 		if ts, ok := r.Threads[c.ID]; ok && ts.State == ThreadResolved {

@@ -879,7 +879,7 @@ func attachRequestComments(files []diffFile, comments []commentView) {
 	diffOf := func(rc commentView) diffComment {
 		return diffComment{
 			ID: rc.ID, Author: rc.Author, Created: rc.Created, Body: rc.Body,
-			Attachments: rc.Attachments, Finding: rc.Finding, Severity: rc.Severity,
+			Attachments: rc.Attachments, Finding: rc.Finding,
 			Resolved: rc.Resolved, HeadShort: rc.HeadShort, OlderRevision: rc.OlderRevision,
 			Path: rc.Anchor.Path, Line: rc.Anchor.Line, Side: rc.Anchor.Side,
 		}

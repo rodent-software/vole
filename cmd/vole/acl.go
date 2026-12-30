@@ -27,7 +27,7 @@ var aclGroup = &group{
 		{Name: "checks disable", Synopsis: "admin acl checks disable <repo>", Flags: []string{"config"}},
 		{Name: "require-issues enable", Synopsis: "admin acl require-issues enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes a linked issue mandatory when a new change request is opened."}},
 		{Name: "require-issues disable", Synopsis: "admin acl require-issues disable <repo>", Flags: []string{"config"}},
-		{Name: "require-findings enable", Synopsis: "admin acl require-findings enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes resolving every blocking review finding mandatory before a change request can be merged."}},
+		{Name: "require-findings enable", Synopsis: "admin acl require-findings enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes resolving every requested change mandatory before a change request can be merged."}},
 		{Name: "require-findings disable", Synopsis: "admin acl require-findings disable <repo>", Flags: []string{"config"}},
 		{Name: "protect list", Synopsis: "admin acl protect list <repo>", Flags: []string{"config"}},
 		{Name: "protect add", Synopsis: "admin acl protect add <repo> <ref-pattern>...", Flags: []string{"config"}},
@@ -255,9 +255,9 @@ func cmdACL(args []string) error {
 			fmt.Println("linked issues: optional for new change requests")
 		}
 		if a.RequiresResolvedFindings() {
-			fmt.Println("review findings: required to be resolved before merging")
+			fmt.Println("requested changes: required to be resolved before merging")
 		} else {
-			fmt.Println("review findings: open findings do not block merging")
+			fmt.Println("requested changes: open threads do not block merging")
 		}
 		return nil
 
@@ -331,9 +331,9 @@ func cmdACL(args []string) error {
 			return err
 		}
 		if a.RequiresResolvedFindings() {
-			fmt.Println("review findings: required to be resolved before merging")
+			fmt.Println("requested changes: required to be resolved before merging")
 		} else {
-			fmt.Println("review findings: open findings no longer block merging")
+			fmt.Println("requested changes: open threads no longer block merging")
 		}
 		return nil
 

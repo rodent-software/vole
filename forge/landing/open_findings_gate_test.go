@@ -17,7 +17,6 @@ func addOpenFinding(t *testing.T, f *fixture, id, head string) string {
 		t.Fatal(err)
 	}
 	c.Kind = metadata.CommentKindFinding
-	c.Severity = metadata.SeverityBlocking
 	c.Head = head
 	if err := metadata.AddRequestComment(f.g, id, c, "reviewer"); err != nil {
 		t.Fatal(err)
@@ -41,14 +40,14 @@ func TestOpenFindingsBlockLandingUnlessDisabledOrResolved(t *testing.T) {
 	finding := addOpenFinding(t, f, id, head)
 
 	gate := f.gate("reviewer", access.Maintain)
-	if _, err := gate.Check("main", head, base); err == nil || !strings.Contains(err.Error(), "open blocking review finding") {
+	if _, err := gate.Check("main", head, base); err == nil || !strings.Contains(err.Error(), "unresolved review thread") {
 		t.Fatalf("Check with open finding = %v", err)
 	}
 	plan, err := Prepare(gate, id, "reviewer", time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Ready || !strings.Contains(plan.Blocked, "open blocking review finding") {
+	if plan.Ready || !strings.Contains(plan.Blocked, "unresolved review thread") {
 		t.Fatalf("plan with open finding = %+v", plan)
 	}
 
@@ -82,7 +81,7 @@ func TestOpenFindingsBlockLandingUnlessDisabledOrResolved(t *testing.T) {
 	}
 }
 
-func TestNonBlockingFindingsDoNotBlockLanding(t *testing.T) {
+func TestLegacyNonBlockingSeverityStillBlocksLanding(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	base := f.commit("", "readme.md", "v1\n", "base")
@@ -96,29 +95,29 @@ func TestNonBlockingFindingsDoNotBlockLanding(t *testing.T) {
 	f.protectMain(1)
 	id := f.review("keenan", head, "reviewer")
 	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
-	c, err := metadata.NewRequestComment("Advisory polish.", "reviewer", now)
+	c, err := metadata.NewRequestComment("Please change this.", "reviewer", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Kind = metadata.CommentKindFinding
-	c.Severity = metadata.SeverityNonBlocking
+	c.Severity = "non-blocking"
 	c.Head = head
 	if err := metadata.AddRequestComment(f.g, id, c, "reviewer"); err != nil {
 		t.Fatal(err)
 	}
 	gate := f.gate("reviewer", access.Maintain)
-	if merge, err := gate.Check("main", head, base); err != nil || merge == nil {
-		t.Fatalf("non-blocking finding Check = %+v, %v", merge, err)
+	if _, err := gate.Check("main", head, base); err == nil || !strings.Contains(err.Error(), "unresolved review thread") {
+		t.Fatalf("legacy non-blocking finding Check = %v", err)
 	}
-	if plan, err := Prepare(gate, id, "reviewer", time.Now().UTC()); err != nil || !plan.Ready || plan.Blocked != "" {
-		t.Fatalf("non-blocking finding plan = %+v, %v", plan, err)
+	if plan, err := Prepare(gate, id, "reviewer", time.Now().UTC()); err != nil || plan.Ready || !strings.Contains(plan.Blocked, "unresolved review thread") {
+		t.Fatalf("legacy non-blocking finding plan = %+v, %v", plan, err)
 	}
 	req, err := metadata.GetRequest(f.g, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(req.OpenFindings()) != 1 || len(req.OpenBlockingFindings()) != 0 {
-		t.Fatalf("open findings=%v blocking=%v", req.OpenFindings(), req.OpenBlockingFindings())
+	if len(req.OpenFindings()) != 1 {
+		t.Fatalf("open findings=%v", req.OpenFindings())
 	}
 }
 

@@ -299,7 +299,6 @@ func RenderComment(c *Comment) ([]byte, error) {
 		d.Word("deleted", "true")
 	}
 	d.Word("kind", c.Kind)
-	d.Word("severity", c.Severity)
 	d.Word("head", c.Head)
 	if c.Anchor != nil {
 		// The anchor goes after the header fields so a reader that only wants the

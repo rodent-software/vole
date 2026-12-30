@@ -371,19 +371,19 @@ func TestACLRequireFindingsSetting(t *testing.T) {
 	out := captureStdout(t, func() error {
 		return cmdACL([]string{"show", "demo", "--config", cfg})
 	})
-	if !strings.Contains(out, "review findings: required to be resolved before merging") {
+	if !strings.Contains(out, "requested changes: required to be resolved before merging") {
 		t.Fatalf("default ACL show = %q", out)
 	}
 	out = captureStdout(t, func() error {
 		return cmdACL([]string{"require-findings", "disable", "demo", "--config", cfg})
 	})
-	if !strings.Contains(out, "open findings no longer block merging") {
+	if !strings.Contains(out, "open threads no longer block merging") {
 		t.Fatalf("disable output = %q", out)
 	}
 	out = captureStdout(t, func() error {
 		return cmdACL([]string{"show", "demo", "--config", cfg})
 	})
-	if !strings.Contains(out, "review findings: open findings do not block merging") {
+	if !strings.Contains(out, "requested changes: open threads do not block merging") {
 		t.Fatalf("disabled ACL show = %q", out)
 	}
 	out = captureStdout(t, func() error {

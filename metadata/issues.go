@@ -101,11 +101,12 @@ type Comment struct {
 	// part of the comment's file so that a comment and its subject travel together
 	// and one reader covers both.
 	Anchor *Anchor
-	// Kind separates ordinary discussion from an actionable review finding. Empty
-	// is the legacy form: anchored comments predate kinds and were review findings,
+	// Kind separates ordinary discussion from a request for changes. Empty is the
+	// legacy form: anchored comments predate kinds and were requests for changes,
 	// while unanchored comments were discussion. New writers set it explicitly.
 	Kind string
-	// Severity is "blocking" or "non-blocking" on a finding; empty otherwise.
+	// Severity is retained only so legacy metadata still parses. Findings always
+	// block landing now, and new writers omit the field.
 	Severity string
 	// Head is the change-request head the comment was written against. It is what
 	// lets the review page say which revision a thread belongs to even when the
@@ -116,9 +117,6 @@ type Comment struct {
 const (
 	CommentKindComment = "comment"
 	CommentKindFinding = "finding"
-
-	SeverityBlocking    = "blocking"
-	SeverityNonBlocking = "non-blocking"
 )
 
 // EffectiveKind resolves the legacy empty kind: anchored comments were review
@@ -133,7 +131,7 @@ func (c Comment) EffectiveKind() string {
 	return CommentKindComment
 }
 
-// IsFinding reports whether the comment is an actionable review finding.
+// IsFinding reports whether the comment requests changes that must be resolved.
 func (c Comment) IsFinding() bool { return c.EffectiveKind() == CommentKindFinding }
 
 // Anchor points a comment at one line of one file, as that file stood when the
@@ -462,9 +460,9 @@ func ParseComment(id, raw, path string) (Comment, string) {
 	}
 	c.Severity = strings.TrimSpace(m.Severity)
 	switch c.Severity {
-	case "", SeverityBlocking, SeverityNonBlocking:
+	case "", "blocking", "non-blocking":
 	default:
-		return c, fmt.Sprintf("%s: severity must be %q or %q, got %q", path, SeverityBlocking, SeverityNonBlocking, c.Severity)
+		return c, fmt.Sprintf("%s: severity must be %q or %q, got %q", path, "blocking", "non-blocking", c.Severity)
 	}
 	if c.Severity != "" && !c.IsFinding() {
 		return c, fmt.Sprintf("%s: severity only belongs on a finding", path)

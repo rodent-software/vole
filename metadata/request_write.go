@@ -678,9 +678,9 @@ func validateComment(c *Comment) error {
 		return fmt.Errorf("requests: comment kind must be %q or %q", CommentKindComment, CommentKindFinding)
 	}
 	switch c.Severity {
-	case "", SeverityBlocking, SeverityNonBlocking:
+	case "", "blocking", "non-blocking":
 	default:
-		return fmt.Errorf("requests: finding severity must be %q or %q", SeverityBlocking, SeverityNonBlocking)
+		return fmt.Errorf("requests: finding severity must be %q or %q", "blocking", "non-blocking")
 	}
 	if c.Severity != "" && !c.IsFinding() {
 		return fmt.Errorf("requests: severity only belongs on a finding")

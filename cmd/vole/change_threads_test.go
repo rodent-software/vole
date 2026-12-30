@@ -14,7 +14,7 @@ func TestChangeReviewThreadLifecycleAndJSON(t *testing.T) {
 	})
 	requestID := strings.Split(strings.TrimSpace(out), "\t")[0]
 	findingOut, _ := mustCLI(t, func() error {
-		return cmdChange([]string{"comment", requestID, "-m", "Fix line one", "--path", "feature.txt", "--line", "1", "--kind", "finding", "--severity", "blocking", "--no-push"})
+		return cmdChange([]string{"comment", requestID, "-m", "Fix line one", "--path", "feature.txt", "--line", "1", "--kind", "finding", "--no-push"})
 	})
 	findingID := strings.TrimSpace(findingOut)
 	commentOut, _ := mustCLI(t, func() error {
@@ -49,7 +49,7 @@ func TestChangeReviewThreadLifecycleAndJSON(t *testing.T) {
 		byID[th.ID] = th
 	}
 	finding := byID[findingID]
-	if finding.Kind != "finding" || finding.State != "open" || finding.Severity != "blocking" || finding.Head != repo.featureSHA {
+	if finding.Kind != "finding" || finding.State != "open" || finding.Head != repo.featureSHA {
 		t.Fatalf("finding = %+v", finding)
 	}
 	if finding.Anchor == nil || finding.Anchor.Path != "feature.txt" || !finding.Anchor.Current {
@@ -85,12 +85,6 @@ func TestChangeReviewThreadLifecycleAndJSON(t *testing.T) {
 	}
 	wantCLIError(t, func() error { return cmdChange([]string{"resolve", requestID, commentID, "--no-push"}) })
 	wantCLIError(t, func() error {
-		return cmdChange([]string{"comment", requestID, "-m", "bad", "--kind", "finding", "--severity", "urgent", "--no-push"})
-	})
-	wantCLIError(t, func() error {
-		return cmdChange([]string{"comment", requestID, "-m", "bad", "--severity", "blocking", "--no-push"})
-	})
-	wantCLIError(t, func() error {
 		return cmdChange([]string{"comment", requestID, "-m", "bad", "--reply-to", findingID, "--kind", "finding", "--no-push"})
 	})
 	wantCLIError(t, func() error {
@@ -98,17 +92,7 @@ func TestChangeReviewThreadLifecycleAndJSON(t *testing.T) {
 	})
 	// Human-readable threads output also works.
 	out, _ = mustCLI(t, func() error { return cmdChange([]string{"threads", requestID}) })
-	if !strings.Contains(out, findingID) || !strings.Contains(out, "finding open") {
+	if !strings.Contains(out, findingID) || !strings.Contains(out, "changes requested") {
 		t.Fatalf("human threads output = %q", out)
-	}
-	// Default severity for a finding is non-blocking.
-	otherOut, _ := mustCLI(t, func() error {
-		return cmdChange([]string{"comment", requestID, "-m", "Review", "--kind", "finding", "--no-push"})
-	})
-	doc = readThreads()
-	for _, th := range doc.Threads {
-		if th.ID == strings.TrimSpace(otherOut) && th.Severity != "non-blocking" {
-			t.Fatalf("default severity = %+v", th)
-		}
 	}
 }

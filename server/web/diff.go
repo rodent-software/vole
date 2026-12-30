@@ -146,7 +146,6 @@ type diffComment struct {
 	Body          template.HTML
 	Attachments   []attachmentView
 	Finding       bool
-	Severity      string
 	Resolved      bool
 	HeadShort     string
 	OlderRevision bool

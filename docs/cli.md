@@ -239,7 +239,7 @@ accounts as approvers for that rule.
 
 `require-issues enable` — Makes a linked issue mandatory when a new change request is opened.
 
-`require-findings enable` — Makes resolving every blocking review finding mandatory before a change request can be merged.
+`require-findings enable` — Makes resolving every requested change mandatory before a change request can be merged.
 
 | Option | Used by | Meaning |
 |---|---|---|
@@ -485,7 +485,7 @@ See [Issues](issues.md).
 vole change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>] [--attach <file>]...
 vole change list [--state <state>] [--format <fmt>]
 vole change show <id>
-vole change comment <id> [-m <text> | -F <file>] [--kind comment|finding] [--severity blocking|non-blocking] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]...
+vole change comment <id> [-m <text> | -F <file>] [--kind comment|finding] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]...
 vole change resolve <id> <comment-id>
 vole change unresolve <id> <comment-id>
 vole change threads <id> [--format <fmt>]
@@ -514,11 +514,11 @@ delete; an admin may repair somebody else's, audited.
 
 `show` — Prints the combined result and whether the landing is ready.
 
-`resolve` — Resolves a review finding at the current head; comments have no resolution state.
+`resolve` — Resolves a requested change at the current head; comments have no resolution state.
 
-`unresolve` — Reopens a resolved review finding.
+`unresolve` — Reopens a resolved request for changes.
 
-`threads` — `--format json` prints the review threads with anchors, heads, replies, and resolution state; comments are listed alongside findings.
+`threads` — `--format json` prints the review threads with anchors, heads, replies, and resolution state; comments are listed alongside requests for changes.
 
 `update` — `--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request.
 
@@ -539,8 +539,7 @@ delete; an admin may repair somebody else's, audited.
 | `--line <n>` | comment | the line the comment is on; needs --path |
 | `--side <side>` | comment | new or old side of the diff (default new) |
 | `--reply-to <comment-id>` | comment | the comment this one replies to |
-| `--kind <kind>` | comment | comment or finding (default comment) |
-| `--severity <severity>` | comment | blocking or non-blocking for a finding |
+| `--kind <kind>` | comment | comment or finding (request changes; default comment) |
 | `--state <state>` | list | open, closed, or all (default open) |
 | `--remote <name>` | all | the remote naming the instance (default origin) |
 | `--format <fmt>` | list, threads | a template, or json |

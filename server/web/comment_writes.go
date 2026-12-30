@@ -240,12 +240,12 @@ func (w *Web) DeleteRequestComment(rw http.ResponseWriter, r *http.Request) {
 	w.deleteComment(rw, r, w.requestTopic)
 }
 
-// ResolveRequestThread marks one review finding resolved at the current head.
+// ResolveRequestThread marks one requested change resolved at the current head.
 func (w *Web) ResolveRequestThread(rw http.ResponseWriter, r *http.Request) {
 	w.setThreadState(rw, r, metadata.ThreadResolved)
 }
 
-// UnresolveRequestThread reopens a resolved review finding.
+// UnresolveRequestThread reopens a resolved request for changes.
 func (w *Web) UnresolveRequestThread(rw http.ResponseWriter, r *http.Request) {
 	w.setThreadState(rw, r, metadata.ThreadOpen)
 }
@@ -256,7 +256,7 @@ func (w *Web) setThreadState(rw http.ResponseWriter, r *http.Request, state stri
 		return
 	}
 	if !ctx.canDiscuss() {
-		w.refuse(rw, r, "you do not have permission to resolve findings here")
+		w.refuse(rw, r, "you do not have permission to resolve review threads here")
 		return
 	}
 	t, ok := w.requestTopic(rw, r, ctx.Repo)
@@ -270,7 +270,7 @@ func (w *Web) setThreadState(rw http.ResponseWriter, r *http.Request, state stri
 		return
 	}
 	if c.ReplyTo != "" || !c.IsFinding() {
-		w.fail(rw, r, http.StatusBadRequest, "only a top-level finding can be resolved or reopened", t.view)
+		w.fail(rw, r, http.StatusBadRequest, "only a top-level request for changes can be resolved or reopened", t.view)
 		return
 	}
 	if t.resolve == nil {
@@ -278,7 +278,7 @@ func (w *Web) setThreadState(rw http.ResponseWriter, r *http.Request, state stri
 		return
 	}
 	if err := t.resolve(commentID, state, ctx.Name); err != nil {
-		w.fail(rw, r, http.StatusBadRequest, "cannot change the finding state: "+err.Error(), t.view)
+		w.fail(rw, r, http.StatusBadRequest, "cannot change the review thread state: "+err.Error(), t.view)
 		return
 	}
 	action := "web.request.thread.resolve"
@@ -291,6 +291,28 @@ func (w *Web) setThreadState(rw http.ResponseWriter, r *http.Request, state stri
 
 // topicLoader is how a handler names which surface's comments it writes.
 type topicLoader func(rw http.ResponseWriter, r *http.Request, m *repo.Meta) (*commentTopic, bool)
+
+// postedCommentKind reads the action chosen in a review composer. A hidden
+// field and the clicked submit button can both carry the same name, so a request
+// for changes in any position wins; an unknown value is returned for validation.
+func postedCommentKind(r *http.Request) string {
+	kind := ""
+	for _, value := range r.PostForm["kind"] {
+		value = strings.TrimSpace(value)
+		switch value {
+		case "":
+		case metadata.CommentKindComment:
+			if kind == "" {
+				kind = value
+			}
+		case metadata.CommentKindFinding:
+			kind = value
+		default:
+			return value
+		}
+	}
+	return kind
+}
 
 // addComment is one implementation of "add a comment": what a comment is, where a
 // reply and an anchor point, and what the response looks like afterwards.
@@ -316,9 +338,8 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 	if side == "" {
 		side = "new"
 	}
-	kind := strings.TrimSpace(r.PostFormValue("kind"))
-	severity := strings.TrimSpace(r.PostFormValue("severity"))
-	t.draft = commentDraft{Body: rawBody, ReplyTo: replyTo, Kind: kind, Severity: severity}
+	kind := postedCommentKind(r)
+	t.draft = commentDraft{Body: rawBody, ReplyTo: replyTo}
 	if replyTo != "" && path != "" {
 		w.fail(rw, r, http.StatusBadRequest,
 			"a reply belongs to its parent thread, not a line", t.view)
@@ -352,20 +373,12 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 	c.Anchor, c.ReplyTo = anchor, replyTo
 	if t.supportsFindings {
 		c.Head = t.head
-		if replyTo != "" || kind == "" || kind == metadata.CommentKindComment {
+		switch {
+		case replyTo != "" || kind == "" || kind == metadata.CommentKindComment:
 			c.Kind = metadata.CommentKindComment
-			c.Severity = ""
-		} else if kind == metadata.CommentKindFinding {
-			if severity == "" {
-				severity = metadata.SeverityNonBlocking
-			}
-			if severity != metadata.SeverityBlocking && severity != metadata.SeverityNonBlocking {
-				w.fail(rw, r, http.StatusBadRequest, "a finding's severity must be blocking or non-blocking", t.view)
-				return
-			}
+		case kind == metadata.CommentKindFinding:
 			c.Kind = metadata.CommentKindFinding
-			c.Severity = severity
-		} else {
+		default:
 			w.fail(rw, r, http.StatusBadRequest, "kind must be comment or finding", t.view)
 			return
 		}

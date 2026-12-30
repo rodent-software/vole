@@ -183,10 +183,10 @@ func (g Gate) Approve(branch, newTip, oldTip string) (*metadata.Merge, string, e
 	return m, "", nil
 }
 
-// openFindingsRefusal reports the blocking review findings that still block a
-// landing. Ordinary comments and non-blocking findings do not block.
+// openFindingsRefusal reports the requested changes that still block a landing.
+// Ordinary comments do not block.
 func openFindingsRefusal(req *metadata.Request) string {
-	open := req.OpenBlockingFindings()
+	open := req.OpenFindings()
 	if len(open) == 0 {
 		return ""
 	}
@@ -198,8 +198,8 @@ func openFindingsRefusal(req *metadata.Request) string {
 	if len(open) > len(shown) {
 		ids += fmt.Sprintf(" and %d more", len(open)-len(shown))
 	}
-	return fmt.Sprintf("change request %s has %d open blocking review %s (%s); resolve them before merging",
-		req.ID, len(open), pluralNoun(len(open), "finding", "findings"), ids)
+	return fmt.Sprintf("change request %s has %d unresolved review %s (%s); resolve them before merging",
+		req.ID, len(open), pluralNoun(len(open), "thread", "threads"), ids)
 }
 
 // testedCommit names the commit whose checks decide this landing. A fast-forward

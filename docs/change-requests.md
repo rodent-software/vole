@@ -102,13 +102,11 @@ vole change comment 2 --path <file> --line <line> \
 ```
 
 A plain comment is discussion and never counts as unresolved review debt. To
-create an actionable review finding with open/resolved state, add
-`--kind finding` (and optionally `--severity blocking` or `--severity
-non-blocking`; the default is `non-blocking`). Only blocking findings block
-landing; non-blocking findings are advisory review threads:
+request changes with open/resolved state, add `--kind finding`. Every request
+for changes must be resolved before landing:
 
 ```sh
-vole change comment 2 --kind finding --severity blocking \
+vole change comment 2 --kind finding \
   --path <file> --line <line> -m "This drops the empty-index check."
 ```
 
@@ -116,13 +114,13 @@ Replace `<file>` and `<line>` with a path and line number from the diff. Use
 `--side old` for a removed line. If the CLI reports that the relevant commits
 are missing, run `git fetch origin` and try again.
 
-Reply to a thread, resolve or reopen a finding, and inspect the structured
-thread state:
+Reply to a thread, resolve or reopen a request for changes, and inspect the
+structured thread state:
 
 ```sh
 vole change comment 2 --reply-to <comment-id> -m "Added a regression test."
-vole change resolve 2 <finding-id>
-vole change unresolve 2 <finding-id>
+vole change resolve 2 <comment-id>
+vole change unresolve 2 <comment-id>
 vole change threads 2 --format json
 vole change edit-comment 2 <comment-id> -m "Corrected review note."
 vole change rm-comment 2 <comment-id>
@@ -130,9 +128,9 @@ vole change rm-comment 2 <comment-id>
 
 A line comment retains the source blob it reviewed and the head it was written
 against, so Vole can show its original context, mark its anchor outdated when
-that file changes, and show which earlier revision a thread belongs to. Findings
-carry open/resolved state; plain comments have no resolution state. Deleted
-comments leave tombstones; their old text remains in Git history.
+that file changes, and show which earlier revision a thread belongs to. Requests
+for changes carry open/resolved state; plain comments have no resolution state.
+Deleted comments leave tombstones; their old text remains in Git history.
 
 ## 4. Address review
 
@@ -436,29 +434,31 @@ edits, comments, and approvals.
 
 ### Review comments
 
-A comment has a kind: `comment` is ordinary discussion, while `finding` is an
-actionable review thread. A finding records its `severity` (`blocking` or
-`non-blocking`), and every request comment records the `head` it was written
-against. A line comment on either kind also records its path, line, old or new
-side, and source blob. The web interface shows both kinds in Conversation and
-Files, keeps plain comments out of open/resolved counts, and marks a comment as
-an older revision or outdated anchor when the request head or file moved on.
+A comment has a kind: `comment` is ordinary discussion, while `finding` is a
+request for changes recorded as a review thread. Every request comment records
+the `head` it was written against. A line comment on either kind also records
+its path, line, old or new side, and source blob. In the web interface the
+comment editor offers **Post comment** and **Request changes**; requests for
+changes appear as open threads until resolved. It shows both kinds in
+Conversation and Files, keeps plain comments out of open/resolved counts, and
+marks a comment as an older revision or outdated anchor when the request head or
+file moved on.
 
-Findings have a resolution record in `threads/<root-comment-ulid>.md` with the
-state (`open` or `resolved`), account, head, and time. Any account that may
-discuss may resolve or reopen a finding; plain comments refuse resolution.
-Non-blocking findings remain open/resolved review threads but do not block a
-merge; blocking findings (and legacy findings with no severity) do. Findings
-remain resolvable after a request is merged or closed so old review debt can be
-cleaned up against the frozen head.
+Requests for changes have a resolution record in `threads/<root-comment-ulid>.md`
+with the state (`open` or `resolved`), account, head, and time. Any account that
+may discuss may resolve or reopen one; plain comments refuse resolution. Every
+open request for changes blocks a merge under the repository gate. Legacy
+`severity` fields on older comments are ignored: a finding always blocks.
+Requests for changes remain resolvable after a request is merged or closed so
+old review debt can be cleaned up against the frozen head.
 Conversation comments use `#c-<ulid>` anchors; line comments in Files use
 `#inline-c-<ulid>`. A conversation excerpt reads the exact blob named by the
 comment, so later edits do not change the reviewed context.
 
 Comments support replies, one-level display nesting, editing, and deletion. Only
 the author can edit or delete a comment; an admin override is audited. Deletion
-leaves a tombstone for replies and does not erase Git history; deleting a finding
-also removes its resolution record.
+leaves a tombstone for replies and does not erase Git history; deleting a request
+for changes also removes its resolution record.
 
 ### Protected branches
 
@@ -469,7 +469,7 @@ rather than stored without effect.
 `set-approvals` controls the number of valid approvals; `0` means admin-only.
 `checks enable` additionally requires passing trusted CI results. `require-findings
 disable` turns off the default merge gate that refuses a landing while any
-review finding is open; `require-findings enable` restores it. Admins can push
+request for changes is open; `require-findings enable` restores it. Admins can push
 protected branches directly. Merges through review and privileged overrides are
 recorded in `data/audit.log`.
 

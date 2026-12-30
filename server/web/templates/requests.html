@@ -354,28 +354,18 @@
       <input type="hidden" name="path" value="{{.Target.Path}}">
       <input type="hidden" name="line" value="{{.Target.Line}}">
       <input type="hidden" name="side" value="{{.Target.Side}}">
+      <input type="hidden" name="kind" value="comment" data-comment-kind-input>
       <div class="inline-comment-card">
         <div class="inline-comment-head">
           <span>Comment on <code>{{.Target.Path}}:{{.Target.Line}}</code> <span class="muted">({{.Target.Side}} side)</span></span>
           <button class="link" type="button" data-inline-comment-cancel>Cancel</button>
         </div>
-        <div class="comment-kind-bar">
-          <fieldset class="comment-kind segmented" data-comment-kind>
-            <legend class="sr-only">Post as</legend>
-            <label class="segmented-option"><input type="radio" name="kind" value="comment" checked><span>Comment</span></label>
-            <label class="segmented-option"><input type="radio" name="kind" value="finding"><span>Finding</span></label>
-            {{template "help" "A comment is a normal note. A finding is review work that needs to be resolved before the change can land."}}
-          </fieldset>
-          <fieldset class="comment-severity segmented" data-comment-severity hidden>
-            <legend class="sr-only">Severity</legend>
-            <label class="segmented-option"><input type="radio" name="severity" value="non-blocking" checked><span>Non-blocking</span></label>
-            <label class="segmented-option"><input type="radio" name="severity" value="blocking"><span>Blocking</span></label>
-            {{template "help" "Blocking findings must be resolved before landing. Non-blocking findings are advisory and do not block landing."}}
-          </fieldset>
-        </div>
         {{template "markdown_editor" (mdEditor .Name "inline-comment-body" "body" "" "Leave an inline comment. Markdown is welcome." "" "Inline comment" "" true true true true)}}
       </div>
-      <div class="form-actions"><button type="submit" data-comment-submit>{{icon "message-square"}}<span>Post comment</span></button></div>
+      <div class="form-actions">
+        <button type="submit" name="kind" value="comment" data-comment-kind-value="comment">{{icon "message-square"}}<span>Post comment</span></button>
+        <button type="submit" name="kind" value="finding" data-comment-kind-value="finding" class="warn" title="Opens a review thread that must be resolved before merging" aria-label="Request changes — opens a review thread that must be resolved before merging">{{icon "git-pull-request"}}<span>Request changes</span></button>
+      </div>
     </form>
   </td>
 </tr>

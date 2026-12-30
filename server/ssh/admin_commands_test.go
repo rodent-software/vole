@@ -463,7 +463,7 @@ func TestAdminRepoAndACLCommands(t *testing.T) {
 		t.Fatalf("acl checks enable = %q", out)
 	}
 	out = f.mustRun(t, "", "acl", "require-findings", "disable", "pub")
-	if !strings.Contains(out, "open findings do not block merging") {
+	if !strings.Contains(out, "open threads do not block merging") {
 		t.Fatalf("acl require-findings disable = %q", out)
 	}
 	out = f.mustRun(t, "", "acl", "require-findings", "enable", "pub")
@@ -480,7 +480,7 @@ func TestAdminRepoAndACLCommands(t *testing.T) {
 	}
 	out = f.mustRun(t, "", "acl", "show", "pub")
 	if !strings.Contains(out, "linked issues: optional for new change requests") ||
-		!strings.Contains(out, "review findings: required to be resolved before merging") {
+		!strings.Contains(out, "requested changes: required to be resolved before merging") {
 		t.Fatalf("remote acl show text = %q", out)
 	}
 	if out := f.mustRun(t, "", "acl", "protect", "list", "pub"); !strings.Contains(out, "protected: none") {

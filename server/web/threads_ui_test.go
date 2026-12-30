@@ -22,10 +22,11 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 	head := seedCommit(t, f, m)
 	req := seedRequest(t, f, m, head)
 
-	// One blocking finding and one ordinary anchored comment.
+	// One request for changes and one ordinary anchored comment. A hidden form
+	// field and submit button can both post kind; finding wins.
 	rw := f.do(t, "alice", f.web.AddRequestComment, "POST", "/demo/changes/"+req.ID+"/comments", url.Values{
 		"body": {"Please fix this."}, "path": {"README.md"}, "line": {"1"}, "side": {"new"},
-		"kind": {"finding"}, "severity": {"blocking"},
+		"kind": {"comment", "finding"},
 	}, map[string]string{"name": "demo", "id": req.ID})
 	if rw.Code != http.StatusSeeOther {
 		t.Fatalf("add finding = %d: %s", rw.Code, rw.Body)
@@ -56,7 +57,7 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 	if finding == nil || comment == nil {
 		t.Fatalf("comments = %+v", loaded.Comments)
 	}
-	if finding.Kind != metadata.CommentKindFinding || finding.Severity != metadata.SeverityBlocking || finding.Head != head {
+	if finding.Kind != metadata.CommentKindFinding || finding.Severity != "" || finding.Head != head {
 		t.Fatalf("finding metadata = %+v", finding)
 	}
 	if comment.Kind != metadata.CommentKindComment || comment.Severity != "" || comment.Head != head {
@@ -73,8 +74,8 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 	for _, want := range []string{
 		`class="chips review-filters"`, `All <span class="chip-count">2</span>`,
 		`Open <span class="chip-count">1</span>`, `Resolved <span class="chip-count">0</span>`,
-		`Outdated <span class="chip-count">0</span>`, "Finding", "Blocking",
-		"head " + shortCommit(head), "Just a note.",
+		`Outdated <span class="chip-count">0</span>`, "Changes requested", "Request changes",
+		"Post comment", "head " + shortCommit(head), "Just a note.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page missing %q:\n%s", want, body)
@@ -175,7 +176,6 @@ func TestResolvedFindingPageThroughIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	finding.Kind = metadata.CommentKindFinding
-	finding.Severity = metadata.SeverityBlocking
 	finding.Head = head
 	finding.Anchor = &metadata.Anchor{Path: "README.md", Side: "new", Line: 1, Blob: head}
 	if err := metadata.AddRequestComment(m.Git(), req.ID, finding, "alice"); err != nil {
@@ -244,8 +244,13 @@ func TestInlineReplyComposerDraftAndFindingControls(t *testing.T) {
 	if strings.Contains(page, `class="reply-context"`) {
 		t.Fatalf("nested reply still renders redundant reply-context:\n%s", page)
 	}
+	for _, unwanted := range []string{"data-comment-severity", "Non-blocking", "Post finding"} {
+		if strings.Contains(page, unwanted) {
+			t.Fatalf("page still renders old review control %q:\n%s", unwanted, page)
+		}
+	}
 	for _, want := range []string{
-		`data-comment-kind`, `data-comment-severity hidden`, `Post comment`,
+		`data-comment-kind-input`, `Post comment`, `Request changes`,
 		`data-comment-reply data-reply-for="` + rootID + `" hidden`,
 		`name="reply_to" value="` + rootID + `" data-reply-input`,
 		`Cancel reply`, `reply-parent-excerpt`, `Root comment.`,

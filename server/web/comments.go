@@ -336,8 +336,8 @@ type threadView struct {
 	CommentCount int
 	Comments     []commentView
 	CanDiscuss   bool
-	// AllowFinding lets the composer choose between a plain comment and an
-	// actionable review finding.
+	// AllowFinding lets the composer post either a plain comment or a request
+	// for changes.
 	AllowFinding bool
 	// Review marks a change-request discussion, where findings get filter chips
 	// and revision sections.
@@ -359,10 +359,8 @@ type threadView struct {
 // validation failure can re-render the thread with the reader's work still in
 // the inline reply composer (or the general composer) they used.
 type commentDraft struct {
-	Body     string
-	ReplyTo  string
-	Kind     string
-	Severity string
+	Body    string
+	ReplyTo string
 }
 
 type threadFilter struct {

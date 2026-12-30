@@ -71,7 +71,6 @@ func TestIndexRequestMatchesGit(t *testing.T) {
 		t.Fatal(err)
 	}
 	finding.Kind = metadata.CommentKindFinding
-	finding.Severity = metadata.SeverityBlocking
 	finding.Head = requestHead
 	finding.Anchor = &metadata.Anchor{
 		Path: "readme.md", Side: "new", Line: 1, Blob: requestHead,
@@ -153,7 +152,6 @@ func TestIndexRequestFindingResolutionFollowsIncrementalRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	finding.Kind = metadata.CommentKindFinding
-	finding.Severity = metadata.SeverityBlocking
 	finding.Head = requestHead
 	finding.Anchor = &metadata.Anchor{
 		Path: "readme.md", Side: "new", Line: 2, Blob: requestHead,

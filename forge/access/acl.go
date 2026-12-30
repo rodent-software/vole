@@ -64,7 +64,7 @@ type ACL struct {
 	RequireLinkedIssue bool `json:"require_linked_issue,omitempty"`
 	// RequireResolvedFindings gates landing a change request on every review
 	// finding being resolved. Nil means true, so repositories get the review-debt
-	// gate by default; false lets a repository land with open findings.
+	// gate by default; false lets a repository land with open requests for changes.
 	RequireResolvedFindings *bool `json:"require_resolved_findings,omitempty"`
 	// PathRules add extra approval requirements when a change touching matching
 	// paths lands on a protected branch. They are server-side policy: the rules

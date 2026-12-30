@@ -160,7 +160,7 @@ func (w *Web) decorateChangeStatuses(m *repo.Meta, rows []requestRow) {
 					w.openFindingsBlock(m, *row):
 					row.Status = changeStatus{
 						Key: "review", Label: "Waiting for review", Icon: "circle-dot",
-						Note: "Open blocking review findings must be resolved before merging.",
+						Note: "Changes requested must be resolved before merging.",
 					}
 				}
 			}
@@ -176,7 +176,7 @@ func (w *Web) openFindingsBlock(m *repo.Meta, row requestRow) bool {
 	if err != nil || !found || req.Head != row.Head || req.Base != row.Base {
 		return false
 	}
-	return len(req.OpenBlockingFindings()) > 0
+	return len(req.OpenFindings()) > 0
 }
 
 // pathPolicyBlocks asks the path rules whether a change that already satisfies

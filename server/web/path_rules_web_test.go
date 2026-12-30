@@ -225,7 +225,6 @@ func TestChangeListShowsOpenFindingsBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	finding.Kind = metadata.CommentKindFinding
-	finding.Severity = metadata.SeverityBlocking
 	finding.Head = head
 	if err := metadata.AddRequestComment(m.Git(), req.ID, finding, "root"); err != nil {
 		t.Fatal(err)
@@ -238,7 +237,7 @@ func TestChangeListShowsOpenFindingsBlock(t *testing.T) {
 		t.Fatalf("change list = %d: %s", rw.Code, rw.Body)
 	}
 	if !strings.Contains(rw.Body.String(), "Waiting for review") ||
-		!strings.Contains(rw.Body.String(), "Open blocking review findings must be resolved") {
+		!strings.Contains(rw.Body.String(), "Changes requested must be resolved") {
 		t.Fatalf("change list does not mark the findings gate block:\n%s", rw.Body)
 	}
 }

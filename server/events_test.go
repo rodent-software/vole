@@ -204,7 +204,7 @@ jobs:
 		t.Fatalf("change new: %v\n%s", err, errs)
 	}
 	changeID := strings.Fields(out)[0]
-	if _, errs, err := f.cli(feature, "change", "comment", changeID, "-m", "Please fix this.", "--kind", "finding", "--severity", "blocking"); err != nil {
+	if _, errs, err := f.cli(feature, "change", "comment", changeID, "-m", "Please fix this.", "--kind", "finding"); err != nil {
 		t.Fatalf("change comment: %v\n%s", err, errs)
 	}
 	run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {

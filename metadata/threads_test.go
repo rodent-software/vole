@@ -29,7 +29,7 @@ func TestCommentKindSeverityAndHeadRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := list[0].Comments[0]
-	if root.EffectiveKind() != CommentKindFinding || root.Severity != SeverityBlocking || root.Head != headSHA {
+	if root.EffectiveKind() != CommentKindFinding || root.Severity != "blocking" || root.Head != headSHA {
 		t.Fatalf("root = %+v", root)
 	}
 	reply := list[0].Comments[1]
@@ -47,15 +47,18 @@ func TestCommentKindSeverityAndHeadRoundTrip(t *testing.T) {
 	}
 	raw, err := RenderComment(&Comment{
 		ID: threadRootID, Author: "keenan", Created: time.Date(2026, 10, 22, 23, 0, 0, 0, time.UTC),
-		Body: "Fix this.\n", Kind: CommentKindFinding, Severity: SeverityNonBlocking, Head: headSHA,
+		Body: "Fix this.\n", Kind: CommentKindFinding, Severity: "non-blocking", Head: headSHA,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"kind: finding", "severity: non-blocking", "head: " + headSHA} {
+	for _, want := range []string{"kind: finding", "head: " + headSHA} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("rendered comment missing %q:\n%s", want, raw)
 		}
+	}
+	if strings.Contains(string(raw), "severity") {
+		t.Fatalf("rendered comment still writes legacy severity:\n%s", raw)
 	}
 }
 
@@ -158,7 +161,6 @@ func TestSetRequestThreadStateWritesResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	finding.Kind = CommentKindFinding
-	finding.Severity = SeverityBlocking
 	finding.Head = headSHA
 	finding.Anchor = &Anchor{Path: "a.go", Side: "new", Line: 1, Blob: sideSHA}
 	if err := AddRequestComment(g, req.ID, finding, "rodent-reviewer"); err != nil {

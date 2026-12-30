@@ -21,7 +21,6 @@ type threadJSON struct {
 	Body          string            `json:"body,omitempty"`
 	Deleted       bool              `json:"deleted,omitempty"`
 	Kind          string            `json:"kind"`
-	Severity      string            `json:"severity,omitempty"`
 	Head          string            `json:"head,omitempty"`
 	OlderRevision bool              `json:"older_revision,omitempty"`
 	Anchor        *threadAnchorJSON `json:"anchor,omitempty"`
@@ -61,14 +60,13 @@ func printRequestThreads(c *client.Branch, r *metadata.Request, formatName strin
 	roots, replies := buildThreads(r)
 	for _, root := range roots {
 		item := threadJSON{
-			ID:       root.ID,
-			Author:   root.Author,
-			Created:  root.Created.UTC().Format(time.RFC3339),
-			Body:     root.Body,
-			Deleted:  root.Deleted,
-			Kind:     root.EffectiveKind(),
-			Severity: root.Severity,
-			Head:     root.Head,
+			ID:      root.ID,
+			Author:  root.Author,
+			Created: root.Created.UTC().Format(time.RFC3339),
+			Body:    root.Body,
+			Deleted: root.Deleted,
+			Kind:    root.EffectiveKind(),
+			Head:    root.Head,
 		}
 		if root.Head == "" || (r.Head != "" && root.Head != r.Head) {
 			item.OlderRevision = r.Head != ""
@@ -102,7 +100,11 @@ func printRequestThreads(c *client.Branch, r *metadata.Request, formatName strin
 	for _, t := range doc.Threads {
 		state := "comment"
 		if t.Kind == metadata.CommentKindFinding {
-			state = "finding " + t.State
+			if t.State == metadata.ThreadResolved {
+				state = "resolved"
+			} else {
+				state = "changes requested"
+			}
 		}
 		head := ""
 		if t.Head != "" {

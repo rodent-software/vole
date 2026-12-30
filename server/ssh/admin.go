@@ -988,9 +988,9 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 			fmt.Fprintln(out, "checks: not required")
 		}
 		if a.RequiresResolvedFindings() {
-			fmt.Fprintln(out, "review findings: required to be resolved before merging")
+			fmt.Fprintln(out, "requested changes: required to be resolved before merging")
 		} else {
-			fmt.Fprintln(out, "review findings: open findings do not block merging")
+			fmt.Fprintln(out, "requested changes: open threads do not block merging")
 		}
 		if a.RequiresLinkedIssue() {
 			fmt.Fprintln(out, "linked issues: required for new change requests")
