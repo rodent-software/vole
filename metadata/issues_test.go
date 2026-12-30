@@ -63,6 +63,51 @@ func TestParseValid(t *testing.T) {
 	}
 }
 
+func TestParseIssuesSortsCommentsByCreationTime(t *testing.T) {
+	t.Parallel()
+	const (
+		earlyID = "01M5JR2JK29KKMAA1T9MDNTPBZ"
+		tieAID  = "01M5JR2JK29KKMAA1T9MDNTPBA"
+		tieCID  = "01M5JR2JK29KKMAA1T9MDNTPBC"
+	)
+	c := map[string]string{
+		"issues/" + idA + "/issue.md": validContents()["issues/"+idA+"/issue.md"],
+		// The earliest comment has the largest id; the two at 21:03 tie on time.
+		"issues/" + idA + "/comments/" + earlyID + ".md": "---\nauthor: early\ncreated: 2026-10-22T21:01:00Z\n---\nEarliest.\n",
+		"issues/" + idA + "/comments/" + tieAID + ".md":  "---\nauthor: tie-a\ncreated: 2026-10-22T21:03:00Z\n---\nSame instant, first id.\n",
+		"issues/" + idA + "/comments/" + tieCID + ".md":  "---\nauthor: tie-c\ncreated: 2026-10-22T21:03:00Z\n---\nSame instant, second id.\n",
+	}
+	list, err := ParseIssues(c)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var got []string
+	for _, comment := range list[0].Comments {
+		got = append(got, comment.Author)
+	}
+	want := []string{"early", "tie-a", "tie-c"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("comment order = %v, want %v", got, want)
+	}
+}
+
+func TestCommentBeforeTieBreaksOnID(t *testing.T) {
+	t.Parallel()
+	base := time.Date(2026, 10, 22, 21, 0, 0, 0, time.UTC)
+	if !commentBefore(Comment{ID: "a", Created: base}, Comment{ID: "z", Created: base.Add(time.Second)}) {
+		t.Fatal("an earlier timestamp with a larger id did not sort first")
+	}
+	if commentBefore(Comment{ID: "z", Created: base.Add(time.Second)}, Comment{ID: "a", Created: base}) {
+		t.Fatal("a later timestamp with a smaller id sorted first")
+	}
+	if !commentBefore(Comment{ID: "a", Created: base}, Comment{ID: "z", Created: base}) {
+		t.Fatal("same-instant comments did not sort by id")
+	}
+	if commentBefore(Comment{ID: "z", Created: base}, Comment{ID: "a", Created: base}) {
+		t.Fatal("same-instant larger id sorted first")
+	}
+}
+
 func TestParseIgnoresUnrelatedFiles(t *testing.T) {
 	t.Parallel()
 	c := validContents()

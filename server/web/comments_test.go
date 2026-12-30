@@ -98,3 +98,23 @@ func TestThreadCommentsSortsByCreationTime(t *testing.T) {
 		t.Fatalf("replies = %v, want [a-reply z-reply]", got)
 	}
 }
+
+func TestThreadCommentsDatesMissingParentFromEarliestReply(t *testing.T) {
+	base := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	comments := []commentView{
+		{Comment: metadata.Comment{ID: "real-root", Author: "root", Created: base.Add(10 * time.Hour)}},
+		{Comment: metadata.Comment{ID: "orphan-first", ReplyTo: "missing", Author: "first", Created: base.Add(11 * time.Hour)}},
+		{Comment: metadata.Comment{ID: "other-root", Author: "other", Created: base.Add(12 * time.Hour)}},
+		{Comment: metadata.Comment{ID: "orphan-second", ReplyTo: "missing", Author: "second", Created: base.Add(13 * time.Hour)}},
+	}
+	thread := threadComments(comments)
+	if got := ids(thread); len(got) != 3 || got[0] != "real-root" || got[1] != "missing" || got[2] != "other-root" {
+		t.Fatalf("roots = %v, want [real-root missing other-root]", got)
+	}
+	if !thread[1].Deleted {
+		t.Fatalf("missing parent is not a tombstone: %+v", thread[1])
+	}
+	if got := ids(thread[1].Replies); len(got) != 2 || got[0] != "orphan-first" || got[1] != "orphan-second" {
+		t.Fatalf("replies = %v, want [orphan-first orphan-second]", got)
+	}
+}

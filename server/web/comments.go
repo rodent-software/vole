@@ -157,12 +157,26 @@ func threadComments(comments []commentView) []commentView {
 	for _, c := range comments {
 		nodes[c.ID] = c
 	}
+	// A missing parent is synthesized as a tombstone, dated from its earliest
+	// reply so time ordering keeps it beside the replies it holds rather than
+	// before every real root.
+	missing := make(map[string]commentView)
 	for _, c := range comments {
-		if c.ReplyTo != "" {
-			if _, ok := nodes[c.ReplyTo]; !ok {
-				nodes[c.ReplyTo] = commentView{Comment: metadata.Comment{ID: c.ReplyTo, Deleted: true}}
-			}
+		if c.ReplyTo == "" {
+			continue
 		}
+		if _, ok := nodes[c.ReplyTo]; ok {
+			continue
+		}
+		tombstone, seen := missing[c.ReplyTo]
+		if !seen || c.Created.Before(tombstone.Created) {
+			missing[c.ReplyTo] = commentView{Comment: metadata.Comment{
+				ID: c.ReplyTo, Deleted: true, Created: c.Created,
+			}}
+		}
+	}
+	for id, tombstone := range missing {
+		nodes[id] = tombstone
 	}
 	ids := make([]string, 0, len(nodes))
 	for id := range nodes {

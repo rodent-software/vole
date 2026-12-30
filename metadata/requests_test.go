@@ -70,6 +70,33 @@ func TestParseReadsTheDiscussion(t *testing.T) {
 	}
 }
 
+func TestParseRequestsSortsCommentsByCreationTime(t *testing.T) {
+	t.Parallel()
+	const (
+		earlyID = "01M5JR2JK29KKMAA1T9MDNTRCZ"
+		tieAID  = "01M5JR2JK29KKMAA1T9MDNTRCA"
+		tieCID  = "01M5JR2JK29KKMAA1T9MDNTRCC"
+	)
+	list, err := ParseRequests(map[string]string{
+		ChangesDir + "/" + reqIDA + "/change.md": requestBody(headSHA),
+		// The earliest comment has the largest id; the two at 23:03 tie on time.
+		ChangesDir + "/" + reqIDA + "/comments/" + earlyID + ".md": "---\nauthor: early\ncreated: 2026-10-22T23:01:00Z\n---\nEarliest.\n",
+		ChangesDir + "/" + reqIDA + "/comments/" + tieAID + ".md":  "---\nauthor: tie-a\ncreated: 2026-10-22T23:03:00Z\n---\nSame instant, first id.\n",
+		ChangesDir + "/" + reqIDA + "/comments/" + tieCID + ".md":  "---\nauthor: tie-c\ncreated: 2026-10-22T23:03:00Z\n---\nSame instant, second id.\n",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var got []string
+	for _, comment := range list[0].Comments {
+		got = append(got, comment.Author)
+	}
+	want := []string{"early", "tie-a", "tie-c"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("comment order = %v, want %v", got, want)
+	}
+}
+
 func TestCommentNeedsAnAuthorAndATime(t *testing.T) {
 	t.Parallel()
 	cases := []struct{ name, body, want string }{
