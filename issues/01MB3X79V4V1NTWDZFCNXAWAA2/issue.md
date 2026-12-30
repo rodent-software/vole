@@ -1,6 +1,6 @@
 ---
 title: "Resolved review findings display as open on change pages"
-state: open
+state: closed
 author: keenan
 created: 2026-12-30T16:41:06Z
 labels:
