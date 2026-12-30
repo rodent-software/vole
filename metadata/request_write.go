@@ -446,7 +446,7 @@ func ApproveRequest(g *git.Repo, id, principal, expectedBase, expectedHead strin
 // removing it drops only that account's statement, not anyone else's review.
 // Withdrawing an approval that is not there is a no-op, which makes a double click
 // or a retried request harmless.
-func UnapproveRequest(g *git.Repo, id, principal, actor string) (*Request, error) {
+func UnapproveRequest(g *git.Repo, id, principal, expectedBase, expectedHead, actor string) (*Request, error) {
 	if !assigneeRE.MatchString(principal) {
 		return nil, fmt.Errorf("requests: %q is not an account name", principal)
 	}
@@ -459,6 +459,16 @@ func UnapproveRequest(g *git.Repo, id, principal, actor string) (*Request, error
 		}
 		if r.State != "open" {
 			return fmt.Errorf("requests: %s is %s, so its approval cannot be withdrawn", id, r.State)
+		}
+		if expectedBase != "" && r.Base != expectedBase {
+			return fmt.Errorf(
+				"requests: %s moved base from %s to %s before the approval was withdrawn; review the new base and unapprove again",
+				id, expectedBase, r.Base)
+		}
+		if expectedHead != "" && r.Head != expectedHead {
+			return fmt.Errorf(
+				"requests: %s moved from %s to %s before the approval was withdrawn; review the new head and unapprove again",
+				id, format.SHA(expectedHead), format.SHA(r.Head))
 		}
 		if _, ok := files[path]; !ok {
 			out = r

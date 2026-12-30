@@ -229,7 +229,7 @@ func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
 // UnapproveRequest withdraws the session account's approval, turning the Approve
 // control back into its undo. The form names the base and head the page showed so
 // a stale click cannot withdraw a newer approval of a target the reader did not
-// see; a form without them (a direct post) still withdraws only its own file.
+// see.
 func (w *Web) UnapproveRequest(rw http.ResponseWriter, r *http.Request) {
 	ctx, ok := w.beginWrite(rw, r, maxFormBody)
 	if !ok {
@@ -255,17 +255,12 @@ func (w *Web) UnapproveRequest(rw http.ResponseWriter, r *http.Request) {
 	}
 	expectedBase := strings.TrimSpace(r.PostFormValue("base"))
 	expectedHead := strings.TrimSpace(r.PostFormValue("head"))
-	if expectedBase != "" && req.Base != expectedBase {
+	if expectedBase == "" || expectedHead == "" {
 		w.fail(rw, r, http.StatusBadRequest,
-			"reload the request before withdrawing the approval: the base moved from "+expectedBase+" to "+req.Base, sidebar)
+			"reload the request before withdrawing the approval: the form did not name the base and head you reviewed", sidebar)
 		return
 	}
-	if expectedHead != "" && req.Head != expectedHead {
-		w.fail(rw, r, http.StatusBadRequest,
-			"reload the request before withdrawing the approval: the head moved", sidebar)
-		return
-	}
-	if _, err := metadata.UnapproveRequest(m.Git(), id, ctx.Name, ctx.Name); err != nil {
+	if _, err := metadata.UnapproveRequest(m.Git(), id, ctx.Name, expectedBase, expectedHead, ctx.Name); err != nil {
 		w.fail(rw, r, http.StatusBadRequest, "cannot unapprove: "+err.Error(), sidebar)
 		return
 	}

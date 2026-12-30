@@ -798,7 +798,7 @@ func TestUnapproveRequestWithdrawsOnlyThatAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := UnapproveRequest(g, r.ID, "wilbur", "wilbur")
+	got, err := UnapproveRequest(g, r.ID, "wilbur", "main", headSHA, "wilbur")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -817,7 +817,7 @@ func TestUnapproveRequestWithdrawsOnlyThatAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UnapproveRequest(g, r.ID, "wilbur", "wilbur"); err != nil {
+	if _, err := UnapproveRequest(g, r.ID, "wilbur", "main", headSHA, "wilbur"); err != nil {
 		t.Fatal(err)
 	}
 	after, err := g.RevParse(Ref)
@@ -830,8 +830,47 @@ func TestUnapproveRequestWithdrawsOnlyThatAccount(t *testing.T) {
 	if _, err := SetRequestState(g, r.ID, "closed", "keenan"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UnapproveRequest(g, r.ID, "albert", "albert"); err == nil {
+	if _, err := UnapproveRequest(g, r.ID, "albert", "main", headSHA, "albert"); err == nil {
 		t.Fatal("a closed request's approval was withdrawn")
+	}
+}
+
+// Like ApproveRequest, withdrawing an approval checks the expected target inside
+// the write, so a retarget or moved head cannot remove an approval of a target the
+// reader did not see.
+func TestUnapproveRequestRefusesAMovedTarget(t *testing.T) {
+	t.Parallel()
+	g := newRequestRepo(t)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	r, err := NewRequest("Land it", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.HeadRef = "feature"
+	if err := CreateRequest(g, r, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApproveRequest(g, r.ID, "wilbur", "main", headSHA, now, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UnapproveRequest(g, r.ID, "wilbur", "main", sideSHA, "wilbur"); err == nil ||
+		!strings.Contains(err.Error(), "moved from") ||
+		!strings.Contains(err.Error(), "review the new head") {
+		t.Fatalf("a moved head withdrew the approval: %v", err)
+	}
+	if _, err := SetRequestBase(g, r.ID, "next", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UnapproveRequest(g, r.ID, "wilbur", "main", headSHA, "wilbur"); err == nil ||
+		!strings.Contains(err.Error(), "moved base from main to next") {
+		t.Fatalf("a moved base withdrew the approval: %v", err)
+	}
+	got, err := GetRequest(g, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Approvals) != 1 || got.Approvals[0].Principal != "wilbur" {
+		t.Fatalf("a stale withdrawal removed the approval: %+v", got.Approvals)
 	}
 }
 

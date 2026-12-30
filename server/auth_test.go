@@ -296,8 +296,13 @@ func TestWebUnapprovalTogglesTheActionButton(t *testing.T) {
 		strings.Contains(body, "Approve</button>") {
 		t.Fatalf("after approval the page should offer Unapprove: status=%d body=%s", resp.StatusCode, body)
 	}
-	// A stale toggle submission is refused rather than removing an approval of a
-	// target the page did not show.
+	// A toggle submission without the target, or for a stale target, is refused
+	// rather than removing an approval of a target the page did not show.
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/unapprove", cookie,
+		url.Values{"csrf": {sess.CSRF}, "base": {"main"}})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unapprove without head: status=%d body=%s", resp.StatusCode, body)
+	}
 	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/unapprove", cookie,
 		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {"stale"}})
 	if resp.StatusCode != http.StatusBadRequest {
