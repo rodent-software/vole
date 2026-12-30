@@ -1,11 +1,15 @@
 ---
 title: "Remove library pin update command and declarations"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 5c4f507ad108795cde7f779b955cf93fe03c8bfa
 head_ref: contrib/rodent-coder/remove-library-pin-update
 created: 2026-12-30T15:46:06Z
+merged_base: 427b0813f271425c85bd97fdf1d9465d420a945a
+merged_head: 5c4f507ad108795cde7f779b955cf93fe03c8bfa
+merged_by: keenan
+merged_at: 2026-12-30T15:57:51Z
 ---
 Remove the cross-repository library pin-update feature so pins are bumped only through ordinary branches and change requests.
 
