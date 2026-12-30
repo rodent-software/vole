@@ -1,11 +1,15 @@
 ---
 title: "Add bounded retries to CI, docs, and release jobs"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 69b934ac5966242dc4b2be69de3c8f4302cd281d
 head_ref: contrib/rodent-coder/retry-policies
 created: 2026-12-30T04:16:43Z
+merged_base: 833aa924090f73ca12a4fcd2daa806052b87a640
+merged_head: 69b934ac5966242dc4b2be69de3c8f4302cd281d
+merged_by: keenan
+merged_at: 2026-12-30T04:41:32Z
 ---
 Add bounded automatic retries to the flaky-infrastructure, non-interactive jobs. A runner/VM boot failure such as `paca: VM host exited during boot` currently ends the run after attempt 1 even when a fresh attempt would succeed.
 
