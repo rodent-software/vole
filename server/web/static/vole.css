@@ -3177,13 +3177,7 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
    same markdown editor as the page. */
 .comment-reply { padding: 0 14px 14px; }
 .comment-reply[hidden] { display: none; }
-.comment-reply-form {
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--bg-raised);
-}
+.comment-reply-form { margin: 0; padding: 0; }
 .comment-reply-form .md-editor { margin: 0; }
 .comment-reply-form .form-actions { margin-top: 8px; }
 .form-error {
