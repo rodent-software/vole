@@ -1,6 +1,6 @@
 ---
 title: "Unapprove button"
-state: open
+state: closed
 author: keenan
 created: 2026-12-30T15:58:33Z
 labels:
