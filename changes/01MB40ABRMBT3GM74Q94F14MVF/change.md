@@ -3,7 +3,7 @@ title: "Improve workflow run table"
 state: open
 author: rodent-coder
 base: main
-head: e32c24e97111f2978cf1098ba2fa65ee671082bd
+head: 744b38e1cc41d383dd28de9efd3f6384ba40cd51
 head_ref: agent/rodent-coder/issue-01MB3ZYDQHECRACPQBV8HQWH15
 closes:
   - 01MB3ZYDQHECRACPQBV8HQWH15
