@@ -1,11 +1,15 @@
 ---
 title: "Add repository-level merge gate for resolved review findings"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 460346a9efd7762712e9ff734ba009dfb5fa0d4f
 head_ref: contrib/rodent-coder/findings-merge-gate
 created: 2026-12-30T07:15:13Z
+merged_base: e85ef7fc3a72f48e8b40de78fc7ff23c0504a8ac
+merged_head: e5821d47d6480a0f8b088cb396bf1e4c2e9b4315
+merged_by: keenan
+merged_at: 2026-12-30T07:44:57Z
 ---
 Add a repository-level merge gate that requires all top-level review findings to be resolved before landing, plus allow resolving findings on merged/closed requests for cleanup.
 
