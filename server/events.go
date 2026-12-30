@@ -25,6 +25,7 @@ import (
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/forge/access"
+	"rodent.software/vole/forge/landing"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/metadata"
 )
@@ -38,27 +39,29 @@ const (
 // deliberately data: the only place user text reaches a step is this file, not an
 // interpolated command.
 type eventPayload struct {
-	Event        string            `json:"event"`
-	Action       string            `json:"action"`
-	Repository   string            `json:"repository"`
-	Ref          string            `json:"ref,omitempty"`
-	Branch       string            `json:"branch,omitempty"`
-	Commit       string            `json:"commit,omitempty"`
-	Sender       string            `json:"sender,omitempty"`
-	BaseSHA      string            `json:"base_sha,omitempty"`
-	HeadSHA      string            `json:"head_sha,omitempty"`
-	ChangedFiles []string          `json:"changed_files,omitempty"`
-	Issue        *payloadIssue     `json:"issue,omitempty"`
-	Change       *payloadRequest   `json:"change_request,omitempty"`
-	Comment      *payloadComment   `json:"comment,omitempty"`
-	CommentOn    string            `json:"comment_on,omitempty"`
-	Inputs       map[string]string `json:"inputs,omitempty"`
-	Schedule     string            `json:"schedule,omitempty"`
-	RunID        string            `json:"run_id,omitempty"`
-	Workflow     string            `json:"workflow,omitempty"`
-	WorkflowName string            `json:"workflow_name,omitempty"`
-	Job          string            `json:"job,omitempty"`
-	RunStatus    string            `json:"run_status,omitempty"`
+	Event           string            `json:"event"`
+	Action          string            `json:"action"`
+	Repository      string            `json:"repository"`
+	Ref             string            `json:"ref,omitempty"`
+	Branch          string            `json:"branch,omitempty"`
+	Commit          string            `json:"commit,omitempty"`
+	Sender          string            `json:"sender,omitempty"`
+	BaseSHA         string            `json:"base_sha,omitempty"`
+	HeadSHA         string            `json:"head_sha,omitempty"`
+	ChangedFiles    []string          `json:"changed_files,omitempty"`
+	Issue           *payloadIssue     `json:"issue,omitempty"`
+	Change          *payloadRequest   `json:"change_request,omitempty"`
+	Comment         *payloadComment   `json:"comment,omitempty"`
+	CommentOn       string            `json:"comment_on,omitempty"`
+	Inputs          map[string]string `json:"inputs,omitempty"`
+	Schedule        string            `json:"schedule,omitempty"`
+	RunID           string            `json:"run_id,omitempty"`
+	Workflow        string            `json:"workflow,omitempty"`
+	WorkflowName    string            `json:"workflow_name,omitempty"`
+	Job             string            `json:"job,omitempty"`
+	RunStatus       string            `json:"run_status,omitempty"`
+	CandidateRef    string            `json:"candidate_ref,omitempty"`
+	CandidateCommit string            `json:"candidate_commit,omitempty"`
 }
 
 type payloadIssue struct {
@@ -821,6 +824,38 @@ func (s *Server) drainRunTriggers() {
 	}
 }
 
+// combinedResultContext reads the review context out of a combined-result
+// producer run. The candidate ref carries the request and both tips; the merge
+// commit's parents are the authoritative base and reviewed head. The request
+// record supplies the display fields and followed branch when it is still present.
+func combinedResultContext(m *repo.Meta, run *runs.Run) (baseTip, head string, change *payloadRequest) {
+	requestID, refBase, refHead, _ := landing.ParseCandidateRef(run.Ref)
+	baseTip, head = refBase, refHead
+	if m != nil {
+		if parents, err := m.Git().CommitParents(run.SHA); err == nil && len(parents) >= 2 {
+			baseTip, head = parents[0], parents[1]
+		}
+	}
+	change = &payloadRequest{ID: requestID, Base: run.Branch, Head: head}
+	if requestID != "" && m != nil {
+		change.URL = "/" + run.Repo + "/changes/" + requestID
+		if req, err := metadata.GetRequest(m.Git(), requestID); err == nil && req != nil {
+			change.ID = req.ID
+			change.Title = req.Title
+			change.State = req.State
+			change.Author = req.Author
+			change.HeadRef = req.HeadRef
+			if change.Base == "" {
+				change.Base = req.Base
+			}
+			if change.Head == "" {
+				change.Head = req.Head
+			}
+		}
+	}
+	return baseTip, head, change
+}
+
 // dispatchRunTriggers queues every workflow that listens for this finished run's
 // result. Triggered workflows run at the producer's exact commit/ref, so a from:run
 // input can only consume an artifact produced from that same commit and trust
@@ -831,7 +866,14 @@ func (s *Server) dispatchRunTriggers(runID, status string) {
 		s.Log.Warn("ci: cannot read a finished run for workflow-run triggers", "run", runID, "err", err)
 		return
 	}
-	if run == nil || strings.HasPrefix(run.Ref, runs.CandidateRefRoot) {
+	if run == nil {
+		return
+	}
+	combined := strings.HasPrefix(run.Ref, runs.CandidateRefRoot)
+	if combined && run.Trigger == "workflow_run" {
+		// A consumer of a combined result runs at the candidate ref. Letting its
+		// own result fire workflow-run triggers again would make a failed repair
+		// loop on itself; only the combined-result producer hands off.
 		return
 	}
 	var action string
@@ -861,6 +903,14 @@ func (s *Server) dispatchRunTriggers(runID, status string) {
 		RunID: run.ID, Workflow: run.Workflow, WorkflowName: run.WorkflowName,
 		Job: run.Job, RunStatus: status,
 	}
+	if combined {
+		baseTip, head, change := combinedResultContext(m, run)
+		payload.BaseSHA = baseTip
+		payload.HeadSHA = head
+		payload.CandidateRef = run.Ref
+		payload.CandidateCommit = run.SHA
+		payload.Change = change
+	}
 	for _, wf := range wfs {
 		if wf.WorkflowsDone == nil {
 			continue
@@ -868,6 +918,7 @@ func (s *Server) dispatchRunTriggers(runID, status string) {
 		event := ci.EventContext{
 			Kind: "workflow_run", Action: action,
 			Workflow: run.Workflow, WorkflowName: run.WorkflowName, Job: run.Job,
+			Combined: combined,
 		}
 		if !wf.AppliesToEvent(event) {
 			continue

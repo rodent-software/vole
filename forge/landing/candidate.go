@@ -16,6 +16,7 @@ package landing
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"rodent.software/vole/core/git"
@@ -26,6 +27,8 @@ import (
 // CandidateRoot is the server-only namespace a combined result is published under.
 const CandidateRoot = "refs/vole/candidates/"
 
+var candidateTipRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
 // Candidate is one published combined result.
 type Candidate struct {
 	// Ref is the server-only ref whose tip is SHA.
@@ -35,6 +38,33 @@ type Candidate struct {
 	// BaseTip and Head are the two sides that were merged.
 	BaseTip string
 	Head    string
+}
+
+// ParseCandidateRef reverses CandidateRef: it reports the change request and the
+// two tips encoded in a candidate ref. A contributor-derived candidate keeps the
+// account namespace before the request id. It reports false for a ref outside the
+// candidate namespace or one that is not shaped like a candidate.
+func ParseCandidateRef(ref string) (requestID, baseTip, head string, ok bool) {
+	rest, ok := strings.CutPrefix(ref, CandidateRoot)
+	if !ok || rest == "" {
+		return "", "", "", false
+	}
+	if after, contrib := strings.CutPrefix(rest, "contrib/"); contrib {
+		parts := strings.SplitN(after, "/", 3)
+		if len(parts) != 3 || parts[0] == "" || parts[1] == "" {
+			return "", "", "", false
+		}
+		rest = parts[1] + "/" + parts[2]
+	}
+	parts := strings.SplitN(rest, "/", 2)
+	if len(parts) != 2 || parts[0] == "" {
+		return "", "", "", false
+	}
+	tips := strings.SplitN(parts[1], "-", 2)
+	if len(tips) != 2 || !candidateTipRE.MatchString(tips[0]) || !candidateTipRE.MatchString(tips[1]) {
+		return "", "", "", false
+	}
+	return parts[0], tips[0], tips[1], true
 }
 
 // CandidateRef is the ref a combined result for this request and these two tips is

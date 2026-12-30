@@ -402,7 +402,11 @@ branch moves. The request page reports these combined states:
 
 - **Passed with the latest main** — the merge can land.
 - **Testing the merge with the latest main** — merge can wait for the run.
-- **The combined result failed** — inspect the named run and push a fix.
+- **The combined result failed** — inspect the named run and push a fix. A failed
+  combined result also fires `on.workflow-run` triggers that ask for `failed`, with
+  the change request, base, reviewed head, candidate ref/commit, and producer run
+  id in the event payload, so a repair workflow can inspect the failure and decide
+  whether to update the head branch.
 - **Conflicts with the latest main** — resolve the conflict on the head branch.
 
 Vole checks mergeability with Git without modifying a working copy. If the needed
