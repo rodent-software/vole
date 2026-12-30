@@ -73,7 +73,8 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 	body := rw.Body.String()
 	for _, want := range []string{
 		`class="conversation-feed"`, `class="comment-thread-head"`,
-		`class="chips review-filters"`, `All <span class="chip-count">2</span>`,
+		`class="chips review-filters"`, `hx-target="#request-discussion"`, `hx-swap="outerHTML"`,
+		`hx-get="/demo/changes/` + req.ID, `All <span class="chip-count">2</span>`,
 		`Open <span class="chip-count">1</span>`, `Resolved <span class="chip-count">0</span>`,
 		"Changes requested", "Request changes", "Post comment",
 		`title="Changes requested — must be resolved before merging"`,
@@ -98,7 +99,17 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 		t.Fatalf("plain comment has a resolve form:\n%s", body)
 	}
 
-	// A filtered view excludes the other kind.
+	// A filtered view excludes the other kind. HTMX gets only the discussion
+	// fragment so changing a filter does not reload the rest of the page.
+	rw = htmxDo(f, t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID+"?threads=open", nil,
+		map[string]string{"name": "demo", "id": req.ID})
+	filtered := rw.Body.String()
+	if rw.Code != http.StatusOK || !strings.Contains(filtered, "Please fix this.") || strings.Contains(filtered, "Just a note.") ||
+		!strings.Contains(filtered, `id="request-discussion"`) || strings.Contains(filtered, "<!doctype html>") ||
+		strings.Contains(filtered, `id="request-description"`) {
+		t.Fatalf("open filter fragment = %d:\n%s", rw.Code, rw.Body)
+	}
+	// The plain link still works without HTMX.
 	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID+"?threads=open", nil, map[string]string{"name": "demo", "id": req.ID})
 	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "Please fix this.") || strings.Contains(rw.Body.String(), "Just a note.") {
 		t.Fatalf("open filter = %d:\n%s", rw.Code, rw.Body)
@@ -261,7 +272,7 @@ func TestInlineReplyComposerDraftAndFindingControls(t *testing.T) {
 	if strings.Contains(page, `class="reply-context"`) {
 		t.Fatalf("nested reply still renders redundant reply-context:\n%s", page)
 	}
-	for _, unwanted := range []string{"data-comment-severity", "Non-blocking", "Post finding"} {
+	for _, unwanted := range []string{"data-comment-severity", "Non-blocking", "Post finding", "reply-parent", "Replying to"} {
 		if strings.Contains(page, unwanted) {
 			t.Fatalf("page still renders old review control %q:\n%s", unwanted, page)
 		}
@@ -270,7 +281,7 @@ func TestInlineReplyComposerDraftAndFindingControls(t *testing.T) {
 		`data-comment-kind-input`, `Post comment`, `Request changes`,
 		`data-comment-reply data-reply-for="` + rootID + `" hidden`,
 		`name="reply_to" value="` + rootID + `" data-reply-input`,
-		`Cancel reply`, `reply-parent-excerpt`, `Root comment.`,
+		`Cancel reply`, `Root comment.`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("page missing %q:\n%s", want, page)

@@ -208,11 +208,6 @@
     <form class="comment-reply-form" data-comment-form method="post" action="{{.ReplyURL}}" hx-post="{{.ReplyURL}}" hx-target="#{{.ThreadSection}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="reply_to" value="{{.ID}}" data-reply-input>
-      <div class="reply-parent">
-        <span class="reply-parent-author">Replying to {{template "userlink" (user .Author)}}</span>
-        <a class="reply-parent-ref" href="#c-{{.ID}}" aria-label="Go to the comment by {{who .Author}}">#</a>
-        <span class="reply-parent-excerpt">{{excerpt .Source 140}}</span>
-      </div>
       {{if .ReplyError}}<p class="error form-error" role="alert" tabindex="-1" data-form-error>{{.ReplyError}}</p>{{end}}
       {{template "markdown_editor" (mdEditor .RepoName (printf "comment-reply-%s" .ID) "body" .ReplyBody "Write a reply…" "" "Reply" "" true false false true)}}
       <div class="form-actions">
@@ -249,7 +244,7 @@
     <h2 class="comment-thread-title">{{icon "message-square"}}{{.Title}} <span class="muted">({{.CommentCount}})</span></h2>
     {{if .Review}}
     <nav class="chips review-filters" aria-label="Review thread filters">
-      {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.URL}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}} <span class="chip-count">{{.Count}}</span></a>{{end}}
+      {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.URL}}"{{if .Active}} aria-current="true"{{end}} hx-get="{{.URL}}" hx-target="#request-discussion" hx-swap="outerHTML" hx-push-url="{{.URL}}">{{.Label}} <span class="chip-count">{{.Count}}</span></a>{{end}}
     </nav>
     {{end}}
   </header>

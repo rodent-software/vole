@@ -659,6 +659,19 @@ func reviewThreadRank(c commentView) int {
 }
 
 func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
+	if htmxRequest(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
+		m, ok := w.open(rw, r)
+		if !ok {
+			return
+		}
+		req, err := w.requestAt(memoOf(r), m, r.PathValue("id"))
+		if err != nil {
+			w.notFound(rw, r)
+			return
+		}
+		w.render(rw, "comment_thread", w.requestThread(r, m, req, commentTargetFromQuery(r), ""), 0)
+		return
+	}
 	w.renderRequestPage(rw, r, "", http.StatusOK)
 }
 

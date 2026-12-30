@@ -3174,7 +3174,7 @@ article.comment.editing > .comment-head .comment-tools,
 article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
 
 /* Inline reply composer: opens directly under the comment it answers with the
-   parent's author, a short excerpt, and the same markdown editor as the page. */
+   same markdown editor as the page. */
 .comment-reply { padding: 0 14px 14px; }
 .comment-reply[hidden] { display: none; }
 .comment-reply-form {
@@ -3186,25 +3186,6 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
 }
 .comment-reply-form .md-editor { margin: 0; }
 .comment-reply-form .form-actions { margin-top: 8px; }
-.reply-parent {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 3px 8px;
-  margin: 0 0 8px;
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-.reply-parent-author { color: var(--fg-muted); }
-.reply-parent-ref { color: var(--accent); }
-.reply-parent-excerpt {
-  flex: 1 1 100%;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--fg-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .form-error {
   margin: 0 0 8px;
   padding: 7px 9px;
@@ -3252,17 +3233,17 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
   letter-spacing: -0.005em;
 }
 
-/* A thread keeps its root card visible and folds its replies away by default. */
-.thread-replies { margin: 8px 0 0 22px; }
+/* A thread keeps its root card visible and folds its replies away by default.
+   The toggle is a quiet disclosure row like the other collapses in the forge. */
+.thread-replies { margin: 6px 0 0 22px; }
 .thread-replies > summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   width: max-content;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
+  padding: 5px 8px;
+  margin-left: -8px;
   border-radius: var(--radius);
-  background: var(--bg-panel);
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -3270,20 +3251,18 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
   list-style: none;
 }
 .thread-replies > summary::-webkit-details-marker { display: none; }
-.thread-replies > summary:hover { border-color: var(--border-strong); color: var(--fg); }
-.thread-replies[open] > summary { margin-bottom: 8px; }
+.thread-replies > summary:hover { background: var(--bg-hover); color: var(--fg); }
+.thread-replies > summary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+.thread-replies[open] > summary { margin-bottom: 6px; }
 .thread-chevron { display: inline-flex; color: var(--fg-faint); transition: transform var(--motion-fast) var(--ease-standard); }
 .thread-chevron .icon { width: 12px; height: 12px; }
 .thread-replies[open] .thread-chevron { transform: rotate(90deg); }
 .thread-replies .comment-replies { margin: 0; }
 
-.form-block.discussion-composer {
-  margin: var(--space-3) 0 0;
-  padding: var(--space-3) 14px var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-panel);
-}
+.form-block.discussion-composer { margin: var(--space-4) 0 0; padding: 0; }
 .discussion-composer textarea {
   width: 100%;
   max-width: none;
@@ -4235,7 +4214,6 @@ button.link, .link { min-height: 0; }
   .comment-body { padding: 10px 12px; }
   .attachments { padding: 0 12px 10px; }
   .comment-reply { padding: 0 12px 12px; }
-  .form-block.discussion-composer { padding: var(--space-3) 12px var(--space-4); }
   .comment-replies { padding-left: 8px; }
   .thread-replies { margin: 8px 0 0 12px; }
   .comment-menu-toggle { width: 36px; height: 36px; }
