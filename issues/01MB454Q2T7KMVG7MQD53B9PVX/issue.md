@@ -1,6 +1,6 @@
 ---
 title: "Improve resuable workflow and image pins"
-state: open
+state: closed
 author: keenan
 created: 2026-12-30T18:59:30Z
 labels:

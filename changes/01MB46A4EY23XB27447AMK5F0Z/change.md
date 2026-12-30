@@ -1,6 +1,6 @@
 ---
 title: "Support mutable branch/tag refs for reusable workflow and image pins"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 1e3c7ea98b48710831dde2f94e936ed0b81523ff
@@ -8,6 +8,10 @@ head_ref: agent/rodent-coder/issue-01MB454Q2T7KMVG7MQD53B9PVX
 closes:
   - 01MB454Q2T7KMVG7MQD53B9PVX
 created: 2026-12-30T19:19:56Z
+merged_base: c098c3c209d64a13ea5096c17dc5618543903f3f
+merged_head: 9f7dd1d9403799f8a7c77a155d96aad28be1ec1f
+merged_by: keenan
+merged_at: 2026-12-30T19:47:12Z
 ---
 Resolves issue #698.
 
