@@ -1,6 +1,6 @@
 ---
 title: "Fire workflow-run triggers for failed combined-result checks with change-request context"
-state: open
+state: closed
 author: keenan
 created: 2026-12-30T01:09:46Z
 labels:
