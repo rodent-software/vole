@@ -53,7 +53,7 @@ func (r Resolver) ResolveImagePin(repoName, imagePath, ref string) (ci.ImageReso
 	g := m.Git()
 	commit, err := ci.ResolvePinRef(g, ref)
 	if err != nil {
-		return ci.ImageResolution{}, fmt.Errorf("%v in repository %q", err, repoName)
+		return ci.ImageResolution{}, fmt.Errorf("%w in repository %q", err, repoName)
 	}
 	kind, err := g.ObjectType(commit + ":" + imagePath)
 	if err != nil || kind == "" {

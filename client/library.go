@@ -104,7 +104,7 @@ func ResolveLibraryPin(gitDir, remote, repoName, ref string) (ci.LibraryResoluti
 	g := git.Open(sibling)
 	commit, err := ci.ResolvePinRef(g, ref)
 	if err != nil {
-		return ci.LibraryResolution{}, fmt.Errorf("cannot resolve library %s@%s: %v in repository %q", repoName, ref, err, repoName)
+		return ci.LibraryResolution{}, fmt.Errorf("cannot resolve library %s@%s: %w in repository %q", repoName, ref, err, repoName)
 	}
 	files, err := ci.ReadLibraryTree(g, commit)
 	if err != nil {

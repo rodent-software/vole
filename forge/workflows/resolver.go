@@ -70,7 +70,7 @@ func (r Resolver) ResolveLibraryPin(repoName, ref string) (ci.LibraryResolution,
 	g := m.Git()
 	commit, err := ci.ResolvePinRef(g, ref)
 	if err != nil {
-		return ci.LibraryResolution{}, fmt.Errorf("%v in repository %q", err, repoName)
+		return ci.LibraryResolution{}, fmt.Errorf("%w in repository %q", err, repoName)
 	}
 	files, err := ci.ReadLibraryTree(g, commit)
 	if err != nil {

@@ -97,7 +97,7 @@ func ResolveImagePin(gitDir, remote, repoName, imagePath, ref string) (ci.ImageR
 	g := git.Open(sibling)
 	commit, err := ci.ResolvePinRef(g, ref)
 	if err != nil {
-		return ci.ImageResolution{}, fmt.Errorf("cannot resolve image source %s:%s@%s: %v in repository %q", repoName, imagePath, ref, err, repoName)
+		return ci.ImageResolution{}, fmt.Errorf("cannot resolve image source %s:%s@%s: %w in repository %q", repoName, imagePath, ref, err, repoName)
 	}
 	kind, err := g.ObjectType(commit + ":" + imagePath)
 	if err != nil || kind == "" {
