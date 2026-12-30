@@ -1,6 +1,6 @@
 ---
 title: "Add scoped cross-repository library pin update proposals"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 3008f628cf21cd5a3bf0b17864643b4a308f451c
@@ -8,6 +8,10 @@ head_ref: contrib/rodent-coder/issue-01MB26XRTD5S4Q9CPZVASB17K3
 closes:
   - 01MB26XRTD5S4Q9CPZVASB17K3
 created: 2026-12-30T01:17:06Z
+merged_base: 737b31001eb4edea3bace89c9ad5ae6f1acbab17
+merged_head: e85ef7fc3a72f48e8b40de78fc7ff23c0504a8ac
+merged_by: keenan
+merged_at: 2026-12-30T07:32:33Z
 ---
 Closes #674.
 

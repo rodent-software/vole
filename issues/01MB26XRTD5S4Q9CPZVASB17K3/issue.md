@@ -1,6 +1,6 @@
 ---
 title: "Plan and implement scoped cross-repository library pin updates"
-state: open
+state: closed
 author: keenan
 created: 2026-12-30T00:52:11Z
 labels:
