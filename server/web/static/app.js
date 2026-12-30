@@ -1829,7 +1829,7 @@ const fitTextarea = (area) => {
 
 // A hash can point at a reply inside a collapsed thread. Open its ancestors
 // before the browser tries to scroll, and repeat on click so a second click on
-// the same "replying to" link still finds the comment.
+// the same permalink still finds the comment.
 (() => {
   const reveal = (id) => {
     if (!id) return;

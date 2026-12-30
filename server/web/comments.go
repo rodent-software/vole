@@ -339,12 +339,11 @@ type threadView struct {
 	// AllowFinding lets the composer choose between a plain comment and an
 	// actionable review finding.
 	AllowFinding bool
-	// Review marks a change-request discussion, where findings get summary
-	// counts, filters, and revision sections.
-	Review        bool
-	ReviewSummary reviewThreadSummary
-	Filters       []threadFilter
-	Sections      []threadSection
+	// Review marks a change-request discussion, where findings get filter chips
+	// and revision sections.
+	Review   bool
+	Filters  []threadFilter
+	Sections []threadSection
 	// Target is the diff line the composer was opened from, when it was opened from
 	// a line rather than from the thread.
 	Target      *commentTarget
@@ -364,14 +363,6 @@ type commentDraft struct {
 	ReplyTo  string
 	Kind     string
 	Severity string
-}
-
-type reviewThreadSummary struct {
-	Findings int
-	Open     int
-	Resolved int
-	Outdated int
-	Earlier  int
 }
 
 type threadFilter struct {

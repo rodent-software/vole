@@ -150,7 +150,6 @@
   <header class="comment-head">
     {{$u := user .Author}}
     <span class="comment-author">{{template "userlink" $u}}</span>
-    {{if .ReplyTo}}<span class="reply-context">replying to {{if .ReplyToDeleted}}<a href="#c-{{.ReplyTo}}">a deleted comment</a>{{else}}<a href="#c-{{.ReplyTo}}">{{who .ReplyToName}}</a>{{end}}</span>{{end}}
     <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
     {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}">{{if .Resolved}}{{icon "check"}}Resolved{{else}}Finding{{end}}</span>{{end}}
     {{if and .Finding .Severity}}<span class="chip chip-severity severity-{{.Severity}}">{{.Severity}}</span>{{end}}
@@ -253,20 +252,11 @@
 {{define "comment_thread"}}
 <div id="{{.Section}}">
 <div class="comment-thread" data-comment-thread data-section="{{.Section}}"{{if .PostedComment}} data-posted="{{.PostedComment}}"{{end}}>
-  <h2 class="comment-thread-title">{{icon "message-square"}}{{.Title}} <span class="muted">({{.CommentCount}})</span></h2>
+  <h2 class="comment-thread-title">{{icon "message-square"}}{{.Title}}{{if not .Review}} <span class="muted">({{.CommentCount}})</span>{{end}}</h2>
   {{if .Review}}
-  <div class="review-summary">
-    <div class="review-summary-counts">
-      <span class="chip{{if .ReviewSummary.Open}} chip-finding{{else}} chip-resolved{{end}}">{{.ReviewSummary.Open}} open finding{{if ne .ReviewSummary.Open 1}}s{{end}}</span>
-      <span class="chip chip-resolved">{{.ReviewSummary.Resolved}} resolved</span>
-      <span class="muted">{{.ReviewSummary.Findings}} finding{{if ne .ReviewSummary.Findings 1}}s{{end}} total</span>
-      {{if .ReviewSummary.Outdated}}<span class="conflict">{{.ReviewSummary.Outdated}} outdated anchor{{if ne .ReviewSummary.Outdated 1}}s{{end}}</span>{{end}}
-      {{if .ReviewSummary.Earlier}}<span class="chip chip-older">{{.ReviewSummary.Earlier}} from earlier revision{{if ne .ReviewSummary.Earlier 1}}s{{end}}</span>{{end}}
-    </div>
-    <nav class="thread-filters" aria-label="Review thread filters">
-      {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.URL}}">{{.Label}} <span class="muted">{{.Count}}</span></a>{{end}}
-    </nav>
-  </div>
+  <nav class="chips review-filters" aria-label="Review thread filters">
+    {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.URL}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}} <span class="chip-count">{{.Count}}</span></a>{{end}}
+  </nav>
   {{end}}
   {{with .Target}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="{{$.BackURL}}#{{$.Composer}}">cancel</a></p>{{end}}
   {{if .Review}}

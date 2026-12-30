@@ -70,10 +70,18 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
 	}
 	body := rw.Body.String()
-	for _, want := range []string{"1 open finding", "0 resolved", "Finding", "Blocking", "head " + shortCommit(head), "Just a note."} {
+	for _, want := range []string{
+		`class="chips review-filters"`, `All <span class="chip-count">2</span>`,
+		`Open <span class="chip-count">1</span>`, `Resolved <span class="chip-count">0</span>`,
+		`Outdated <span class="chip-count">0</span>`, "Finding", "Blocking",
+		"head " + shortCommit(head), "Just a note.",
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page missing %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, "finding total") || strings.Contains(body, "All threads") {
+		t.Fatalf("page still renders the old summary metrics:\n%s", body)
 	}
 	if !strings.Contains(body, "/comments/"+finding.ID+"/resolve") {
 		t.Fatalf("finding has no resolve form:\n%s", body)
@@ -99,7 +107,10 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 		t.Fatalf("resolution = %+v", loaded.Threads)
 	}
 	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
-	for _, want := range []string{"0 open findings", "1 resolved", "Resolved by", "/comments/" + finding.ID + "/unresolve"} {
+	for _, want := range []string{
+		`Open <span class="chip-count">0</span>`, `Resolved <span class="chip-count">1</span>`,
+		"Resolved by", "/comments/" + finding.ID + "/unresolve",
+	} {
 		if !strings.Contains(rw.Body.String(), want) {
 			t.Fatalf("resolved page missing %q:\n%s", want, rw.Body)
 		}
@@ -129,7 +140,7 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 	}
 	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
 	body = rw.Body.String()
-	for _, want := range []string{"older revision", "outdated anchor", "2 from earlier revisions", "Earlier revisions"} {
+	for _, want := range []string{"older revision", "outdated anchor", `Outdated <span class="chip-count">2</span>`, "Earlier revisions"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("moved-head page missing %q:\n%s", want, body)
 		}
@@ -184,7 +195,9 @@ func TestResolvedFindingPageThroughIndex(t *testing.T) {
 		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
 	}
 	body := rw.Body.String()
-	for _, want := range []string{"0 open findings", "1 resolved", "Resolved by"} {
+	for _, want := range []string{
+		`Open <span class="chip-count">0</span>`, `Resolved <span class="chip-count">1</span>`, "Resolved by",
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("resolved indexed page missing %q:\n%s", want, body)
 		}
@@ -228,6 +241,9 @@ func TestInlineReplyComposerDraftAndFindingControls(t *testing.T) {
 		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
 	}
 	page := rw.Body.String()
+	if strings.Contains(page, `class="reply-context"`) {
+		t.Fatalf("nested reply still renders redundant reply-context:\n%s", page)
+	}
 	for _, want := range []string{
 		`data-comment-kind`, `data-comment-severity hidden`, `Post comment`,
 		`data-comment-reply data-reply-for="` + rootID + `" hidden`,
