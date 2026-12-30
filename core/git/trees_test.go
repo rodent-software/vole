@@ -319,3 +319,71 @@ func TestLsTreeRStreamStopsEarly(t *testing.T) {
 		t.Fatalf("streamed = %v, want %v", streamed, want)
 	}
 }
+
+func TestCommitFileFromPreservesGitlinksAndUnchangedTrees(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "r.git")
+	if err := InitBare(dir, "main"); err != nil {
+		t.Fatal(err)
+	}
+	g := Open(dir)
+	ref := "refs/heads/main"
+	seed, err := CommitFiles(g, ref, func(files map[string][]byte) error {
+		files["keep.txt"] = []byte("keep\n")
+		files[".vole/workflows/agent.yaml"] = []byte("before\n")
+		files["unrelated/large.txt"] = []byte("unrelated\n")
+		return nil
+	}, "seed", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootEntries, err := g.LsTree(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Add a gitlink entry (mode 160000, type commit) at the root. It points at
+	// seed so the object exists; the tree writer must carry it through untouched.
+	rootEntries = append(rootEntries, Entry{Mode: "160000", Type: "commit", SHA: seed, Name: "sub"})
+	rootTree, err := g.MkTree(rootEntries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := g.CommitTreeAs(rootTree, seed, "add gitlink", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := g.LsTree(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterCommit, err := CommitFileFrom(g, base, ".vole/workflows/agent.yaml", []byte("after\n"), "update pin", "test")
+	if err != nil {
+		t.Fatalf("CommitFileFrom: %v", err)
+	}
+	content, err := g.BlobAt(afterCommit, ".vole/workflows/agent.yaml")
+	if err != nil || string(content) != "after\n" {
+		t.Fatalf("updated content = %q, %v", content, err)
+	}
+	if got, err := g.BlobAt(afterCommit, "keep.txt"); err != nil || string(got) != "keep\n" {
+		t.Fatalf("keep.txt = %q, %v", got, err)
+	}
+	afterEntries, err := g.LsTree(afterCommit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := func(es []Entry, name string) Entry {
+		for _, e := range es {
+			if e.Name == name {
+				return e
+			}
+		}
+		t.Fatalf("entry %q missing", name)
+		return Entry{}
+	}
+	beforeSub, afterSub := find(before, "sub"), find(afterEntries, "sub")
+	if afterSub != beforeSub {
+		t.Fatalf("gitlink changed: %+v -> %+v", beforeSub, afterSub)
+	}
+	if find(before, "unrelated") != find(afterEntries, "unrelated") {
+		t.Fatal("unrelated subtree was rewritten")
+	}
+}

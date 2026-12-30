@@ -54,6 +54,10 @@ type Config struct {
 	// LFSWarnBytes flags binaries committed straight into git above this size.
 	// Zero disables the warning.
 	LFSWarnBytes int64
+	// Locks, when set, lets CheckBranchProposal apply the same path-lock rules to a
+	// branch a server-side operation creates without git-receive-pack. PreReceive
+	// opens its own reader from InstanceDB and ignores this field.
+	Locks *lfs.LockStore
 	// Quota bounds for this repository. Zero disables the check, which is what a
 	// test or an offline command wants; the instance always sets them.
 	MaxRefs            int
@@ -711,7 +715,8 @@ func touchesWorkflows(g *git.Repo, c change) (bool, error) {
 			return false, err
 		}
 		for _, b := range blobs {
-			if strings.HasPrefix(b.Name, ci.Dir+"/") || strings.HasPrefix(b.Name, ci.JobDefinitionDir+"/") {
+			if strings.HasPrefix(b.Name, ci.Dir+"/") || strings.HasPrefix(b.Name, ci.JobDefinitionDir+"/") ||
+				b.Name == ci.DependenciesPath {
 				return true, nil
 			}
 		}
@@ -722,7 +727,8 @@ func touchesWorkflows(g *git.Repo, c change) (bool, error) {
 		return false, err
 	}
 	for p := range status {
-		if strings.HasPrefix(p, ci.Dir+"/") || strings.HasPrefix(p, ci.JobDefinitionDir+"/") {
+		if strings.HasPrefix(p, ci.Dir+"/") || strings.HasPrefix(p, ci.JobDefinitionDir+"/") ||
+			p == ci.DependenciesPath {
 			return true, nil
 		}
 	}
@@ -751,6 +757,63 @@ func auditLine(path string, r audit.Record) error {
 
 func reject(w io.Writer, format string, args ...any) {
 	fmt.Fprintf(w, "vole: "+format+"\n", args...)
+}
+
+// CheckBranchProposal applies the pre-receive checks that do not depend on the
+// caller's role namespace to a branch a server-side operation is about to
+// create: repository quotas, object size, and LFS path locks. Access, review,
+// and branch-naming rules remain the caller's responsibility. The returned
+// messages are refusals; an empty result means the ref may be published.
+//
+// old is the ref's current value; pass "" or git.ZeroSHA when creating a new
+// branch. role controls the audited admin lock override, exactly as PreReceive
+// does.
+func CheckBranchProposal(cfg Config, g *git.Repo, repoID, actor, ref, old, newRef string, role access.Role) []string {
+	if cfg.Out == nil {
+		cfg.Out = io.Discard
+	}
+	if old == "" {
+		old = git.ZeroSHA
+	}
+	c := change{old: old, new: newRef, ref: ref}
+	changes := []change{c}
+	var problems []string
+	problems = append(problems, quotaProblems(cfg, g, changes)...)
+	if cfg.MaxBlobBytes > 0 && newRef != "" && newRef != git.ZeroSHA {
+		overs, err := oversizedBlobs(g, c, cfg.MaxBlobBytes)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: cannot check object sizes: %v", ref, err))
+		} else {
+			problems = append(problems, overs...)
+		}
+	}
+	if cfg.Locks != nil {
+		held, err := cfg.Locks.Paths(repoID)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: cannot read the lock table: %v", ref, err))
+		} else if lockProblems, err := lockedPathFindings(g, c, held, actor); err != nil {
+			problems = append(problems, fmt.Sprintf("%s: cannot check locks: %v", ref, err))
+		} else if len(lockProblems) > 0 {
+			if role.AtLeast(access.Admin) {
+				for _, p := range lockProblems {
+					if err := auditLine(cfg.AuditPath, audit.Record{
+						Action:  "lock.override",
+						Actor:   actor,
+						Subject: repoNameFromDir(cfg.RepoDir),
+						Detail:  ref + ": " + p,
+					}); err != nil {
+						problems = append(problems, fmt.Sprintf(
+							"%s: cannot record the lock override, refusing it: %v", ref, err))
+						continue
+					}
+					reject(cfg.Out, "admin override, audited: %s", p)
+				}
+			} else {
+				problems = append(problems, lockProblems...)
+			}
+		}
+	}
+	return problems
 }
 
 // PostReceive hands accepted ref updates to the CI queue by writing one file per

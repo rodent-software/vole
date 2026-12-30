@@ -161,6 +161,12 @@ type Server struct {
 	// entry it needs without trusting whatever answers a scan.
 	hostKey string
 
+	// proposalMu and proposals rate-limit library pin update proposals. The
+	// windows are fixed and process-local; the delegation itself is in each
+	// consumer repository's declaration, not here.
+	proposalMu sync.Mutex
+	proposals  map[string][]time.Time
+
 	// sweepOnce keeps one token sweeper per server, however many listeners ask
 	// for one.
 	sweepOnce sync.Once
@@ -193,8 +199,8 @@ func (c Config) maxConnections() int {
 }
 
 // handshakeTimeout is the configured handshake bound, or the default when unset.
-func (c Config) handshakeTimeout() time.Duration {
-	if c.HandshakeTimeout > 0 {
+func (c *Config) handshakeTimeout() time.Duration {
+	if c != nil && c.HandshakeTimeout > 0 {
 		return c.HandshakeTimeout
 	}
 	return defaultHandshakeTimeout
@@ -597,7 +603,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		s.cfg.Log.Warn("ssh: cannot read a run credential", "fingerprint", fp, "err", credErr)
 	}
 	if cred != nil && !runCredentialAllows(argv) {
-		refuse("a job credential may only push, fetch, and ask who it is")
+		refuse("a job credential may only push, fetch, ask who it is, and use its library's dependency verbs")
 		return
 	}
 	// The CI runner is the one non-git verb. It reuses the same key identity rather
@@ -693,6 +699,42 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		ch.Exit(s.serveJobDefinitionLibrary(ch, argv))
 		return
 	}
+	// Library dependency updates are the one cross-repository write a job may
+	// request. A consumer must declare the library and path in its base branch, and
+	// the server only creates a contributor branch and change request. A run
+	// credential can use these verbs only for the repository it belongs to.
+	if len(argv) >= 1 && (argv[0] == "vole-library-consumers" || argv[0] == "vole-library-pin-update") {
+		if cred != nil {
+			if len(argv) < 2 {
+				refuse("a job credential must name its own repository")
+				return
+			}
+			name, ok := repoName(argv[1])
+			if !ok {
+				refuse("invalid repository path")
+				return
+			}
+			if cred.Repo != name {
+				refuse("this job's credential is for %q, not %q", cred.Repo, name)
+				return
+			}
+		}
+		if argv[0] == "vole-library-pin-update" {
+			release, ok := s.acquireGitProcess(gitProcessWait)
+			if !ok {
+				s.cfg.Log.Warn("ssh: no git process slot for a library update", "user", user)
+				refuse("the server is busy running other git commands; try again shortly")
+				return
+			}
+			defer release()
+			s.acceptSession(ch, user)
+			ch.Exit(s.serveLibraryPinUpdate(ch, argv, user))
+			return
+		}
+		s.acceptSession(ch, user)
+		ch.Exit(s.serveLibraryConsumers(ch, argv, user))
+		return
+	}
 	// Repository secrets are a server-side store, so the CLI asks the instance for
 	// them over the same key it pushes with: reading, writing and deleting are all
 	// maintainer capabilities, re-checked here rather than trusted from the client.
@@ -783,7 +825,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch, vole-workflow-image, vole-job-definition-library, vole-workflow-library and vole-channel are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch, vole-workflow-image, vole-job-definition-library, vole-workflow-library, vole-library-consumers, vole-library-pin-update and vole-channel are available")
 		return
 	}
 	verb := argv[0]
@@ -1045,6 +1087,10 @@ func runCredentialAllows(argv []string) bool {
 	case len(argv) == 2 && (argv[0] == "git-upload-pack" || argv[0] == "git-receive-pack"):
 		return true
 	case len(argv) == 3 && argv[0] == "git-lfs-transfer":
+		return true
+	case len(argv) == 2 && argv[0] == "vole-library-consumers":
+		return true
+	case len(argv) == 7 && argv[0] == "vole-library-pin-update":
 		return true
 	default:
 		return false

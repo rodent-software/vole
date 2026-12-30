@@ -100,6 +100,93 @@ func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, mess
 	}, message)
 }
 
+// CommitFileFrom builds a commit based on base with path set to content. It
+// rewrites only the trees along path and reuses every unchanged entry, including
+// non-blob entries such as gitlinks (mode 160000), and never reads unrelated
+// blobs. It does not move a ref, so a caller creating a new branch can validate
+// the commit before publishing it.
+func CommitFileFrom(g *Repo, base, path string, content []byte, message, author string) (string, error) {
+	parts := strings.Split(path, "/")
+	if path == "" || strings.HasPrefix(path, "/") || strings.HasSuffix(path, "/") {
+		return "", fmt.Errorf("commit file: invalid path %q", path)
+	}
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return "", fmt.Errorf("commit file: invalid path %q", path)
+		}
+	}
+	root, err := g.TreeOf(base)
+	if err != nil {
+		return "", err
+	}
+	tree, err := replaceTreeFile(g, root, parts, content)
+	if err != nil {
+		return "", err
+	}
+	return g.CommitTreeAs(tree, base, message, author)
+}
+
+// replaceTreeFile rebuilds only the tree on the way to parts[0..], copying every
+// other entry by id. An entry that is not a tree or blob is kept untouched, so a
+// gitlink or another non-blob entry survives a one-file update.
+func replaceTreeFile(g *Repo, treeSHA string, parts []string, content []byte) (string, error) {
+	var entries []Entry
+	if treeSHA != "" {
+		listed, err := g.LsTree(treeSHA)
+		if err != nil {
+			return "", err
+		}
+		entries = listed
+	}
+	name := parts[0]
+	if len(parts) == 1 {
+		blob, err := g.HashObject(content)
+		if err != nil {
+			return "", err
+		}
+		for i := range entries {
+			if entries[i].Name != name {
+				continue
+			}
+			if entries[i].Type != "blob" {
+				return "", fmt.Errorf("commit file: %q is not a blob in the tree", name)
+			}
+			entries[i].Type = "blob"
+			entries[i].SHA = blob
+			if entries[i].Mode == "" {
+				entries[i].Mode = "100644"
+			}
+			return g.MkTree(entries)
+		}
+		entries = append(entries, Entry{Mode: "100644", Type: "blob", SHA: blob, Name: name})
+		return g.MkTree(entries)
+	}
+	for i := range entries {
+		if entries[i].Name != name {
+			continue
+		}
+		if entries[i].Type != "tree" {
+			return "", fmt.Errorf("commit file: %q is not a directory in the tree", name)
+		}
+		child, err := replaceTreeFile(g, entries[i].SHA, parts[1:], content)
+		if err != nil {
+			return "", err
+		}
+		entries[i].Type = "tree"
+		entries[i].SHA = child
+		if entries[i].Mode == "" {
+			entries[i].Mode = "040000"
+		}
+		return g.MkTree(entries)
+	}
+	child, err := replaceTreeFile(g, "", parts[1:], content)
+	if err != nil {
+		return "", err
+	}
+	entries = append(entries, Entry{Mode: "040000", Type: "tree", SHA: child, Name: name})
+	return g.MkTree(entries)
+}
+
 // CommitFilesBy applies mutate to the tree behind ref and moves the ref with a
 // compare-and-swap. mutate returns the name to record as the commit's author along
 // with its change, because a caller with no account name of its own — a library, or
