@@ -1066,6 +1066,7 @@ on:
 | `opened` | A request was created. |
 | `updated` | Its head, base, title, description, or followed branch changed. |
 | `ready` | The required approvals for the exact base and head were reached. |
+| `conflicted` | The current base and head do not merge cleanly. The payload names the conflicting paths. |
 | `closed` | It was closed without landing. |
 | `merged` | It landed. |
 

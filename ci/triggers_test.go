@@ -252,6 +252,28 @@ jobs:
 	}
 }
 
+func TestChangeRequestConflictActionAccepted(t *testing.T) {
+	t.Parallel()
+	src := `version: 1
+on:
+  change-request:
+    types: [opened, updated, conflicted]
+jobs:
+  build:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo hi
+`
+	wf, problems := Parse(".vole/workflows/conflict.yaml", src)
+	if len(problems) > 0 {
+		t.Fatalf("conflicted action rejected: %v", problems)
+	}
+	if wf.ChangeRequest == nil || !containsString(wf.ChangeRequest.Types, "conflicted") {
+		t.Fatalf("change_request actions = %+v", wf.ChangeRequest)
+	}
+}
+
 func TestInvalidTriggersRejected(t *testing.T) {
 	t.Parallel()
 	base := "version: 1\non:\n"

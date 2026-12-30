@@ -292,7 +292,7 @@ for v1.
 |---|---|---|
 | `on.issue` | `opened`, `edited`, `assigned`, `closed`, `reopened` | `assigned-to`, `mentioned`, `author.name`, `author.role` |
 | `on.comment` | `created`, `edited`, `deleted` | `mentioned`, `replied-to`, `include-self`, `author.name`, `author.role` |
-| `on.change-request` | `opened`, `updated`, `ready`, `closed`, `merged` | `mentioned`, `author.name`, `author.role` |
+| `on.change-request` | `opened`, `updated`, `ready`, `conflicted`, `closed`, `merged` | `mentioned`, `author.name`, `author.role` |
 | `on.workflow-run` | `succeeded`, `failed`, `canceled` | `workflows`, `jobs` |
 | `on.schedule` | cron in UTC | at most 5 schedules |
 | `on.workflow-dispatch` | manual run | typed inputs, at most 10 |

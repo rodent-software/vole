@@ -145,7 +145,7 @@ var (
 )
 
 var (
-	changeRequestActions        = []string{"opened", "updated", "ready", "closed", "merged"}
+	changeRequestActions        = []string{"opened", "updated", "ready", "conflicted", "closed", "merged"}
 	defaultChangeRequestActions = []string{"opened", "updated", "ready"}
 	issueActions                = []string{"opened", "edited", "assigned", "closed", "reopened"}
 	defaultIssueActions         = []string{"opened"}

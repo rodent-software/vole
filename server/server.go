@@ -69,6 +69,11 @@ type Server struct {
 	autoMergeWake chan struct{}
 	// runTriggerWake nudges the workflow-run trigger loop after a result is stored.
 	runTriggerWake chan struct{}
+	// conflictMu guards conflictSeen, which remembers the last base/head pair
+	// examined for each open change request so a conflict event is queued once
+	// per pair rather than on every candidate reconciliation tick.
+	conflictMu   sync.Mutex
+	conflictSeen map[string]string
 	// loops tracks the background watchers started by New, so Close can wait
 	// for an in-flight write before the stores and the data directory go away.
 	loops sync.WaitGroup
