@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // shortDir returns a directory short enough for a Unix socket path.
@@ -72,6 +74,7 @@ func TestFrontDoorSocketIsPrivateAndReplaceable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
+	t.Cleanup(func() { _ = ln.Close() })
 	st, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +88,26 @@ func TestFrontDoorSocketIsPrivateAndReplaceable(t *testing.T) {
 		second.Close()
 		t.Error("a live socket was taken over")
 	}
-	ln.Close()
+	// The refused instance's probe is queued on ln. Accept it before closing the
+	// listener so the close is not leaving an unaccepted connection behind.
+	ul, ok := ln.(*net.UnixListener)
+	if !ok {
+		t.Fatalf("listener type = %T, want *net.UnixListener", ln)
+	}
+	if err := ul.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := ul.Accept()
+	if err != nil {
+		t.Fatalf("accept live probe: %v", err)
+	}
+	probe.Close()
+	if err := ul.SetDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ln.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
 
 	// A socket file whose listener is gone is in the way of the next start, and
 	// Close removes it — so make one that survives, the way a killed process would.
@@ -94,7 +116,9 @@ func TestFrontDoorSocketIsPrivateAndReplaceable(t *testing.T) {
 		t.Fatalf("stale listen: %v", err)
 	}
 	stale.SetUnlinkOnClose(false)
-	stale.Close()
+	if err := stale.Close(); err != nil {
+		t.Fatalf("stale close: %v", err)
+	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("the stale socket is missing: %v", err)
 	}
@@ -102,7 +126,10 @@ func TestFrontDoorSocketIsPrivateAndReplaceable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a stale socket was not replaced: %v", err)
 	}
-	replace.Close()
+	t.Cleanup(func() { _ = replace.Close() })
+	if err := replace.Close(); err != nil {
+		t.Fatalf("close replacement: %v", err)
+	}
 
 	// Something that is not a socket is never removed: it is somebody's file.
 	file := filepath.Join(shortDir(t), "not-a-socket")
@@ -111,5 +138,99 @@ func TestFrontDoorSocketIsPrivateAndReplaceable(t *testing.T) {
 	}
 	if _, err := listenFrontDoor(file); err == nil || !strings.Contains(err.Error(), "not a socket") {
 		t.Errorf("a regular file was treated as a socket: %v", err)
+	}
+}
+
+// TestFrontDoorConcurrentStartsDoNotStealTheSocket makes every starter race
+// after one stale socket. The lock in the socket directory must let exactly one
+// bind the path and make the rest observe it as live, rather than letting a
+// second starter remove the winner's fresh socket.
+func TestFrontDoorConcurrentStartsDoNotStealTheSocket(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(shortDir(t), "ssh.sock")
+
+	stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatalf("stale listen: %v", err)
+	}
+	stale.SetUnlinkOnClose(false)
+	if err := stale.Close(); err != nil {
+		t.Fatalf("stale close: %v", err)
+	}
+
+	const starters = 8
+	results := make([]net.Listener, starters)
+	errs := make([]error, starters)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range starters {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			results[i], errs[i] = listenFrontDoor(path)
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	var winner net.Listener
+	winners := 0
+	losers := 0
+	for i := range starters {
+		if errs[i] == nil {
+			winners++
+			winner = results[i]
+			continue
+		}
+		losers++
+		if !strings.Contains(errs[i].Error(), "in use by another vole serve") {
+			t.Errorf("starter %d failed for another reason: %v", i, errs[i])
+		}
+	}
+	if winners != 1 {
+		for _, ln := range results {
+			if ln != nil {
+				_ = ln.Close()
+			}
+		}
+		t.Fatalf("concurrent starts produced %d live sockets, want 1", winners)
+	}
+
+	// Every losing starter dialed the winner before closing its probe. Accept
+	// those probes so the listener's close does not leave them queued.
+	ul, ok := winner.(*net.UnixListener)
+	if !ok {
+		_ = winner.Close()
+		t.Fatalf("listener type = %T, want *net.UnixListener", winner)
+	}
+	if err := ul.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		_ = winner.Close()
+		t.Fatal(err)
+	}
+	for i := 0; i < losers; i++ {
+		probe, err := ul.Accept()
+		if err != nil {
+			_ = winner.Close()
+			t.Fatalf("accept probe %d/%d: %v", i+1, losers, err)
+		}
+		_ = probe.Close()
+	}
+	if err := ul.SetDeadline(time.Time{}); err != nil {
+		_ = winner.Close()
+		t.Fatal(err)
+	}
+	if err := winner.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The winner's socket is gone after Close, so a fresh start must succeed
+	// rather than being blocked by a lock file left behind.
+	again, err := listenFrontDoor(path)
+	if err != nil {
+		t.Fatalf("start after close: %v", err)
+	}
+	if err := again.Close(); err != nil {
+		t.Fatalf("close again: %v", err)
 	}
 }

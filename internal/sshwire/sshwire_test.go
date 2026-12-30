@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"os"
@@ -119,14 +118,29 @@ func TestExecWithoutAnExitStatusFails(t *testing.T) {
 	srv := serveOnce(t, func(t *testing.T, conn net.Conn) {
 		_ = WriteJSON(conn, KindAccept, Accept{OK: true})
 		_ = WriteFrame(conn, KindStdout, []byte("partial"))
+		// Read the client's end-of-input before ending the connection. Closing
+		// with input still queued makes the kernel reset the socket, which can
+		// race the client's last read and hide the missing-status path this test
+		// is about.
+		drainInput(conn)
 		// Then the connection ends, which a command that crashed would do.
 	})
 	_, err := Exec(srv.socket, Hello{Session: "tok"}, nil, io.Discard, io.Discard)
 	if err == nil {
 		t.Fatal("a session that ended without a status was reported as complete")
 	}
-	if !errors.Is(err, io.EOF) && !strings.Contains(err.Error(), "exit status") {
+	if !strings.Contains(err.Error(), "without an exit status") {
 		t.Errorf("error %q does not say what was missing", err)
+	}
+}
+
+// drainInput consumes the client's input frames until end-of-input or an error.
+func drainInput(conn net.Conn) {
+	for {
+		kind, _, err := ReadFrame(conn)
+		if err != nil || kind == KindStdinEOF {
+			return
+		}
 	}
 }
 

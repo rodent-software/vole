@@ -100,6 +100,20 @@ func (s *Server) handleLocal(conn net.Conn) {
 	}
 	s.cfg.Log.Info("ssh front door", "user", tok.Account, "remote", hello.Remote)
 	s.exec(&localSession{conn: conn}, hello.Command, tok.Account, tok.Key, hello.Remote)
+	finishLocal(conn)
+}
+
+// finishLocal ends the output before closing the socket. Closing with input
+// still unread makes Linux reset the connection instead of delivering a clean
+// EOF, which can discard the exit frame and turn a finished command into "the
+// session was cut short". Half-close the write side, then drain the client's
+// remaining frames until it closes (which it does once it has the exit status).
+func finishLocal(conn net.Conn) {
+	if cw, ok := conn.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	_, _ = io.Copy(io.Discard, conn)
 }
 
 // refuseLocal answers a request that cannot be served, then ends the connection.

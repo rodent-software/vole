@@ -378,6 +378,7 @@ func TestSSHShellRunsOnlyTheForcedCommand(t *testing.T) {
 		}
 		_ = sshwire.WriteJSON(conn, sshwire.KindAccept, sshwire.Accept{OK: true})
 		_ = sshwire.WriteFrame(conn, sshwire.KindStdout, []byte("served"))
+		drainWireInput(conn)
 		_ = sshwire.WriteJSON(conn, sshwire.KindExit, sshwire.Exit{Code: 0})
 	})
 	cfgPath := socketConfig(t, f, srv.path)
@@ -524,6 +525,18 @@ func serveWireOnce(t *testing.T, fn func(*testing.T, net.Conn, sshwire.Hello)) *
 		fn(t, conn, hello)
 	}()
 	return s
+}
+
+// drainWireInput consumes the client's input before the server ends the
+// connection. Closing with unread frames makes the socket reset, which can race
+// the exit frame on its way to the client.
+func drainWireInput(conn net.Conn) {
+	for {
+		kind, _, err := sshwire.ReadFrame(conn)
+		if err != nil || kind == sshwire.KindStdinEOF {
+			return
+		}
+	}
 }
 
 type wireServer struct{ path string }
