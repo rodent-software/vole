@@ -3,6 +3,7 @@
 package server
 
 import (
+	"errors"
 	"os"
 	"syscall"
 )
@@ -27,7 +28,7 @@ func lockFrontDoor(path string) (func(), error) {
 			}, nil
 		}
 		// A signal can interrupt the wait; the lock is not held, so ask again.
-		if err != syscall.EINTR {
+		if !errors.Is(err, syscall.EINTR) {
 			_ = f.Close()
 			return nil, err
 		}
