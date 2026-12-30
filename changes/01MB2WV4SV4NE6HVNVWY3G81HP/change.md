@@ -3,7 +3,7 @@ title: "Add repository-level merge gate for resolved review findings"
 state: open
 author: rodent-coder
 base: main
-head: 3f586925abf7939ca919e0b3058f967ad65c8cac
+head: 460346a9efd7762712e9ff734ba009dfb5fa0d4f
 head_ref: contrib/rodent-coder/findings-merge-gate
 created: 2026-12-30T07:15:13Z
 ---
