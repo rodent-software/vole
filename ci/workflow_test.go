@@ -1022,3 +1022,16 @@ jobs:
 		})
 	}
 }
+
+func TestLibraryDependenciesValidateDeclarationShape(t *testing.T) {
+	// ParseDependencies is also called by ValidateTree, so a push that introduces a
+	// malformed declaration fails before it can grant anything.
+	file := DependenciesPath
+	src := "version: 1\nlibraries:\n  - repo: lemming\n    paths: [.vole/workflows/agent.yaml]\n"
+	if _, problems := ParseDependencies(file, src); len(problems) > 0 {
+		t.Fatalf("valid declaration problems: %v", problems)
+	}
+	if _, problems := ParseDependencies(file, "version: 1\nlibraries:\n  - repo: lemming\n    paths: [../escape]\n"); len(problems) == 0 {
+		t.Fatal("traversal path was accepted")
+	}
+}

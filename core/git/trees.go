@@ -100,6 +100,24 @@ func CommitFiles(g *Repo, ref string, mutate func(map[string][]byte) error, mess
 	}, message)
 }
 
+// CommitFilesFrom builds a commit based on base that applies mutate to its tree,
+// reusing unchanged blobs and trees. It does not move a ref, so a caller creating
+// a new branch can validate the commit before publishing it.
+func CommitFilesFrom(g *Repo, base string, mutate func(map[string][]byte) error, message, author string) (string, error) {
+	files, entries, err := g.flatTree(base)
+	if err != nil {
+		return "", err
+	}
+	if err := mutate(files); err != nil {
+		return "", err
+	}
+	tree, err := writeChangedTree(g, entries, files)
+	if err != nil {
+		return "", err
+	}
+	return g.CommitTreeAs(tree, base, message, author)
+}
+
 // CommitFilesBy applies mutate to the tree behind ref and moves the ref with a
 // compare-and-swap. mutate returns the name to record as the commit's author along
 // with its change, because a caller with no account name of its own — a library, or

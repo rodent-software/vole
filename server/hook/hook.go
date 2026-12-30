@@ -711,7 +711,8 @@ func touchesWorkflows(g *git.Repo, c change) (bool, error) {
 			return false, err
 		}
 		for _, b := range blobs {
-			if strings.HasPrefix(b.Name, ci.Dir+"/") || strings.HasPrefix(b.Name, ci.JobDefinitionDir+"/") {
+			if strings.HasPrefix(b.Name, ci.Dir+"/") || strings.HasPrefix(b.Name, ci.JobDefinitionDir+"/") ||
+				b.Name == ci.DependenciesPath {
 				return true, nil
 			}
 		}
@@ -722,7 +723,8 @@ func touchesWorkflows(g *git.Repo, c change) (bool, error) {
 		return false, err
 	}
 	for p := range status {
-		if strings.HasPrefix(p, ci.Dir+"/") || strings.HasPrefix(p, ci.JobDefinitionDir+"/") {
+		if strings.HasPrefix(p, ci.Dir+"/") || strings.HasPrefix(p, ci.JobDefinitionDir+"/") ||
+			p == ci.DependenciesPath {
 			return true, nil
 		}
 	}

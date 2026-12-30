@@ -397,6 +397,111 @@ provenance. `vole workflow check`, `vole workflow list`, and local
 `vole workflow run` resolve `uses:` through the checkout's remote or `--remote`;
 outside a clone they fail with an actionable error rather than ignoring `uses:`.
 
+## Library dependency updates
+
+A library change does not automatically grant a job access to another
+repository. Cross-repository pin updates are an explicit, path-scoped delegation
+from each consumer, and the server only creates a contributor branch and change
+request for a human to review and land.
+
+### Declare consumers and paths
+
+A consumer declares which libraries may propose updates in it, and the exact
+files those updates may touch, in `.vole/dependencies.yaml` on its default
+branch:
+
+```yaml
+version: 1
+libraries:
+  - repo: lemming
+    paths:
+      - .vole/workflows/agent.yaml
+```
+
+- `libraries[].repo` names a library repository using the same repository-name
+  rule as `uses:`.
+- `libraries[].paths` lists exact repository-relative files under `.vole/`.
+  Globs, traversal, subdirectory tricks, and files outside `.vole/` are refused.
+- The file is ordinary repository content. Granting a library is a reviewed
+  change; revoking it is removing the entry and landing the change.
+- The server reads the declaration from the consumer's **default branch tip**,
+  never from the proposed branch. An unmerged branch cannot add its own
+  permission, and a declaration removed on the base branch takes effect
+  immediately.
+- The declaration is validated at push time alongside workflows and job
+  definitions.
+
+The library repository can ask which readable consumers declare it:
+
+```sh
+vole library consumers
+vole library consumers --library lemming --remote origin
+```
+
+The answer lists only consumer repositories your account can read, as
+`consumer<TAB>path` lines sorted by repository and path, so private consumer
+names are not disclosed to an unrelated library job.
+
+### Propose a pin update
+
+From a checkout of the library repository, or with `--remote` naming it, a
+trusted workflow, job, agent, or maintainer runs:
+
+```sh
+vole library pin-update \
+  --consumer vole \
+  --path .vole/workflows/agent.yaml \
+  --to 0123456789abcdef0123456789abcdef01234567 \
+  --title "Update Lemming agent pin"
+```
+
+The command asks the server to:
+
+1. Check that the caller's account holds contributor access in the library
+   repository and contributor access in the consumer repository. A library job's
+   per-run `acts-as:` credential may call the library verbs only for the
+   repository that credential belongs to; ordinary jobs still cannot reach any
+   other repository.
+2. Resolve the target commit in the library repository and check that the
+   consumer's base-branch `.vole/dependencies.yaml` grants this library and
+   exact path.
+3. Replace only shared job definition `uses:` pins of the form
+   `<library>/.vole/jobs/<file>.yaml@<sha>` in that path with the target commit,
+   refusing if there is no such pin or if the pinned definition does not exist at
+   that commit. The resulting consumer tree is validated with the same workflow
+   checker as a push.
+4. Create a branch under `contrib/<account>/library-pin-<library>-<short-sha>`
+   and a normal change request in the consumer with the calling account as
+   author. The server never pushes a shared branch, never approves, and never
+   lands anything: each consumer's branch protection, approval count, required
+   checks, path rules, and human reviewers still apply before merge.
+5. Record a `library.propose_update` line in the instance audit log and apply
+   rate limits: at most 3 proposals per account/library/consumer pair and 20 per
+   account in a rolling 10-minute window. Repeating the same target commit finds
+   the existing contributor branch and is refused rather than duplicating work.
+
+The change description comes from `-m`, `-F`, or standard input. `--closes`
+accepts full issue ids in the consumer repository, which is required when the
+consumer sets `require_linked_issue`. The server's audit line names the actor,
+consumer, library, path, target commit, branch, old pin commits, and new request
+id.
+
+### What stays restricted
+
+Cross-repository pin updates are not a general cross-repository write token:
+
+- Only repositories and exact paths explicitly declared by the consumer's base
+  branch are eligible.
+- The caller must already have contributor access in the consumer; declaration
+  alone does not add an ACL entry.
+- Only job definition `uses:` pins are rewritten in v1. Cross-repository image
+  `image-file` pins, arbitrary file content proposals, multi-path atomic updates,
+  and automatic landing are rejected or left for follow-up work.
+- Forged declarations on an unmerged consumer branch do nothing because
+  permission is read from the base branch.
+- The delegation is revocable by landing a change that removes the entry from
+  `.vole/dependencies.yaml`, or by demoting/retiring the calling account.
+
 ## Network
 
 A job can explicitly request `network: bridge` or `network: none`. A runner must
@@ -2148,9 +2253,10 @@ It does not support:
   step runs through `/bin/sh -c` in the checkout
 - shared job definitions beyond a single-job template pinned to one public
   repository commit: no multi-job definitions, outputs, nested `uses:`,
-  mutable/tag refs, auto-updating pins, private library sources, shared secret
-  scopes, or shared policy references in v1. Shell in an image remains another
-  reuse path
+  mutable/tag refs, auto-updating pins (explicit scoped pin-update proposals are
+  described in [Library dependency updates](#library-dependency-updates)), private
+  library sources, shared secret scopes, or shared policy references in v1. Shell
+  in an image remains another reuse path
 - environments, deployment approvals, per-job permissions, or OIDC
 - event payloads larger than 64 KiB; a long body is clipped in the pinned event
 
