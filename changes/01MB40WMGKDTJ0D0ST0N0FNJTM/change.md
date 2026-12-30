@@ -3,7 +3,7 @@ title: "Improve comments UI / UX with flattened threads and inline replies"
 state: open
 author: rodent-coder
 base: main
-head: 8d5a2de2ea763239fb3e4b1cf513b36d8fd85099
+head: fbe595ae2a2718259b70c1e7088c6205e7b71d16
 head_ref: agent/rodent-coder/issue-01MB3V367A7W20H2PRGYHM008H
 closes:
   - 01MB3V367A7W20H2PRGYHM008H
