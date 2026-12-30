@@ -199,8 +199,10 @@ func TestEventFilters(t *testing.T) {
 	}
 }
 
-// A single-account agent can opt in to a comment addressing itself so an explicit
-// handoff comment starts the next run. The default remains off to prevent loops.
+// A single-account agent can opt in to mentioning itself so an explicit handoff
+// mention starts the next run. Replies to its own comments stay excluded so thread
+// replies on its own findings cannot wake it. The default remains off to prevent
+// loops.
 func TestCommentIncludeSelfOptIn(t *testing.T) {
 	t.Parallel()
 	src := `version: 1
@@ -226,8 +228,12 @@ jobs:
 		t.Fatal("include-self did not accept a self mention")
 	}
 	selfReply := EventContext{Kind: "comment", Action: "created", Sender: "coding-agent", ReplyToAuthor: "coding-agent"}
-	if !wf.AppliesToEvent(selfReply) {
-		t.Fatal("include-self did not accept a self reply")
+	if wf.AppliesToEvent(selfReply) {
+		t.Fatal("include-self accepted a self reply")
+	}
+	humanReply := EventContext{Kind: "comment", Action: "created", Sender: "wilbur", ReplyToAuthor: "coding-agent"}
+	if !wf.AppliesToEvent(humanReply) {
+		t.Fatal("a reply to the agent did not match")
 	}
 	bad := `version: 1
 on:

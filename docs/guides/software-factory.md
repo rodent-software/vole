@@ -301,7 +301,9 @@ for v1.
 when it names an account or answers one. By default a comment is never treated
 as addressed to its own author, so an agent's reply does not wake itself; set
 `include-self: true` on `on.comment` when a single-account agent intentionally
-wakes itself with a handoff comment. Mentions inside
+wakes itself with an explicit handoff mention. `include-self` does not apply to
+`replied-to`: a reply to the same account never matches, so thread replies on an
+agent's own findings cannot re-trigger it. Mentions inside
 inline code or fenced code blocks are ignored. `author.role: maintainer` admits
 maintainers and admins; use `author.name` for an explicit list. A comment can be
 both a mention and a reply to different accounts in the same trigger.
@@ -381,8 +383,14 @@ events can keep one run per issue or change request with:
 concurrency:
   group: [workflow, entity]
   policy: latest
-  cancel-in-progress: true
+  cancel-in-progress: false
 ```
+
+Agent runs write branches, comments, and findings, so do not ask Vole to cancel
+one in progress when another event arrives. With `cancel-in-progress: false` the
+active run finishes normally and at most the newest waiting run remains queued;
+an explicit handoff mention can then start the next pass after the current work
+is complete.
 
 The dispatch example above also accepts `workflow-dispatch`, where no issue or
 change-request entity exists. A selector must be available for every trigger of
@@ -393,7 +401,10 @@ the event workflow separate from the manual entry point.
 
 `latest` retires older queued runs, and `cancel-in-progress` asks an interruptible
 running job to stop; the newer run waits until the old lease is released, so two
-agent runs cannot overlap in the group. Use `policy: queue` instead when every
+agent runs cannot overlap in the group. Leave `cancel-in-progress` off for agent
+workflows: an agent push or comment in progress can be canceled before it
+finishes its writes, and later events can otherwise supersede the review run
+that was meant to resolve its findings. Use `policy: queue` instead when every
 run must execute in order, and `interruptible: false` on release or deployment
 jobs that must finish once started.
 
