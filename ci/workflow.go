@@ -151,6 +151,7 @@ var (
 	defaultIssueActions         = []string{"opened"}
 	commentActions              = []string{"created", "edited", "deleted"}
 	defaultCommentActions       = []string{"created"}
+	commentKinds                = []string{"comment", "finding"}
 	workflowRunActions          = []string{"succeeded", "failed", "canceled"}
 	defaultWorkflowRunActions   = []string{"succeeded"}
 )
@@ -416,6 +417,9 @@ type EventTrigger struct {
 	// RepliedTo matches a comment whose parent comment was written by one of these
 	// accounts. It is only meaningful on comment triggers.
 	RepliedTo []string
+	// Kinds matches a comment whose effective kind is one of these values:
+	// "comment" or "finding". It is only meaningful on comment triggers.
+	Kinds []string
 	// AssignedTo matches an issue event that adds one of these accounts as an
 	// assignee. An issue opened with the account already assigned counts.
 	AssignedTo []string
@@ -450,6 +454,7 @@ type EventContext struct {
 	SenderRole     role.Role
 	Mentions       []string
 	ReplyToAuthor  string
+	CommentKind    string
 	AssigneesAdded []string
 	// Workflow, WorkflowName and Job describe the producer run for workflow_run.
 	Workflow     string
@@ -625,12 +630,12 @@ func workflowRefMatches(want, wfPath, name string) bool {
 }
 
 // matches applies the filters to one event. Author and AssignedTo are requirements;
-// Mentioned and RepliedTo are alternatives, because a comment can address someone
-// either by naming them or by answering them. A comment never addresses its own
-// author, which keeps an agent's reply from waking itself; include-self opts in for
-// a deliberate single-account handoff mention. Self-replies stay excluded even with
-// include-self: a threaded reply answers a finding and must not re-trigger its
-// author.
+// Mentioned, RepliedTo and Kinds are alternatives, because a comment can address
+// someone either by naming them or by answering them, or match a kind such as an
+// actionable review finding. A comment never addresses its own author, which keeps
+// an agent's reply from waking itself; include-self opts in for a deliberate
+// single-account handoff mention. Self-replies stay excluded even with include-self:
+// a threaded reply answers a finding and must not re-trigger its author.
 func (t *EventTrigger) matches(ev EventContext) bool {
 	if len(t.Author.Names) > 0 && !containsString(t.Author.Names, ev.Sender) {
 		return false
@@ -641,7 +646,10 @@ func (t *EventTrigger) matches(ev EventContext) bool {
 	if len(t.AssignedTo) > 0 && !containsAny(t.AssignedTo, ev.AssigneesAdded) {
 		return false
 	}
-	if len(t.Mentioned) == 0 && len(t.RepliedTo) == 0 {
+	if len(t.Mentioned) == 0 && len(t.RepliedTo) == 0 && len(t.Kinds) == 0 {
+		return true
+	}
+	if len(t.Kinds) > 0 && containsString(t.Kinds, ev.CommentKind) {
 		return true
 	}
 	if len(t.Mentioned) > 0 && mentionsAccount(t.Mentioned, ev.Mentions, ev.Sender, t.IncludeSelf) {
@@ -805,6 +813,7 @@ type rawEventTrigger struct {
 	Mentioned   *[]string
 	RepliedTo   *[]string
 	AssignedTo  *[]string
+	Kinds       *[]string
 	IncludeSelf *bool
 	Author      *rawAuthorFilter
 }
@@ -843,6 +852,12 @@ func (t *rawEventTrigger) UnmarshalYAML(node *yaml.Node) error {
 				return fmt.Errorf("assigned-to: %w", err)
 			}
 			t.AssignedTo = &list
+		case "kinds":
+			list, err := decodeAccountList(value)
+			if err != nil {
+				return fmt.Errorf("kinds: %w", err)
+			}
+			t.Kinds = &list
 		case "include-self":
 			var enabled bool
 			if err := value.Decode(&enabled); err != nil {
@@ -1571,7 +1586,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 		wf.Issues = trigger
 	}
 	if trigger, problem := parseEventNode(&rw.On.Comment, "on.comment",
-		commentActions, defaultCommentActions, []string{"mentioned", "replied-to", "include-self", "author"}); problem != "" {
+		commentActions, defaultCommentActions, []string{"mentioned", "replied-to", "kinds", "include-self", "author"}); problem != "" {
 		bad("%s", problem)
 	} else {
 		wf.Comments = trigger
@@ -3170,6 +3185,16 @@ func parseEventTrigger(raw rawEventTrigger, where string, allowed, defaults, all
 		}
 		*filter.dest = names
 	}
+	if raw.Kinds != nil {
+		if !containsString(allowedFilters, "kinds") {
+			return nil, fmt.Sprintf("%s.kinds is not available on this trigger", where)
+		}
+		kinds, problem := parseCommentKindFilter(where+".kinds", *raw.Kinds)
+		if problem != "" {
+			return nil, problem
+		}
+		trigger.Kinds = kinds
+	}
 	if raw.IncludeSelf != nil {
 		if !containsString(allowedFilters, "include-self") {
 			return nil, fmt.Sprintf("%s.include-self is not available on this trigger", where)
@@ -3202,6 +3227,26 @@ func parseEventTrigger(raw rawEventTrigger, where string, allowed, defaults, all
 		}
 	}
 	return trigger, ""
+}
+
+func parseCommentKindFilter(where string, values []string) ([]string, string) {
+	if len(values) == 0 {
+		return nil, fmt.Sprintf("%s: needs at least one comment kind", where)
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		kind := strings.TrimSpace(raw)
+		if !containsString(commentKinds, kind) {
+			return nil, fmt.Sprintf("%s: %q is not a comment kind (%s)", where, raw, strings.Join(commentKinds, ", "))
+		}
+		if seen[kind] {
+			continue
+		}
+		seen[kind] = true
+		out = append(out, kind)
+	}
+	return out, ""
 }
 
 func parseAccountFilter(where string, values []string) ([]string, string) {

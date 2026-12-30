@@ -97,6 +97,7 @@ type payloadRequest struct {
 type payloadComment struct {
 	ID            string   `json:"id"`
 	Author        string   `json:"author"`
+	Kind          string   `json:"kind,omitempty"`
 	Body          string   `json:"body,omitempty"`
 	BodyTruncated bool     `json:"body_truncated,omitempty"`
 	Mentions      []string `json:"mentions,omitempty"`
@@ -452,7 +453,7 @@ func (s *Server) commentEvent(m *repo.Meta, old string, c git.Commit, acl *acces
 		Event: "comment", Action: action, Repository: m.Name, Ref: ref, Branch: branch,
 		Commit: commit, Sender: c.Author, BaseSHA: baseSHA, HeadSHA: headSHA,
 		ChangedFiles: changedFiles, CommentOn: server, Issue: issue, Change: change,
-		Comment: &payloadComment{ID: shown.ID, Author: shown.Author, Body: body,
+		Comment: &payloadComment{ID: shown.ID, Author: shown.Author, Kind: shown.EffectiveKind(), Body: body,
 			BodyTruncated: clipped, Mentions: metadata.Mentions(shown.Body),
 			ReplyTo: shown.ReplyTo, ReplyToAuthor: replyToAuthor, Deleted: shown.Deleted,
 			URL: url + "#c-" + shown.ID},
@@ -661,6 +662,10 @@ func eventContext(trigger, action string, payload eventPayload, acl *access.ACL)
 	case payload.Comment != nil:
 		event.Mentions = payload.Comment.Mentions
 		event.ReplyToAuthor = payload.Comment.ReplyToAuthor
+		event.CommentKind = payload.Comment.Kind
+		if event.CommentKind == "" {
+			event.CommentKind = metadata.CommentKindComment
+		}
 	case payload.Issue != nil:
 		event.Mentions = payload.Issue.Mentions
 		event.AssigneesAdded = payload.Issue.AssigneesAdded

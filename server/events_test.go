@@ -176,6 +176,45 @@ jobs:
 	}
 }
 
+func TestFindingCommentTriggerCarriesKindAndQueuesRun(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	main := workRepo(t, workflowFile(`version: 1
+on:
+  comment:
+    types: [created]
+    kinds: [finding]
+jobs:
+  respond:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: cat "$VOLE_EVENT_PATH"
+`))
+	if _, errs, err := f.git(main, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	feature, _ := f.cloneWithChange(t, map[string]string{"feature.txt": "a change\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("push feature: %s", errs)
+	}
+	out, errs, err := f.cli(feature, "change", "new", "--title", "A feature", "--base", "main", "--head", "feature", "-m", "body")
+	if err != nil {
+		t.Fatalf("change new: %v\n%s", err, errs)
+	}
+	changeID := strings.Fields(out)[0]
+	if _, errs, err := f.cli(feature, "change", "comment", changeID, "-m", "Please fix this.", "--kind", "finding", "--severity", "blocking"); err != nil {
+		t.Fatalf("change comment: %v\n%s", err, errs)
+	}
+	run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "comment" && r.TriggerAction == "created"
+	})
+	if !strings.Contains(run.EventPayload, `"kind":"finding"`) {
+		t.Fatalf("comment payload does not carry the finding kind:\n%s", run.EventPayload)
+	}
+}
+
 // A newer event for the same change retires the queued runs of the event it replaced.
 // The jobs are the same work on the same base commit, so leaving both sets queued is
 // pure queue delay.

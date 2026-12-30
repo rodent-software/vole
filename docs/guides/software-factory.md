@@ -296,14 +296,15 @@ command or dependency declaration is involved.
 | Trigger | Actions | Useful filters |
 |---|---|---|
 | `on.issue` | `opened`, `edited`, `assigned`, `closed`, `reopened` | `assigned-to`, `mentioned`, `author.name`, `author.role` |
-| `on.comment` | `created`, `edited`, `deleted` | `mentioned`, `replied-to`, `include-self`, `author.name`, `author.role` |
+| `on.comment` | `created`, `edited`, `deleted` | `mentioned`, `replied-to`, `kinds`, `include-self`, `author.name`, `author.role` |
 | `on.change-request` | `opened`, `updated`, `ready`, `conflicted`, `closed`, `merged` | `mentioned`, `author.name`, `author.role` |
 | `on.workflow-run` | `succeeded`, `failed`, `canceled` | `workflows`, `jobs` |
 | `on.schedule` | cron in UTC | at most 5 schedules |
 | `on.workflow-dispatch` | manual run | typed inputs, at most 10 |
 
-`mentioned` and `replied-to` are alternatives for a comment; a comment matches
-when it names an account or answers one. By default a comment is never treated
+`mentioned`, `replied-to`, and `kinds` are alternatives for a comment; a comment
+matches when it names an account, answers one, or has a listed kind such as
+`finding`. By default a comment is never treated
 as addressed to its own author, so an agent's reply does not wake itself; set
 `include-self: true` on `on.comment` when a single-account agent intentionally
 wakes itself with an explicit handoff mention. `include-self` does not apply to

@@ -917,6 +917,7 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `on.issue.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
 | `on.comment.mentioned` | string or list | no | none | Body must mention one of these accounts. |
 | `on.comment.replied-to` | string or list | no | none | Parent comment must be by one of these accounts; never a reply to the same author. |
+| `on.comment.kinds` | string or list | no | none | Comment kind is one of `comment` or `finding`. |
 | `on.comment.include-self` | boolean | no | `false` | Let a comment mention its own author. Self-replies remain excluded. |
 | `on.comment.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
 | `on.workflow-run` | mapping or empty | no | none | A job run result that triggers this workflow. |
@@ -1127,6 +1128,7 @@ on:
 |---|---|---|
 | `mentioned` | change request, issue, comment | The event body names one of these accounts. |
 | `replied-to` | comment | The comment answers a comment written by one of these accounts, but never its own author. |
+| `kinds` | comment | The comment's effective kind is one of these values: `comment` or `finding`. |
 | `assigned-to` | issue | This event added one of these accounts as an assignee, including assignees set when the issue was opened. |
 | `include-self` | comment | Let a comment mention its own author; `mentioned` otherwise ignores self-addresses and self-replies never match. |
 | `author.name` | change request, issue, comment | The account that caused the event is one of these. |
@@ -1147,10 +1149,11 @@ author: [keenan, wilbur]
 ```
 
 `author.name`, `author.role`, and `assigned-to` must match when present.
-`mentioned` and `replied-to` are alternatives: a comment qualifies if it mentions
-an account or answers an account, so a workflow that should run for either can
-declare both. By default a comment is never treated as addressed to its own
-author, which keeps an agent's reply from waking itself. A single-account agent
+`mentioned`, `replied-to`, and `kinds` are alternatives: a comment qualifies if it
+mentions an account, answers an account, or has a listed kind, so a workflow that
+should run for any of those can declare them together. By default a comment is
+never treated as addressed to its own author, which keeps an agent's reply from
+waking itself. A single-account agent
 that emits an explicit handoff mention can opt in with `include-self: true`.
 `include-self` applies only to `mentioned`: a reply to a comment written by the
 same account never matches, even with `include-self`, so an agent replying on its
@@ -1337,7 +1340,8 @@ under `inputs`. A workflow-run event adds `run_id`, `workflow`, `workflow_name`,
 `change_request` object identify the change the candidate tested. An issue or
 change request carries `mentions` in its
 entity. An issue also carries `assignees_added` and `assignees_removed`. A comment
-carries `mentions`, `reply_to_author`, and `reply_to`. A `uses:` job merges its
+carries `mentions`, `reply_to_author`, `reply_to`, and `kind` (`comment` or
+`finding`). A `uses:` job merges its
 resolved `with` values and job-definition defaults into `inputs` while keeping
 the caller's event fields. Long bodies are clipped at 16 KiB and the payload
 marks that with `body_truncated`.
