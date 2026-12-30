@@ -101,6 +101,14 @@ type commentView struct {
 	CSRF      string
 	EditURL   string
 	DeleteURL string
+	// ReplyURL and ThreadSection let each card carry its own inline reply
+	// composer while keeping the one post endpoint and swap target the surface
+	// already uses. ReplyOpen/ReplyBody/ReplyError restore a refused draft.
+	ReplyURL      string
+	ThreadSection string
+	ReplyOpen     bool
+	ReplyBody     string
+	ReplyError    string
 	// Target is the section an edit swaps, so the form can replace the thread it
 	// came from without the template knowing which surface that is.
 	Target string
@@ -234,6 +242,8 @@ func (w *Web) markCommentActions(r *http.Request, m *repo.Meta, d discussion, co
 		c := &comments[i]
 		c.CSRF = csrf
 		c.Target = d.target
+		c.ReplyURL = d.base
+		c.ThreadSection = strings.TrimPrefix(d.target, "#")
 		c.CanReply = canDiscuss && !c.Deleted
 		c.CanEdit = !c.Deleted && canModerateComment(acl, name, c.Author)
 		c.CanDelete = c.CanEdit
@@ -329,24 +339,30 @@ type threadView struct {
 	// AllowFinding lets the composer choose between a plain comment and an
 	// actionable review finding.
 	AllowFinding bool
-	// Review marks a change-request discussion, where findings get summary
-	// counts, filters, and revision sections.
-	Review        bool
-	ReviewSummary reviewThreadSummary
-	Filters       []threadFilter
-	Sections      []threadSection
+	// Review marks a change-request discussion, where findings get filter chips
+	// and revision sections.
+	Review   bool
+	Filters  []threadFilter
+	Sections []threadSection
 	// Target is the diff line the composer was opened from, when it was opened from
 	// a line rather than from the thread.
 	Target      *commentTarget
 	ThreadError string
+	// Draft keeps what the reader typed when a comment write is refused, and
+	// PostedComment names the comment just added so the browser can move focus
+	// and scroll to it after the swap.
+	Draft         commentDraft
+	PostedComment string
 }
 
-type reviewThreadSummary struct {
-	Findings int
-	Open     int
-	Resolved int
-	Outdated int
-	Earlier  int
+// commentDraft is the unsent text and choice of a comment form. It exists so a
+// validation failure can re-render the thread with the reader's work still in
+// the inline reply composer (or the general composer) they used.
+type commentDraft struct {
+	Body     string
+	ReplyTo  string
+	Kind     string
+	Severity string
 }
 
 type threadFilter struct {
@@ -373,5 +389,32 @@ func (w *Web) thread(r *http.Request, m *repo.Meta, v threadView, views []commen
 	v.CommentCount = len(views)
 	v.Comments = threadComments(views)
 	w.markCommentActions(r, m, discussion{base: v.PostURL, target: "#" + v.Section}, v.Comments, v.CanDiscuss)
+	applyCommentDraft(&v)
 	return v
+}
+
+// applyCommentDraft moves a refused inline reply's text and error back onto
+// the card that owns that composer. The general composer reads v.Draft itself.
+func applyCommentDraft(v *threadView) {
+	if v == nil || v.Draft.ReplyTo == "" {
+		return
+	}
+	var walk func([]commentView)
+	walk = func(list []commentView) {
+		for i := range list {
+			c := &list[i]
+			if c.ID == v.Draft.ReplyTo {
+				c.ReplyOpen = true
+				c.ReplyBody = v.Draft.Body
+				c.ReplyError = v.ThreadError
+			}
+			walk(c.Replies)
+		}
+	}
+	walk(v.Comments)
+	// A review thread renders from Sections, which carry their own copy of the
+	// root comments, so the draft state has to be written there too.
+	for i := range v.Sections {
+		walk(v.Sections[i].Comments)
+	}
 }

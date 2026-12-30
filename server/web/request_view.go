@@ -582,28 +582,23 @@ func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Req
 	return w.decorateReviewThread(r, m, req, v)
 }
 
-// decorateReviewThread adds the review summary, filters, and revision sections
-// to a change-request discussion. Issues keep the plain comment thread.
+// decorateReviewThread adds the review filters and revision sections to a
+// change-request discussion. Issues keep the plain comment thread.
 func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.Request, v threadView) threadView {
 	v.Review = true
-	summary := reviewThreadSummary{}
+	open, resolved, outdated := 0, 0, 0
 	for _, c := range v.Comments {
 		if c.Finding {
-			summary.Findings++
 			if c.Resolved {
-				summary.Resolved++
+				resolved++
 			} else {
-				summary.Open++
+				open++
 			}
 		}
 		if c.Anchor != nil && !c.Deleted && !c.Current {
-			summary.Outdated++
-		}
-		if c.OlderRevision && c.ReplyTo == "" {
-			summary.Earlier++
+			outdated++
 		}
 	}
-	v.ReviewSummary = summary
 	filter := strings.TrimSpace(r.URL.Query().Get("threads"))
 	switch filter {
 	case "open", "resolved", "outdated", "all":
@@ -613,14 +608,14 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 	base := "/" + m.Name + "/changes/" + req.ID
 	counts := map[string]int{
 		"all":      len(v.Comments),
-		"open":     summary.Open,
-		"resolved": summary.Resolved,
-		"outdated": summary.Outdated,
+		"open":     open,
+		"resolved": resolved,
+		"outdated": outdated,
 	}
 	for _, item := range []struct{ key, label string }{
-		{"all", "All threads"},
-		{"open", "Open findings"},
-		{"resolved", "Resolved findings"},
+		{"all", "All"},
+		{"open", "Open"},
+		{"resolved", "Resolved"},
 		{"outdated", "Outdated"},
 	} {
 		u := base + "#request-discussion"

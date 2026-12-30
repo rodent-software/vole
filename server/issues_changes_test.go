@@ -1281,7 +1281,7 @@ func TestIssueAndChangeCommentsThreadOneLevel(t *testing.T) {
 	if !strings.Contains(page, `class="comment-replies"`) || !strings.Contains(page, `id="c-`+replyID+`"`) ||
 		!strings.Contains(page, "Issue reply.") || !strings.Contains(page, "data-comment-menu") ||
 		!strings.Contains(page, `data-reply-to="`+replyID+`"`) ||
-		!strings.Contains(page, `class="reply-context"`) || !strings.Contains(page, `href="#c-`+rootID+`"`) {
+		strings.Contains(page, `class="reply-context"`) {
 		t.Fatalf("issue reply is not nested:\n%s", page)
 	}
 	if !strings.Contains(page, `<div id="issue-thread">`) ||
@@ -1301,7 +1301,7 @@ func TestIssueAndChangeCommentsThreadOneLevel(t *testing.T) {
 	_, page = f.browserGet(t, "/"+f.repo+"/issues/"+issueID, cookie)
 	if !strings.Contains(page, `class="comment-replies"`) || !strings.Contains(page, `id="c-`+deeperID+`"`) ||
 		!strings.Contains(page, "Reply to a reply.") || !strings.Contains(page, `data-reply-to="`+deeperID+`"`) ||
-		!strings.Contains(page, `href="#c-`+replyID+`"`) {
+		!strings.Contains(page, `href="#c-`+deeperID+`"`) || strings.Contains(page, `class="reply-context"`) {
 		t.Fatalf("a reply to a reply was not flattened under its root:\n%s", page)
 	}
 
@@ -1339,7 +1339,7 @@ func TestIssueAndChangeCommentsThreadOneLevel(t *testing.T) {
 	_, page = f.browserGet(t, "/"+f.repo+"/changes/"+requestID, cookie)
 	if !strings.Contains(page, `class="comment-replies"`) || !strings.Contains(page, `id="c-`+replyID+`"`) ||
 		!strings.Contains(page, "Change reply.") || !strings.Contains(page, `data-reply-to="`+replyID+`"`) ||
-		!strings.Contains(page, `class="reply-context"`) || !strings.Contains(page, `href="#c-`+rootID+`"`) ||
+		strings.Contains(page, `class="reply-context"`) ||
 		!strings.Contains(page, `<div id="request-discussion">`) ||
 		!strings.Contains(page, `class="thread-replies"`) ||
 		strings.Count(page, `discussion-composer`) != 1 {

@@ -1,6 +1,10 @@
 package web
 
-import "testing"
+import (
+	"testing"
+
+	"rodent.software/vole/metadata"
+)
 
 func TestAttachmentContentType(t *testing.T) {
 	t.Parallel()
@@ -30,5 +34,17 @@ func TestAttachmentContentType(t *testing.T) {
 	}
 	if !validID("01234567890123456789012345") || validID("short") || validID("012345678901234567890123456") {
 		t.Fatal("validID does not enforce a 26-character id")
+	}
+}
+
+func TestAttachmentViewsMarkInlineImages(t *testing.T) {
+	t.Parallel()
+	views := attachmentViews([]metadata.Attachment{
+		{Name: "shot.png", Size: 12},
+		{Name: "notes.txt", Size: 8},
+		{Name: "drawing.svg", Size: 4},
+	}, "/r/issues/i/attachments")
+	if len(views) != 3 || !views[0].Image || views[1].Image || views[2].Image {
+		t.Fatalf("attachmentViews image flags = %+v", views)
 	}
 }

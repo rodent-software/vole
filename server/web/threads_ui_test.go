@@ -70,10 +70,18 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
 	}
 	body := rw.Body.String()
-	for _, want := range []string{"1 open finding", "0 resolved", "Finding", "Blocking", "head " + shortCommit(head), "Just a note."} {
+	for _, want := range []string{
+		`class="chips review-filters"`, `All <span class="chip-count">2</span>`,
+		`Open <span class="chip-count">1</span>`, `Resolved <span class="chip-count">0</span>`,
+		`Outdated <span class="chip-count">0</span>`, "Finding", "Blocking",
+		"head " + shortCommit(head), "Just a note.",
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page missing %q:\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, "finding total") || strings.Contains(body, "All threads") {
+		t.Fatalf("page still renders the old summary metrics:\n%s", body)
 	}
 	if !strings.Contains(body, "/comments/"+finding.ID+"/resolve") {
 		t.Fatalf("finding has no resolve form:\n%s", body)
@@ -99,7 +107,10 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 		t.Fatalf("resolution = %+v", loaded.Threads)
 	}
 	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
-	for _, want := range []string{"0 open findings", "1 resolved", "Resolved by", "/comments/" + finding.ID + "/unresolve"} {
+	for _, want := range []string{
+		`Open <span class="chip-count">0</span>`, `Resolved <span class="chip-count">1</span>`,
+		"Resolved by", "/comments/" + finding.ID + "/unresolve",
+	} {
 		if !strings.Contains(rw.Body.String(), want) {
 			t.Fatalf("resolved page missing %q:\n%s", want, rw.Body)
 		}
@@ -129,7 +140,7 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 	}
 	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
 	body = rw.Body.String()
-	for _, want := range []string{"older revision", "outdated anchor", "2 from earlier revisions", "Earlier revisions"} {
+	for _, want := range []string{"older revision", "outdated anchor", `Outdated <span class="chip-count">2</span>`, "Earlier revisions"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("moved-head page missing %q:\n%s", want, body)
 		}
@@ -184,7 +195,9 @@ func TestResolvedFindingPageThroughIndex(t *testing.T) {
 		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
 	}
 	body := rw.Body.String()
-	for _, want := range []string{"0 open findings", "1 resolved", "Resolved by"} {
+	for _, want := range []string{
+		`Open <span class="chip-count">0</span>`, `Resolved <span class="chip-count">1</span>`, "Resolved by",
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("resolved indexed page missing %q:\n%s", want, body)
 		}
@@ -198,5 +211,80 @@ func TestResolvedFindingPageThroughIndex(t *testing.T) {
 	}
 	if ts := loaded.Threads[finding.ID]; ts.State != metadata.ThreadResolved || ts.By != "alice" || ts.Head != head {
 		t.Fatalf("indexed thread state = %+v", loaded.Threads)
+	}
+}
+
+func TestInlineReplyComposerDraftAndFindingControls(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, head)
+
+	rw := f.do(t, "alice", f.web.AddRequestComment, "POST", "/demo/changes/"+req.ID+"/comments", url.Values{
+		"body": {"Root comment."}, "path": {"README.md"}, "line": {"1"}, "side": {"new"},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("add comment = %d: %s", rw.Code, rw.Body)
+	}
+	loaded, err := metadata.GetRequest(m.Git(), req.ID)
+	if err != nil || len(loaded.Comments) == 0 {
+		t.Fatalf("comments = %+v, %v", loaded, err)
+	}
+	rootID := loaded.Comments[0].ID
+
+	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
+	}
+	page := rw.Body.String()
+	if strings.Contains(page, `class="reply-context"`) {
+		t.Fatalf("nested reply still renders redundant reply-context:\n%s", page)
+	}
+	for _, want := range []string{
+		`data-comment-kind`, `data-comment-severity hidden`, `Post comment`,
+		`data-comment-reply data-reply-for="` + rootID + `" hidden`,
+		`name="reply_to" value="` + rootID + `" data-reply-input`,
+		`Cancel reply`, `reply-parent-excerpt`, `Root comment.`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("page missing %q:\n%s", want, page)
+		}
+	}
+
+	// A refused inline reply reopens that card's composer with the draft and error
+	// beside it rather than falling back to the general composer.
+	rw = htmxDo(f, t, "alice", f.web.AddRequestComment, "POST", "/demo/changes/"+req.ID+"/comments", url.Values{
+		"csrf": {f.session.CSRF}, "body": {"Draft reply."}, "reply_to": {rootID},
+		"path": {"README.md"}, "line": {"1"}, "side": {"new"},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("refused reply = %d: %s", rw.Code, rw.Body)
+	}
+	body := rw.Body.String()
+	for _, want := range []string{
+		"a reply belongs to its parent thread",
+		`role="alert"`, `data-form-error`, `data-comment-reply data-reply-for="` + rootID + `"`,
+		"Draft reply.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("refused reply missing %q:\n%s", want, body)
+		}
+	}
+
+	// A successful HTMX reply returns the thread with the new comment marked as the
+	// one to focus and scroll to.
+	rw = htmxDo(f, t, "alice", f.web.AddRequestComment, "POST", "/demo/changes/"+req.ID+"/comments", url.Values{
+		"csrf": {f.session.CSRF}, "body": {"Posted reply."}, "reply_to": {rootID},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("posted reply = %d: %s", rw.Code, rw.Body)
+	}
+	body = rw.Body.String()
+	if !strings.Contains(body, "Posted reply.") || !strings.Contains(body, `data-posted="`) {
+		t.Fatalf("posted reply response missing post marker:\n%s", body)
 	}
 }

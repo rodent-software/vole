@@ -44,6 +44,9 @@ func (w *Web) templateFuncs() template.FuncMap {
 			return many
 		},
 		"join": strings.Join,
+		// excerpt gives a reply composer one compact line of the comment it
+		// answers without flattening the markdown source in the data itself.
+		"excerpt": commentExcerpt,
 
 		// Escaping. They are not interchangeable: `esc` escapes a whole value
 		// (a ref or a query value, where a "/" becomes a segment separator),
@@ -105,4 +108,18 @@ func shortenMiddle(s string, head, tail int) string {
 		return s[:head] + "…"
 	}
 	return s[:head] + "…" + s[len(s)-tail:]
+}
+
+// commentExcerpt collapses whitespace and cuts prose to a short rune-bounded
+// preview for the reply-context line.
+func commentExcerpt(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if n <= 0 {
+		return s
+	}
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return strings.TrimSpace(string(r[:n])) + "…"
 }

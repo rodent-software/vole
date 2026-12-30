@@ -1375,7 +1375,7 @@ func TestIssueCLIEndToEnd(t *testing.T) {
 	}
 	_, body = f.get("/" + f.repo + "/issues/" + id)
 	if !strings.Contains(body, "Comment deleted") || !strings.Contains(body, `id="c-`+tombstoneReply+`"`) ||
-		!strings.Contains(body, "Still here.") || !strings.Contains(body, "a deleted comment") {
+		!strings.Contains(body, "Still here.") {
 		t.Fatalf("the deleted parent left no tombstone for its reply:\n%s", body)
 	}
 	if _, errs, err := run("issue", "rm-comment", short, tombstoneReply); err != nil {
