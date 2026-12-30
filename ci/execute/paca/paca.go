@@ -527,6 +527,12 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 		e.remove(spec.Name)
 		return nil, fmt.Errorf("paca create %s: %w: %s", spec.Image, err, strings.TrimSpace(stderr.String()))
 	}
+	if facts.OS == "linux" {
+		if err := e.hardenLinuxGuest(ctx, spec.Name, spec.SecretsFile); err != nil {
+			e.remove(spec.Name)
+			return nil, err
+		}
+	}
 	workPath := spec.Work.Path
 	if workPath == "" {
 		workPath = ci.PathsFor(facts.OS).Work
