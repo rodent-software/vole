@@ -3,7 +3,7 @@ title: "Sort comments by creation time"
 state: open
 author: rodent-coder
 base: main
-head: 6736a6d80fd602547a0c09ce9130b9371cdfc005
+head: 2ad00e7596ab79c1dc5aa75c2c8902e4938d5e27
 head_ref: agent/rodent-coder/issue-01MB4KFXTA6YYA6SK7JD7FEV7M
 closes:
   - 01MB4KFXTA6YYA6SK7JD7FEV7M
