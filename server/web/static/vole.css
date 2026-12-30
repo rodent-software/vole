@@ -2479,7 +2479,8 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .run-metric-label { margin-bottom: 5px; }
 .run-metric-label .icon,
-.run-detail-label .icon { width: 12px; height: 12px; flex: 0 0 auto; }
+.run-detail-label .icon,
+.run-summary-label .icon { width: 12px; height: 12px; flex: 0 0 auto; }
 .run-metric-value,
 .run-detail-value {
   display: flex;
