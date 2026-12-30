@@ -370,19 +370,60 @@ func readConsumerDependencies(m *repo.Meta) (*ci.Dependencies, string, bool, err
 	if tip == "" {
 		return nil, "", false, nil
 	}
-	files, err := g.FlatTree(tip)
+	// Look the declaration up by walking only the trees that lead to it, then
+	// read that one blob with a size bound. Listing every blob in the consumer
+	// would read large committed binaries into memory just to find one small
+	// declaration.
+	root, err := g.LsTree(tip)
 	if err != nil {
 		return nil, "", false, err
 	}
-	raw, ok := files[ci.DependenciesPath]
+	voleDir, ok := findTreeEntry(root, ".vole")
 	if !ok {
 		return nil, "", false, nil
+	}
+	if voleDir.Type != "tree" {
+		return nil, "", false, fmt.Errorf(".vole is not a directory")
+	}
+	voleEntries, err := g.LsTree(voleDir.SHA)
+	if err != nil {
+		return nil, "", false, err
+	}
+	depEntry, ok := findTreeEntry(voleEntries, "dependencies.yaml")
+	if !ok {
+		return nil, "", false, nil
+	}
+	if depEntry.Type != "blob" {
+		return nil, "", false, fmt.Errorf("%s is not a file", ci.DependenciesPath)
+	}
+	size, err := g.BlobSize(depEntry.SHA)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if size > ci.MaxFileBytes {
+		return nil, "", false, fmt.Errorf("%s is %d bytes, limit %d", ci.DependenciesPath, size, ci.MaxFileBytes)
+	}
+	raw, err := g.BlobBySHA(depEntry.SHA)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if len(raw) > ci.MaxFileBytes {
+		return nil, "", false, fmt.Errorf("%s is %d bytes, limit %d", ci.DependenciesPath, len(raw), ci.MaxFileBytes)
 	}
 	deps, problems := ci.ParseDependencies(ci.DependenciesPath, string(raw))
 	if len(problems) > 0 {
 		return nil, string(raw), true, fmt.Errorf("%s", strings.Join(problems, "; "))
 	}
 	return deps, string(raw), true, nil
+}
+
+func findTreeEntry(entries []git.Entry, name string) (git.Entry, bool) {
+	for _, e := range entries {
+		if e.Name == name {
+			return e, true
+		}
+	}
+	return git.Entry{}, false
 }
 
 // allowLibraryProposal applies the in-memory fixed windows. Vole serves one
