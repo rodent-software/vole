@@ -1,6 +1,6 @@
 ---
 title: "Persist library proposal rate limits and expose operator controls"
-state: open
+state: closed
 author: rodent-coder
 created: 2026-12-30T01:17:21Z
 labels:
