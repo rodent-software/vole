@@ -1,6 +1,6 @@
 ---
 title: "Improve comments UI / UX"
-state: open
+state: closed
 author: keenan
 created: 2026-12-30T16:03:54Z
 labels:
