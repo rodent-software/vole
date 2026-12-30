@@ -499,10 +499,11 @@ func TestFinishedRunUsesStepAccordion(t *testing.T) {
 	}
 }
 
-// The run summary separates the clocks and platform from the source and the
-// pinned execution provenance. Each provenance field gets its own labelled row,
-// so long image references and digests are not buried in one paragraph, and a
-// run that never started reports its queue wait as finished rather than "so far".
+// The run summary keeps the clocks and platform visible and puts the source and
+// pinned execution provenance into disclosures that start collapsed. Each
+// provenance field gets its own labelled row, so long image references and
+// digests are not buried in one paragraph, and a run that never started reports
+// its queue wait as finished rather than "so far".
 func TestRunSummarySeparatesMetricsFromProvenance(t *testing.T) {
 	w := newTestWeb(t)
 	w.Repos = repo.New(t.TempDir(), "vole-under-test", nil)
@@ -537,8 +538,9 @@ func TestRunSummarySeparatesMetricsFromProvenance(t *testing.T) {
 	body := out.String()
 	for _, want := range []string{
 		`class="run-metrics"`,
-		`<h2 class="run-detail-heading">Source</h2>`,
-		`<h2 class="run-detail-heading">Execution</h2>`,
+		`<summary class="run-detail-heading">`,
+		`<span>Source</span>`,
+		`<span>Execution</span>`,
 		`<dt class="run-detail-label">Image</dt>`,
 		`<dt class="run-detail-label">Digest</dt>`,
 		`<dt class="run-detail-label">Job definition</dt>`,
@@ -561,6 +563,12 @@ func TestRunSummarySeparatesMetricsFromProvenance(t *testing.T) {
 	}
 	if summary := body[start:end]; strings.Contains(summary, "so far") {
 		t.Fatalf("a finished queue wait is still drawn as live:\n%s", summary)
+	}
+	if strings.Contains(body, `<details class="run-detail-section" open`) {
+		t.Fatalf("a provenance section is open by default:\n%s", body)
+	}
+	if got := strings.Count(body, `<details class="run-detail-section">`); got != 2 {
+		t.Fatalf("expected collapsed Source and Execution disclosures, got %d:\n%s", got, body)
 	}
 }
 
@@ -942,7 +950,7 @@ func TestRunLiveFragmentSwapsOnlyMovedSections(t *testing.T) {
 	}
 	for _, unwanted := range []string{
 		`id="run-logs" hx-swap-oob`,
-		`<details`,
+		`<details class="run-log`,
 		`id="step-1-body"`,
 		`hx-get="/demo/runs/r/log?attempt=1&amp;step=1"`,
 	} {

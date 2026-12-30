@@ -2441,9 +2441,10 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 
 /* ---------- run detail ---------- */
 
-/* A run's summary is three bands: the clocks and platform at a glance, then the
-   source and execution provenance as labelled rows. Long hashes and workflow
-   notes belong in their own rows rather than in one stacked paragraph. */
+/* A run's summary keeps the clocks and platform at a glance. The source and
+   execution provenance are collapsed by default as labelled rows, so the page
+   opens on the high-level facts and long hashes stay out of the way until asked
+   for. */
 .run-summary {
   margin: var(--space-4) 0;
   border: 1px solid var(--border);
@@ -2510,10 +2511,12 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .run-details { border-top: 1px solid var(--border); }
 .run-detail-section + .run-detail-section { border-top: 1px solid var(--border); }
 .run-detail-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   padding: 7px var(--space-4);
   background: var(--bg-raised);
-  border-bottom: 1px solid var(--border);
   box-shadow: var(--bevel-plate);
   color: var(--fg-faint);
   font-family: var(--mono);
@@ -2521,7 +2524,21 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  cursor: pointer;
+  list-style: none;
 }
+.run-detail-heading::-webkit-details-marker { display: none; }
+.run-detail-heading:hover { color: var(--fg); background: var(--bg-hover); }
+.run-detail-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+.run-detail-chevron .icon { width: 12px; height: 12px; }
+.run-detail-section[open] > .run-detail-heading { border-bottom: 1px solid var(--border); }
+.run-detail-section[open] > .run-detail-heading .run-detail-chevron { transform: rotate(90deg); }
 .run-detail-list { margin: 0; }
 .run-detail-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .run-detail-row {

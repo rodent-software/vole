@@ -95,8 +95,11 @@
   </dl>
 
   <div class="run-details">
-    <section class="run-detail-section">
-      <h2 class="run-detail-heading">Source</h2>
+    <details class="run-detail-section">
+      <summary class="run-detail-heading">
+        <span class="run-detail-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
+        <span>Source</span>
+      </summary>
       <dl class="run-detail-list run-detail-pair">
         <div class="run-detail-row">
           <dt class="run-detail-label">{{icon "git-commit-horizontal"}}Commit</dt>
@@ -117,10 +120,13 @@
           </dd>
         </div>
       </dl>
-    </section>
+    </details>
     {{if or .Run.ImageRepo .Run.LibraryRepo .Run.SecretBindings}}
-    <section class="run-detail-section">
-      <h2 class="run-detail-heading">Execution</h2>
+    <details class="run-detail-section">
+      <summary class="run-detail-heading">
+        <span class="run-detail-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
+        <span>Execution</span>
+      </summary>
       <dl class="run-detail-list">
         {{if .Run.ImageRepo}}
         <div class="run-detail-row">
@@ -153,7 +159,7 @@
         </div>
         {{end}}
       </dl>
-    </section>
+    </details>
     {{end}}
   </div>
 </div>
