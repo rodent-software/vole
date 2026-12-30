@@ -219,8 +219,8 @@ func TestJobDefinitionSyntaxValidation(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"branch ref", callerWorkflow("main", ""), "immutable full-length commit SHA"},
-		{"tag ref", callerWorkflow("v1.2.3", ""), "immutable full-length commit SHA"},
+		{"unsupported ref namespace", callerWorkflow("refs/remotes/origin/main", ""), "not a supported ref"},
+		{"bad branch ref", callerWorkflow("refs/heads/foo.lock", ""), "not a valid branch ref"},
 		{"short sha", callerWorkflow("abcdef01", ""), "immutable full-length commit SHA"},
 		{"uppercase sha", callerWorkflow(strings.ToUpper(callCommitA), ""), "immutable full-length commit SHA"},
 		{"url", "version: 1\njobs:\n  review:\n    uses: https://example.test/factory/.vole/jobs/r.yaml@" + callCommitA + "\n", "not a shared job definition reference"},
@@ -638,11 +638,19 @@ func TestJobDefinitionPreReceiveAcceptsUnresolvedSyntax(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatalf("valid uses syntax rejected at push: %v", problems)
 	}
+	for _, ref := range []string{"refs/heads/main", "refs/tags/v1.2.3", "main", "v1.2.3"} {
+		_, problems = checkWithImages(
+			map[string]string{".vole/workflows/caller.yaml": callerWorkflow(ref, "")},
+			nil, nil, true)
+		if len(problems) > 0 {
+			t.Fatalf("valid uses ref %q rejected at push: %v", ref, problems)
+		}
+	}
 	_, problems = checkWithImages(
-		map[string]string{".vole/workflows/caller.yaml": callerWorkflow("main", "")},
+		map[string]string{".vole/workflows/caller.yaml": callerWorkflow("abcdef01", "")},
 		nil, nil, true)
 	if len(problems) == 0 {
-		t.Fatal("mutable uses ref accepted at push")
+		t.Fatal("short SHA uses ref accepted at push")
 	}
 }
 
@@ -1137,5 +1145,56 @@ job:
 	}
 	if _, problems := checkWithImages(files, nil, nil, true); len(problems) > 0 {
 		t.Fatalf("pre-receive rejected valid remote image syntax in job definition: %v", problems)
+	}
+}
+
+type pinnedCallResolver struct {
+	files map[string][]LibraryFile
+	ref   string
+}
+
+func (r pinnedCallResolver) ResolveLibrary(repo, ref string) ([]LibraryFile, error) {
+	files, ok := r.files[r.ref]
+	if !ok {
+		return nil, errString("missing library")
+	}
+	return files, nil
+}
+
+func (r pinnedCallResolver) ResolveLibraryPin(repo, ref string) (LibraryResolution, error) {
+	files, ok := r.files[r.ref]
+	if !ok {
+		return LibraryResolution{}, errString("missing library")
+	}
+	return LibraryResolution{Files: files, Commit: callCommitA}, nil
+}
+
+func (r pinnedCallResolver) ResolveImage(repo, path, ref string) (string, error) {
+	return "", errString("no image resolution configured")
+}
+
+func TestJobDefinitionResolvesMutableRefAndPinsCommit(t *testing.T) {
+	t.Parallel()
+	files := libraryFiles("#!/bin/sh\necho mutable\n")
+	res := pinnedCallResolver{
+		files: map[string][]LibraryFile{"refs/heads/main": files},
+		ref:   "refs/heads/main",
+	}
+	wfs, problems := CheckWithResolver(map[string]string{
+		".vole/workflows/review.yaml": callerWorkflow("refs/heads/main", ""),
+	}, res)
+	if len(problems) > 0 {
+		t.Fatalf("resolution problems: %v", problems)
+	}
+	job := wfs[0].Jobs[0]
+	if job.JobDefinition == nil {
+		t.Fatal("library pin missing")
+	}
+	if job.JobDefinition.Ref != callCommitA || job.JobDefinition.RequestedRef != "refs/heads/main" {
+		t.Fatalf("library pin = %+v, want resolved %s from refs/heads/main", job.JobDefinition, callCommitA)
+	}
+	if job.ImageRef != callCommitA || job.ImageRequestedRef != "refs/heads/main" ||
+		job.ImageRepo != "factory" || job.ImagePath != ".vole/images/agent.yaml" {
+		t.Fatalf("library image pin = %+v, want resolved %s from refs/heads/main", job, callCommitA)
 	}
 }

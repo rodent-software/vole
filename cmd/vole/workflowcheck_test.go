@@ -70,7 +70,7 @@ jobs:
     image-file:
       repo: factory
       path: .vole/images/agent.yaml
-      ref: main
+      ref: abcdef01
     guest: linux-amd64
     steps:
       - run: true
@@ -79,7 +79,7 @@ jobs:
 		return cmdWorkflow([]string{"check", "--dir", root})
 	})
 	if err == nil || !strings.Contains(stderr, "immutable full-length commit SHA") {
-		t.Fatalf("mutable ref check = %v\n%s", err, stderr)
+		t.Fatalf("malformed ref check = %v\n%s", err, stderr)
 	}
 }
 

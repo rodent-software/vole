@@ -552,7 +552,8 @@ per-flow decisions.
 ## Shared job definition libraries
 
 A job using `uses:` executes a shared job definition from a public library
-repository at a full 40-character commit SHA. Definitions live directly under
+repository at a full commit SHA or branch/tag ref (resolved once at queue time to
+its exact commit). Definitions live directly under
 `.vole/jobs/<name>.yaml` or `.yml`; `.vole/workflows` paths are rejected. The
 server resolves the library before queueing and pins the definition path, exact
 commit, definition blob and SHA-256 digest, and the entire `.vole/` tree's files

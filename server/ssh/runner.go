@@ -225,18 +225,20 @@ type runnerJob struct {
 	Timeout string `json:"timeout,omitempty"`
 	// Image is a registry reference or "file:<name>". For the latter, ImageDefinition
 	// is the pinned recipe and ImageSHA is its digest; the runner builds it locally.
-	Image           string `json:"image"`
-	ImageFile       string `json:"image_file,omitempty"`
-	ImageDefinition string `json:"image_definition,omitempty"`
-	ImageSHA        string `json:"image_sha,omitempty"`
-	ImageRepo       string `json:"image_repo,omitempty"`
-	ImagePath       string `json:"image_path,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
+	Image             string `json:"image"`
+	ImageFile         string `json:"image_file,omitempty"`
+	ImageDefinition   string `json:"image_definition,omitempty"`
+	ImageSHA          string `json:"image_sha,omitempty"`
+	ImageRepo         string `json:"image_repo,omitempty"`
+	ImagePath         string `json:"image_path,omitempty"`
+	ImageRef          string `json:"image_ref,omitempty"`
+	ImageRequestedRef string `json:"image_requested_ref,omitempty"`
 	// Library provenance and pinned .vole/ tree for a job from a shared definition. Empty
 	// for ordinary jobs.
 	LibraryRepo           string           `json:"library_repo,omitempty"`
 	LibraryPath           string           `json:"library_path,omitempty"`
 	LibraryRef            string           `json:"library_ref,omitempty"`
+	LibraryRequestedRef   string           `json:"library_requested_ref,omitempty"`
 	LibraryWorkflowSHA    string           `json:"library_workflow_sha,omitempty"`
 	LibraryWorkflowDigest string           `json:"library_workflow_digest,omitempty"`
 	LibraryDigest         string           `json:"library_digest,omitempty"`
@@ -474,8 +476,8 @@ func (s *Server) serveRunner(ch Session, user string) {
 				CoveragePath: run.CoveragePath, CoverageFormat: run.CoverageFormat,
 				Trigger: run.Trigger, TriggerAction: run.TriggerAction, EventPayload: run.EventPayload,
 				Image: run.Image, ImageFile: run.ImageFile, ImageDefinition: run.ImageDefinition,
-				ImageSHA: run.ImageSHA, ImageRepo: run.ImageRepo, ImagePath: run.ImagePath, ImageRef: run.ImageRef,
-				LibraryRepo: run.LibraryRepo, LibraryPath: run.LibraryPath, LibraryRef: run.LibraryRef,
+				ImageSHA: run.ImageSHA, ImageRepo: run.ImageRepo, ImagePath: run.ImagePath, ImageRef: run.ImageRef, ImageRequestedRef: run.ImageRequestedRef,
+				LibraryRepo: run.LibraryRepo, LibraryPath: run.LibraryPath, LibraryRef: run.LibraryRef, LibraryRequestedRef: run.LibraryRequestedRef,
 				LibraryWorkflowSHA: run.LibraryWorkflowSHA, LibraryWorkflowDigest: run.LibraryWorkflowDigest,
 				LibraryDigest: run.LibraryDigest, LibraryFiles: run.LibraryFiles,
 				Platform: run.Platform, Architecture: run.Architecture,

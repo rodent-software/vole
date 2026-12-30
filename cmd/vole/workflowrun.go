@@ -382,8 +382,8 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 		}
 	}
 	if target.job.ImageRepo != "" {
-		fmt.Fprintf(os.Stderr, "image source: %s:%s@%s (sha256 %s)\n",
-			target.job.ImageRepo, target.job.ImagePath, target.job.ImageRef, target.job.ImageSHA)
+		fmt.Fprintf(os.Stderr, "image source: %s (sha256 %s)\n",
+			ci.PinProvenance(target.job.ImageRepo+":"+target.job.ImagePath, target.job.ImageRequestedRef, target.job.ImageRef), target.job.ImageSHA)
 	}
 	wanted := execute.Image{
 		File:         target.job.ImageFile,
@@ -426,8 +426,8 @@ func runJobLocally(root string, target workflowJob, backend execute.Executor, ca
 			return err
 		}
 		defer func() { _ = ci.RemoveLibrary(libraryDir) }()
-		fmt.Fprintf(os.Stderr, "job definition source: %s/%s@%s (definition blob %s sha256 %s; files sha256 %s)\n",
-			target.job.JobDefinition.Repo, target.job.JobDefinition.Path, target.job.JobDefinition.Ref,
+		fmt.Fprintf(os.Stderr, "job definition source: %s (definition blob %s sha256 %s; files sha256 %s)\n",
+			ci.PinProvenance(target.job.JobDefinition.Repo+"/"+target.job.JobDefinition.Path, target.job.JobDefinition.RequestedRef, target.job.JobDefinition.Ref),
 			target.job.JobDefinition.DefinitionSHA, target.job.JobDefinition.DefinitionDigest, target.job.JobDefinition.Digest)
 		shares = append(shares, execute.Share{Host: libraryDir, Path: paths.Library, ReadOnly: true})
 	}

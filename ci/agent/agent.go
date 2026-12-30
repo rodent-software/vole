@@ -134,17 +134,19 @@ type runnerJob struct {
 	HostKey string `json:"host_key,omitempty"`
 	// Image is "file:<name>" for a PacaFile under .vole/images. ImageDefinition
 	// is the pinned recipe and ImageSHA its digest; the runner builds it locally.
-	Image           string `json:"image"`
-	ImageFile       string `json:"image_file,omitempty"`
-	ImageDefinition string `json:"image_definition,omitempty"`
-	ImageSHA        string `json:"image_sha,omitempty"`
-	ImageRepo       string `json:"image_repo,omitempty"`
-	ImagePath       string `json:"image_path,omitempty"`
-	ImageRef        string `json:"image_ref,omitempty"`
+	Image             string `json:"image"`
+	ImageFile         string `json:"image_file,omitempty"`
+	ImageDefinition   string `json:"image_definition,omitempty"`
+	ImageSHA          string `json:"image_sha,omitempty"`
+	ImageRepo         string `json:"image_repo,omitempty"`
+	ImagePath         string `json:"image_path,omitempty"`
+	ImageRef          string `json:"image_ref,omitempty"`
+	ImageRequestedRef string `json:"image_requested_ref,omitempty"`
 	// Library provenance and pinned .vole/ files for a job from a shared definition.
 	LibraryRepo           string           `json:"library_repo,omitempty"`
 	LibraryPath           string           `json:"library_path,omitempty"`
 	LibraryRef            string           `json:"library_ref,omitempty"`
+	LibraryRequestedRef   string           `json:"library_requested_ref,omitempty"`
 	LibraryWorkflowSHA    string           `json:"library_workflow_sha,omitempty"`
 	LibraryWorkflowDigest string           `json:"library_workflow_digest,omitempty"`
 	LibraryDigest         string           `json:"library_digest,omitempty"`
@@ -1178,12 +1180,12 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 			box.policyDescription(job), envName)
 	}
 	if job.ImageRepo != "" {
-		fmt.Fprintf(log, "image source: %s:%s@%s (sha256 %s)\n",
-			job.ImageRepo, job.ImagePath, job.ImageRef, job.ImageSHA)
+		fmt.Fprintf(log, "image source: %s (sha256 %s)\n",
+			ci.PinProvenance(job.ImageRepo+":"+job.ImagePath, job.ImageRequestedRef, job.ImageRef), job.ImageSHA)
 	}
 	if job.LibraryRepo != "" {
-		fmt.Fprintf(log, "job definition source: %s/%s@%s (definition blob %s sha256 %s; files sha256 %s, %d file(s))\n",
-			job.LibraryRepo, job.LibraryPath, job.LibraryRef,
+		fmt.Fprintf(log, "job definition source: %s (definition blob %s sha256 %s; files sha256 %s, %d file(s))\n",
+			ci.PinProvenance(job.LibraryRepo+"/"+job.LibraryPath, job.LibraryRequestedRef, job.LibraryRef),
 			job.LibraryWorkflowSHA, job.LibraryWorkflowDigest, job.LibraryDigest, len(job.LibraryFiles))
 		secretNames := make([]string, 0, len(job.Secrets))
 		for name := range job.Secrets {
@@ -1660,8 +1662,8 @@ func (s *runnerSession) finish(remote string, co checkout, job *runnerJob, log *
 		OS: runtime.GOOS, Arch: runtime.GOARCH,
 	}
 	rec.Image, rec.ImageFile, rec.ImageSHA = job.Image, job.ImageFile, job.ImageSHA
-	rec.ImageRepo, rec.ImagePath, rec.ImageRef = job.ImageRepo, job.ImagePath, job.ImageRef
-	rec.LibraryRepo, rec.LibraryPath, rec.LibraryRef = job.LibraryRepo, job.LibraryPath, job.LibraryRef
+	rec.ImageRepo, rec.ImagePath, rec.ImageRef, rec.ImageRequestedRef = job.ImageRepo, job.ImagePath, job.ImageRef, job.ImageRequestedRef
+	rec.LibraryRepo, rec.LibraryPath, rec.LibraryRef, rec.LibraryRequestedRef = job.LibraryRepo, job.LibraryPath, job.LibraryRef, job.LibraryRequestedRef
 	rec.LibraryWorkflowSHA, rec.LibraryWorkflowDigest, rec.LibraryDigest = job.LibraryWorkflowSHA, job.LibraryWorkflowDigest, job.LibraryDigest
 	rec.Runtime = box.caps.Backend
 	// The record says which version of each secret the job ran with, never the value.

@@ -55,8 +55,9 @@ const (
 	libraryRootDir         = ".vole"
 )
 
-// JobDefinitionRef names one shared job definition in another repository at an
-// exact commit. It is the parsed form of a caller's `uses:` string.
+// JobDefinitionRef names one shared job definition in another repository at a
+// requested ref. It is the parsed form of a caller's `uses:` string. Ref may be
+// an exact commit or a branch/tag ref; the resolver reports the resolved commit.
 type JobDefinitionRef struct {
 	Repo string
 	Path string
@@ -77,20 +78,37 @@ type LibraryFile struct {
 	Mode    uint32 `json:"mode"`
 }
 
-// LibraryResolver reads the .vole/ tree of a public repository at an exact commit.
-// Like ImageResolver, implementations only read public source repositories and
-// answer missing and inaccessible sources with the same non-disclosing error.
+// LibraryResolution is one resolved library reference: the .vole/ tree bytes and
+// the exact commit they were read from.
+type LibraryResolution struct {
+	Files  []LibraryFile `json:"files"`
+	Commit string        `json:"commit"`
+}
+
+// LibraryResolver reads the .vole/ tree of a public repository. The ref may be an
+// exact commit or a mutable branch/tag ref. Like ImageResolver, implementations
+// only read public source repositories and answer missing and inaccessible
+// sources with the same non-disclosing error.
 type LibraryResolver interface {
 	ResolveLibrary(repo, ref string) ([]LibraryFile, error)
+}
+
+// PinnedLibraryResolver is a LibraryResolver that also reports the exact commit
+// a mutable ref resolved to.
+type PinnedLibraryResolver interface {
+	ResolveLibraryPin(repo, ref string) (LibraryResolution, error)
 }
 
 // JobDefinitionPin is the resolved shared job definition a job runs against. It
 // pins the definition source and blob digest beside the whole materialized .vole/
 // tree and its digest, so later commits in the library cannot change a queued run.
+// Ref is the resolved commit; RequestedRef is the ref the caller wrote (which may
+// be mutable and equal to Ref for an exact commit pin).
 type JobDefinitionPin struct {
 	Repo             string        `json:"repo"`
 	Path             string        `json:"path"`
 	Ref              string        `json:"ref"`
+	RequestedRef     string        `json:"requested_ref,omitempty"`
 	DefinitionSHA    string        `json:"definition_sha"`
 	DefinitionDigest string        `json:"definition_digest"`
 	Digest           string        `json:"digest"`
@@ -187,7 +205,23 @@ func ValidateJobDefinitionSource(repo, definitionPath, ref string) (JobDefinitio
 	return JobDefinitionRef{Repo: repo, Path: definitionPath, Ref: ref}, nil
 }
 
-// ValidateJobDefinitionSourceLegacy validates a pinned library source from a run
+// ValidatePinnedJobDefinitionSource validates a queued or recorded library source,
+// whose ref must be the resolved commit rather than a mutable requested ref.
+func ValidatePinnedJobDefinitionSource(repo, definitionPath, ref string) (JobDefinitionRef, error) {
+	if err := ValidateJobDefinitionRepo(repo); err != nil {
+		return JobDefinitionRef{}, err
+	}
+	if err := ValidateJobDefinitionPath(definitionPath); err != nil {
+		return JobDefinitionRef{}, err
+	}
+	if err := ValidatePinnedImageRef(ref); err != nil {
+		return JobDefinitionRef{}, err
+	}
+	return JobDefinitionRef{Repo: repo, Path: definitionPath, Ref: ref}, nil
+}
+
+// ValidateJobDefinitionSourceLegacy validates a queued or recorded library source
+// and accepts the legacy .vole/workflows path. It requires a resolved commit.
 // record or leased job. It accepts the current .vole/jobs path and the legacy
 // .vole/workflows path from jobs queued before the rename, so an in-flight run
 // can finish after upgrade; callers still match the path against the queued row.
@@ -200,14 +234,15 @@ func ValidateJobDefinitionSourceLegacy(repo, definitionPath, ref string) (JobDef
 			return JobDefinitionRef{}, err
 		}
 	}
-	if err := ValidateImageRef(ref); err != nil {
+	if err := ValidatePinnedImageRef(ref); err != nil {
 		return JobDefinitionRef{}, err
 	}
 	return JobDefinitionRef{Repo: repo, Path: definitionPath, Ref: ref}, nil
 }
 
-// ParseJobDefinitionUse parses repo/.vole/jobs/<file>.yaml@<full-commit-sha>.
-// URLs, traversal, subdirectories, branches, tags and short SHAs are refused.
+// ParseJobDefinitionUse parses repo/.vole/jobs/<file>.yaml@<ref>. The ref may be
+// a full commit SHA, refs/heads/<branch>, refs/tags/<tag>, or a bare branch/tag
+// name. URLs, traversal, subdirectories and short/uppercase SHAs are refused.
 func ParseJobDefinitionUse(raw string) (JobDefinitionRef, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -217,18 +252,18 @@ func ParseJobDefinitionUse(raw string) (JobDefinitionRef, error) {
 		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference", raw)
 	}
 	if strings.Contains(s, "://") || strings.HasPrefix(s, "git@") || strings.Contains(s, "\\") || strings.Contains(s, "..") {
-		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<40-char-commit-sha>", raw)
+		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<commit-or-ref>", raw)
 	}
 	repo, rest, ok := strings.Cut(s, "/")
 	if !ok || repo == "" || rest == "" {
-		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<40-char-commit-sha>", raw)
+		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<commit-or-ref>", raw)
 	}
 	if strings.Contains(rest, "@") && strings.Count(rest, "@") != 1 {
-		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<40-char-commit-sha>", raw)
+		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<commit-or-ref>", raw)
 	}
 	definitionPath, ref, ok := strings.Cut(rest, "@")
 	if !ok || definitionPath == "" || ref == "" {
-		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<40-char-commit-sha>", raw)
+		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<commit-or-ref>", raw)
 	}
 	return ValidateJobDefinitionSource(repo, definitionPath, ref)
 }

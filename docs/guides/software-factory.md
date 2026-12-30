@@ -237,13 +237,14 @@ clipped text.
 ### Share job definitions from a library repository
 
 Keep shared agent job definitions and scripts in one public library repository
-and use them from consumer repositories at an exact commit instead of copying
-files:
+and use them from consumer repositories instead of copying files. A source can
+pin an exact commit, a branch ref, a tag ref, or a bare branch/tag name:
 
 ```yaml
 jobs:
   review:
-    uses: factory/.vole/jobs/review.yaml@0123456789abcdef0123456789abcdef01234567
+    # Track main; each queued run pins the commit the ref resolved to.
+    uses: factory/.vole/jobs/review.yaml@refs/heads/main
     with:
       model: deepseek/deepseek-flash
     secrets:
@@ -279,14 +280,18 @@ The run still belongs to the calling repository: its event, concurrency, roles,
 runner labels, and secrets apply, and the server checks `acts-as` in the caller.
 Only explicitly mapped caller secrets are delivered, under the job definition's
 alias name; there is no implicit `inherit` or library secret access. Library
-sources are public-only and pinned to the full commit; `image-file: agent` inside
-the shared job definition resolves from the library at that same commit and the
-library tree is mounted read-only. A missing or private library skips only that
-job and its dependents. Multi-job shared definitions, outputs, nested `uses:`,
-mutable refs, private library sources, and shared secret scopes are out of scope
-for v1.
+sources are public-only. A mutable ref is resolved once when the job is queued,
+and the run pins that exact commit; moving the branch or tag afterwards cannot
+change an already-queued or running job, and a later trigger resolves the new
+tip. Full commit SHA pins are still recommended for release- or
+security-sensitive workflows. `image-file: agent` inside the shared job
+definition resolves from the library at that same pinned commit and the library
+tree is mounted read-only. A missing or private library skips only that job and
+its dependents. Multi-job shared definitions, outputs, nested `uses:`,
+auto-updating lockfiles, private library sources, and shared secret scopes are
+out of scope for v1.
 
-To update a consumer's pin, open a normal change request in the consumer
+To update an exact consumer pin, open a normal change request in the consumer
 repository that changes the `uses:` commit SHA. Normal repository access,
 reviews, checks, path rules, and landing apply; no special cross-repository
 command or dependency declaration is involved.

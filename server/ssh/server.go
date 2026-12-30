@@ -680,7 +680,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// `vole workflow check` reads public cross-repository image definitions and
 	// pinned library .vole/ trees through the instance, which can read exact
 	// commits without asking for private access.
-	if len(argv) >= 1 && argv[0] == "vole-workflow-image" {
+	if len(argv) >= 1 && (argv[0] == "vole-workflow-image" || argv[0] == "vole-workflow-image-pinned") {
 		s.acceptSession(ch, user)
 		ch.Exit(s.serveWorkflowImage(ch, argv))
 		return
@@ -688,7 +688,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	// The library resolver was renamed with shared job definitions. Accept the
 	// old verb as an alias until the compatibility window ends: older clients
 	// still send it, and newer clients send it so they can talk to older servers.
-	if len(argv) >= 1 && (argv[0] == "vole-job-definition-library" || argv[0] == "vole-workflow-library") {
+	if len(argv) >= 1 && (argv[0] == "vole-job-definition-library" || argv[0] == "vole-workflow-library" || argv[0] == "vole-workflow-library-pinned") {
 		s.acceptSession(ch, user)
 		ch.Exit(s.serveJobDefinitionLibrary(ch, argv))
 		return
@@ -783,7 +783,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch, vole-workflow-image, vole-job-definition-library, vole-workflow-library and vole-channel are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch, vole-workflow-image, vole-workflow-image-pinned, vole-job-definition-library, vole-workflow-library, vole-workflow-library-pinned and vole-channel are available")
 		return
 	}
 	verb := argv[0]

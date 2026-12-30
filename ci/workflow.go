@@ -317,11 +317,14 @@ type Job struct {
 	// ImageSHA is the digest of ImageDefinition.
 	ImageSHA string
 	// ImageRepo, ImagePath, and ImageRef name the repository, source path, and
-	// exact commit a referenced image-file came from. They are empty for a local
-	// image-file, leaving local definitions and their records unchanged.
-	ImageRepo string
-	ImagePath string
-	ImageRef  string
+	// exact resolved commit a referenced image-file came from.
+	// ImageRequestedRef is the ref the workflow wrote when it was mutable
+	// (refs/heads/..., refs/tags/..., or a bare name); it is empty for local
+	// image-file definitions.
+	ImageRepo         string
+	ImagePath         string
+	ImageRef          string
+	ImageRequestedRef string
 	// ImageError names why this job's cross-repository image reference could not
 	// be resolved or validated when a caller kept resolution failures per job
 	// (AtWithResolver). The job is skipped when queueing; other jobs in the same
@@ -2369,6 +2372,44 @@ func libraryImagesFromFiles(files []LibraryFile) (map[string]libraryImage, []str
 	return byName, problems
 }
 
+func resolveLibrarySource(resolver LibraryResolver, repo, ref string) ([]LibraryFile, string, error) {
+	if pinned, ok := resolver.(PinnedLibraryResolver); ok {
+		res, err := pinned.ResolveLibraryPin(repo, ref)
+		return res.Files, res.Commit, err
+	}
+	files, err := resolver.ResolveLibrary(repo, ref)
+	if err != nil {
+		return nil, "", err
+	}
+	parsed, err := ParsePinRef(ref)
+	if err != nil {
+		return nil, "", err
+	}
+	if !parsed.IsCommit() {
+		return nil, "", fmt.Errorf("resolver cannot report the resolved commit for mutable ref %s", ref)
+	}
+	return files, ref, nil
+}
+
+func resolveImageSource(resolver ImageResolver, repo, imagePath, ref string) (string, string, error) {
+	if pinned, ok := resolver.(PinnedImageResolver); ok {
+		res, err := pinned.ResolveImagePin(repo, imagePath, ref)
+		return res.Content, res.Commit, err
+	}
+	content, err := resolver.ResolveImage(repo, imagePath, ref)
+	if err != nil {
+		return "", "", err
+	}
+	parsed, err := ParsePinRef(ref)
+	if err != nil {
+		return "", "", err
+	}
+	if !parsed.IsCommit() {
+		return "", "", fmt.Errorf("resolver cannot report the resolved commit for mutable ref %s", ref)
+	}
+	return content, ref, nil
+}
+
 func resolveJobDefinition(wf *Workflow, job *Job, resolver ImageResolver, opts checkOptions, problem func(string, ...any)) bool {
 	source := *job.Uses
 	libraryResolver, _ := resolver.(LibraryResolver)
@@ -2379,7 +2420,7 @@ func resolveJobDefinition(wf *Workflow, job *Job, resolver ImageResolver, opts c
 		problem("%s: jobs.%s.uses: cannot resolve %s: no repository resolver is configured", wf.Path, job.ID, source)
 		return false
 	}
-	files, err := libraryResolver.ResolveLibrary(source.Repo, source.Ref)
+	files, resolvedRef, err := resolveLibrarySource(libraryResolver, source.Repo, source.Ref)
 	if err != nil {
 		problem("%s: jobs.%s.uses: cannot resolve %s: %v", wf.Path, job.ID, source, err)
 		return false
@@ -2399,7 +2440,7 @@ func resolveJobDefinition(wf *Workflow, job *Job, resolver ImageResolver, opts c
 		}
 	}
 	if !found {
-		problem("%s: jobs.%s.uses: cannot resolve %s: %s does not exist at commit %s", wf.Path, job.ID, source, source.Path, source.Ref)
+		problem("%s: jobs.%s.uses: cannot resolve %s: %s does not exist at commit %s", wf.Path, job.ID, source, source.Path, resolvedRef)
 		return false
 	}
 	definition, probs := ParseJobDefinition(source.Path, definitionContent)
@@ -2454,7 +2495,7 @@ func resolveJobDefinition(wf *Workflow, job *Job, resolver ImageResolver, opts c
 		// for it.
 		effective.Bot = job.Bot
 	}
-	if !resolveDefinitionImage(&effective, source, libImages, resolver, func(msg string) {
+	if !resolveDefinitionImage(&effective, source, resolvedRef, libImages, resolver, func(msg string) {
 		problem("%s: jobs.%s.uses: %s: %s", wf.Path, job.ID, source, msg)
 	}) {
 		return false
@@ -2470,7 +2511,7 @@ func resolveJobDefinition(wf *Workflow, job *Job, resolver ImageResolver, opts c
 	}
 	effective.NameSet = job.NameSet || definition.Job.NameSet
 	effective.JobDefinition = &JobDefinitionPin{
-		Repo: source.Repo, Path: source.Path, Ref: source.Ref,
+		Repo: source.Repo, Path: source.Path, Ref: resolvedRef, RequestedRef: source.Ref,
 		DefinitionSHA:    GitBlobSHA([]byte(definitionContent)),
 		DefinitionDigest: ContentDigest([]byte(definitionContent)),
 		Digest:           digest, Files: files,
@@ -2492,14 +2533,14 @@ func resolveJobDefinition(wf *Workflow, job *Job, resolver ImageResolver, opts c
 	return true
 }
 
-func resolveDefinitionImage(job *Job, source JobDefinitionRef, libImages map[string]libraryImage, resolver ImageResolver, problem func(string)) bool {
+func resolveDefinitionImage(job *Job, source JobDefinitionRef, resolvedSourceRef string, libImages map[string]libraryImage, resolver ImageResolver, problem func(string)) bool {
 	if job.ImageRepo != "" {
 		imageSource := ImageSource{Repo: job.ImageRepo, Path: job.ImagePath, Ref: job.ImageRef}
 		if resolver == nil {
 			problem(fmt.Sprintf("cannot resolve image-file %s: no repository resolver is configured", imageSource))
 			return false
 		}
-		content, err := resolver.ResolveImage(imageSource.Repo, imageSource.Path, imageSource.Ref)
+		content, resolvedCommit, err := resolveImageSource(resolver, imageSource.Repo, imageSource.Path, imageSource.Ref)
 		if err != nil {
 			problem(fmt.Sprintf("cannot resolve image-file %s: %v", imageSource, err))
 			return false
@@ -2518,6 +2559,8 @@ func resolveDefinitionImage(job *Job, source JobDefinitionRef, libImages map[str
 		}
 		job.ImageDefinition = content
 		job.ImageSHA = ImageDigest(content)
+		job.ImageRequestedRef = imageSource.Ref
+		job.ImageRef = resolvedCommit
 		return true
 	}
 	found, ok := libImages[job.ImageFile]
@@ -2538,7 +2581,8 @@ func resolveDefinitionImage(job *Job, source JobDefinitionRef, libImages map[str
 	job.ImageSHA = ImageDigest(found.content)
 	job.ImageRepo = source.Repo
 	job.ImagePath = found.path
-	job.ImageRef = source.Ref
+	job.ImageRef = resolvedSourceRef
+	job.ImageRequestedRef = source.Ref
 	return true
 }
 
@@ -2704,7 +2748,7 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 				}
 				continue
 			}
-			content, err := resolver.ResolveImage(source.Repo, source.Path, source.Ref)
+			content, _, err := resolveImageSource(resolver, source.Repo, source.Path, source.Ref)
 			if err != nil {
 				problems = append(problems, fmt.Sprintf(
 					"%s: job.image-file: cannot resolve %s: %v",
@@ -2800,7 +2844,8 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 					}
 					continue
 				}
-				content, err := resolver.ResolveImage(source.Repo, source.Path, source.Ref)
+				requestedRef := source.Ref
+				content, resolvedCommit, err := resolveImageSource(resolver, source.Repo, source.Path, source.Ref)
 				if err != nil {
 					remoteProblem(
 						"%s: jobs.%s.image-file: cannot resolve %s: %v",
@@ -2824,6 +2869,8 @@ func checkWithImagesOptions(files, images map[string]string, resolver ImageResol
 				}
 				job.ImageDefinition = content
 				job.ImageSHA = ImageDigest(content)
+				job.ImageRequestedRef = requestedRef
+				job.ImageRef = resolvedCommit
 				continue
 			}
 			found, ok := byName[job.ImageFile]

@@ -206,8 +206,11 @@ func TestResolverRejectsMalformedAndOversizedLibraries(t *testing.T) {
 		".vole/agents/review.sh": {content: "#!/bin/sh\n"},
 	})
 	r := Resolver{Repos: st}
-	if _, err := r.ResolveLibrary("factory", "main"); err == nil {
-		t.Fatal("mutable ref accepted")
+	if _, err := r.ResolveLibrary("factory", "refs/remotes/origin/main"); err == nil {
+		t.Fatal("unsupported ref namespace accepted")
+	}
+	if _, err := r.ResolveLibrary("factory", "deadbeef1"); err == nil {
+		t.Fatal("short SHA accepted")
 	}
 	if _, err := r.ResolveLibrary("../factory", commit); err == nil {
 		t.Fatal("traversal repo accepted")
@@ -319,5 +322,69 @@ func TestResolverRejectsNonPortableLibraryPaths(t *testing.T) {
 				t.Fatalf("ResolveLibrary error = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestResolverResolvesBranchesTagsAndAmbiguity(t *testing.T) {
+	t.Parallel()
+	files := map[string]treeFile{
+		".vole/jobs/reviewer.yaml": {content: "version: 1\nname: reviewer\n"},
+	}
+	st, m, commit := newLibraryRepo(t, "factory", func(a *access.ACL) { a.Default = access.Read.String() }, files)
+	r := Resolver{Repos: st}
+
+	for _, ref := range []string{"refs/heads/main", "main"} {
+		res, err := r.ResolveLibraryPin("factory", ref)
+		if err != nil || len(res.Files) != 1 || res.Commit != commit {
+			t.Fatalf("%s: res=%+v err=%v", ref, res, err)
+		}
+	}
+	if err := m.Git().UpdateRef("refs/tags/v1.0.0", commit); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := r.ResolveLibraryPin("factory", "refs/tags/v1.0.0"); err != nil || res.Commit != commit {
+		t.Fatalf("lightweight tag: res=%+v err=%v", res, err)
+	}
+	if err := m.Git().WriteAnnotatedTag("v2.0.0", commit, "release", "owner", false); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := r.ResolveLibraryPin("factory", "refs/tags/v2.0.0"); err != nil || res.Commit != commit {
+		t.Fatalf("annotated tag: res=%+v err=%v", res, err)
+	}
+	if err := m.Git().UpdateRef("refs/tags/main", commit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ResolveLibraryPin("factory", "main"); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("ambiguous bare ref error = %v", err)
+	}
+	if res, err := r.ResolveLibraryPin("factory", "refs/heads/main"); err != nil || res.Commit != commit {
+		t.Fatalf("refs/heads/main after ambiguity: res=%+v err=%v", res, err)
+	}
+}
+
+func TestResolverMutableBranchTracksTipButExactCommitStaysPinned(t *testing.T) {
+	t.Parallel()
+	st, m, first := newLibraryRepo(t, "factory", func(a *access.ACL) { a.Default = access.Read.String() }, map[string]treeFile{
+		".vole/jobs/reviewer.yaml": {content: "version: 1\nname: first\n"},
+	})
+	r := Resolver{Repos: st}
+	oldRes, err := r.ResolveLibraryPin("factory", "refs/heads/main")
+	if err != nil || oldRes.Commit != first {
+		t.Fatalf("initial branch resolve = %+v, %v", oldRes, err)
+	}
+	second, err := git.CommitFiles(m.Git(), "refs/heads/main", func(tree map[string][]byte) error {
+		tree[".vole/jobs/reviewer.yaml"] = []byte("version: 1\nname: second\n")
+		return nil
+	}, "change library", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newRes, err := r.ResolveLibraryPin("factory", "refs/heads/main")
+	if err != nil || newRes.Commit != second {
+		t.Fatalf("branch did not follow new tip: %+v, %v", newRes, err)
+	}
+	oldAgain, err := r.ResolveLibraryPin("factory", oldRes.Commit)
+	if err != nil || oldAgain.Commit != first {
+		t.Fatalf("exact commit pin changed after branch move: %+v, %v", oldAgain, err)
 	}
 }
