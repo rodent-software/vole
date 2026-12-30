@@ -100,6 +100,11 @@ func (g Gate) Check(branch, newTip, oldTip string) (*metadata.Merge, error) {
 	if m == nil {
 		return nil, errors.New(refusal)
 	}
+	if g.ACL.RequiresResolvedFindings() {
+		if refusal := openFindingsRefusal(m.Request); refusal != "" {
+			return nil, errors.New(refusal)
+		}
+	}
 	// Approvals say a person read the change; checks say it works. Both are required
 	// unless the repository turns checks off. For a merge landing the checks are the
 	// ones for the combined result, not for the reviewed head alone: the tree that
@@ -176,6 +181,25 @@ func (g Gate) Approve(branch, newTip, oldTip string) (*metadata.Merge, string, e
 	}
 	m.PathRules = pathRulePatterns(pathReqs)
 	return m, "", nil
+}
+
+// openFindingsRefusal reports the review findings that still block a landing.
+// Ordinary comments have no resolution state and are not counted.
+func openFindingsRefusal(req *metadata.Request) string {
+	open := req.OpenFindings()
+	if len(open) == 0 {
+		return ""
+	}
+	shown := open
+	if len(shown) > 5 {
+		shown = shown[:5]
+	}
+	ids := strings.Join(shown, ", ")
+	if len(open) > len(shown) {
+		ids += fmt.Sprintf(" and %d more", len(open)-len(shown))
+	}
+	return fmt.Sprintf("change request %s has %d open review %s (%s); resolve them before merging",
+		req.ID, len(open), pluralNoun(len(open), "finding", "findings"), ids)
 }
 
 // testedCommit names the commit whose checks decide this landing. A fast-forward

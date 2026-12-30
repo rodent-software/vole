@@ -262,6 +262,33 @@ names the rule and the missing approvals. Rules can also be edited in
 request's base or head changes the diff and therefore which path rules match;
 approvals are evaluated against the new head and base as usual.
 
+## Resolved review findings gate
+
+Repositories require every top-level review finding on a change request to be
+resolved before the request can merge. The gate applies to the browser merge,
+`vole change merge`, and the pre-receive hook, and reports the open finding IDs
+when it refuses a landing. Ordinary comments have no resolution state and do not
+block a merge; resolved findings, including resolutions recorded on a later
+revision, do not block it.
+
+The setting is per repository and enabled by default. Instance admins can turn
+it off when a team wants to land with open findings:
+
+```sh
+vole admin acl require-findings disable demo
+vole admin acl require-findings enable demo
+```
+
+The equivalent checkbox is under **Settings → Access** ("Require review
+findings to be resolved before merging"). When enabled, a landing refuses while
+any finding is open; when disabled, approvals and CI checks remain the landing
+gate.
+
+Findings can still be resolved or reopened after a request is merged or closed,
+so review debt left by an older request or an older Vole version can be cleaned
+up against the request's frozen head. The resolution record always names the
+account and head it was recorded against.
+
 ## Contributors and their branches
 
 A contributor's Git branches live below their account namespace:

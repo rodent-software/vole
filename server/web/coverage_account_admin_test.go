@@ -259,14 +259,14 @@ func TestAdminRepositoryAccessWrites(t *testing.T) {
 		t.Fatalf("Settings access page = %d: %s", rw.Code, rw.Body)
 	}
 	rw := f.do(t, "root", f.web.SaveRepositoryAccess, "POST", "/demo/settings", url.Values{
-		"default": {"read"}, "approvals": {"1"}, "checks": {"on"}, "require_linked_issue": {"on"},
+		"default": {"read"}, "approvals": {"1"}, "checks": {"on"}, "require_linked_issue": {"on"}, "require_resolved_findings": {"on"},
 		"protected": {"refs/heads/main\nrefs/heads/release/*"}, "role:alice": {"maintain"},
 	}, map[string]string{"name": "demo"})
 	if rw.Code != http.StatusSeeOther {
 		t.Fatalf("SaveRepositoryAccess = %d: %s", rw.Code, rw.Body)
 	}
 	acl, err := m.ACL()
-	if err != nil || acl.Default != "reader" || acl.RequiredApprovals() != 1 || !acl.RequiresChecks() || !acl.RequiresLinkedIssue() {
+	if err != nil || acl.Default != "reader" || acl.RequiredApprovals() != 1 || !acl.RequiresChecks() || !acl.RequiresLinkedIssue() || !acl.RequiresResolvedFindings() {
 		t.Fatalf("saved ACL = %+v, %v", acl, err)
 	}
 	for name, form := range map[string]url.Values{

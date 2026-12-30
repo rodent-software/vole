@@ -446,6 +446,8 @@ an older revision or outdated anchor when the request head or file moved on.
 Findings have a resolution record in `threads/<root-comment-ulid>.md` with the
 state (`open` or `resolved`), account, head, and time. Any account that may
 discuss may resolve or reopen a finding; plain comments refuse resolution.
+Findings remain resolvable after a request is merged or closed so old review
+debt can be cleaned up against the frozen head.
 Conversation comments use `#c-<ulid>` anchors; line comments in Files use
 `#inline-c-<ulid>`. A conversation excerpt reads the exact blob named by the
 comment, so later edits do not change the reviewed context.
@@ -462,7 +464,9 @@ ending in one `*`, such as `refs/heads/release/*`. Invalid patterns are rejected
 rather than stored without effect.
 
 `set-approvals` controls the number of valid approvals; `0` means admin-only.
-`checks enable` additionally requires passing trusted CI results. Admins can push
+`checks enable` additionally requires passing trusted CI results. `require-findings
+disable` turns off the default merge gate that refuses a landing while any
+review finding is open; `require-findings enable` restores it. Admins can push
 protected branches directly. Merges through review and privileged overrides are
 recorded in `data/audit.log`.
 

@@ -62,6 +62,10 @@ type ACL struct {
 	// may write: existing requests keep their history and can still be edited,
 	// approved, and landed after the setting is turned on.
 	RequireLinkedIssue bool `json:"require_linked_issue,omitempty"`
+	// RequireResolvedFindings gates landing a change request on every review
+	// finding being resolved. Nil means true, so repositories get the review-debt
+	// gate by default; false lets a repository land with open findings.
+	RequireResolvedFindings *bool `json:"require_resolved_findings,omitempty"`
 	// PathRules add extra approval requirements when a change touching matching
 	// paths lands on a protected branch. They are server-side policy: the rules
 	// live with the ACL in the instance database, not in a file a change can edit.
@@ -137,6 +141,14 @@ func (a *ACL) RequiresLinkedIssue() bool {
 	return a != nil && a.RequireLinkedIssue
 }
 
+// RequiresResolvedFindings resolves the nil-means-true rule for the merge gate.
+func (a *ACL) RequiresResolvedFindings() bool {
+	if a == nil || a.RequireResolvedFindings == nil {
+		return true
+	}
+	return *a.RequireResolvedFindings
+}
+
 // RequiredApprovals resolves the nil-means-default rule.
 func (a *ACL) RequiredApprovals() int {
 	if a.ApprovalsRequired == nil {
@@ -156,15 +168,16 @@ func Empty(owner string) *ACL {
 // allowlist: it is read so an upgrade can fold each entry into the runner role,
 // and it is never written. A rule set produced by this build has no such field.
 type aclDocument struct {
-	Version            int               `json:"version"`
-	Default            string            `json:"default"`
-	Entries            map[string]string `json:"entries"`
-	Protected          []string          `json:"protected,omitempty"`
-	ApprovalsRequired  *int              `json:"approvals_required,omitempty"`
-	ChecksRequired     *bool             `json:"checks_required,omitempty"`
-	RequireLinkedIssue bool              `json:"require_linked_issue,omitempty"`
-	PathRules          []PathRule        `json:"path_rules,omitempty"`
-	Runners            []string          `json:"runners,omitempty"`
+	Version                 int               `json:"version"`
+	Default                 string            `json:"default"`
+	Entries                 map[string]string `json:"entries"`
+	Protected               []string          `json:"protected,omitempty"`
+	ApprovalsRequired       *int              `json:"approvals_required,omitempty"`
+	ChecksRequired          *bool             `json:"checks_required,omitempty"`
+	RequireLinkedIssue      bool              `json:"require_linked_issue,omitempty"`
+	RequireResolvedFindings *bool             `json:"require_resolved_findings,omitempty"`
+	PathRules               []PathRule        `json:"path_rules,omitempty"`
+	Runners                 []string          `json:"runners,omitempty"`
 }
 
 func Parse(data []byte) (*ACL, error) {
@@ -176,7 +189,8 @@ func Parse(data []byte) (*ACL, error) {
 		Version: doc.Version, Default: doc.Default, Entries: doc.Entries,
 		Protected: doc.Protected, ApprovalsRequired: doc.ApprovalsRequired,
 		ChecksRequired: doc.ChecksRequired, RequireLinkedIssue: doc.RequireLinkedIssue,
-		PathRules: doc.PathRules,
+		RequireResolvedFindings: doc.RequireResolvedFindings,
+		PathRules:               doc.PathRules,
 	}
 	if a.Version == 0 {
 		a.Version = 1

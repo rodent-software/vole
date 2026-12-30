@@ -27,6 +27,8 @@ var aclGroup = &group{
 		{Name: "checks disable", Synopsis: "admin acl checks disable <repo>", Flags: []string{"config"}},
 		{Name: "require-issues enable", Synopsis: "admin acl require-issues enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes a linked issue mandatory when a new change request is opened."}},
 		{Name: "require-issues disable", Synopsis: "admin acl require-issues disable <repo>", Flags: []string{"config"}},
+		{Name: "require-findings enable", Synopsis: "admin acl require-findings enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes resolving every review finding mandatory before a change request can be merged."}},
+		{Name: "require-findings disable", Synopsis: "admin acl require-findings disable <repo>", Flags: []string{"config"}},
 		{Name: "protect list", Synopsis: "admin acl protect list <repo>", Flags: []string{"config"}},
 		{Name: "protect add", Synopsis: "admin acl protect add <repo> <ref-pattern>...", Flags: []string{"config"}},
 		{Name: "protect remove", Synopsis: "admin acl protect remove <repo> <ref-pattern>...", Flags: []string{"config"}},
@@ -86,7 +88,7 @@ func cmdACL(args []string) error {
 	}
 	switch sub {
 	case "show", "set-role", "set-default-role", "set-approvals",
-		"checks", "require-issues", "protect", "path":
+		"checks", "require-issues", "require-findings", "protect", "path":
 	default:
 		fmt.Fprint(os.Stderr, renderHelpText(aclGroup))
 		return usagef("unknown acl subcommand %q", sub)
@@ -160,6 +162,15 @@ func cmdACL(args []string) error {
 		action, repo = f.rest[0], f.rest[1]
 		if action != "enable" && action != "disable" {
 			return usagef("require-issues takes enable or disable, not %q", action)
+		}
+
+	case "require-findings":
+		if len(f.rest) != 2 {
+			return usageErr{msg: "usage: vole admin acl require-findings enable|disable <repo>"}
+		}
+		action, repo = f.rest[0], f.rest[1]
+		if action != "enable" && action != "disable" {
+			return usagef("require-findings takes enable or disable, not %q", action)
 		}
 
 	case "protect":
@@ -243,6 +254,11 @@ func cmdACL(args []string) error {
 		} else {
 			fmt.Println("linked issues: optional for new change requests")
 		}
+		if a.RequiresResolvedFindings() {
+			fmt.Println("review findings: required to be resolved before merging")
+		} else {
+			fmt.Println("review findings: open findings do not block merging")
+		}
 		return nil
 
 	case "set-role":
@@ -305,6 +321,19 @@ func cmdACL(args []string) error {
 			fmt.Println("linked issues: required when a change request is opened")
 		} else {
 			fmt.Println("linked issues: no longer required for new change requests")
+		}
+		return nil
+
+	case "require-findings":
+		v := action == "enable"
+		a.RequireResolvedFindings = &v
+		if err := save(); err != nil {
+			return err
+		}
+		if a.RequiresResolvedFindings() {
+			fmt.Println("review findings: required to be resolved before merging")
+		} else {
+			fmt.Println("review findings: open findings no longer block merging")
 		}
 		return nil
 

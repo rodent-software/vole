@@ -78,8 +78,9 @@ type commentView struct {
 	// both zero.
 	Resolved   bool
 	Resolution *metadata.ThreadState
-	// Resolvable is set by the change view for an open request's live finding;
-	// markCommentActions adds the viewer's permission and the form URLs.
+	// Resolvable is set by the change view for a live finding, including on a
+	// merged or closed request for cleanup; markCommentActions adds the viewer's
+	// permission and the form URLs.
 	Resolvable bool
 	CanResolve bool
 	ResolveURL string
