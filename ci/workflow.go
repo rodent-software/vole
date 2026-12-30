@@ -318,9 +318,8 @@ type Job struct {
 	ImageSHA string
 	// ImageRepo, ImagePath, and ImageRef name the repository, source path, and
 	// exact resolved commit a referenced image-file came from.
-	// ImageRequestedRef is the ref the workflow wrote when it was mutable
-	// (refs/heads/..., refs/tags/..., or a bare name); it is empty for local
-	// image-file definitions.
+	// ImageRequestedRef is the ref the workflow named (a commit SHA or a branch/tag
+	// ref); it is empty for local image-file definitions.
 	ImageRepo         string
 	ImagePath         string
 	ImageRef          string

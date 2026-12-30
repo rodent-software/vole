@@ -1599,10 +1599,12 @@ ref cursor after skipping an unresolvable job. The protected-branch landing gate
 and merge-when-ready also report a skipped required image job as a non-wait gap
 naming the image error, rather than waiting for a run that will never exist.
 
-The resolved text and its SHA-256 digest are pinned into the queued job exactly
-like a local image definition. The runner executes those pinned bytes and never
-re-resolves `ref` or fetches a branch or tag. Run pages and setup logs show the
-provenance as `repo:path@commit` alongside the resolved digest. Local
+A mutable `ref` resolves once to its exact commit at queue time. The resolved
+text and its SHA-256 digest are pinned into the queued job exactly like a local
+image definition. The runner executes those pinned bytes and never re-resolves
+`ref` or fetches a branch or tag. Run pages and setup logs show the provenance as
+`repo:path@commit`, or `repo:path@ref (resolved <commit>)` for a mutable ref,
+alongside the resolved digest. Local
 `image-file: <name>` references keep their existing resolution, digest, cache,
 record, and provenance behavior unchanged.
 
@@ -2464,9 +2466,12 @@ a contributor tip that changes a definition also approves that build.
   `vole workflow check`.
 - The exact definition text and its digest are pinned with each run; the runner
   builds the pinned text, not what the checkout or source repository says later.
-- A cross-repository reference is resolved at its full commit SHA anonymously
-  from a public source repository in every queue path, validated with the same
-  PacaFile and guest checks, and recorded with `repo:path@commit` provenance.
+- A cross-repository reference is resolved anonymously from a public source
+  repository in every queue path. A mutable branch or tag ref resolves once to
+  its exact commit at queue time and the run pins that commit. The definition is
+  validated with the same PacaFile and guest checks and recorded with
+  `repo:path@commit` provenance, or `repo:path@ref (resolved <commit>)` for a
+  mutable ref.
   Shared image sources must be public in this version; private shared images are
   a possible follow-up. A missing, private, or otherwise inaccessible source
   repository returns the same error. A failure skips only that job and names the

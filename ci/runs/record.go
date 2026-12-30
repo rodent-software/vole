@@ -120,10 +120,9 @@ type Record struct {
 	ImageFile string
 	ImageSHA  string
 	// ImageRepo, ImagePath, and ImageRef are the provenance of a referenced image.
-	// ImageRef is the resolved commit; ImageRequestedRef is the mutable ref from the
-	// workflow, omitted when the source was already an exact commit. They are empty
-	// for a local .vole/images definition, so older records keep the same digest
-	// bytes.
+	// ImageRef is the resolved commit; ImageRequestedRef is the ref the workflow
+	// named (a commit SHA or a branch/tag ref). They are empty for a local
+	// .vole/images definition, so older records keep the same digest bytes.
 	ImageRepo         string `json:"image_repo,omitempty"`
 	ImagePath         string `json:"image_path,omitempty"`
 	ImageRef          string `json:"image_ref,omitempty"`

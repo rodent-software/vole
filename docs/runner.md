@@ -591,8 +591,9 @@ public-only resolution rules as other shared images.
 ## Images and image builds
 
 Every job names a PacaFile under `.vole/images`, either locally or through a
-cross-repository `image-file: {repo, path, ref}` reference pinned to a full commit
-SHA. Vole stores no images: the server resolves and validates the definition at
+cross-repository `image-file: {repo, path, ref}` reference, where `ref` is a full
+commit SHA or a branch/tag ref resolved once at queue time to its exact commit.
+Vole stores no images: the server resolves and validates the definition at
 queue time from public source repositories only, anonymously in every queue path
 (including pushes, dispatch, events, combined results, Allow CI, and
 reconciliation), then hands the runner the pinned Pacafile text and its digest.
@@ -600,15 +601,16 @@ Shared image sources must be public in this version; private shared images are
 not supported yet. A missing, private, or otherwise inaccessible source returns
 the same non-disclosing error. A resolution failure skips only the affected job
 and is logged with the actual problem, so it does not suppress unrelated jobs or
-local-image workflows. The runner never resolves a referenced commit or fetches a
-mutable ref; it builds the pinned text with
+local-image workflows. The runner never resolves a referenced ref or fetches a
+branch or tag; it builds the pinned text with
 `paca build` on the first job that needs it and Paca writes the host-local image
 named from a structural digest of the build-affecting fields. A local
 `image-file` inside a shared job definition is resolved from the pinned library
 commit and pinned the same way, with library repository/path/commit provenance. Later jobs with
 the same fields reuse that image; comments, formatting, and the definition name
-do not force a rebuild. Referenced images show provenance as `repo:path@commit`
-alongside the digest on run pages and in setup logs. A definition downloads its
+do not force a rebuild. Referenced images show provenance as `repo:path@commit`,
+or `repo:path@ref (resolved <commit>)` for a mutable ref, alongside the digest
+on run pages and in setup logs. A definition downloads its
 catalog source media into `<PACA_HOME>/cache/bootstrap/` (resuming interrupted
 transfers) and verifies its SHA-256 before installing. Runners need a Paca
 binary with catalog and scratch bootstrap support; `paca source list` /

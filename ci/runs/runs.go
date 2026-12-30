@@ -294,9 +294,9 @@ type Run struct {
 	ImageDefinition string
 	ImageSHA        string
 	// ImageRepo, ImagePath, and ImageRef record which repository, path, and resolved
-	// commit supplied a referenced image definition. ImageRequestedRef is the
-	// mutable ref the workflow named, empty when it already pinned the commit.
-	// Empty for local image-file definitions.
+	// commit supplied a referenced image definition. ImageRequestedRef is the ref
+	// the workflow named (a commit SHA or a branch/tag ref). Both are empty for
+	// local image-file definitions.
 	ImageRepo         string
 	ImagePath         string
 	ImageRef          string
@@ -306,7 +306,7 @@ type Run struct {
 	SecretSources map[string]string
 	// LibraryRepo, LibraryPath, LibraryRef, and the workflow/files digests name the
 	// pinned shared job definition library this job runs against. LibraryRequestedRef
-	// is the mutable ref the caller named, empty for an exact commit pin. Empty for
+	// is the ref the caller named (a commit SHA or a branch/tag ref). Empty for
 	// ordinary jobs, keeping their rows and behavior unchanged.
 	LibraryRepo           string
 	LibraryPath           string
