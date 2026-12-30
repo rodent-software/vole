@@ -1149,8 +1149,9 @@ job:
 }
 
 type pinnedCallResolver struct {
-	files map[string][]LibraryFile
-	ref   string
+	files  map[string][]LibraryFile
+	ref    string
+	commit string
 }
 
 func (r pinnedCallResolver) ResolveLibrary(repo, ref string) ([]LibraryFile, error) {
@@ -1166,7 +1167,11 @@ func (r pinnedCallResolver) ResolveLibraryPin(repo, ref string) (LibraryResoluti
 	if !ok {
 		return LibraryResolution{}, errString("missing library")
 	}
-	return LibraryResolution{Files: files, Commit: callCommitA}, nil
+	commit := r.commit
+	if commit == "" {
+		commit = callCommitA
+	}
+	return LibraryResolution{Files: files, Commit: commit}, nil
 }
 
 func (r pinnedCallResolver) ResolveImage(repo, path, ref string) (string, error) {
@@ -1196,5 +1201,36 @@ func TestJobDefinitionResolvesMutableRefAndPinsCommit(t *testing.T) {
 	if job.ImageRef != callCommitA || job.ImageRequestedRef != "refs/heads/main" ||
 		job.ImageRepo != "factory" || job.ImagePath != ".vole/images/agent.yaml" {
 		t.Fatalf("library image pin = %+v, want resolved %s from refs/heads/main", job, callCommitA)
+	}
+}
+
+func TestJobDefinitionRejectsPinnedResolverInvalidCommit(t *testing.T) {
+	t.Parallel()
+	files := libraryFiles("#!/bin/sh\necho mutable\n")
+	for _, commit := range []string{" ", "refs/heads/main", strings.ToUpper(callCommitA), "abcdef01"} {
+		res := pinnedCallResolver{
+			files:  map[string][]LibraryFile{"refs/heads/main": files},
+			ref:    "refs/heads/main",
+			commit: commit,
+		}
+		_, problems := CheckWithResolver(map[string]string{
+			".vole/workflows/review.yaml": callerWorkflow("refs/heads/main", ""),
+		}, res)
+		if len(problems) == 0 || !strings.Contains(strings.Join(problems, "\n"), "invalid resolved commit") {
+			t.Fatalf("invalid resolved commit %q: problems = %v", commit, problems)
+		}
+	}
+}
+
+func TestJobDefinitionUseAcceptsRefContainingAtSign(t *testing.T) {
+	t.Parallel()
+	for _, ref := range []string{"refs/tags/v1@rc", "refs/heads/team/foo@bar", "v1@rc"} {
+		got, err := ParseJobDefinitionUse("factory/.vole/jobs/review.yaml@" + ref)
+		if err != nil {
+			t.Fatalf("ref %q rejected: %v", ref, err)
+		}
+		if got.Repo != "factory" || got.Path != ".vole/jobs/review.yaml" || got.Ref != ref {
+			t.Fatalf("ref %q parsed as %+v", ref, got)
+		}
 	}
 }

@@ -2375,7 +2375,13 @@ func libraryImagesFromFiles(files []LibraryFile) (map[string]libraryImage, []str
 func resolveLibrarySource(resolver LibraryResolver, repo, ref string) ([]LibraryFile, string, error) {
 	if pinned, ok := resolver.(PinnedLibraryResolver); ok {
 		res, err := pinned.ResolveLibraryPin(repo, ref)
-		return res.Files, res.Commit, err
+		if err != nil {
+			return nil, "", err
+		}
+		if err := ValidatePinnedImageRef(res.Commit); err != nil {
+			return nil, "", fmt.Errorf("resolver returned an invalid resolved commit for %s: %w", ref, err)
+		}
+		return res.Files, res.Commit, nil
 	}
 	files, err := resolver.ResolveLibrary(repo, ref)
 	if err != nil {
@@ -2394,7 +2400,13 @@ func resolveLibrarySource(resolver LibraryResolver, repo, ref string) ([]Library
 func resolveImageSource(resolver ImageResolver, repo, imagePath, ref string) (string, string, error) {
 	if pinned, ok := resolver.(PinnedImageResolver); ok {
 		res, err := pinned.ResolveImagePin(repo, imagePath, ref)
-		return res.Content, res.Commit, err
+		if err != nil {
+			return "", "", err
+		}
+		if err := ValidatePinnedImageRef(res.Commit); err != nil {
+			return "", "", fmt.Errorf("resolver returned an invalid resolved commit for %s: %w", ref, err)
+		}
+		return res.Content, res.Commit, nil
 	}
 	content, err := resolver.ResolveImage(repo, imagePath, ref)
 	if err != nil {

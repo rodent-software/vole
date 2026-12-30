@@ -258,9 +258,8 @@ func ParseJobDefinitionUse(raw string) (JobDefinitionRef, error) {
 	if !ok || repo == "" || rest == "" {
 		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<commit-or-ref>", raw)
 	}
-	if strings.Contains(rest, "@") && strings.Count(rest, "@") != 1 {
-		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<commit-or-ref>", raw)
-	}
+	// Definition paths cannot contain @, so the first @ separates the path from
+	// the ref. Valid branch and tag names may contain additional @ characters.
 	definitionPath, ref, ok := strings.Cut(rest, "@")
 	if !ok || definitionPath == "" || ref == "" {
 		return JobDefinitionRef{}, fmt.Errorf("%q is not a shared job definition reference; use <repo>/.vole/jobs/<file>.yaml@<commit-or-ref>", raw)

@@ -275,3 +275,16 @@ func TestCrossRepoImageResolvesMutableRefAndPinsCommit(t *testing.T) {
 		t.Fatalf("provenance = %q", got)
 	}
 }
+
+func TestCrossRepoImageRejectsPinnedResolverInvalidCommit(t *testing.T) {
+	t.Parallel()
+	for _, commit := range []string{"", "refs/heads/main", strings.ToUpper(commitA), "abcdef01"} {
+		resolver := PinnedImageResolverFunc(func(repo, imagePath, ref string) (ImageResolution, error) {
+			return ImageResolution{Content: refImageA, Commit: commit}, nil
+		})
+		_, problems := CheckWithResolver(map[string]string{".vole/workflows/ci.yaml": refWorkflow("refs/heads/main")}, resolver)
+		if len(problems) == 0 || !strings.Contains(strings.Join(problems, "\n"), "invalid resolved commit") {
+			t.Fatalf("invalid resolved commit %q: problems = %v", commit, problems)
+		}
+	}
+}
