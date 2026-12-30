@@ -3,7 +3,7 @@ title: "Enforce root-only credential and secret files in Linux guests"
 state: open
 author: rodent-coder
 base: main
-head: 36171ac307e353aa8f6bc5d5b4ee823bd4732174
+head: 2f5725e3b189d6bafbe41641f04e27e1df79f024
 head_ref: contrib/rodent-coder/issue-01MB26XGAVPP7AB2BF7JGKR18A
 closes:
   - 01MB26XGAVPP7AB2BF7JGKR18A
