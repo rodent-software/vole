@@ -13,4 +13,6 @@ Fixes #700.
 
 Comments now sort by creation timestamp with the comment id as a stable tie-breaker across web thread rendering, metadata parsing, and index queries. This ensures roots and replies appear in chronological order even when ids or same-instant ULIDs do not reflect it.
 
-Tests: `go test ./server/... ./forge/... ./metadata ./cmd/vole ./ci/...`, `go vet ./server/web ./metadata ./forge/index`.
+Also fixes the failing lint job by wrapping errors with `%w` instead of formatting them with `%v` in `client/image.go`, `client/library.go`, `forge/images/resolver.go`, and `forge/workflows/resolver.go`.
+
+Tests: `golangci-lint run ./...`, `gofmt -l .`, `go test ./client ./forge/images ./forge/workflows ./metadata ./server/web ./forge/index`.
