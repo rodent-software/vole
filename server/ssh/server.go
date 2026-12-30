@@ -199,8 +199,8 @@ func (c Config) maxConnections() int {
 }
 
 // handshakeTimeout is the configured handshake bound, or the default when unset.
-func (c Config) handshakeTimeout() time.Duration {
-	if c.HandshakeTimeout > 0 {
+func (c *Config) handshakeTimeout() time.Duration {
+	if c != nil && c.HandshakeTimeout > 0 {
 		return c.HandshakeTimeout
 	}
 	return defaultHandshakeTimeout
