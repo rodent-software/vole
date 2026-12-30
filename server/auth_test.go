@@ -263,6 +263,65 @@ func TestWebApprovalNamesTheSessionAccount(t *testing.T) {
 	}
 }
 
+// The approval control is a toggle: after the maintainer approves, the page offers
+// Unapprove instead of Approve, and clicking it withdraws only that account's
+// approval so the Approve button comes back.
+func TestWebUnapprovalTogglesTheActionButton(t *testing.T) {
+	t.Parallel()
+	f := browserFixture(t)
+	f.addWriter(t)
+	m := mustRepo(t, f)
+	head := strings.Repeat("a", 40)
+	req, err := metadata.NewRequest("A change", "please review", "wilbur", "main", head, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(m.Git(), req, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+
+	sess, cookie := f.browserSession(t, f.ownerID)
+	resp, body := f.browserGet(t, "/"+f.repo+"/changes/"+req.ID, cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Approve</button>") ||
+		strings.Contains(body, "Unapprove</button>") {
+		t.Fatalf("before approval the page should offer Approve: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
+		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("approve: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserGet(t, "/"+f.repo+"/changes/"+req.ID, cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Unapprove</button>") ||
+		strings.Contains(body, "Approve</button>") {
+		t.Fatalf("after approval the page should offer Unapprove: status=%d body=%s", resp.StatusCode, body)
+	}
+	// A stale toggle submission is refused rather than removing an approval of a
+	// target the page did not show.
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/unapprove", cookie,
+		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {"stale"}})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("stale unapprove: status=%d body=%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/unapprove", cookie,
+		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("unapprove: status=%d body=%s", resp.StatusCode, body)
+	}
+	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || len(list[0].Approvals) != 0 {
+		t.Fatalf("approval was not withdrawn: %+v", list)
+	}
+	resp, body = f.browserGet(t, "/"+f.repo+"/changes/"+req.ID, cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Approve</button>") ||
+		strings.Contains(body, "Unapprove</button>") {
+		t.Fatalf("after withdrawal the page should offer Approve again: status=%d body=%s", resp.StatusCode, body)
+	}
+}
+
 // A followed branch, or the request's base, can move between rendering the approval
 // form and submitting it. The form names the target it showed, so the server refuses
 // a form for a base or head that is no longer current instead of approving the new

@@ -425,7 +425,7 @@
 {{end}}
 
 {{define "request_actions"}}
-{{if or .CanApprove .CanClose .CanMerge .MergeArmed .ContributorCI .Live}}
+{{if or .CanApprove .CanUnapprove .CanClose .CanMerge .MergeArmed .ContributorCI .Live}}
 <div id="request-actions" class="page-head-actions"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
   {{with .ContributorCI}}{{if .CanAllow}}
   <form method="post" action="/{{$.Name}}/ci/allow">
@@ -435,7 +435,14 @@
     <button class="warn" type="submit">{{icon "play"}}Allow CI</button>
   </form>
   {{end}}{{end}}
-  {{if .CanApprove}}
+  {{if .CanUnapprove}}
+  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/unapprove" hx-post="/{{.Name}}/changes/{{.Request.ID}}/unapprove" hx-swap="none" hx-disabled-elt="find button[type='submit']">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="base" value="{{.Request.Base}}">
+    <input type="hidden" name="head" value="{{.Request.Head}}">
+    <button class="secondary" type="submit">{{icon "rotate-ccw"}}Unapprove</button>
+  </form>
+  {{else if .CanApprove}}
   <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/approve" hx-post="/{{.Name}}/changes/{{.Request.ID}}/approve" hx-swap="none" hx-disabled-elt="find button[type='submit']">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="base" value="{{.Request.Base}}">

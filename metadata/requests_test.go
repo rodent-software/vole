@@ -780,6 +780,61 @@ func TestApproveRequestRefusesAMovedTarget(t *testing.T) {
 	}
 }
 
+// Withdrawing an approval removes only that account's file. It is idempotent and
+// leaves other reviewers untouched; closed requests cannot be changed this way.
+func TestUnapproveRequestWithdrawsOnlyThatAccount(t *testing.T) {
+	t.Parallel()
+	g := newRequestRepo(t)
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	r, err := NewRequest("Withdraw", "", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, r, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []string{"wilbur", "albert"} {
+		if _, err := ApproveRequest(g, r.ID, who, "main", headSHA, now, who); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := UnapproveRequest(g, r.ID, "wilbur", "wilbur")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Approvals) != 1 || got.Approvals[0].Principal != "albert" {
+		t.Fatalf("approvals after withdrawal = %+v", got.Approvals)
+	}
+	cur, err := GetRequest(g, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cur.Approvals) != 1 || cur.Approvals[0].Principal != "albert" {
+		t.Fatalf("stored approvals after withdrawal = %+v", cur.Approvals)
+	}
+	// A second withdrawal changes nothing and does not add a commit.
+	before, err := g.RevParse(Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UnapproveRequest(g, r.ID, "wilbur", "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := g.RevParse(Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("no-op withdrawal moved %s: %s -> %s", Ref, before, after)
+	}
+	if _, err := SetRequestState(g, r.ID, "closed", "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UnapproveRequest(g, r.ID, "albert", "albert"); err == nil {
+		t.Fatal("a closed request's approval was withdrawn")
+	}
+}
+
 // A merged record names what landed. If the followed branch moves after the landing
 // was prepared, head is frozen to the reviewed commit rather than following the
 // branch past it.
