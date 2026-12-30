@@ -441,6 +441,57 @@ func ApproveRequest(g *git.Repo, id, principal, expectedBase, expectedHead strin
 	return out, err
 }
 
+// UnapproveRequest withdraws principal's approval from an open request. It is the
+// undo half of ApproveRequest: the approval file is keyed by the account name, so
+// removing it drops only that account's statement, not anyone else's review.
+// Withdrawing an approval that is not there is a no-op, which makes a double click
+// or a retried request harmless.
+func UnapproveRequest(g *git.Repo, id, principal, expectedBase, expectedHead, actor string) (*Request, error) {
+	if !assigneeRE.MatchString(principal) {
+		return nil, fmt.Errorf("requests: %q is not an account name", principal)
+	}
+	var out *Request
+	path := fmt.Sprintf("%s/%s/%s/%s.md", ChangesDir, id, approvalDir, principal)
+	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		r, err := loadFrom(files, id)
+		if err != nil {
+			return err
+		}
+		if r.State != "open" {
+			return fmt.Errorf("requests: %s is %s, so its approval cannot be withdrawn", id, r.State)
+		}
+		if expectedBase != "" && r.Base != expectedBase {
+			return fmt.Errorf(
+				"requests: %s moved base from %s to %s before the approval was withdrawn; review the new base and unapprove again",
+				id, expectedBase, r.Base)
+		}
+		if expectedHead != "" && r.Head != expectedHead {
+			return fmt.Errorf(
+				"requests: %s moved from %s to %s before the approval was withdrawn; review the new head and unapprove again",
+				id, format.SHA(expectedHead), format.SHA(r.Head))
+		}
+		if _, ok := files[path]; !ok {
+			out = r
+			return ErrNoChange
+		}
+		delete(files, path)
+		// Keep the returned record in step with the file we just removed.
+		kept := r.Approvals[:0]
+		for _, a := range r.Approvals {
+			if a.Principal != principal {
+				kept = append(kept, a)
+			}
+		}
+		r.Approvals = kept
+		out = r
+		return nil
+	}, fmt.Sprintf("unapprove: %s by %s", id, principal), actor)
+	if errors.Is(err, ErrNoChange) {
+		return out, nil
+	}
+	return out, err
+}
+
 // SetState moves a request between open and closed.
 func SetRequestState(g *git.Repo, id, state, actor string) (*Request, error) {
 	// "merged" is not a state a caller may set: it is the outcome of a landing, and

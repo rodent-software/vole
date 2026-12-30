@@ -113,7 +113,10 @@ type requestSidebarView struct {
 	// current base/head approvals that satisfy them. They are additive to Required.
 	PathRules  []landing.PathRequirement
 	CanApprove bool
-	CanClose   bool
+	// CanUnapprove is the toggle's other half: the same account has already
+	// approved this exact base and head, so the approval control withdraws it.
+	CanUnapprove bool
+	CanClose     bool
 	// CanEdit is the title and description control. It is the author's or a
 	// maintainer's, the same rule as the writer and the push boundary; unlike the
 	// target it does not depend on the request still being open.
@@ -255,7 +258,10 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 	// A sync that did not happen leaves the previous head in place. Do not offer to
 	// approve it while the followed branch is known to be ahead: the page is showing
 	// an older tip than the branch, and the head control is the way to catch up.
-	approvable := req.Open() && canApproveRequest(acl, who, req.Author) && headRefNote != "branch moved"
+	mayApprove := req.Open() && canApproveRequest(acl, who, req.Author) && headRefNote != "branch moved"
+	approved := mayApprove && req.ApprovedBy(who)
+	approvable := mayApprove && !approved
+	canUnapprove := approved
 	canRetarget := req.Open() && canTriage(acl, who, req.Author)
 	// Preflight the landing rather than guessing from the approval count: the same
 	// gate the handler calls is asked here, so the button and the write agree about
@@ -357,7 +363,7 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 		Page: w.page(r, ""), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		PathRules:  pathRules,
-		CanApprove: approvable, CanClose: canClose, HeadRefNote: headRefNote,
+		CanApprove: approvable, CanUnapprove: canUnapprove, CanClose: canClose, HeadRefNote: headRefNote,
 		CanEdit:       canClose,
 		CanEditIssues: req.Open() && canClose,
 		CanRetarget:   canRetarget,
