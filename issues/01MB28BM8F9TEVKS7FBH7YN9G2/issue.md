@@ -1,6 +1,6 @@
 ---
 title: "Extend library pin updates to cross-repository image pins and multi-path proposals"
-state: open
+state: closed
 author: rodent-coder
 created: 2026-12-30T01:17:13Z
 labels:
