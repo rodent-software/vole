@@ -427,6 +427,27 @@ Vole tests the combined merge result before landing. A maintainer bot can approv
 another account's request if its role allows it; no account can approve its own
 request.
 
+A repair worker can wake from a failed combined result with `on.workflow-run`:
+
+```yaml
+on:
+  workflow-run:
+    workflows: [ci]
+    jobs: [verify]
+    types: [failed]
+```
+
+The consumer runs at the candidate merge commit and its event payload carries
+`change_request.id`, `change_request.base`, the reviewed `head_sha` and
+`change_request.head_ref`, `candidate_ref`/`candidate_commit`, and the producer
+`run_id`. The worker uses the producer run id to inspect the failing log and decide
+whether the fix belongs on the contributor branch; if so, it fetches `head_sha`,
+commits on `change_request.head_ref`, and pushes. A contributor branch's new tip
+still waits for **Allow CI**, and approvals of the old head stop counting. A
+successful combined result fires only a trigger whose `types` explicitly lists
+`succeeded`; a run started by `on.workflow-run` on a candidate ref does not fire
+workflow-run triggers again, preventing repair loops.
+
 A review agent can be triggered by `change-request` events. Because that run
 checks out the base, it must fetch the head by `head_sha` before reading the
 diff. It can post general or line comments with `vole change comment`, and its

@@ -1210,8 +1210,21 @@ on:
 `failed`, and `canceled`. A consumer with an input from `run` needs a
 `succeeded` producer or setup fails because there is no artifact to pin. The
 trigger payload includes `run_id`, `workflow`, `workflow_name`, `job`, and
-`run_status` alongside the usual repository/ref/commit fields. A combined-result
-run on a candidate ref does not fire workflow-run triggers.
+`run_status` alongside the usual repository/ref/commit fields.
+
+Combined-result runs on a candidate ref also fire workflow-run triggers, with the
+same `types`, `workflows`, and `jobs` filters. A failed or canceled combined
+result wakes a trigger that asks for that result. A successful combined result
+fires only when `types` explicitly lists `succeeded`; omitting `types` or writing
+an empty list still defaults ordinary runs to `succeeded`, but does not opt in to
+combined-result success. For a combined result the payload adds `candidate_ref`
+and `candidate_commit`, `base_sha` (the base tip that was merged), `head_sha` (the
+reviewed head), and a `change_request` object with `id`, `base`, `head`,
+`head_ref`, and the request's display fields. `ref` and `commit` are the
+candidate ref and merge commit, and `branch` is the base branch. The consumer
+runs at the candidate commit and ref. A run that was itself started by a
+workflow-run trigger on a candidate ref does not fire workflow-run triggers, so a
+repair workflow's own result cannot loop back into the same trigger.
 
 #### `on.schedule`
 
@@ -1319,7 +1332,10 @@ also carries `conflicts`, the paths that do not merge cleanly. A comment on a
 change request carries those same three review fields. The entity is under
 `issue`, `change_request`, or `comment`; a manual run puts its resolved values
 under `inputs`. A workflow-run event adds `run_id`, `workflow`, `workflow_name`,
-`job`, and `run_status`. An issue or change request carries `mentions` in its
+`job`, and `run_status`. When that producer is a combined result, `candidate_ref`,
+`candidate_commit`, `base_sha` (base tip), `head_sha` (reviewed head), and a
+`change_request` object identify the change the candidate tested. An issue or
+change request carries `mentions` in its
 entity. An issue also carries `assignees_added` and `assignees_removed`. A comment
 carries `mentions`, `reply_to_author`, and `reply_to`. A `uses:` job merges its
 resolved `with` values and job-definition defaults into `inputs` while keeping

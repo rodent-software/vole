@@ -968,6 +968,62 @@ jobs:
 	}
 }
 
+// A combined-result success is opt-in: the default succeeded trigger is for
+// ordinary build handoffs, not every candidate merge. Failed combined results use
+// the normal result filters.
+func TestCombinedWorkflowRunMatching(t *testing.T) {
+	t.Parallel()
+	parse := func(trigger string) *Workflow {
+		t.Helper()
+		src := `version: 1
+on:
+  workflow-run:
+` + trigger + `jobs:
+  build:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo hi
+`
+		wf, problems := Parse(".vole/workflows/handoff.yaml", src)
+		if len(problems) > 0 {
+			t.Fatalf("valid workflow rejected: %v", problems)
+		}
+		return wf
+	}
+	implicit := parse("    workflows: [build]\n    jobs: [build]\n")
+	explicit := parse("    workflows: [build]\n    jobs: [build]\n    types: [succeeded]\n")
+	failed := parse("    workflows: [build]\n    jobs: [build]\n    types: [failed]\n")
+	succeeded := EventContext{Kind: "workflow_run", Action: "succeeded",
+		Workflow: ".vole/workflows/build.yaml", WorkflowName: "build", Job: "build"}
+	if !implicit.AppliesToEvent(succeeded) {
+		t.Fatal("an ordinary succeeded run did not match the default trigger")
+	}
+	succeeded.Combined = true
+	if implicit.AppliesToEvent(succeeded) {
+		t.Fatal("a combined-result success matched the default succeeded trigger")
+	}
+	if !explicit.AppliesToEvent(succeeded) {
+		t.Fatal("a combined-result success did not match an explicit succeeded trigger")
+	}
+	failedCombined := EventContext{Kind: "workflow_run", Action: "failed",
+		Workflow: ".vole/workflows/build.yaml", WorkflowName: "build", Job: "build", Combined: true}
+	if !failed.AppliesToEvent(failedCombined) {
+		t.Fatal("a failed combined result did not match a failed trigger")
+	}
+	wrongJob := failedCombined
+	wrongJob.Job = "other"
+	if failed.AppliesToEvent(wrongJob) {
+		t.Fatal("a failed combined result ignored the job filter")
+	}
+	wrongWorkflow := failedCombined
+	wrongWorkflow.Workflow = ".vole/workflows/other.yaml"
+	wrongWorkflow.WorkflowName = "other"
+	if failed.AppliesToEvent(wrongWorkflow) {
+		t.Fatal("a failed combined result ignored the workflow filter")
+	}
+}
+
 func TestArtifactHandoffValidation(t *testing.T) {
 	t.Parallel()
 	base := `version: 1

@@ -115,3 +115,31 @@ func TestCandidateConflictPublishesNothing(t *testing.T) {
 		t.Fatalf("a conflict published refs: %v", refs)
 	}
 }
+
+func TestParseCandidateRef(t *testing.T) {
+	t.Parallel()
+	const reqID = "01M6Z05K5PM58EE3H6VE2P2EYD"
+	const base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	for _, ref := range []string{
+		CandidateRoot + reqID + "/" + base + "-" + head,
+		CandidateRoot + "contrib/alice/" + reqID + "/" + base + "-" + head,
+	} {
+		gotReq, gotBase, gotHead, ok := ParseCandidateRef(ref)
+		if !ok || gotReq != reqID || gotBase != base || gotHead != head {
+			t.Fatalf("ParseCandidateRef(%q) = %q %q %q %t", ref, gotReq, gotBase, gotHead, ok)
+		}
+	}
+	for _, ref := range []string{
+		"",
+		"refs/heads/main",
+		CandidateRoot,
+		CandidateRoot + reqID,
+		CandidateRoot + reqID + "/only-base",
+		CandidateRoot + "contrib/alice/" + reqID,
+	} {
+		if _, _, _, ok := ParseCandidateRef(ref); ok {
+			t.Fatalf("ParseCandidateRef(%q) accepted a malformed ref", ref)
+		}
+	}
+}

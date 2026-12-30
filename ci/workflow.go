@@ -455,6 +455,10 @@ type EventContext struct {
 	Workflow     string
 	WorkflowName string
 	Job          string
+	// Combined marks a workflow_run event whose producer is a combined-result
+	// check on a candidate ref. A default succeeded trigger does not fire for
+	// these runs; a trigger has to ask for succeeded explicitly.
+	Combined bool
 }
 
 // Schedule is one cron entry. Times are UTC, and the field syntax is the usual
@@ -487,6 +491,10 @@ type WorkflowRunTrigger struct {
 	Types     []string
 	Workflows []string
 	Jobs      []string
+	// SucceededByDefault records that `types` was omitted or empty, so succeeded
+	// is only the inherited default. Combined-result success is opt-in so a
+	// default artifact handoff does not also run for a candidate merge.
+	SucceededByDefault bool
 }
 
 type Workflow struct {
@@ -584,6 +592,9 @@ func (w *Workflow) AppliesToEvent(ev EventContext) bool {
 // matches applies a workflow-run trigger to a finished producer run.
 func (t *WorkflowRunTrigger) matches(ev EventContext) bool {
 	if !containsString(t.Types, ev.Action) {
+		return false
+	}
+	if ev.Combined && ev.Action == "succeeded" && t.SucceededByDefault {
 		return false
 	}
 	if len(t.Jobs) > 0 && !containsString(t.Jobs, ev.Job) {
@@ -2121,12 +2132,13 @@ func Parse(file string, content string) (*Workflow, []string) {
 // parseWorkflowRun validates the workflow-run trigger's actions and filters.
 func parseWorkflowRun(raw rawWorkflowRun) (*WorkflowRunTrigger, []string) {
 	var problems []string
-	t := &WorkflowRunTrigger{Types: defaultWorkflowRunActions}
+	t := &WorkflowRunTrigger{Types: defaultWorkflowRunActions, SucceededByDefault: true}
 	if raw.Types != nil {
 		if len(*raw.Types) == 0 {
 			t.Types = defaultWorkflowRunActions
 		} else {
 			t.Types = nil
+			t.SucceededByDefault = false
 		}
 		for _, rawType := range *raw.Types {
 			kind := strings.TrimSpace(rawType)
