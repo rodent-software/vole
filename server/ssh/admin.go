@@ -657,6 +657,24 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 			return nil, nil, &adminUsageError{msg: fmt.Sprintf("checks takes enable or disable, not %q", mode)}
 		}
 
+	case "require-findings":
+		if len(args) != 2 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl require-findings enable|disable <repo>"}
+		}
+		mode, repoName = args[0], args[1]
+		if mode != "enable" && mode != "disable" {
+			return nil, nil, &adminUsageError{msg: fmt.Sprintf("require-findings takes enable or disable, not %q", mode)}
+		}
+
+	case "require-issues":
+		if len(args) != 2 {
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl require-issues enable|disable <repo>"}
+		}
+		mode, repoName = args[0], args[1]
+		if mode != "enable" && mode != "disable" {
+			return nil, nil, &adminUsageError{msg: fmt.Sprintf("require-issues takes enable or disable, not %q", mode)}
+		}
+
 	case "protect":
 		if len(args) < 2 {
 			return nil, nil, &adminUsageError{msg: fmt.Sprintf("usage: vole-admin acl %s list|add|remove|set|clear <repo> ...", action)}
@@ -694,7 +712,7 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 		}
 
 	default:
-		return nil, nil, &adminUsageError{msg: "usage: vole-admin acl <show|set-role|set-default-role|set-approvals|checks|protect|path> <repo> ..."}
+		return nil, nil, &adminUsageError{msg: "usage: vole-admin acl <show|set-role|set-default-role|set-approvals|checks|require-findings|require-issues|protect|path> <repo> ..."}
 	}
 
 	m, err := s.cfg.Instance.Repos.Open(repoName)
@@ -748,6 +766,15 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 	case "checks":
 		v := mode == "enable"
 		a.ChecksRequired = &v
+		return finish()
+
+	case "require-findings":
+		v := mode == "enable"
+		a.RequireResolvedFindings = &v
+		return finish()
+
+	case "require-issues":
+		a.RequireLinkedIssue = mode == "enable"
 		return finish()
 
 	case "path":
@@ -926,15 +953,17 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 	}
 	pathRules := append([]access.PathRule(nil), a.PathRules...)
 	data := map[string]any{
-		"repo":               m.Name,
-		"public":             a.Can("", access.Read),
-		"default":            a.Default,
-		"entries":            entries,
-		"protected":          a.Protected,
-		"path_rules":         pathRules,
-		"approvals_required": a.RequiredApprovals(),
-		"checks_required":    a.RequiresChecks(),
-		"runners":            runners,
+		"repo":                      m.Name,
+		"public":                    a.Can("", access.Read),
+		"default":                   a.Default,
+		"entries":                   entries,
+		"protected":                 a.Protected,
+		"path_rules":                pathRules,
+		"approvals_required":        a.RequiredApprovals(),
+		"checks_required":           a.RequiresChecks(),
+		"require_resolved_findings": a.RequiresResolvedFindings(),
+		"require_linked_issue":      a.RequiresLinkedIssue(),
+		"runners":                   runners,
 	}
 	return data, func(out, _ io.Writer) {
 		vis := "private"
@@ -957,6 +986,16 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 			fmt.Fprintln(out, "checks: required on protected branches")
 		} else {
 			fmt.Fprintln(out, "checks: not required")
+		}
+		if a.RequiresResolvedFindings() {
+			fmt.Fprintln(out, "review findings: required to be resolved before merging")
+		} else {
+			fmt.Fprintln(out, "review findings: open findings do not block merging")
+		}
+		if a.RequiresLinkedIssue() {
+			fmt.Fprintln(out, "linked issues: required for new change requests")
+		} else {
+			fmt.Fprintln(out, "linked issues: optional for new change requests")
 		}
 		if len(runners) == 0 {
 			fmt.Fprintln(out, "runners: none besides maintainers and admins")

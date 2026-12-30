@@ -28,7 +28,7 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	if !strings.Contains(body, `id="access"`) {
 		t.Fatalf("settings page has no access section:\n%s", body)
 	}
-	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "wilbur"} {
+	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "Require review findings", "wilbur"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("access section does not show %q:\n%s", want, body)
 		}
@@ -76,6 +76,9 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	if !acl.RequiresLinkedIssue() {
 		t.Fatal("linked-issue rule was not saved")
 	}
+	if acl.RequiresResolvedFindings() {
+		t.Fatal("unchecking the findings gate did not disable it")
+	}
 	if got := strings.Join(acl.Protected, ","); got != "refs/heads/main,refs/heads/release/*" {
 		t.Fatalf("protected = %q", got)
 	}
@@ -103,6 +106,7 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	// A second save exercises checks on, zero approvals, and removing an entry
 	// by setting the role back to none.
 	form.Set("checks", "on")
+	form.Set("require_resolved_findings", "on")
 	form.Set("approvals", "0")
 	form.Set("role:"+f.writerID, "none")
 	resp, _ = f.browserPost(t, "/"+f.repo+"/settings/access", cookie, form)
@@ -115,6 +119,9 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	}
 	if !acl.RequiresChecks() || acl.RequiredApprovals() != 0 {
 		t.Fatalf("policy = checks %t approvals %d", acl.RequiresChecks(), acl.RequiredApprovals())
+	}
+	if !acl.RequiresResolvedFindings() {
+		t.Fatal("checking the findings gate did not enable it")
 	}
 	if _, ok := acl.Entries[f.writerID]; ok {
 		t.Fatalf("role none did not remove the entry: %v", acl.Entries)

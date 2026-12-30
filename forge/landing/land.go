@@ -247,6 +247,9 @@ func Prepare(g Gate, id, actor string, now time.Time) (*Plan, error) {
 	// can show "testing the combined result" instead of treating a queued run as a
 	// refusal.
 	needsApproval := g.RequiresApprovals(branch) && !g.Admin()
+	if needsApproval && g.ACL != nil && g.ACL.RequiresResolvedFindings() {
+		plan.Blocked = openFindingsRefusal(req)
+	}
 	if needsApproval {
 		pathRules, err := g.PathRequirements(req, plan.NewTip, oldTip)
 		if err != nil {
@@ -258,7 +261,13 @@ func Prepare(g Gate, id, actor string, now time.Time) (*Plan, error) {
 			return plan, err
 		}
 		plan.Approval = merge
-		plan.Blocked = refusal
+		if refusal != "" {
+			if plan.Blocked != "" {
+				plan.Blocked += "; " + refusal
+			} else {
+				plan.Blocked = refusal
+			}
+		}
 	}
 	// The commit whose checks count is the one that lands: the candidate for a
 	// merge, the head for a fast-forward. Even an unapproved request gets this, so

@@ -362,3 +362,37 @@ func TestRepoEditChangesSettings(t *testing.T) {
 		t.Fatal("edit accepted an overlong description")
 	}
 }
+
+func TestACLRequireFindingsSetting(t *testing.T) {
+	cfg := newInstance(t, "alice")
+	captureStdout(t, func() error {
+		return cmdRepo([]string{"create", "demo", "--config", cfg})
+	})
+	out := captureStdout(t, func() error {
+		return cmdACL([]string{"show", "demo", "--config", cfg})
+	})
+	if !strings.Contains(out, "review findings: required to be resolved before merging") {
+		t.Fatalf("default ACL show = %q", out)
+	}
+	out = captureStdout(t, func() error {
+		return cmdACL([]string{"require-findings", "disable", "demo", "--config", cfg})
+	})
+	if !strings.Contains(out, "open findings no longer block merging") {
+		t.Fatalf("disable output = %q", out)
+	}
+	out = captureStdout(t, func() error {
+		return cmdACL([]string{"show", "demo", "--config", cfg})
+	})
+	if !strings.Contains(out, "review findings: open findings do not block merging") {
+		t.Fatalf("disabled ACL show = %q", out)
+	}
+	out = captureStdout(t, func() error {
+		return cmdACL([]string{"require-findings", "enable", "demo", "--config", cfg})
+	})
+	if !strings.Contains(out, "required to be resolved before merging") {
+		t.Fatalf("enable output = %q", out)
+	}
+	if err := cmdACL([]string{"require-findings", "demo", "--config", cfg}); err == nil {
+		t.Fatal("require-findings without enable/disable succeeded")
+	}
+}

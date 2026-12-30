@@ -362,7 +362,9 @@ func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []commentView
 			c.OlderRevision = true
 		}
 		if c.Finding {
-			c.Resolvable = req.Open() && !c.Deleted
+			// Findings stay resolvable after a request closes or merges so stale
+			// review debt can be cleaned up against the frozen head.
+			c.Resolvable = !c.Deleted
 			if ts, ok := req.Threads[c.ID]; ok {
 				t := ts
 				c.Resolution = &t

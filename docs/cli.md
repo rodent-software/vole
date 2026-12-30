@@ -205,6 +205,8 @@ vole admin acl checks enable <repo>
 vole admin acl checks disable <repo>
 vole admin acl require-issues enable <repo>
 vole admin acl require-issues disable <repo>
+vole admin acl require-findings enable <repo>
+vole admin acl require-findings disable <repo>
 vole admin acl protect list <repo>
 vole admin acl protect add <repo> <ref-pattern>...
 vole admin acl protect remove <repo> <ref-pattern>...
@@ -236,6 +238,8 @@ accounts as approvers for that rule.
 `set-approvals` — How many approvals landing a change request needs.
 
 `require-issues enable` — Makes a linked issue mandatory when a new change request is opened.
+
+`require-findings enable` — Makes resolving every review finding mandatory before a change request can be merged.
 
 | Option | Used by | Meaning |
 |---|---|---|

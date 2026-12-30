@@ -31,17 +31,18 @@ type aclRow struct {
 // accessView is the access section. It is built only for an instance admin: the
 // page renders it with {{with .Access}}, so a nil view means no section.
 type accessView struct {
-	Default     string
-	Approvals   int
-	Checks      bool
-	LinkedIssue bool
-	Protected   string
-	PathRules   string
-	Rows        []aclRow
-	AddAccounts []string
-	Error       string
-	Saved       bool
-	Added       bool
+	Default         string
+	Approvals       int
+	Checks          bool
+	LinkedIssue     bool
+	RequireFindings bool
+	Protected       string
+	PathRules       string
+	Rows            []aclRow
+	AddAccounts     []string
+	Error           string
+	Saved           bool
+	Added           bool
 }
 
 func (w *Web) accessView(r *http.Request, ctx *settingsContext) *accessView {
@@ -49,13 +50,14 @@ func (w *Web) accessView(r *http.Request, ctx *settingsContext) *accessView {
 		return nil
 	}
 	v := &accessView{
-		Default:     ctx.acl.Default,
-		Approvals:   ctx.acl.RequiredApprovals(),
-		Checks:      ctx.acl.RequiresChecks(),
-		LinkedIssue: ctx.acl.RequiresLinkedIssue(),
-		Protected:   strings.Join(ctx.acl.Protected, "\n"),
-		PathRules:   formatPathRules(ctx.acl.PathRules),
-		Rows:        w.aclRows(ctx.acl),
+		Default:         ctx.acl.Default,
+		Approvals:       ctx.acl.RequiredApprovals(),
+		Checks:          ctx.acl.RequiresChecks(),
+		LinkedIssue:     ctx.acl.RequiresLinkedIssue(),
+		RequireFindings: ctx.acl.RequiresResolvedFindings(),
+		Protected:       strings.Join(ctx.acl.Protected, "\n"),
+		PathRules:       formatPathRules(ctx.acl.PathRules),
+		Rows:            w.aclRows(ctx.acl),
 	}
 	v.AddAccounts = w.addableAccounts(v.Rows)
 	switch r.URL.Query().Get("saved") {
@@ -95,6 +97,7 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 	}
 	checks := r.PostFormValue("checks") != ""
 	linkedIssue := r.PostFormValue("require_linked_issue") != ""
+	requireFindings := r.PostFormValue("require_resolved_findings") != ""
 	protected := splitLines(r.PostFormValue("protected"))
 	// The same rule the CLI applies: a pattern that can never match would show
 	// the branch as protected in Settings and leave it open in the hook.
@@ -142,6 +145,7 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 		cur.ApprovalsRequired = &approvals
 		cur.ChecksRequired = &checks
 		cur.RequireLinkedIssue = linkedIssue
+		cur.RequireResolvedFindings = &requireFindings
 		cur.Protected = protected
 		cur.PathRules = pathRules
 		for _, rc := range roles {

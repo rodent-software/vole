@@ -181,3 +181,64 @@ func TestChangeListShowsPathRuleBlock(t *testing.T) {
 		t.Fatalf("change list does not mark the path rule block:\n%s", rw.Body)
 	}
 }
+
+// A change held by open review findings must not read as Ready to merge in the
+// list, matching the detail page and the merge gate.
+func TestChangeListShowsOpenFindingsBlock(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := seedCommit(t, f, m)
+	if err := m.Git().UpdateRef("refs/heads/feature", base); err != nil {
+		t.Fatal(err)
+	}
+	head, err := git.CommitFiles(m.Git(), "refs/heads/feature", func(files map[string][]byte) error {
+		files["main.go"] = []byte("package main\n\nfunc main() { println(3) }\n")
+		return nil
+	}, "change main", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.UpdateACL("test", func(a *access.ACL) error {
+		a.Protected = []string{"refs/heads/main"}
+		no := false
+		a.ChecksRequired = &no
+		return a.SetEntry("alice", access.Maintain.String())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req, err := metadata.NewRequest("Change main", "why", "alice", "main", head, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(m.Git(), req, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.ApproveRequest(m.Git(), req.ID, "root", req.Base, req.Head, time.Now().UTC(), "root"); err != nil {
+		t.Fatal(err)
+	}
+	finding, err := metadata.NewRequestComment("Fix this.", "root", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding.Kind = metadata.CommentKindFinding
+	finding.Severity = metadata.SeverityBlocking
+	finding.Head = head
+	if err := metadata.AddRequestComment(m.Git(), req.ID, finding, "root"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.web.Index.IndexRepo(m); err != nil {
+		t.Fatal(err)
+	}
+	rw := f.do(t, "alice", f.web.Requests, "GET", "/demo/changes", nil, map[string]string{"name": "demo"})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("change list = %d: %s", rw.Code, rw.Body)
+	}
+	if !strings.Contains(rw.Body.String(), "Waiting for review") ||
+		!strings.Contains(rw.Body.String(), "Open review findings must be resolved") {
+		t.Fatalf("change list does not mark the findings gate block:\n%s", rw.Body)
+	}
+}

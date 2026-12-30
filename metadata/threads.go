@@ -102,9 +102,31 @@ func renderThreadState(ts ThreadState) ([]byte, error) {
 	return d.Bytes("")
 }
 
+// OpenFindings returns the ids of top-level findings that are still open. A
+// finding with no thread record is open; resolved records are not. Deleted
+// comments and ordinary comments are excluded.
+func (r *Request) OpenFindings() []string {
+	if r == nil {
+		return nil
+	}
+	var open []string
+	for _, c := range r.Comments {
+		if c.Deleted || c.ReplyTo != "" || !c.IsFinding() {
+			continue
+		}
+		if ts, ok := r.Threads[c.ID]; ok && ts.State == ThreadResolved {
+			continue
+		}
+		open = append(open, c.ID)
+	}
+	return open
+}
+
 // SetRequestThreadState resolves or reopens one finding. The current request
 // head is recorded with the decision so a later head move cannot make an old
-// resolution look like it verified new code.
+// resolution look like it verified new code. Resolution is also allowed on a
+// merged or closed request so stale findings from before the merge gate existed
+// can be cleaned up against the frozen head.
 func SetRequestThreadState(g *git.Repo, requestID, commentID, state, actor string, now time.Time) (*Request, error) {
 	state = strings.TrimSpace(state)
 	if state != ThreadOpen && state != ThreadResolved {
@@ -120,9 +142,6 @@ func SetRequestThreadState(g *git.Repo, requestID, commentID, state, actor strin
 		r, err := loadFrom(files, requestID)
 		if err != nil {
 			return err
-		}
-		if r.State != "open" {
-			return fmt.Errorf("requests: %s is %s, so its findings cannot be resolved", requestID, r.State)
 		}
 		c, ok := commentOf(r.Comments, commentID)
 		if !ok {

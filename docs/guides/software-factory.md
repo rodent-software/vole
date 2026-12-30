@@ -424,6 +424,7 @@ vole admin --remote ssh://git@forge.example.com:2222 acl protect add demo refs/h
 vole admin --remote ssh://git@forge.example.com:2222 acl set-approvals demo 1
 vole admin --remote ssh://git@forge.example.com:2222 acl checks enable demo
 vole admin --remote ssh://git@forge.example.com:2222 acl require-issues enable demo
+vole admin --remote ssh://git@forge.example.com:2222 acl require-findings enable demo
 ```
 
 A change request is the factory's handoff between worker and reviewer. Exact

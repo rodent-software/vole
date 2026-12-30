@@ -342,6 +342,8 @@ func TestJSONRoundTrip(t *testing.T) {
 	a := Empty("keenan")
 	a.Protected = []string{"refs/heads/main"}
 	a.RequireLinkedIssue = true
+	no := false
+	a.RequireResolvedFindings = &no
 	b, err := a.Bytes()
 	if err != nil {
 		t.Fatal(err)
@@ -358,6 +360,13 @@ func TestJSONRoundTrip(t *testing.T) {
 	}
 	if !got.RequiresLinkedIssue() {
 		t.Fatal("linked-issue rule lost")
+	}
+	if got.RequiresResolvedFindings() {
+		t.Fatal("resolved-findings opt-out lost")
+	}
+	var def ACL
+	if !def.RequiresResolvedFindings() {
+		t.Fatal("resolved-findings gate must default to required")
 	}
 }
 func TestParseRejectsBadRoles(t *testing.T) {
