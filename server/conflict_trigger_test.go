@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -109,5 +110,86 @@ jobs:
 	}
 	if count != 2 {
 		t.Fatalf("conflicted runs after base move = %d, want 2", count)
+	}
+}
+
+// Restarting the server must not re-emit a conflict for a base/head pair that an
+// earlier process already queued: the deterministic pair occurrence is in the
+// durable queue even though the in-memory cache is empty.
+func TestReconcileDoesNotRepeatConflictEventAfterRestart(t *testing.T) {
+	t.Parallel()
+	h := newReconcileHarness(t)
+	const workflow = `version: 1
+on:
+  change-request:
+    types: [conflicted]
+jobs:
+  fix:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo fix
+`
+	mainTip := h.commit(t, "refs/heads/main", workflow)
+	if err := h.repo.Git().UpdateRef("refs/heads/feature", mainTip); err != nil {
+		t.Fatal(err)
+	}
+	head := h.commitFiles(t, "refs/heads/feature", map[string]string{"README.md": "feature\n"})
+	h.commitFiles(t, "refs/heads/main", map[string]string{"README.md": "base\n"})
+
+	req, err := metadata.NewRequest("Conflict", "body", "rodent-coder", "main", head, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.HeadRef = "feature"
+	if err := metadata.CreateRequest(h.repo.Git(), req, "rodent-coder"); err != nil {
+		t.Fatalf("create request: %v", err)
+	}
+	conflictedRuns := func() []*runs.Run {
+		t.Helper()
+		list, err := h.runs.Recent("demo", 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []*runs.Run
+		for _, r := range list {
+			if r.Trigger == "change_request" && r.TriggerAction == "conflicted" {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+
+	h.s.reconcileCandidates()
+	if got := len(conflictedRuns()); got != 1 {
+		t.Fatalf("conflicted runs = %d, want 1", got)
+	}
+
+	if err := h.runs.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := runs.Open(filepath.Join(h.dir, "instance.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	h.runs = st
+	h.s = &Server{Repos: h.s.Repos, Runs: st, Log: h.s.Log}
+
+	h.s.reconcileCandidates()
+	got := conflictedRuns()
+	if len(got) != 1 {
+		t.Fatalf("conflicted runs after restart = %d, want 1", len(got))
+	}
+	if got[0].Status != runs.StatusQueued {
+		t.Fatalf("conflicted run status after restart = %q, want queued", got[0].Status)
+	}
+
+	// A base move is a new base/head pair, so it still queues a fresh event after
+	// the restart rather than being suppressed by the durable occurrence.
+	h.commitFiles(t, "refs/heads/main", map[string]string{"README.md": "base again\n"})
+	h.s.reconcileCandidates()
+	if got := len(conflictedRuns()); got != 2 {
+		t.Fatalf("conflicted runs after base move = %d, want 2", got)
 	}
 }

@@ -1313,8 +1313,9 @@ by a non-push trigger also gets three variables:
 The JSON is pinned when the run is queued. It is data: read it with `jq` or a
 program, never by interpolating it into a shell command. Common fields are
 `event`, `action`, `repository`, `ref`, `branch`, `commit`, `sender`, and for a
-change request `base_sha`, `head_sha`, and `changed_files`. A comment on a change
-request carries those same three review fields. The entity is under
+change request `base_sha`, `head_sha`, and `changed_files`; a `conflicted` event
+also carries `conflicts`, the paths that do not merge cleanly. A comment on a
+change request carries those same three review fields. The entity is under
 `issue`, `change_request`, or `comment`; a manual run puts its resolved values
 under `inputs`. A workflow-run event adds `run_id`, `workflow`, `workflow_name`,
 `job`, and `run_status`. An issue or change request carries `mentions` in its

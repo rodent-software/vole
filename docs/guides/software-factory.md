@@ -311,8 +311,9 @@ both a mention and a reply to different accounts in the same trigger.
 An `issue` event fires at the default branch tip and includes the issue body,
 labels, assignees, and mentions. A `change-request` event checks out the base
 branch tip, not the proposed head: its payload carries `base_sha`, `head_sha`,
-and `changed_files`. A review agent that needs the proposed code must fetch the
-head by id with its run credential:
+and `changed_files`; a `conflicted` event also carries `conflicts`, the paths
+that do not merge cleanly. A review agent that needs the proposed code must fetch
+the head by id with its run credential:
 
 ```sh
 head_sha="$(jq -r '.head_sha // empty' "$VOLE_EVENT_PATH")"

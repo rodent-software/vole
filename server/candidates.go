@@ -73,7 +73,7 @@ func (s *Server) reconcileCandidates() {
 				s.pruneCandidates(m, req, "")
 				continue
 			}
-			s.reconcileRequestConflict(m, acl, req, now)
+			s.reconcileRequestConflict(m, acl, req)
 			if acl == nil || !acl.RequiresChecks() || !acl.IsProtected("refs/heads/"+req.Base) {
 				continue
 			}
@@ -205,9 +205,12 @@ func (s *Server) ensureRequestCandidate(m *repo.Meta, acl *access.ACL, req *meta
 // emits a change-request `conflicted` event when the pair does not merge cleanly.
 // The check is remembered per base/head pair so the 30s reconciler loop does not
 // queue the same conflict event forever; a new head or base re-checks the pair.
+// The event occurrence is deterministic for the pair, and the queue is checked
+// before emitting, so restarting the server does not replay conflicts for pairs
+// that an earlier process already reported.
 // It runs before the combined-result check because an unapproved request still
 // needs its author to know the base moved under it.
-func (s *Server) reconcileRequestConflict(m *repo.Meta, acl *access.ACL, req *metadata.Request, now time.Time) {
+func (s *Server) reconcileRequestConflict(m *repo.Meta, acl *access.ACL, req *metadata.Request) {
 	baseTip, err := m.Git().RevParse("refs/heads/" + req.Base)
 	if err != nil || baseTip == "" {
 		return
@@ -235,21 +238,35 @@ func (s *Server) reconcileRequestConflict(m *repo.Meta, acl *access.ACL, req *me
 		return
 	}
 	s.conflictMu.Unlock()
+	occurrence := conflictOccurrence(req.ID, baseTip, head)
+	seen, err := s.Runs.HasOccurrence(m.Name, occurrence)
+	if err != nil {
+		s.Log.Warn("ci: cannot check whether a conflict event was queued", "repo", m.Name, "request", req.ID, "err", err)
+		return
+	}
+	if seen {
+		s.markRequestConflictSeen(key, sig)
+		return
+	}
 	_, conflicts, err := m.Git().MergeTree(baseTip, head)
 	if err != nil {
 		s.Log.Warn("ci: cannot check a change request for conflicts", "repo", m.Name, "request", req.ID, "err", err)
 		return
 	}
+	s.markRequestConflictSeen(key, sig)
+	if len(conflicts) == 0 {
+		return
+	}
+	s.queueConflictEvent(m, acl, req, baseTip, head, conflicts)
+}
+
+func (s *Server) markRequestConflictSeen(key, sig string) {
 	s.conflictMu.Lock()
 	if s.conflictSeen == nil {
 		s.conflictSeen = map[string]string{}
 	}
 	s.conflictSeen[key] = sig
 	s.conflictMu.Unlock()
-	if len(conflicts) == 0 {
-		return
-	}
-	s.queueConflictEvent(m, acl, req, baseTip, conflicts, now)
 }
 
 func (s *Server) clearRequestConflict(repoName, requestID string) {
