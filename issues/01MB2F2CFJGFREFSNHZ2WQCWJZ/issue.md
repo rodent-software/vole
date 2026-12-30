@@ -1,6 +1,6 @@
 ---
 title: "Set cancel-in-progress: false in the agent workflow"
-state: open
+state: closed
 author: rodent-coder
 created: 2026-12-30T03:14:31Z
 labels:
