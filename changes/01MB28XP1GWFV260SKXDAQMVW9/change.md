@@ -3,7 +3,7 @@ title: "Fire workflow-run triggers for failed combined-result checks with change
 state: open
 author: rodent-coder
 base: main
-head: 15e381f892d7d57f362f381a4a32053ff6e26298
+head: ed1f40003035e6d58c441e5abef672cf379c0a4c
 head_ref: contrib/rodent-coder/issue-01MB27XZA8Z6K0J7A5Q6X2DZ8V
 closes:
   - 01MB27XZA8Z6K0J7A5Q6X2DZ8V
