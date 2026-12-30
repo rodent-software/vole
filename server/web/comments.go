@@ -339,11 +339,11 @@ type threadView struct {
 	// AllowFinding lets the composer post either a plain comment or a request
 	// for changes.
 	AllowFinding bool
-	// Review marks a change-request discussion, where findings get filter chips
-	// and revision sections.
-	Review   bool
-	Filters  []threadFilter
-	Sections []threadSection
+	// Review marks a change-request discussion, where requests for changes get
+	// filter chips.
+	Review  bool
+	Filter  string
+	Filters []threadFilter
 	// Target is the diff line the composer was opened from, when it was opened from
 	// a line rather than from the thread.
 	Target      *commentTarget
@@ -369,12 +369,6 @@ type threadFilter struct {
 	URL    string
 	Active bool
 	Count  int
-}
-
-type threadSection struct {
-	Title    string
-	Older    bool
-	Comments []commentView
 }
 
 // thread fills the parts of a discussion section that are the same on both
@@ -409,9 +403,4 @@ func applyCommentDraft(v *threadView) {
 		}
 	}
 	walk(v.Comments)
-	// A review thread renders from Sections, which carry their own copy of the
-	// root comments, so the draft state has to be written there too.
-	for i := range v.Sections {
-		walk(v.Sections[i].Comments)
-	}
 }

@@ -12,11 +12,11 @@
 <section class="diff"{{if .Language}} data-highlight="{{.Language}}"{{end}}>
   <h3>
     <span class="path">{{if and .OldPath .NewPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}}<span class="label">binary</span>{{end}}
+    {{if .OutdatedComments}}<span class="conflict" title="The file has changed since these comments were written">{{len .OutdatedComments}} outdated comment{{if ne (len .OutdatedComments) 1}}s{{end}}</span>{{end}}
     <span class="diffstat">{{if .Added}}<span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}}<span class="dels">−{{.Removed}}</span>{{end}}</span>
   </h3>
   {{if .OutdatedComments}}
   <div class="outdated-comments">
-    <span class="conflict">{{len .OutdatedComments}} outdated thread{{if ne (len .OutdatedComments) 1}}s{{end}} — original line changed</span>
     <ul>
       {{range .OutdatedComments}}
       <li><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">{{if .Finding}}{{if .Resolved}}resolved review thread{{else}}changes requested{{end}}{{else}}comment{{end}} by {{who .Author}}</a> on <code>{{.Path}}:{{.Line}}</code>{{if .OlderRevision}} · older revision {{.HeadShort}}{{end}}</li>

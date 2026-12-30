@@ -3272,8 +3272,7 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
 .thread-replies[open] > summary { margin-bottom: 8px; }
 .thread-chevron { display: inline-flex; color: var(--fg-faint); transition: transform var(--motion-fast) var(--ease-standard); }
 .thread-chevron .icon { width: 12px; height: 12px; }
-.thread-replies[open] .thread-chevron,
-.thread-round[open] > summary .thread-chevron { transform: rotate(90deg); }
+.thread-replies[open] .thread-chevron { transform: rotate(90deg); }
 .thread-replies .comment-replies { margin: 0; }
 
 .form-block.discussion-composer {
@@ -4929,25 +4928,6 @@ article.comment.finding.resolved > .comment-body { opacity: 0.82; }
   padding: 0;
   border: 0;
 }
-.thread-round { margin: 16px 0 0; }
-.thread-round-title,
-.thread-round > summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-.thread-round > summary { cursor: pointer; list-style: none; }
-.thread-round > summary::-webkit-details-marker { display: none; }
-.thread-round > summary:hover { color: var(--fg); }
-.thread-round-body { min-width: 0; }
 .anchor-note {
   margin: 0 0 var(--space-2);
   padding: 8px 12px;
@@ -4964,6 +4944,7 @@ article.comment.finding.resolved > .comment-body { opacity: 0.82; }
   background: var(--bg-raised);
   font-size: var(--text-sm);
 }
-.outdated-comments ul { margin: 5px 0 0; padding-left: 18px; }
+.outdated-comments ul { margin: 0; padding-left: 18px; }
+.diff h3 .conflict { flex: 0 0 auto; font-size: var(--text-sm); font-weight: 500; }
 .outdated-comments li { margin: 2px 0; }
 .inline-note-links { margin-top: 5px; font-size: var(--text-sm); }

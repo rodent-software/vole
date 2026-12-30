@@ -1185,8 +1185,6 @@ const fitTextarea = (area) => {
     const target = document.getElementById(id);
     if (!target) return;
     revealInReplies(target);
-    const round = target.closest && target.closest('details.thread-round');
-    if (round) round.open = true;
   };
   const formTextarea = (form) => form.querySelector('textarea[name="body"]');
   const rootKey = (root) => root.dataset.section || root.id;

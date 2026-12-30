@@ -582,11 +582,13 @@ func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Req
 	return w.decorateReviewThread(r, m, req, v)
 }
 
-// decorateReviewThread adds the review filters and revision sections to a
-// change-request discussion. Issues keep the plain comment thread.
+// decorateReviewThread adds the review filters to a change-request discussion.
+// Comments from older heads stay in the same list: a request for changes may
+// still apply even when the file or head has moved on. Issues keep the plain
+// comment thread.
 func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.Request, v threadView) threadView {
 	v.Review = true
-	open, resolved, outdated := 0, 0, 0
+	open, resolved := 0, 0
 	for _, c := range v.Comments {
 		if c.Finding {
 			if c.Resolved {
@@ -595,28 +597,24 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 				open++
 			}
 		}
-		if c.Anchor != nil && !c.Deleted && !c.Current {
-			outdated++
-		}
 	}
 	filter := strings.TrimSpace(r.URL.Query().Get("threads"))
 	switch filter {
-	case "open", "resolved", "outdated", "all":
+	case "open", "resolved", "all":
 	default:
 		filter = "all"
 	}
+	v.Filter = filter
 	base := "/" + m.Name + "/changes/" + req.ID
 	counts := map[string]int{
 		"all":      len(v.Comments),
 		"open":     open,
 		"resolved": resolved,
-		"outdated": outdated,
 	}
 	for _, item := range []struct{ key, label string }{
 		{"all", "All"},
 		{"open", "Open"},
 		{"resolved", "Resolved"},
-		{"outdated", "Outdated"},
 	} {
 		u := base + "#request-discussion"
 		if item.key != "all" {
@@ -626,7 +624,7 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 			Key: item.key, Label: item.label, URL: u, Active: filter == item.key, Count: counts[item.key],
 		})
 	}
-	var current, earlier []commentView
+	filtered := make([]commentView, 0, len(v.Comments))
 	for _, c := range v.Comments {
 		if c.ReplyTo != "" {
 			continue
@@ -637,46 +635,27 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 			match = c.Finding && !c.Resolved
 		case "resolved":
 			match = c.Finding && c.Resolved
-		case "outdated":
-			match = c.Anchor != nil && !c.Deleted && !c.Current
 		}
-		if !match {
-			continue
-		}
-		if c.OlderRevision {
-			earlier = append(earlier, c)
-		} else {
-			current = append(current, c)
+		if match {
+			filtered = append(filtered, c)
 		}
 	}
-	rank := func(c commentView) int {
-		switch {
-		case c.Finding && !c.Resolved:
-			return 0
-		case !c.Finding:
-			return 1
-		default:
-			return 2
-		}
-	}
-	sortSection := func(list []commentView) {
-		sort.SliceStable(list, func(i, j int) bool {
-			return rank(list[i]) < rank(list[j])
-		})
-	}
-	sortSection(current)
-	sortSection(earlier)
-	if len(current) > 0 {
-		v.Sections = append(v.Sections, threadSection{
-			Title: "Current head " + shortCommit(req.Head), Comments: current,
-		})
-	}
-	if len(earlier) > 0 {
-		v.Sections = append(v.Sections, threadSection{
-			Title: "Earlier revisions", Older: true, Comments: earlier,
-		})
-	}
+	sort.SliceStable(filtered, func(i, j int) bool {
+		return reviewThreadRank(filtered[i]) < reviewThreadRank(filtered[j])
+	})
+	v.Comments = filtered
 	return v
+}
+
+func reviewThreadRank(c commentView) int {
+	switch {
+	case c.Finding && !c.Resolved:
+		return 0
+	case !c.Finding:
+		return 1
+	default:
+		return 2
+	}
 }
 
 func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {

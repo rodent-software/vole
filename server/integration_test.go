@@ -2092,11 +2092,16 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 		t.Fatalf("request update: %v\n%s", err, errs)
 	}
 	_, body = f.get("/" + f.repo + "/changes/" + reqID)
-	if !strings.Contains(body, "the file has changed since this comment") ||
-		!strings.Contains(body, `class="snippet-line anchor"`) || !strings.Contains(body, "original line") {
+	if !strings.Contains(body, `class="snippet-line anchor"`) || !strings.Contains(body, "original line") {
 		t.Fatalf("a moved file did not keep the original snippet for the stale comment:\n%s", body)
 	}
+	if strings.Contains(body, "the file has changed since this comment") {
+		t.Fatalf("the stale warning still renders on the comment card:\n%s", body)
+	}
 	_, body = f.get("/" + f.repo + "/changes/" + reqID + "/files/code.txt")
+	if !strings.Contains(body, "1 outdated comment") {
+		t.Fatalf("the file header does not flag the outdated comment:\n%s", body)
+	}
 	if strings.Contains(body, `id="inline-c-`+newCm+`"`) {
 		t.Fatalf("the stale comment kept its inline note:\n%s", body)
 	}

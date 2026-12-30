@@ -75,11 +75,16 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 		`class="conversation-feed"`, `class="comment-thread-head"`,
 		`class="chips review-filters"`, `All <span class="chip-count">2</span>`,
 		`Open <span class="chip-count">1</span>`, `Resolved <span class="chip-count">0</span>`,
-		`Outdated <span class="chip-count">0</span>`, "Changes requested", "Request changes",
-		"Post comment", "head " + shortCommit(head), "Just a note.",
+		"Changes requested", "Request changes", "Post comment",
+		"head " + shortCommit(head), "Just a note.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page missing %q:\n%s", want, body)
+		}
+	}
+	for _, unwanted := range []string{"Outdated <span", "Earlier revisions", "thread-round"} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("page still renders removed review grouping %q:\n%s", unwanted, body)
 		}
 	}
 	if strings.Contains(body, "finding total") || strings.Contains(body, "All threads") {
@@ -129,7 +134,8 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 	}
 
 	// Move the head: both comments are now from an older revision and their
-	// anchors are outdated. The conversation and Files tab both say so.
+	// anchors no longer match. They stay in the same conversation list; the Files
+	// tab header flags them as outdated instead of hiding them behind a filter.
 	newHead, err := git.CommitFiles(m.Git(), "refs/heads/feature", func(files map[string][]byte) error {
 		files["README.md"] = []byte("# Demo changed\n")
 		return nil
@@ -142,19 +148,28 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 	}
 	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
 	body = rw.Body.String()
-	for _, want := range []string{"older revision", "outdated anchor", `Outdated <span class="chip-count">2</span>`, "Earlier revisions", `<details class="thread-round" open>`} {
+	for _, want := range []string{"older revision", "Please fix this.", "Just a note."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("moved-head page missing %q:\n%s", want, body)
 		}
 	}
-	// Outdated filter shows them; Files tab shows the notice instead of a stale inline line.
+	for _, unwanted := range []string{"outdated anchor", "the file has changed since this comment", "Earlier revisions", "Outdated <span"} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("moved-head page still renders %q:\n%s", unwanted, body)
+		}
+	}
+	// A removed filter name falls back to all rather than hiding old comments.
 	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID+"?threads=outdated", nil, map[string]string{"name": "demo", "id": req.ID})
-	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "Please fix this.") {
-		t.Fatalf("outdated filter = %d", rw.Code)
+	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "Please fix this.") || !strings.Contains(rw.Body.String(), "Just a note.") {
+		t.Fatalf("legacy outdated filter = %d:\n%s", rw.Code, rw.Body)
 	}
 	rw = f.do(t, "alice", f.web.RequestFiles, "GET", "/demo/changes/"+req.ID+"/files/README.md", nil,
 		map[string]string{"name": "demo", "id": req.ID, "path": "README.md"})
-	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "outdated thread") || strings.Contains(rw.Body.String(), `id="inline-c-`+finding.ID+`"`) {
+	filesBody := rw.Body.String()
+	if rw.Code != http.StatusOK || !strings.Contains(filesBody, "2 outdated comments") ||
+		!strings.Contains(filesBody, `class="outdated-comments"`) ||
+		strings.Contains(filesBody, "original line changed") ||
+		strings.Contains(filesBody, `id="inline-c-`+finding.ID+`"`) {
 		t.Fatalf("files tab = %d:\n%s", rw.Code, rw.Body)
 	}
 }

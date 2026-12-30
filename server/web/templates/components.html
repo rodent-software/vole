@@ -154,7 +154,6 @@
     {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}">{{if .Resolved}}{{icon "check"}}Resolved{{else}}Changes requested{{end}}</span>{{end}}
     {{if and .OlderRevision .HeadShort}}<span class="sr-only">older revision {{.HeadShort}} (written against head {{.HeadShort}})</span>{{end}}
     {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="sr-only">head {{.HeadShort}}</span>{{end}}
-    {{if and .Anchor (not .Current)}}<span class="conflict">the file has changed since this comment — outdated anchor</span>{{end}}
     {{if and .Anchor (not .Snippet)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
     <div class="comment-tools">
       {{if .CanReply}}<button type="button" class="comment-reply-button" data-reply-to="{{.ID}}" data-reply-author="{{who .Author}}" aria-label="Reply to {{who .Author}}">{{icon "message-square"}}<span>Reply</span></button>{{end}}
@@ -260,26 +259,10 @@
     {{end}}
   </header>
   {{with .Target}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="{{$.BackURL}}#{{$.Composer}}">cancel</a></p>{{end}}
-  {{if .Review}}
-    {{range .Sections}}
-      {{if .Older}}
-      <details class="thread-round" open>
-        <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{.Title}} <span class="muted">({{len .Comments}})</span></summary>
-        <div class="thread-round-body">{{range .Comments}}{{template "comment_thread_root" .}}{{end}}</div>
-      </details>
-      {{else}}
-      <div class="thread-round">
-        <h3 class="thread-round-title">{{.Title}} <span class="muted">({{len .Comments}})</span></h3>
-        <div class="thread-round-body">{{range .Comments}}{{template "comment_thread_root" .}}{{end}}</div>
-      </div>
-      {{end}}
-    {{else}}
-    <div class="empty-state"><p>{{if eq (len .Comments) 0}}{{.EmptyText}}{{else}}No threads match this filter.{{end}}</p></div>
-    {{end}}
+  {{if .Comments}}
+    {{range .Comments}}{{template "comment_thread_root" .}}{{end}}
   {{else}}
-    {{range .Comments}}{{template "comment_thread_root" .}}{{else}}
-    <div class="empty-state"><p>{{.EmptyText}}</p></div>
-    {{end}}
+    <div class="empty-state"><p>{{if and .Review (ne .Filter "all")}}No threads match this filter.{{else}}{{.EmptyText}}{{end}}</p></div>
   {{end}}
 
   {{if .CanDiscuss}}
