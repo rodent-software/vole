@@ -149,6 +149,9 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, req.Comments); err != nil {
 			return err
 		}
+		if err := replaceRequestThreads(tx, m.ID, req.ID, req.Threads); err != nil {
+			return err
+		}
 		if _, _, err := insertRequestEvents(tx, m.ID, req); err != nil {
 			return err
 		}
@@ -347,6 +350,9 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, req.Comments); err != nil {
 			return err
 		}
+		if err := replaceRequestThreads(tx, m.ID, req.ID, req.Threads); err != nil {
+			return err
+		}
 		inserted, deleted, err := insertRequestEvents(tx, m.ID, req)
 		if err != nil {
 			return err
@@ -381,6 +387,7 @@ func deleteRepoRows(tx execer, repoID string) error {
 		`DELETE FROM requests WHERE repo_id=?`,
 		`DELETE FROM request_closes WHERE repo_id=?`,
 		`DELETE FROM request_approvals WHERE repo_id=?`,
+		`DELETE FROM request_threads WHERE repo_id=?`,
 		`DELETE FROM comments WHERE repo_id=?`,
 		`DELETE FROM artifacts WHERE repo_id=?`,
 		`DELETE FROM state_changes WHERE repo_id=?`,

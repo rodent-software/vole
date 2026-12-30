@@ -210,24 +210,40 @@ CREATE TABLE IF NOT EXISTS request_approvals (
   created    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo_id, request_id, principal)
 );
+-- request_threads is the latest resolution record for a review finding. The
+-- finding itself stays an immutable comment; only this collaborative state is
+-- replaced when it is resolved or reopened.
+CREATE TABLE IF NOT EXISTS request_threads (
+  repo_id    TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  comment_id TEXT NOT NULL,
+  state      TEXT NOT NULL,
+  actor      TEXT NOT NULL,
+  head       TEXT NOT NULL,
+  created    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (repo_id, request_id, comment_id)
+);
 
 -- comments holds the discussion on both kinds of entity. The entity row carries
 -- the count a list shows; these rows are what search reads and what a future
 -- thread renderer can page through.
 CREATE TABLE IF NOT EXISTS comments (
-  repo_id  TEXT NOT NULL,
-  kind     TEXT NOT NULL,
-  parent   TEXT NOT NULL,
-  id       TEXT NOT NULL,
-  author   TEXT NOT NULL,
-  created  INTEGER NOT NULL,
-  body     TEXT NOT NULL DEFAULT '',
-  reply_to TEXT NOT NULL DEFAULT '',
-  deleted  INTEGER NOT NULL DEFAULT 0,
-  path     TEXT NOT NULL DEFAULT '',
-  side     TEXT NOT NULL DEFAULT '',
-  line     INTEGER NOT NULL DEFAULT 0,
-  blob     TEXT NOT NULL DEFAULT '',
+  repo_id      TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  parent       TEXT NOT NULL,
+  id           TEXT NOT NULL,
+  author       TEXT NOT NULL,
+  created      INTEGER NOT NULL,
+  body         TEXT NOT NULL DEFAULT '',
+  reply_to     TEXT NOT NULL DEFAULT '',
+  deleted      INTEGER NOT NULL DEFAULT 0,
+  path         TEXT NOT NULL DEFAULT '',
+  side         TEXT NOT NULL DEFAULT '',
+  line         INTEGER NOT NULL DEFAULT 0,
+  blob         TEXT NOT NULL DEFAULT '',
+  comment_kind TEXT NOT NULL DEFAULT '',
+  severity     TEXT NOT NULL DEFAULT '',
+  head         TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (repo_id, kind, parent, id)
 );
 CREATE INDEX IF NOT EXISTS comments_parent ON comments(repo_id, kind, parent);
@@ -301,6 +317,16 @@ CREATE INDEX IF NOT EXISTS events_actor ON events(actor, at DESC, id DESC);`); e
 	// the commits that changed its directory. It is the same disposable shape as
 	// an issue's: a stale value is repaired by a rebuild.
 	_, _ = db.Exec(`ALTER TABLE requests ADD COLUMN updated INTEGER NOT NULL DEFAULT 0`)
+	// Comment kind, finding severity and the reviewed head were added after the
+	// first release of the index. A failed ALTER means an old file already has the
+	// column, which the migration clears rather than renames.
+	for _, col := range []string{
+		"comment_kind TEXT NOT NULL DEFAULT ''",
+		"severity TEXT NOT NULL DEFAULT ''",
+		"head TEXT NOT NULL DEFAULT ''",
+	} {
+		_, _ = db.Exec(`ALTER TABLE comments ADD COLUMN ` + col)
+	}
 	// search is the universal search surface: one row for every issue, change
 	// request and comment, with the text FTS5 tokenizes. The first four columns are
 	// UNINDEXED because they identify the result rather than match it; title and
@@ -333,7 +359,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
 // and leaves every repo with an empty issues_sha, which makes the next read
 // rebuild that repo from git. A stale row is worse than a rebuild, and a rebuild is the
 // operation the index already has to survive.
-const schemaVersion = 14
+const schemaVersion = 15
 
 func (s *Store) migrate() error {
 	var v int
@@ -352,6 +378,7 @@ DELETE FROM requests;
 DELETE FROM request_closes;
 DELETE FROM request_approvals;
 DELETE FROM comments;
+DELETE FROM request_threads;
 DELETE FROM artifacts;
 DELETE FROM state_changes;
 DELETE FROM events;
@@ -411,7 +438,7 @@ func (s *Store) Rebuild(st *repo.Store) (int, error) {
 	// longer exists must not survive it.
 	for _, table := range []string{
 		"issues", "issue_labels", "issue_assignees", "requests", "request_closes",
-		"request_approvals", "comments", "artifacts", "state_changes", "events", "search", "entity_numbers",
+		"request_approvals", "request_threads", "comments", "artifacts", "state_changes", "events", "search", "entity_numbers",
 		"repo_languages", "repo_commits", "repo_tags",
 	} {
 		if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
@@ -459,7 +486,7 @@ func (s *Store) Remove(id string) error {
 	defer tx.Rollback()
 	for _, table := range []string{
 		"issues", "issue_labels", "issue_assignees", "requests", "request_closes",
-		"request_approvals", "comments", "artifacts", "state_changes", "events", "search",
+		"request_approvals", "request_threads", "comments", "artifacts", "state_changes", "events", "search",
 		"entity_numbers", "repo_languages", "repo_commits", "repo_tags",
 	} {
 		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE repo_id=?`, id); err != nil {

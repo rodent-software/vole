@@ -66,6 +66,23 @@ func TestIndexRequestMatchesGit(t *testing.T) {
 	if err := metadata.AddRequestComment(g, req.ID, comment, "wilbur"); err != nil {
 		t.Fatal(err)
 	}
+	finding, err := metadata.NewRequestComment("blocking finding", "wilbur", now.Add(2*time.Minute+30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding.Kind = metadata.CommentKindFinding
+	finding.Severity = metadata.SeverityBlocking
+	finding.Head = requestHead
+	finding.Anchor = &metadata.Anchor{
+		Path: "readme.md", Side: "new", Line: 1, Blob: requestHead,
+	}
+	if err := metadata.AddRequestComment(g, req.ID, finding, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.SetRequestThreadState(g, req.ID, finding.ID, metadata.ThreadResolved,
+		"rodent-coder", now.Add(4*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := metadata.ApproveRequest(g, req.ID, "wilbur", "main", requestHead, now.Add(3*time.Minute), "wilbur"); err != nil {
 		t.Fatal(err)
 	}
@@ -115,5 +132,55 @@ func TestDetailRowsFollowTheBranch(t *testing.T) {
 	}
 	if fromIndex.Title != "After the edit" || fromIndex.Description != "a body written by a second push\n" {
 		t.Fatalf("index issue is stale: %+v", fromIndex)
+	}
+}
+
+// A finding added and resolved after the first index pass is refreshed through
+// the incremental path, not just a full rebuild; its kind, severity, head and
+// thread resolution must all match what git returns.
+func TestIndexRequestFindingResolutionFollowsIncrementalRefresh(t *testing.T) {
+	t.Parallel()
+	s, m, g := incrementalRepo(t)
+	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	iss := createIndexedIssue(t, g, "Linked issue", now, nil, nil)
+	req := createIndexedRequest(t, g, "A resolved finding", now.Add(time.Second), []string{iss.ID})
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+
+	finding, err := metadata.NewRequestComment("Fix this", "wilbur", now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding.Kind = metadata.CommentKindFinding
+	finding.Severity = metadata.SeverityBlocking
+	finding.Head = requestHead
+	finding.Anchor = &metadata.Anchor{
+		Path: "readme.md", Side: "new", Line: 2, Blob: requestHead,
+	}
+	if err := metadata.AddRequestComment(g, req.ID, finding, "wilbur"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.SetRequestThreadState(g, req.ID, finding.ID,
+		metadata.ThreadResolved, "rodent-coder", now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.Ensure(m); err != nil {
+		t.Fatal(err)
+	}
+	fromIndex, err := s.Request(m.ID, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromGit, err := metadata.GetRequest(g, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(fromIndex, fromGit) {
+		t.Fatalf("incremental index request differs from git\nindex: %+v\ngit:   %+v", fromIndex, fromGit)
+	}
+	if len(fromIndex.OpenFindings()) != 0 {
+		t.Fatalf("open findings = %v, want none", fromIndex.OpenFindings())
 	}
 }

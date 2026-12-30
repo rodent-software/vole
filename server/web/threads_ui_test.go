@@ -2,9 +2,11 @@ package web
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/metadata"
@@ -141,5 +143,60 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 		map[string]string{"name": "demo", "id": req.ID, "path": "README.md"})
 	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "outdated thread") || strings.Contains(rw.Body.String(), `id="inline-c-`+finding.ID+`"`) {
 		t.Fatalf("files tab = %d:\n%s", rw.Code, rw.Body)
+	}
+}
+
+// The change page reads from the index on a GET with a request memo. A resolved
+// finding must still render as resolved there, not only on the git fallback the
+// write paths use.
+func TestResolvedFindingPageThroughIndex(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, head)
+
+	finding, err := metadata.NewRequestComment("Please fix this.", "alice", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding.Kind = metadata.CommentKindFinding
+	finding.Severity = metadata.SeverityBlocking
+	finding.Head = head
+	finding.Anchor = &metadata.Anchor{Path: "README.md", Side: "new", Line: 1, Blob: head}
+	if err := metadata.AddRequestComment(m.Git(), req.ID, finding, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.SetRequestThreadState(m.Git(), req.ID, finding.ID,
+		metadata.ThreadResolved, "alice", time.Now().UTC().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+
+	r := withMemo(f.requestFor(t, "alice", "GET", "/demo/changes/"+req.ID, nil))
+	r.SetPathValue("name", "demo")
+	r.SetPathValue("id", req.ID)
+	rw := httptest.NewRecorder()
+	f.web.RequestView(rw, r)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
+	}
+	body := rw.Body.String()
+	for _, want := range []string{"0 open findings", "1 resolved", "Resolved by"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("resolved indexed page missing %q:\n%s", want, body)
+		}
+	}
+	loaded, err := f.web.Index.Request(m.ID, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.OpenFindings()) != 0 {
+		t.Fatalf("indexed open findings = %v, want none", loaded.OpenFindings())
+	}
+	if ts := loaded.Threads[finding.ID]; ts.State != metadata.ThreadResolved || ts.By != "alice" || ts.Head != head {
+		t.Fatalf("indexed thread state = %+v", loaded.Threads)
 	}
 }

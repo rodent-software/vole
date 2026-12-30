@@ -119,6 +119,33 @@ func (s *Store) Request(repoID, id string) (*metadata.Request, error) {
 		return nil, err
 	}
 	req.Comments = commentList(comments)
+
+	threadRows, err := s.db.Query(
+		`SELECT comment_id, state, actor, head, created FROM request_threads
+		 WHERE repo_id=? AND request_id=? ORDER BY comment_id`, repoID, id)
+	if err != nil {
+		return nil, err
+	}
+	for threadRows.Next() {
+		var (
+			ts      metadata.ThreadState
+			created int64
+		)
+		if err := threadRows.Scan(&ts.Thread, &ts.State, &ts.By, &ts.Head, &created); err != nil {
+			threadRows.Close()
+			return nil, err
+		}
+		ts.Created = unixTime(created)
+		if req.Threads == nil {
+			req.Threads = map[string]metadata.ThreadState{}
+		}
+		req.Threads[ts.Thread] = ts
+	}
+	if err := threadRows.Err(); err != nil {
+		threadRows.Close()
+		return nil, err
+	}
+	threadRows.Close()
 	return &req, nil
 }
 
@@ -164,6 +191,7 @@ func commentList(rows []CommentRow) []metadata.Comment {
 		comment := metadata.Comment{
 			ID: c.ID, Author: c.Author, Created: c.Created, Body: c.Body,
 			ReplyTo: c.ReplyTo, Deleted: c.Deleted,
+			Kind: c.CommentKind, Severity: c.Severity, Head: c.Head,
 		}
 		if c.Path != "" {
 			comment.Anchor = &metadata.Anchor{Path: c.Path, Side: c.Side, Line: c.Line, Blob: c.Blob}

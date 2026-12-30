@@ -341,14 +341,35 @@ func insertRequest(tx execer, repoID string, req *metadata.Request, updated int6
 	return indexDocument(tx, repoID, KindRequest, req.ID, "", req.Title, req.Author, req.Description)
 }
 
-// deleteRequest removes one request's rows. Approvals and closes of a request
-// are part of the request, so they go with it; the `#42` number does not,
-// because a number is spent for good once history assigned it.
+// replaceRequestThreads replaces one request's finding resolution records. The
+// metadata branch stores them beside the request, so replacing the request's
+// directory replaces its thread map too.
+func replaceRequestThreads(tx execer, repoID, requestID string, threads map[string]metadata.ThreadState) error {
+	if _, err := tx.Exec(
+		`DELETE FROM request_threads WHERE repo_id=? AND request_id=?`,
+		repoID, requestID); err != nil {
+		return err
+	}
+	for commentID, ts := range threads {
+		if _, err := tx.Exec(
+			`INSERT OR REPLACE INTO request_threads(repo_id, request_id, comment_id, state, actor, head, created)
+			 VALUES(?,?,?,?,?,?,?)`,
+			repoID, requestID, commentID, ts.State, ts.By, ts.Head, unixOrZero(ts.Created)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deleteRequest removes one request's rows. Approvals, closes and review thread
+// state of a request are part of the request, so they go with it; the `#42`
+// number does not, because a number is spent for good once history assigned it.
 func deleteRequest(tx execer, repoID, id string) error {
 	for _, q := range []string{
 		`DELETE FROM requests WHERE repo_id=? AND id=?`,
 		`DELETE FROM request_closes WHERE repo_id=? AND request_id=?`,
 		`DELETE FROM request_approvals WHERE repo_id=? AND request_id=?`,
+		`DELETE FROM request_threads WHERE repo_id=? AND request_id=?`,
 		`DELETE FROM comments WHERE repo_id=? AND kind='request' AND parent=?`,
 	} {
 		if _, err := tx.Exec(q, repoID, id); err != nil {

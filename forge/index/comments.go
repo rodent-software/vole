@@ -49,10 +49,12 @@ func replaceComments(tx execer, repoID, kind, parent, title string, comments []m
 		}
 		if _, err := tx.Exec(
 			`INSERT OR REPLACE INTO comments(repo_id, kind, parent, id, author, created, body,
-			                                 reply_to, deleted, path, side, line, blob)
-			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			                                 reply_to, deleted, path, side, line, blob,
+			                                 comment_kind, severity, head)
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			repoID, kind, parent, c.ID, c.Author, unixOrZero(c.Created), c.Body,
-			c.ReplyTo, deleted, path, side, line, blob); err != nil {
+			c.ReplyTo, deleted, path, side, line, blob,
+			c.Kind, c.Severity, c.Head); err != nil {
 			return err
 		}
 		// The title is the parent's, so a result row can say what the comment is
@@ -68,18 +70,22 @@ func replaceComments(tx execer, repoID, kind, parent, title string, comments []m
 // thread renderer both need; a tombstone keeps its row so replies still have a
 // parent to point at.
 type CommentRow struct {
-	Kind    string
-	Parent  string
-	ID      string
-	Author  string
-	Created time.Time
-	Body    string
-	ReplyTo string
-	Deleted bool
-	Path    string
-	Side    string
-	Line    int
-	Blob    string
+	// Kind is the entity kind the comment belongs to ("issue" or "request").
+	Kind        string
+	CommentKind string
+	Severity    string
+	Head        string
+	Parent      string
+	ID          string
+	Author      string
+	Created     time.Time
+	Body        string
+	ReplyTo     string
+	Deleted     bool
+	Path        string
+	Side        string
+	Line        int
+	Blob        string
 }
 
 // Comments returns one entity's comments in creation order. The detail pages
@@ -87,7 +93,8 @@ type CommentRow struct {
 // the discussion, and for search.
 func (s *Store) Comments(repoID, kind, parent string) ([]CommentRow, error) {
 	rows, err := s.db.Query(
-		`SELECT kind, parent, id, author, created, body, reply_to, deleted, path, side, line, blob
+		`SELECT kind, comment_kind, severity, head, parent, id, author, created, body,
+		        reply_to, deleted, path, side, line, blob
 		 FROM comments WHERE repo_id=? AND kind=? AND parent=? ORDER BY id`,
 		repoID, kind, parent)
 	if err != nil {
@@ -138,7 +145,8 @@ func scanComments(rows *sql.Rows) ([]CommentRow, error) {
 		var c CommentRow
 		var created int64
 		var deleted int
-		if err := rows.Scan(&c.Kind, &c.Parent, &c.ID, &c.Author, &created, &c.Body,
+		if err := rows.Scan(&c.Kind, &c.CommentKind, &c.Severity, &c.Head,
+			&c.Parent, &c.ID, &c.Author, &created, &c.Body,
 			&c.ReplyTo, &deleted, &c.Path, &c.Side, &c.Line, &c.Blob); err != nil {
 			return nil, err
 		}
