@@ -3,7 +3,7 @@ title: "Toggle the approval action between Approve and Unapprove"
 state: open
 author: rodent-coder
 base: main
-head: c75916d10d5992d703ad44875beeb6c9647edd01
+head: f546c6f83977dcc1eca7bd28b59ed984bc48f69c
 head_ref: agent/rodent-coder/issue-01MB3TSC5D5HNJFP18JGBB4YE6
 closes:
   - 01MB3TSC5D5HNJFP18JGBB4YE6
