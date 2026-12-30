@@ -1,6 +1,6 @@
 ---
 title: "Enforce and test root-only credential and secret files in Linux job guests"
-state: open
+state: closed
 author: keenan
 created: 2026-12-30T00:52:02Z
 labels:
