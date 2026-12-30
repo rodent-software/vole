@@ -359,23 +359,23 @@
           <span>Comment on <code>{{.Target.Path}}:{{.Target.Line}}</code> <span class="muted">({{.Target.Side}} side)</span></span>
           <button class="link" type="button" data-inline-comment-cancel>Cancel</button>
         </div>
-        <div class="comment-kind-fields">
-          <label>Type
-            <select name="kind">
-              <option value="comment" selected>Comment — no resolution needed</option>
-              <option value="finding">Finding — needs resolution</option>
-            </select>
-          </label>
-          <label>Severity
-            <select name="severity">
-              <option value="non-blocking" selected>Non-blocking</option>
-              <option value="blocking">Blocking</option>
-            </select>
-          </label>
+        <div class="comment-kind-bar">
+          <fieldset class="comment-kind segmented" data-comment-kind>
+            <legend class="sr-only">Post as</legend>
+            <label class="segmented-option"><input type="radio" name="kind" value="comment" checked><span>Comment</span></label>
+            <label class="segmented-option"><input type="radio" name="kind" value="finding"><span>Finding</span></label>
+            {{template "help" "A comment is a normal note. A finding is review work that needs to be resolved before the change can land."}}
+          </fieldset>
+          <fieldset class="comment-severity segmented" data-comment-severity hidden>
+            <legend class="sr-only">Severity</legend>
+            <label class="segmented-option"><input type="radio" name="severity" value="non-blocking" checked><span>Non-blocking</span></label>
+            <label class="segmented-option"><input type="radio" name="severity" value="blocking"><span>Blocking</span></label>
+            {{template "help" "Blocking findings must be fixed before landing. Non-blocking findings still need resolution, but can be addressed as follow-up."}}
+          </fieldset>
         </div>
         {{template "markdown_editor" (mdEditor .Name "inline-comment-body" "body" "" "Leave an inline comment. Markdown is welcome." "" "Inline comment" "" true true true true)}}
       </div>
-      <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
+      <div class="form-actions"><button type="submit" data-comment-submit>{{icon "message-square"}}<span>Post comment</span></button></div>
     </form>
   </td>
 </tr>
@@ -488,7 +488,7 @@
   <header class="comment-head">
     {{$u := user .Request.Author}}
     <span class="comment-author">{{template "userlink" $u}}</span>
-    <span class="muted">opened this {{since .Request.Created.Unix}}</span>
+    <span class="muted">opened this <time datetime="{{.Request.Created.UTC.Format "2006-01-02T15:04:05Z"}}" title="{{.Request.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{since .Request.Created.Unix}}</time></span>
     <div class="comment-menu" data-comment-menu>
       <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Description actions">&#8943;</button>
       <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
@@ -525,9 +525,11 @@
 
 <div class="thread">
   <div class="thread-main">
-    {{template "request_description" .}}
+    <div class="conversation-panel">
+      {{template "request_description" .}}
 
-    {{template "comment_thread" .Thread}}
+      {{template "comment_thread" .Thread}}
+    </div>
   </div>
 
   <aside class="thread-side">

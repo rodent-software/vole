@@ -139,7 +139,7 @@
      stale when the file has moved on. Edit swaps .Target, so the card does not
      need to know which thread it is in. */}}
 {{define "attachment_list"}}
-{{if .}}<ul class="attachments">{{range .}}<li><a href="{{.URL}}">{{icon "file"}}<span>{{.Name}}</span></a> <span class="muted">{{bytes .Size}}</span></li>{{end}}</ul>{{end}}
+{{if .}}<ul class="attachments">{{range .}}<li class="attachment{{if .Image}} attachment-image{{end}}"><a class="attachment-link" href="{{.URL}}">{{if .Image}}<img class="attachment-thumb" src="{{.URL}}" alt="" loading="lazy" decoding="async">{{else}}<span class="attachment-icon">{{icon "file"}}</span>{{end}}<span class="attachment-meta"><span class="attachment-name">{{.Name}}</span><span class="attachment-size muted">{{bytes .Size}}</span></span></a></li>{{end}}</ul>{{end}}
 {{end}}
 
 {{define "comment_card"}}
@@ -151,26 +151,28 @@
     {{$u := user .Author}}
     <span class="comment-author">{{template "userlink" $u}}</span>
     {{if .ReplyTo}}<span class="reply-context">replying to {{if .ReplyToDeleted}}<a href="#c-{{.ReplyTo}}">a deleted comment</a>{{else}}<a href="#c-{{.ReplyTo}}">{{who .ReplyToName}}</a>{{end}}</span>{{end}}
-    <span class="muted">{{since .Created.Unix}}</span>
+    <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
     {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}">{{if .Resolved}}{{icon "check"}}Resolved{{else}}Finding{{end}}</span>{{end}}
     {{if and .Finding .Severity}}<span class="chip chip-severity severity-{{.Severity}}">{{.Severity}}</span>{{end}}
-    {{if and .OlderRevision .HeadShort}}<span class="chip chip-older" title="Written against head {{.Head}}">older revision {{.HeadShort}}</span>{{end}}
-    {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="chip chip-current" title="Written against the current head">head {{.HeadShort}}</span>{{end}}
+    {{if and .OlderRevision .HeadShort}}<span class="sr-only">older revision {{.HeadShort}} (written against head {{.HeadShort}})</span>{{end}}
+    {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="sr-only">head {{.HeadShort}}</span>{{end}}
     {{if and .Anchor (not .Current)}}<span class="conflict">the file has changed since this comment — outdated anchor</span>{{end}}
     {{if and .Anchor (not .Snippet)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
-    <div class="comment-menu" data-comment-menu>
-      <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Comment actions">&#8943;</button>
-      <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
-        {{if .CanReply}}<button type="button" role="menuitem" data-reply-to="{{.ID}}" data-reply-author="{{who .Author}}">Reply</button>{{end}}
-        <button type="button" role="menuitem" data-copy-query="{{urlquery .Source}}">Copy text</button>
-        <button type="button" role="menuitem" data-copy-link="{{.ID}}">Copy link</button>
-        {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
-        {{if .CanDelete}}
-        <form method="post" action="{{.DeleteURL}}" data-confirm="Delete this comment?">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <button type="submit" role="menuitem" class="menu-danger">Delete</button>
-        </form>
-        {{end}}
+    <div class="comment-tools">
+      {{if .CanReply}}<button type="button" class="comment-reply-button" data-reply-to="{{.ID}}" data-reply-author="{{who .Author}}" aria-label="Reply to {{who .Author}}">{{icon "message-square"}}<span>Reply</span></button>{{end}}
+      <div class="comment-menu" data-comment-menu>
+        <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Comment actions">&#8943;</button>
+        <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
+          <button type="button" role="menuitem" data-copy-query="{{urlquery .Source}}">Copy text</button>
+          <button type="button" role="menuitem" data-copy-link="{{.ID}}">Copy link</button>
+          {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
+          {{if .CanDelete}}
+          <form method="post" action="{{.DeleteURL}}" data-confirm="Delete this comment?">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <button type="submit" role="menuitem" class="menu-danger">Delete</button>
+          </form>
+          {{end}}
+        </div>
       </div>
     </div>
   </header>
@@ -209,6 +211,25 @@
     </div>
   </form>
   {{end}}
+  {{if .CanReply}}
+  <div class="comment-reply" data-comment-reply data-reply-for="{{.ID}}"{{if not .ReplyOpen}} hidden{{end}}>
+    <form class="comment-reply-form" data-comment-form method="post" action="{{.ReplyURL}}" hx-post="{{.ReplyURL}}" hx-target="#{{.ThreadSection}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="reply_to" value="{{.ID}}" data-reply-input>
+      <div class="reply-parent">
+        <span class="reply-parent-author">Replying to {{template "userlink" (user .Author)}}</span>
+        <a class="reply-parent-ref" href="#c-{{.ID}}" aria-label="Go to the comment by {{who .Author}}">#</a>
+        <span class="reply-parent-excerpt">{{excerpt .Source 140}}</span>
+      </div>
+      {{if .ReplyError}}<p class="error form-error" role="alert" tabindex="-1" data-form-error>{{.ReplyError}}</p>{{end}}
+      {{template "markdown_editor" (mdEditor .RepoName (printf "comment-reply-%s" .ID) "body" .ReplyBody "Write a reply…" "" "Reply" "" true false false true)}}
+      <div class="form-actions">
+        <button class="secondary compact" type="button" data-reply-cancel>Cancel reply</button>
+        <button class="compact" type="submit" data-comment-submit>{{icon "message-square"}}<span>Post reply</span></button>
+      </div>
+    </form>
+  </div>
+  {{end}}
   {{end}}
 </article>
 {{end}}
@@ -218,6 +239,7 @@
      id, the composer's URL and the heading word come from the handler rather than
      from the template. */}}
 {{define "comment_thread_root"}}
+<div class="comment-thread-item">
 {{template "comment_card" .}}
 {{if .Replies}}
 <details class="thread-replies" open>
@@ -225,12 +247,13 @@
   <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
 </details>
 {{end}}
+</div>
 {{end}}
 
 {{define "comment_thread"}}
 <div id="{{.Section}}">
-  <h2>{{icon "message-square"}}{{.Title}} <span class="muted">({{.CommentCount}})</span></h2>
-  {{if .ThreadError}}<p class="error" role="alert">{{.ThreadError}}</p>{{end}}
+<div class="comment-thread" data-comment-thread data-section="{{.Section}}"{{if .PostedComment}} data-posted="{{.PostedComment}}"{{end}}>
+  <h2 class="comment-thread-title">{{icon "message-square"}}{{.Title}} <span class="muted">({{.CommentCount}})</span></h2>
   {{if .Review}}
   <div class="review-summary">
     <div class="review-summary-counts">
@@ -269,34 +292,34 @@
   {{end}}
 
   {{if .CanDiscuss}}
-  <form id="{{.Composer}}" method="post" action="{{.PostURL}}" class="form-block discussion-composer" hx-post="{{.PostURL}}" hx-target="#{{.Section}}" hx-swap="outerHTML"{{if .PushURL}} hx-push-url="{{.PushURL}}"{{end}} hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
+  <form id="{{.Composer}}" method="post" action="{{.PostURL}}" class="form-block discussion-composer" data-comment-form data-comment-section="{{.Section}}" hx-post="{{.PostURL}}" hx-target="#{{.Section}}" hx-swap="outerHTML"{{if .PushURL}} hx-push-url="{{.PushURL}}"{{end}} hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="reply_to" value="" data-reply-input>
     {{with .Target}}<input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="line" value="{{.Line}}"><input type="hidden" name="side" value="{{.Side}}">{{end}}
-    <div class="reply-target" data-reply-target hidden>
-      <span>Replying to <strong data-reply-name></strong></span>
-      <button class="link" type="button" data-reply-clear>Cancel reply</button>
-    </div>
+    {{if and .ThreadError (not .Draft.ReplyTo)}}<p class="error form-error" role="alert" tabindex="-1" data-form-error>{{.ThreadError}}</p>{{end}}
     {{if .AllowFinding}}
-    <div class="comment-kind-fields">
-      <label>Type
-        <select name="kind">
-          <option value="comment" selected>Comment — no resolution needed</option>
-          <option value="finding">Finding — needs resolution</option>
-        </select>
-      </label>
-      <label>Severity
-        <select name="severity">
-          <option value="non-blocking" selected>Non-blocking</option>
-          <option value="blocking">Blocking</option>
-        </select>
-      </label>
+    <div class="comment-kind-bar">
+      <fieldset class="comment-kind segmented" data-comment-kind>
+        <legend class="sr-only">Post as</legend>
+        <label class="segmented-option"><input type="radio" name="kind" value="comment"{{if ne .Draft.Kind "finding"}} checked{{end}}><span>Comment</span></label>
+        <label class="segmented-option"><input type="radio" name="kind" value="finding"{{if eq .Draft.Kind "finding"}} checked{{end}}><span>Finding</span></label>
+        {{template "help" "A comment is a normal note. A finding is review work that needs to be resolved before the change can land."}}
+      </fieldset>
+      <fieldset class="comment-severity segmented" data-comment-severity{{if ne .Draft.Kind "finding"}} hidden{{end}}>
+        <legend class="sr-only">Severity</legend>
+        <label class="segmented-option"><input type="radio" name="severity" value="non-blocking"{{if ne .Draft.Severity "blocking"}} checked{{end}}><span>Non-blocking</span></label>
+        <label class="segmented-option"><input type="radio" name="severity" value="blocking"{{if eq .Draft.Severity "blocking"}} checked{{end}}><span>Blocking</span></label>
+        {{template "help" "Blocking findings must be fixed before landing. Non-blocking findings still need resolution, but can be addressed as follow-up."}}
+      </fieldset>
     </div>
     {{end}}
-    {{template "markdown_editor" (mdEditor .Name "comment-body" "body" "" "Leave a comment. Markdown is welcome." "" "Comment" "" true true (not (not .Target)) false)}}
-    <div class="form-actions"><button type="submit">{{icon "message-square"}}Comment</button></div>
+    {{template "markdown_editor" (mdEditor .Name "comment-body" "body" .Draft.Body "Leave a comment. Markdown is welcome." "" "Comment" "" true true (not (not .Target)) false)}}
+    <div class="form-actions"><button type="submit" data-comment-submit>{{icon "message-square"}}<span>{{if and .AllowFinding (eq .Draft.Kind "finding")}}Post finding{{else}}Post comment{{end}}</span></button></div>
   </form>
+  {{else if .ThreadError}}
+  <p class="error form-error" role="alert" tabindex="-1" data-form-error>{{.ThreadError}}</p>
   {{end}}
+</div>
 </div>
 {{end}}
 

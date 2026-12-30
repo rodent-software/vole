@@ -288,6 +288,13 @@ const fitTextarea = (area) => {
         remove.setAttribute('aria-label', `Remove ${file.name}`);
         remove.title = `Remove ${file.name}`;
         remove.textContent = '×';
+        if (file.type && file.type.startsWith('image/')) {
+          const thumb = document.createElement('img');
+          thumb.className = 'md-editor-file-thumb';
+          thumb.alt = '';
+          thumb.src = URL.createObjectURL(file);
+          item.append(thumb);
+        }
         item.append(name, size, remove);
         filesList.append(item);
       });
@@ -479,6 +486,12 @@ const fitTextarea = (area) => {
         if (mode === 'preview') setMode('write');
       };
       form.addEventListener('submit', backToWrite, true);
+      form.addEventListener('reset', () => {
+        selectedFiles = [];
+        releaseObjectURLs();
+        syncFiles();
+        if (mode === 'preview') renderPreview();
+      });
       form.addEventListener('click', (event) => {
         const submit = event.target.closest('button[type="submit"], button:not([type])');
         if (submit && submit.form === form) backToWrite();
@@ -1120,38 +1133,228 @@ const fitTextarea = (area) => {
   document.body.addEventListener('htmx:afterSwap', (event) => init(event.target));
 })();
 
-// One discussion composer per page. Reply buttons only select their target; the
-// visible "Replying to ..." chip can be cleared without losing the draft.
+// Comment threads: reply buttons open the composer directly under the comment,
+// drafts survive validation failures and unrelated thread swaps, and the common
+// keyboard paths (Ctrl/Cmd+Enter, Escape) stay close to the form.
 (() => {
+  const draftStore = new Map();
+  let pendingThreadSwap = false;
+  let submitting = null;
+
+  const threadRootOf = (el) => (el && el.closest ? el.closest('[data-comment-thread]') : null);
+  const formTextarea = (form) => form.querySelector('textarea[name="body"]');
+  const rootKey = (root) => root.dataset.section || root.id;
+  const formKey = (form, root) => {
+    const reply = form.querySelector('input[name="reply_to"]');
+    const replyTo = reply ? reply.value || 'new' : 'new';
+    return `${rootKey(root)}:${replyTo}`;
+  };
+  const formOpen = (form) => {
+    const box = form.closest('[data-comment-reply]');
+    return !box || !box.hidden;
+  };
+  const fitForm = (form) => {
+    const area = formTextarea(form);
+    if (area) fitTextarea(area);
+  };
+  const captureDrafts = () => {
+    document.querySelectorAll('[data-comment-thread]').forEach((root) => {
+      root.querySelectorAll('[data-comment-form]').forEach((form) => {
+        const area = formTextarea(form);
+        const open = formOpen(form);
+        const body = area ? area.value : '';
+        const key = formKey(form, root);
+        if (!open && !body.trim()) {
+          draftStore.delete(key);
+          return;
+        }
+        const kind = form.querySelector('input[name="kind"]:checked');
+        const severity = form.querySelector('input[name="severity"]:checked');
+        draftStore.set(key, {
+          body,
+          open,
+          kind: kind ? kind.value : '',
+          severity: severity ? severity.value : '',
+        });
+      });
+    });
+  };
+  const applyDraft = (form, draft) => {
+    const area = formTextarea(form);
+    if (area && area.value !== draft.body) {
+      area.value = draft.body;
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+      fitTextarea(area);
+    }
+    if (draft.kind) {
+      const radio = form.querySelector(`input[name="kind"][value="${draft.kind}"]`);
+      if (radio) {
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    if (draft.severity) {
+      const radio = form.querySelector(`input[name="severity"][value="${draft.severity}"]`);
+      if (radio) radio.checked = true;
+    }
+  };
+  const restoreDrafts = (root, skipKey) => {
+    root.querySelectorAll('[data-comment-form]').forEach((form) => {
+      const key = formKey(form, root);
+      if (skipKey && key === skipKey) return;
+      const draft = draftStore.get(key);
+      if (!draft) return;
+      if (draft.open) {
+        const box = form.closest('[data-comment-reply]');
+        if (box) box.hidden = false;
+      }
+      applyDraft(form, draft);
+    });
+  };
+  const focusPosted = (root) => {
+    const id = root.getAttribute('data-posted');
+    if (!id) return;
+    root.removeAttribute('data-posted');
+    const comment = document.getElementById('c-' + id);
+    if (!comment) return;
+    if (!comment.hasAttribute('tabindex')) comment.setAttribute('tabindex', '-1');
+    comment.scrollIntoView({ block: 'nearest' });
+    comment.focus({ preventScroll: true });
+  };
+  const focusError = (root) => {
+    const alert = root.querySelector('[data-form-error]');
+    if (!alert) return false;
+    alert.focus({ preventScroll: true });
+    alert.scrollIntoView({ block: 'nearest' });
+    return true;
+  };
+
   document.addEventListener('click', (event) => {
     const pick = event.target.closest('[data-reply-to]');
     if (pick) {
       event.preventDefault();
-      const form = document.querySelector('.discussion-composer');
-      if (!form) return;
-      const input = form.querySelector('[data-reply-input]');
-      const box = form.querySelector('[data-reply-target]');
-      const name = form.querySelector('[data-reply-name]');
-      if (!input || !box || !name) return;
-      input.value = pick.dataset.replyTo || '';
-      name.textContent = pick.dataset.replyAuthor || '';
+      const article = pick.closest('article.comment');
+      if (!article) return;
+      document.querySelectorAll('[data-comment-reply]').forEach((box) => {
+        if (box !== article.querySelector('[data-comment-reply]')) box.hidden = true;
+      });
+      const box = article.querySelector('[data-comment-reply]');
+      if (!box) return;
       box.hidden = false;
-      const textarea = form.querySelector('textarea[name="body"]');
-      form.scrollIntoView({ behavior: 'smooth', block: 'end' });
-      if (textarea) textarea.focus({ preventScroll: true });
+      box.scrollIntoView({ block: 'nearest' });
+      const area = box.querySelector('textarea[name="body"]');
+      if (area) area.focus({ preventScroll: true });
       return;
     }
-    const clear = event.target.closest('[data-reply-clear]');
-    if (!clear) return;
-    const form = clear.closest('.discussion-composer');
-    if (!form) return;
-    const input = form.querySelector('[data-reply-input]');
-    const box = form.querySelector('[data-reply-target]');
-    const name = form.querySelector('[data-reply-name]');
-    if (input) input.value = '';
-    if (name) name.textContent = '';
-    if (box) box.hidden = true;
+    const cancel = event.target.closest('[data-reply-cancel]');
+    if (!cancel) return;
+    event.preventDefault();
+    const box = cancel.closest('[data-comment-reply]');
+    const form = box && box.querySelector('[data-comment-form]');
+    const article = box && box.closest('article.comment');
+    if (!box) return;
+    if (form) {
+      form.reset();
+      const area = formTextarea(form);
+      if (area) {
+        area.value = '';
+        area.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const root = threadRootOf(form);
+      if (root) draftStore.delete(formKey(form, root));
+    }
+    box.hidden = true;
+    const button = article && article.querySelector('[data-reply-to]');
+    if (button) button.focus({ preventScroll: true });
   });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      const box = event.target.closest && event.target.closest('[data-comment-reply]');
+      if (box && !box.hidden) {
+        const button = box.closest('article.comment').querySelector('[data-reply-to]');
+        const cancel = box.querySelector('[data-reply-cancel]');
+        if (cancel) cancel.click();
+        else box.hidden = true;
+        if (button) button.focus({ preventScroll: true });
+        return;
+      }
+    }
+    if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+    const area = event.target.closest && event.target.closest('textarea');
+    if (!area) return;
+    const form = area.closest('form.discussion-composer, form.comment-reply-form, form.inline-comment-form, form.comment-edit-form');
+    if (!form) return;
+    event.preventDefault();
+    if (typeof form.requestSubmit === 'function') form.requestSubmit();
+    else form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+
+  document.body.addEventListener('htmx:beforeRequest', (event) => {
+    const elt = event.detail && event.detail.elt;
+    const form = elt && elt.closest && elt.closest('form');
+    const root = form ? threadRootOf(form) : threadRootOf(elt);
+    if (!root) return;
+    captureDrafts();
+    pendingThreadSwap = true;
+    if (form && form.matches('[data-comment-form]')) {
+      submitting = { section: rootKey(root), key: formKey(form, root) };
+    } else {
+      submitting = null;
+    }
+  });
+
+  document.body.addEventListener('htmx:afterSwap', () => {
+    if (!pendingThreadSwap) return;
+    pendingThreadSwap = false;
+    const roots = Array.from(document.querySelectorAll('[data-comment-thread]'));
+    roots.forEach((root) => {
+      const failed = focusError(root);
+      const posted = root.hasAttribute('data-posted');
+      let skip = null;
+      if (failed) {
+        restoreDrafts(root, null);
+      } else if (posted && submitting && submitting.section === rootKey(root)) {
+        draftStore.delete(submitting.key);
+        skip = submitting.key;
+        restoreDrafts(root, skip);
+        focusPosted(root);
+      } else {
+        restoreDrafts(root, null);
+        if (posted) focusPosted(root);
+      }
+    });
+    submitting = null;
+  });
+})();
+
+// Finding controls: the composer starts as a plain comment, reveals severity only
+// while Finding is selected, and the submit label names the action it will take.
+(() => {
+  const sync = (form) => {
+    const kind = form.querySelector('[data-comment-kind]');
+    if (!kind) return;
+    const checked = form.querySelector('input[name="kind"]:checked');
+    const finding = !!checked && checked.value === 'finding';
+    const severity = form.querySelector('[data-comment-severity]');
+    if (severity) severity.hidden = !finding;
+    const label = form.querySelector('[data-comment-submit] span');
+    if (label) label.textContent = finding ? 'Post finding' : 'Post comment';
+  };
+  const init = (scope = document) => {
+    if (scope instanceof Element && scope.matches('form')) sync(scope);
+    if (scope && typeof scope.querySelectorAll === 'function') {
+      scope.querySelectorAll('[data-comment-form], .inline-comment-form').forEach(sync);
+    }
+  };
+  document.addEventListener('change', (event) => {
+    const radio = event.target.closest && event.target.closest('[data-comment-kind] input');
+    if (!radio) return;
+    const form = radio.closest('form');
+    if (form) sync(form);
+  });
+  init();
+  document.body.addEventListener('htmx:afterSwap', () => init(document));
 })();
 
 // Inline review comments: the composer is inserted beneath a diff line. Cancel
@@ -1281,9 +1484,11 @@ const fitTextarea = (area) => {
   document.body.addEventListener('htmx:afterSwap', (event) => init(event.target));
 })();
 
-// Comment card menus: one small menu holds Reply, Copy, Edit and Delete. The
-// edit form is part of the card, so opening it does not navigate away.
+// Comment card menus: one small menu holds Copy, Edit and Delete. The visible
+// Reply button sits beside it. Menus open on the first item, move with arrows,
+// and return focus to the toggle on Escape; focus leaving the list closes it.
 (() => {
+  const menuItems = (list) => Array.from(list.querySelectorAll('button:not(:disabled), a[href]')).filter((item) => !item.hidden && !item.closest('form[hidden]'));
   const closeMenus = (except) => {
     document.querySelectorAll('[data-comment-menu]').forEach((menu) => {
       const list = menu.querySelector('[data-comment-menu-list]');
@@ -1292,6 +1497,22 @@ const fitTextarea = (area) => {
       list.hidden = true;
       if (toggle) toggle.setAttribute('aria-expanded', 'false');
     });
+  };
+  const closeEdit = (article, form, restoreFocus) => {
+    if (!article || !form) return;
+    article.classList.remove('editing');
+    form.hidden = true;
+    const textarea = form.querySelector('textarea[name="body"]');
+    const previous = textarea ? textarea.dataset.originalValue : undefined;
+    form.reset();
+    if (textarea && previous !== undefined) {
+      textarea.value = previous;
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (restoreFocus) {
+      const toggle = article.querySelector('[data-comment-menu-toggle]');
+      if (toggle) toggle.focus({ preventScroll: true });
+    }
   };
   document.addEventListener('click', (event) => {
     const toggle = event.target.closest('[data-comment-menu-toggle]');
@@ -1304,6 +1525,10 @@ const fitTextarea = (area) => {
       closeMenus(list);
       list.hidden = !open;
       toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) {
+        const items = menuItems(list);
+        if (items.length) items[0].focus();
+      }
       return;
     }
 
@@ -1315,8 +1540,9 @@ const fitTextarea = (area) => {
         if (article && form) {
           article.classList.add('editing');
           form.hidden = false;
-          const textarea = form.querySelector('textarea');
+          const textarea = form.querySelector('textarea[name="body"]');
           if (textarea) {
+            textarea.dataset.originalValue = textarea.value;
             fitTextarea(textarea);
             textarea.focus();
           }
@@ -1334,24 +1560,52 @@ const fitTextarea = (area) => {
     if (cancel) {
       const article = cancel.closest('.comment');
       const form = article && article.querySelector('[data-comment-edit-form]');
-      if (article && form) {
-        article.classList.remove('editing');
-        form.hidden = true;
-        form.reset();
-      }
+      closeEdit(article, form, true);
     }
+  });
+  document.addEventListener('focusout', (event) => {
+    const menu = event.target.closest && event.target.closest('[data-comment-menu]');
+    if (!menu) return;
+    const list = menu.querySelector('[data-comment-menu-list]');
+    const next = event.relatedTarget;
+    if (list && next && list.contains(next)) return;
+    closeMenus();
   });
   document.addEventListener('submit', (event) => {
     if (event.target.closest('[data-comment-menu]')) closeMenus();
   });
   document.addEventListener('keydown', (event) => {
+    const list = event.target.closest && event.target.closest('[data-comment-menu-list]');
+    if (list) {
+      const items = menuItems(list);
+      const index = items.indexOf(document.activeElement);
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (items.length) items[(index + 1 + items.length) % items.length].focus();
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (items.length) items[(index - 1 + items.length) % items.length].focus();
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        if (items.length) items[0].focus();
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        if (items.length) items[items.length - 1].focus();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        const menu = list.closest('[data-comment-menu]');
+        const toggle = menu && menu.querySelector('[data-comment-menu-toggle]');
+        closeMenus();
+        if (toggle) toggle.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (event.key !== 'Escape') return;
     const form = event.target.closest && event.target.closest('[data-comment-edit-form]');
     if (form && !form.hidden) {
+      event.preventDefault();
       const article = form.closest('.comment');
-      if (article) article.classList.remove('editing');
-      form.hidden = true;
-      form.reset();
+      closeEdit(article, form, true);
       return;
     }
     closeMenus();

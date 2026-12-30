@@ -2834,32 +2834,54 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .contributors .contrib-stat:focus::after,
 .contributors .contrib-stat:focus-visible::after { display: block; }
 
+/* One conversation panel holds the description and every thread. Comments
+   are flat rows separated by rules, not cards inside cards; replies sit on a
+   subtle rail without their own frames. */
+.conversation-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  margin: 0 0 var(--space-5);
+  overflow: clip;
+}
+.conversation-panel > article.comment { border-bottom: 1px solid var(--border); }
+.comment-thread { min-width: 0; }
+.comment-thread-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 9px 14px;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+.comment-thread-item { border-bottom: 1px solid var(--border); }
+.comment-thread > .empty-state { margin: 12px 14px; }
+
 /* Scope the card to the article that renders it. Prism calls a syntax token
    "comment" too, and an unscoped .comment rule put a rounded panel behind every
    comment-coloured line in a blob or diff. */
 article.comment {
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  margin: 10px 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
   overflow: visible;
   scroll-margin-top: 16px;
 }
 article.comment:target {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 var(--focus-ring-width) var(--accent-soft);
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
-article.comment:target .comment-head { background: var(--accent-soft); }
 .comment-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px var(--space-2);
-  padding: 7px var(--space-3);
-  background: var(--bg-raised);
-  border-bottom: 1px solid var(--border);
-  border-top-left-radius: calc(var(--radius-lg) - 1px);
-  border-top-right-radius: calc(var(--radius-lg) - 1px);
+  gap: 4px 8px;
+  padding: 10px 14px 0;
   font-size: var(--text-md);
 }
 .comment-author { font-weight: 550; }
@@ -2867,45 +2889,125 @@ article.comment:target .comment-head { background: var(--accent-soft); }
 .reply-context { color: var(--fg-muted); font-size: var(--text-sm); }
 .reply-context a { color: var(--fg-muted); }
 .reply-context a:hover { color: var(--accent); }
-.comment-body { padding: var(--space-3) 14px; }
+.comment-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: var(--shape-xs);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+.comment-time:hover { color: var(--fg); text-decoration: none; }
+.comment-hash { color: var(--accent); opacity: 0; transition: opacity var(--motion-fast) var(--ease-standard); }
+.comment-time:hover .comment-hash,
+.comment-time:focus-visible .comment-hash { opacity: 1; }
+.comment-body { padding: 6px 14px 12px; }
 .comment-body > :first-child { margin-top: 0; }
 .comment-body > :last-child { margin-bottom: 0; }
 
-article.comment.deleted {
-  border-style: dashed;
-  background: transparent;
-}
+article.comment.deleted { background: transparent; }
 .comment-deleted {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 14px;
+  padding: 12px 14px;
   color: var(--fg-faint);
   font-size: var(--text-md);
   font-style: italic;
 }
 .comment-deleted .icon { width: 13px; height: 13px; }
 
+/* Attachments: a quiet row, with inline images shown as thumbnails and the
+   filename/size label kept readable beneath every one. */
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0 14px 12px;
+  list-style: none;
+}
+.attachment { min-width: 0; }
+.attachment-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 18rem;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+.attachment-link:hover { border-color: var(--border-strong); text-decoration: none; }
+.attachment-image .attachment-link {
+  flex-direction: column;
+  align-items: stretch;
+  width: 12rem;
+  padding: 4px;
+}
+.attachment-thumb {
+  display: block;
+  width: 100%;
+  max-height: 9rem;
+  object-fit: cover;
+  border-radius: calc(var(--radius) - 1px);
+  background: var(--bg);
+}
+.attachment-icon { display: inline-flex; color: var(--fg-muted); }
+.attachment-meta { display: flex; flex-direction: column; min-width: 0; gap: 1px; padding: 0 2px; }
+.attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.attachment-size { font-size: var(--text-2xs); }
+
 /* Replies are displayed one level deep: a root comment leads, all its
-   descendants sit in an indented rail, and the reply composer joins the thread. */
+   descendants sit on an indented rail, and the reply composer joins the thread. */
 .comment-replies {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-3) 26px;
-  padding-left: var(--space-3);
+  gap: 2px;
+  margin: 0 var(--space-3) var(--space-3) 22px;
+  padding-left: 12px;
   border-left: 2px solid var(--border);
 }
-.comment-replies article.comment {
-  margin: 0;
-  background: var(--bg-raised);
+.comment-replies article.comment { background: transparent; }
+.comment-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.comment-reply-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--shape-xs);
+  background: none;
+  color: var(--fg-muted);
+  font-family: var(--font);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  box-shadow: none;
+  transform: none;
+  transition: opacity var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
-.comment-menu { position: relative; margin-left: auto; }
+.comment-reply-button .icon { width: 13px; height: 13px; }
+.comment-reply-button:hover { background: var(--bg-hover); color: var(--fg); }
+article.comment:hover .comment-reply-button,
+article.comment:focus-within .comment-reply-button,
+article.comment:has(.comment-reply:not([hidden])) .comment-reply-button { opacity: 1; }
+.comment-head > .comment-menu { margin-left: auto; }
+.comment-tools .comment-menu { margin-left: 0; }
+.comment-menu { position: relative; }
 .comment-menu-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
+  width: 30px;
+  height: 30px;
   min-height: 0;
   padding: 0;
   border: 0;
@@ -2948,7 +3050,8 @@ article.comment.deleted {
   line-height: 1.4;
   cursor: pointer;
 }
-.comment-menu-list button:hover { background: var(--bg-hover); }
+.comment-menu-list button:hover,
+.comment-menu-list button:focus-visible { background: var(--bg-hover); }
 .comment-menu-list form { margin: 0; }
 .comment-menu-list .menu-danger { color: var(--bad); }
 .comment-menu-list .menu-danger:hover { background: var(--bad-soft); }
@@ -2957,7 +3060,54 @@ article.comment.deleted {
 .comment-edit-form textarea, .details-edit-form textarea { min-height: 7rem; max-width: none; }
 .comment-edit-form .form-actions, .details-edit-form .form-actions { margin-top: 8px; }
 article.comment.editing > .comment-body,
-article.comment.editing > .comment-snippet { display: none; }
+article.comment.editing > .comment-snippet,
+article.comment.editing > .comment-resolution,
+article.comment.editing > .comment-reply,
+article.comment.editing > .attachments { display: none; }
+article.comment.editing > .comment-head .comment-tools,
+article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
+
+/* Inline reply composer: opens directly under the comment it answers with the
+   parent's author, a short excerpt, and the same markdown editor as the page. */
+.comment-reply { padding: 0 14px 14px; }
+.comment-reply[hidden] { display: none; }
+.comment-reply-form {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+.comment-reply-form .md-editor { margin: 0; }
+.comment-reply-form .form-actions { margin-top: 8px; }
+.reply-parent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+  margin: 0 0 8px;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.reply-parent-author { color: var(--fg-muted); }
+.reply-parent-ref { color: var(--accent); }
+.reply-parent-excerpt {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.form-error {
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--border));
+  border-radius: var(--radius);
+  background: var(--bad-soft);
+  font-size: var(--text-sm);
+}
+.form-error:focus { outline: var(--focus-ring-width) solid var(--focus-ring-color); outline-offset: 1px; }
 
 /* The heading is one row: the number stays put, the title sits beside it, and
    the pencil opens a title-only form that takes the title's place. */
@@ -2997,7 +3147,7 @@ article.comment.editing > .comment-snippet { display: none; }
 }
 
 /* A thread keeps its root visible and lets the replies fold away. */
-.thread-replies { margin: 0 0 10px 26px; }
+.thread-replies { margin: 0 0 var(--space-2) 22px; }
 .thread-replies > summary {
   display: inline-flex;
   align-items: center;
@@ -3011,13 +3161,14 @@ article.comment.editing > .comment-snippet { display: none; }
 }
 .thread-replies > summary::-webkit-details-marker { display: none; }
 .thread-replies > summary:hover { color: var(--accent); }
-.thread-replies[open] > summary { margin-bottom: 6px; }
+.thread-replies[open] > summary { margin-bottom: 4px; }
 .thread-chevron { display: inline-flex; color: var(--fg-faint); transition: transform var(--motion-fast) var(--ease-standard); }
 .thread-chevron .icon { width: 12px; height: 12px; }
 .thread-replies[open] .thread-chevron { transform: rotate(90deg); }
-.thread-replies .comment-replies { margin: 6px 0 0; }
+.thread-replies .comment-replies { margin: 0 0 var(--space-2); }
 
-.discussion-composer { margin: var(--space-4) 0 0; }
+.form-block.discussion-composer { margin: 0; padding: var(--space-3) 14px var(--space-4); }
+.comment-thread > .empty-state + .discussion-composer { border-top: 1px solid var(--border); }
 .discussion-composer textarea {
   width: 100%;
   max-width: none;
@@ -3894,6 +4045,14 @@ button.link, .link { min-height: 0; }
   font-size: var(--text-xs);
   line-height: 1.5;
 }
+.md-editor-file-thumb {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: var(--shape-xs);
+  background: var(--bg);
+}
 .md-editor-file-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3952,6 +4111,30 @@ button.link, .link { min-height: 0; }
 }
 @media (max-width: 560px) {
   .md-help-list > div { grid-template-columns: 1fr; gap: 2px; }
+}
+
+/* Replies stay readable on narrow screens: a smaller rail, visible touch
+   actions, and no card-inside-card borders. */
+@media (hover: none) {
+  .comment-reply-button { opacity: 1; }
+}
+@media (max-width: 720px) {
+  .conversation-panel { border-radius: var(--radius); }
+  .comment-head { padding: 10px 12px 0; }
+  .comment-body { padding: 6px 12px 10px; }
+  .attachments { padding: 0 12px 10px; }
+  .comment-reply { padding: 0 12px 12px; }
+  .form-block.discussion-composer { padding: var(--space-3) 12px var(--space-4); }
+  .comment-replies { margin: 0 10px var(--space-2) 12px; padding-left: 8px; }
+  .thread-replies { margin: 0 0 var(--space-2) 12px; }
+  .comment-reply-button { opacity: 1; }
+  .comment-menu-toggle { width: 36px; height: 36px; }
+  .attachment-image .attachment-link { width: 100%; }
+  .comment-snippet { margin: 0 12px var(--space-3); }
+  .comment-resolution { padding: 0 12px 10px; }
+  .thread-round-title, .thread-round > summary { padding: 8px 12px; }
+  .review-summary { padding: 8px 12px; }
+  .anchor-note { padding: 8px 12px; }
 }
 
 /* ---------- icons ---------- */
@@ -4615,8 +4798,9 @@ textarea:focus-visible {
 
 /* Review thread kinds, revision state, and resolution. Plain comments have no
    status chrome; findings carry open/resolved state and the head they reviewed. */
-article.comment.finding { border-left: 3px solid var(--warn, var(--accent)); }
-article.comment.finding.resolved { border-left-color: var(--good, var(--border)); background: var(--bg-panel); }
+article.comment.finding { box-shadow: inset 3px 0 0 var(--warn, var(--accent)); }
+article.comment.finding:target { box-shadow: inset 3px 0 0 var(--warn, var(--accent)), inset 6px 0 0 var(--accent); }
+article.comment.finding.resolved { box-shadow: inset 3px 0 0 var(--good, var(--border)); }
 article.comment.finding.resolved > .comment-body { opacity: 0.82; }
 .chip-finding { color: var(--bad); border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 .chip-resolved { color: var(--good, var(--fg-muted)); border-color: var(--border); }
@@ -4639,22 +4823,87 @@ article.comment.finding.resolved > .comment-body { opacity: 0.82; }
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-  margin: 10px 0 14px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-raised);
+  margin: 0;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
 .review-summary-counts, .thread-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.thread-round { margin: 14px 0; }
-.thread-round-title { margin: 0 0 8px; font-size: var(--text-lg); }
+.thread-round { margin: 0; }
+.thread-round-title {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
 .thread-round > summary {
   cursor: pointer;
-  margin-bottom: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
   color: var(--fg-muted);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
 }
 .thread-round-body { min-width: 0; }
+.anchor-note { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: var(--text-md); }
+.comment-kind-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 10px;
+}
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.segmented[hidden] { display: none; }
+.segmented-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 3px 9px;
+  border-radius: var(--shape-xs);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  cursor: pointer;
+  user-select: none;
+}
+.segmented-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.segmented-option:has(input:checked) {
+  background: var(--bg-hover);
+  color: var(--fg);
+  box-shadow: var(--bevel-plate);
+}
+.segmented-option:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+.segmented .help { margin-left: 3px; }
 .comment-kind-fields {
   display: flex;
   flex-wrap: wrap;

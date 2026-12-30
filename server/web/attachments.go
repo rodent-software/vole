@@ -18,6 +18,9 @@ import (
 type attachmentView struct {
 	metadata.Attachment
 	URL string
+	// Image marks attachments the browser may render inline, so the card can
+	// show a thumbnail instead of only a file row.
+	Image bool
 }
 
 func issueAttachmentBase(repoName, issueID string) string {
@@ -46,7 +49,12 @@ func attachmentViews(list []metadata.Attachment, base string) []attachmentView {
 		for i := range parts {
 			parts[i] = pathURL(parts[i])
 		}
-		out = append(out, attachmentView{Attachment: a, URL: base + "/" + strings.Join(parts, "/")})
+		_, inline := attachmentContentType(a.Name)
+		out = append(out, attachmentView{
+			Attachment: a,
+			URL:        base + "/" + strings.Join(parts, "/"),
+			Image:      inline,
+		})
 	}
 	return out
 }

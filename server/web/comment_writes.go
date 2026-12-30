@@ -59,6 +59,11 @@ type commentTopic struct {
 	// target is the diff line the composer was opened from, when it was opened from
 	// a line. The view renders the "Commenting on ..." note from it.
 	target *commentTarget
+	// draft is the refused comment form, and posted is the comment just added,
+	// passed to the next render so the page keeps the draft or moves to the new
+	// comment.
+	draft  commentDraft
+	posted string
 }
 
 // issueTopic loads the issue named in the path and describes its discussion.
@@ -69,18 +74,8 @@ func (w *Web) issueTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta) 
 		w.notFound(rw, r)
 		return nil, false
 	}
-	return &commentTopic{
-		id:   id,
-		view: func(msg string) (string, any) { return "comment_thread", w.issueThread(r, m, iss, msg) },
-		reload: func() (string, any) {
-			updated, err := index.LoadIssue(m, id)
-			if err != nil {
-				// The comment was written; only the re-read failed. Say so in the
-				// section instead of falling back to an empty response.
-				return "comment_thread", w.issueThread(r, m, iss, "the comment was saved, but the thread could not be re-read: "+err.Error())
-			}
-			return "comment_thread", w.issueThread(r, m, updated, "")
-		},
+	t := &commentTopic{
+		id: id,
 		lookup: func(commentID string) *metadata.Comment {
 			for i := range iss.Comments {
 				if iss.Comments[i].ID == commentID {
@@ -114,7 +109,27 @@ func (w *Web) issueTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta) 
 		afterComment: func(commentID string) string {
 			return "/" + m.Name + "/issues/" + id + "#c-" + commentID
 		},
-	}, true
+	}
+	t.view = func(msg string) (string, any) {
+		v := w.issueThread(r, m, iss, msg)
+		v.Draft = t.draft
+		applyCommentDraft(&v)
+		return "comment_thread", v
+	}
+	t.reload = func() (string, any) {
+		updated, err := index.LoadIssue(m, id)
+		if err != nil {
+			// The comment was written; only the re-read failed. Say so in the
+			// section instead of falling back to an empty response.
+			v := w.issueThread(r, m, iss, "the comment was saved, but the thread could not be re-read: "+err.Error())
+			v.PostedComment = t.posted
+			return "comment_thread", v
+		}
+		v := w.issueThread(r, m, updated, "")
+		v.PostedComment = t.posted
+		return "comment_thread", v
+	}
+	return t, true
 }
 
 // requestTopic loads the change request named in the path and describes its
@@ -181,15 +196,22 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 	// reader keeps the line they chose; the success path drops it, because the
 	// comment is no longer waiting to be written.
 	t.view = func(msg string) (string, any) {
-		return "comment_thread", w.requestThread(r, m, req, t.target, msg)
+		v := w.requestThread(r, m, req, t.target, msg)
+		v.Draft = t.draft
+		applyCommentDraft(&v)
+		return "comment_thread", v
 	}
 	t.reload = func() (string, any) {
 		updated, err := w.requestAt(memoOf(r), m, id)
 		if err != nil {
-			return "comment_thread", w.requestThread(r, m, req, nil,
+			v := w.requestThread(r, m, req, nil,
 				"the comment was saved, but the discussion could not be re-read: "+err.Error())
+			v.PostedComment = t.posted
+			return "comment_thread", v
 		}
-		return "comment_thread", w.requestThread(r, m, updated, nil, "")
+		v := w.requestThread(r, m, updated, nil, "")
+		v.PostedComment = t.posted
+		return "comment_thread", v
 	}
 	return t, true
 }
@@ -285,7 +307,8 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 	if !ok {
 		return
 	}
-	body := strings.TrimSpace(r.PostFormValue("body"))
+	rawBody := r.PostFormValue("body")
+	body := strings.TrimSpace(rawBody)
 	replyTo := strings.TrimSpace(r.PostFormValue("reply_to"))
 	path := strings.TrimSpace(r.PostFormValue("path"))
 	line, _ := strconv.Atoi(r.PostFormValue("line"))
@@ -293,6 +316,9 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 	if side == "" {
 		side = "new"
 	}
+	kind := strings.TrimSpace(r.PostFormValue("kind"))
+	severity := strings.TrimSpace(r.PostFormValue("severity"))
+	t.draft = commentDraft{Body: rawBody, ReplyTo: replyTo, Kind: kind, Severity: severity}
 	if replyTo != "" && path != "" {
 		w.fail(rw, r, http.StatusBadRequest,
 			"a reply belongs to its parent thread, not a line", t.view)
@@ -326,8 +352,6 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 	c.Anchor, c.ReplyTo = anchor, replyTo
 	if t.supportsFindings {
 		c.Head = t.head
-		kind := strings.TrimSpace(r.PostFormValue("kind"))
-		severity := strings.TrimSpace(r.PostFormValue("severity"))
 		if replyTo != "" || kind == "" || kind == metadata.CommentKindComment {
 			c.Kind = metadata.CommentKindComment
 			c.Severity = ""
@@ -353,6 +377,7 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 		w.fail(rw, r, http.StatusBadRequest, "cannot add the comment: "+err.Error(), t.view)
 		return
 	}
+	t.posted = c.ID
 	w.finishComment(rw, r, ctx, t, t.auditAdd, ctx.Repo.Name, t.id+" "+c.ID, t.afterAdd(c))
 }
 

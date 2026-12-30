@@ -181,7 +181,7 @@
   <header class="comment-head">
     {{$u := user .Issue.Author}}
     <span class="comment-author">{{template "userlink" $u}}</span>
-    <span class="muted">opened this {{since .Issue.Created.Unix}}</span>
+    <span class="muted">opened this <time datetime="{{.Issue.Created.UTC.Format "2006-01-02T15:04:05Z"}}" title="{{.Issue.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{since .Issue.Created.Unix}}</time></span>
     <div class="comment-menu" data-comment-menu>
       <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Description actions">&#8943;</button>
       <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
@@ -256,9 +256,11 @@
 
 <div class="thread">
   <div class="thread-main">
-    {{template "issue_description" .}}
+    <div class="conversation-panel">
+      {{template "issue_description" .}}
 
-    {{template "comment_thread" .Thread}}
+      {{template "comment_thread" .Thread}}
+    </div>
   </div>
 
   <aside class="thread-side">
