@@ -76,13 +76,14 @@ func TestReviewThreadKindsResolutionAndRevisions(t *testing.T) {
 		`class="chips review-filters"`, `All <span class="chip-count">2</span>`,
 		`Open <span class="chip-count">1</span>`, `Resolved <span class="chip-count">0</span>`,
 		"Changes requested", "Request changes", "Post comment",
-		"head " + shortCommit(head), "Just a note.",
+		`title="Changes requested — must be resolved before merging"`,
+		`class="comment-action-button"`, "head " + shortCommit(head), "Just a note.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page missing %q:\n%s", want, body)
 		}
 	}
-	for _, unwanted := range []string{"Outdated <span", "Earlier revisions", "thread-round"} {
+	for _, unwanted := range []string{"Outdated <span", "Earlier revisions", "thread-round", "comment-resolution"} {
 		if strings.Contains(body, unwanted) {
 			t.Fatalf("page still renders removed review grouping %q:\n%s", unwanted, body)
 		}

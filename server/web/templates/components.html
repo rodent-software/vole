@@ -151,11 +151,17 @@
     {{$u := user .Author}}
     <span class="comment-author">{{template "userlink" $u}}</span>
     <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
-    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}">{{if .Resolved}}{{icon "check"}}Resolved{{else}}Changes requested{{end}}</span>{{end}}
+    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved"{{end}}{{else}} title="Changes requested — must be resolved before merging"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Changes requested{{end}}</span>{{end}}
     {{if and .OlderRevision .HeadShort}}<span class="sr-only">older revision {{.HeadShort}} (written against head {{.HeadShort}})</span>{{end}}
     {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="sr-only">head {{.HeadShort}}</span>{{end}}
     {{if and .Anchor (not .Snippet)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
     <div class="comment-tools">
+      {{if and .Finding .CanResolve}}
+      <form class="thread-state-form" method="post" action="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-post="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-target="#request-discussion" hx-swap="outerHTML">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="comment-action-button" type="submit">{{if .Resolved}}{{icon "rotate-ccw"}}Reopen{{else}}{{icon "check"}}Resolve{{end}}</button>
+      </form>
+      {{end}}
       {{if .CanReply}}<button type="button" class="comment-reply-button" data-reply-to="{{.ID}}" data-reply-author="{{who .Author}}" aria-label="Reply to {{who .Author}}">{{icon "message-square"}}<span>Reply</span></button>{{end}}
       <div class="comment-menu" data-comment-menu>
         <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Comment actions">&#8943;</button>
@@ -175,17 +181,6 @@
   </header>
   <div class="comment-body md">{{.Body}}</div>
   {{template "attachment_list" .Attachments}}
-  {{if .Finding}}
-  <div class="comment-resolution">
-    {{if .Resolved}}{{if .Resolution}}<span class="muted">Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}</span>{{end}}{{else}}<span class="muted">Changes requested — must be resolved before merging</span>{{end}}
-    {{if .CanResolve}}
-    <form class="thread-state-form" method="post" action="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-post="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-target="#request-discussion" hx-swap="outerHTML">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="secondary" type="submit">{{if .Resolved}}Reopen{{else}}{{icon "check"}}Resolve{{end}}</button>
-    </form>
-    {{end}}
-  </div>
-  {{end}}
   {{if .Snippet}}
   <details class="comment-snippet">
     <summary>
