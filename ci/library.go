@@ -2,14 +2,17 @@ package ci
 
 // Shared job definitions and their pinned public library trees.
 //
-// A caller job names one definition file in another repository at a full commit:
+// A caller job names one definition file in another repository at a commit or
+// branch/tag ref:
 //
 //	uses: factory/.vole/jobs/review.yaml@<40-char-commit-sha>
+//	uses: factory/.vole/jobs/review.yaml@refs/heads/main
 //
-// The server resolves the exact commit and pins the definition and the library's
-// whole .vole/ tree into the queued job. The runner materializes those pinned
-// bytes read-only and exposes their root as $VOLE_LIBRARY_ROOT. It never
-// re-resolves a ref, and the caller repository remains the working checkout.
+// The server resolves the requested ref once to an exact commit and pins that
+// commit, the definition, and the library's whole .vole/ tree into the queued
+// job. The runner materializes those pinned bytes read-only and exposes their
+// root as $VOLE_LIBRARY_ROOT. It never re-resolves a ref, and the caller
+// repository remains the working checkout.
 
 import (
 	"crypto/sha1"
@@ -220,11 +223,11 @@ func ValidatePinnedJobDefinitionSource(repo, definitionPath, ref string) (JobDef
 	return JobDefinitionRef{Repo: repo, Path: definitionPath, Ref: ref}, nil
 }
 
-// ValidateJobDefinitionSourceLegacy validates a queued or recorded library source
-// and accepts the legacy .vole/workflows path. It requires a resolved commit.
-// record or leased job. It accepts the current .vole/jobs path and the legacy
-// .vole/workflows path from jobs queued before the rename, so an in-flight run
-// can finish after upgrade; callers still match the path against the queued row.
+// ValidateJobDefinitionSourceLegacy validates a queued, recorded, or leased
+// library source and requires a resolved commit. It accepts the current
+// .vole/jobs path and the legacy .vole/workflows path from jobs queued before the
+// rename, so an in-flight run can finish after upgrade; callers still match the
+// path against the queued row.
 func ValidateJobDefinitionSourceLegacy(repo, definitionPath, ref string) (JobDefinitionRef, error) {
 	if err := ValidateJobDefinitionRepo(repo); err != nil {
 		return JobDefinitionRef{}, err

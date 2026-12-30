@@ -13,9 +13,10 @@ import (
 	"rodent.software/vole/core/git"
 )
 
-// ResolveImage reads one cross-repository image definition at an exact commit
-// using the instance behind remote. It keeps the bytes-only form for callers that
-// do not need the resolved commit; queue paths use ResolveImagePin.
+// ResolveImage reads one cross-repository image definition using the instance
+// behind remote, accepting a commit or a branch/tag ref. It keeps the bytes-only
+// form for callers that do not need the resolved commit; queue paths use
+// ResolveImagePin.
 func ResolveImage(gitDir, remote, repoName, imagePath, ref string) (string, error) {
 	res, err := ResolveImagePin(gitDir, remote, repoName, imagePath, ref)
 	return res.Content, err
