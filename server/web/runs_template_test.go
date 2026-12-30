@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -539,6 +540,8 @@ func TestRunSummarySeparatesMetricsFromProvenance(t *testing.T) {
 	for _, want := range []string{
 		`class="run-metrics"`,
 		`<summary class="run-detail-heading">`,
+		`<details class="run-detail-section" id="run-detail-source">`,
+		`<details class="run-detail-section" id="run-detail-execution">`,
 		`<span>Source</span>`,
 		`<span>Execution</span>`,
 		`<dt class="run-detail-label">Image</dt>`,
@@ -567,8 +570,28 @@ func TestRunSummarySeparatesMetricsFromProvenance(t *testing.T) {
 	if strings.Contains(body, `<details class="run-detail-section" open`) {
 		t.Fatalf("a provenance section is open by default:\n%s", body)
 	}
-	if got := strings.Count(body, `<details class="run-detail-section">`); got != 2 {
+	if got := strings.Count(body, `<details class="run-detail-section" id="run-detail-`); got != 2 {
 		t.Fatalf("expected collapsed Source and Execution disclosures, got %d:\n%s", got, body)
+	}
+}
+
+// A live poll swaps the summary in place, so the provenance disclosures need
+// stable ids and app.js must carry their open state across the swap.
+func TestRunDetailsPreserveOpenStateAcrossLiveSwap(t *testing.T) {
+	t.Parallel()
+	app, err := fs.ReadFile(staticFS, "static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(app)
+	for _, want := range []string{
+		"details.run-log[id], details.run-detail-section[id]",
+		"htmx:beforeSwap",
+		"htmx:afterSettle",
+	} {
+		if !strings.Contains(source, want) {
+			t.Errorf("app.js does not preserve run detail open state (%q)", want)
+		}
 	}
 }
 

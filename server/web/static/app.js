@@ -1657,10 +1657,10 @@ const fitTextarea = (area) => {
 // reloading the document.
 //
 // A reader's open and closed steps are simply the ones on the page, because no
-// patch rebuilds a row. The open-state record below is for the one answer that
-// does replace the section: a new attempt, which is different rows over a
-// different log. A step that did not exist before keeps whatever the server
-// opened by default.
+// patch rebuilds a row. The live summary is rebuilt on every poll and a new
+// attempt replaces the log section, so the open-state record below preserves an
+// open step or provenance disclosure across either swap. Anything that did not
+// exist before keeps whatever the server rendered.
 (() => {
   const card = document.querySelector('[data-live-run]');
   if (!card) return;
@@ -1671,7 +1671,7 @@ const fitTextarea = (area) => {
   const fresh = () => card.dispatchEvent(new CustomEvent('vole-fresh', { bubbles: true }));
 
   let active = null;
-  let openSteps = null;
+  let openDetails = null;
 
   // Steps run in order, so the last live pane is the running one. A pane drops
   // the marker as soon as its own tail sees the final range; a tab that was
@@ -1682,13 +1682,14 @@ const fitTextarea = (area) => {
     return panes.length ? panes[panes.length - 1] : null;
   };
 
+  // The head and summary swap on every live poll, and a new attempt replaces
+  // the log rows. Remember which disclosures a reader opened before the swap so
+  // an expanded step, Source, or Execution section stays open.
   document.body.addEventListener('htmx:beforeSwap', () => {
     if (!document.getElementById('run-live')) return;
-    const logs = document.getElementById('run-logs');
-    if (!logs) return;
-    openSteps = new Map();
-    logs.querySelectorAll('details.run-log[id]').forEach((details) => {
-      openSteps.set(details.id, details.open);
+    openDetails = new Map();
+    document.querySelectorAll('details.run-log[id], details.run-detail-section[id]').forEach((details) => {
+      openDetails.set(details.id, details.open);
     });
   });
   // Every swap is the head and summary, a patched row, or a replaced section.
@@ -1700,12 +1701,12 @@ const fitTextarea = (area) => {
   // toggle handlers, so reopening a step here loads its range instead of
   // opening an empty pane.
   document.body.addEventListener('htmx:afterSettle', () => {
-    if (!openSteps) return;
-    openSteps.forEach((open, id) => {
+    if (!openDetails) return;
+    openDetails.forEach((open, id) => {
       const details = document.getElementById(id);
       if (details && details.open !== open) details.open = open;
     });
-    openSteps = null;
+    openDetails = null;
   });
 
   function startTail(pane) {

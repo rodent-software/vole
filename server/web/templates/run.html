@@ -95,7 +95,7 @@
   </dl>
 
   <div class="run-details">
-    <details class="run-detail-section">
+    <details class="run-detail-section" id="run-detail-source">
       <summary class="run-detail-heading">
         <span class="run-detail-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
         <span>Source</span>
@@ -122,7 +122,7 @@
       </dl>
     </details>
     {{if or .Run.ImageRepo .Run.LibraryRepo .Run.SecretBindings}}
-    <details class="run-detail-section">
+    <details class="run-detail-section" id="run-detail-execution">
       <summary class="run-detail-heading">
         <span class="run-detail-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
         <span>Execution</span>
