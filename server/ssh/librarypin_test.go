@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/core/lfs"
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/metadata"
 )
@@ -147,7 +148,7 @@ job:
 	if err != nil {
 		t.Fatal(err)
 	}
-	branch := "contrib/writer/library-pin-demo-" + newSHA[:12]
+	branch := libraryProposalBranch("writer", "demo", ".vole/workflows/agent.yaml", newSHA)
 	commit, err := consumer.Git().RevParse("refs/heads/" + branch)
 	if err != nil || commit == "" {
 		t.Fatalf("contributor branch %s missing: %v", branch, err)
@@ -361,5 +362,120 @@ job:
 	out, errs, code := runOverSSH(t, h, credKey, command, "body\n")
 	if code == 0 || !strings.Contains(out+errs, "does not declare library dependencies") {
 		t.Fatalf("unmerged declaration = code %d stdout %q stderr %q", code, out, errs)
+	}
+}
+
+func TestLibraryProposalBranchDistinguishesDeclaredPaths(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	a := libraryProposalBranch("writer", "demo", ".vole/workflows/a.yaml", sha)
+	b := libraryProposalBranch("writer", "demo", ".vole/workflows/b.yaml", sha)
+	if a == b {
+		t.Fatalf("two declared paths collided on branch %s", a)
+	}
+	if a != libraryProposalBranch("writer", "demo", ".vole/workflows/a.yaml", sha) {
+		t.Fatal("the same path did not produce a stable branch name")
+	}
+}
+
+func setupPinProposalForPolicy(t *testing.T) (h *harness, credKey, newSHA string) {
+	t.Helper()
+	h = newHarness(t)
+	lib := workRepo(t)
+	writeRepoFile(t, lib, ".vole/images/agent.yaml", `version: v1alpha3
+name: agent
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  steps:
+    - run: true
+`)
+	writeRepoFile(t, lib, ".vole/jobs/agent.yaml", `version: 1
+name: Agent
+job:
+  guest: linux-amd64
+  image-file: agent
+  steps:
+    - run: true
+`)
+	oldSHA := commitRepo(t, h, lib, "library one")
+	writeRepoFile(t, lib, ".vole/jobs/agent.yaml", `version: 1
+name: Agent v2
+job:
+  guest: linux-amd64
+  image-file: agent
+  steps:
+    - run: true
+`)
+	newSHA = commitRepo(t, h, lib, "library two")
+	pushRepo(t, h, lib, "demo", "main:refs/heads/main")
+	newConsumer(t, h, "consumer", "contributor", func(pin string) string {
+		return "version: 1\non:\n  issue:\njobs:\n  agent:\n    uses: demo/.vole/jobs/agent.yaml@" + pin + "\n"
+	}, oldSHA)
+	var credPub string
+	credKey, credPub = keypair(t, filepath.Join(h.dir, "library-credential"))
+	now := time.Now().UTC()
+	if err := h.runs.SetRunCredential(runs.RunCredential{
+		Fingerprint: fingerprint(t, credPub),
+		Account:     "writer",
+		Repo:        "demo",
+		RunID:       "run-policy",
+		Expires:     now.Add(time.Hour),
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	return h, credKey, newSHA
+}
+
+func TestLibraryPinUpdateAppliesQuotaSizeAndLockChecks(t *testing.T) {
+	t.Parallel()
+	h, credKey, newSHA := setupPinProposalForPolicy(t)
+	command := "vole-library-pin-update 'demo.git' 'consumer.git' '.vole/workflows/agent.yaml' '" +
+		newSHA + "' 'Update demo pin' '-'"
+	refuse := func(want string) {
+		t.Helper()
+		out, errs, code := runOverSSH(t, h, credKey, command, "body\n")
+		if code == 0 || !strings.Contains(out+errs, want) {
+			t.Fatalf("proposal = code %d stdout %q stderr %q, want %q", code, out, errs, want)
+		}
+	}
+	consumer, err := h.repos.Open("consumer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := libraryProposalBranch("writer", "demo", ".vole/workflows/agent.yaml", newSHA)
+
+	h.srv.cfg.MaxRefs = 1
+	refuse("over the limit of 1")
+	h.srv.cfg.MaxRefs = 0
+
+	h.srv.cfg.MaxRepoBytes = 1
+	refuse("over the limit of")
+	h.srv.cfg.MaxRepoBytes = 0
+
+	h.srv.cfg.MaxBlobBytes = 1
+	refuse("byte limit")
+	h.srv.cfg.MaxBlobBytes = 0
+
+	locks, err := lfs.OpenLocks(h.ident.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { locks.Close() })
+	h.srv.cfg.Locks = locks
+	if _, err := locks.Create(consumer.ID, ".vole/workflows/agent.yaml", "", "reader", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	refuse("locked by reader")
+
+	if got, _ := consumer.Git().RevParse("refs/heads/" + branch); got != "" {
+		t.Fatalf("a refused proposal still created branch %s", branch)
+	}
+	reqs, err := metadata.LoadRequests(consumer.Git(), metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reqs) != 0 {
+		t.Fatalf("a refused proposal still created requests: %+v", reqs)
 	}
 }

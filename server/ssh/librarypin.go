@@ -21,6 +21,7 @@ package ssh
 // per account and per library/consumer pair.
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"sort"
@@ -34,6 +35,7 @@ import (
 	"rodent.software/vole/forge/repo"
 	"rodent.software/vole/internal/audit"
 	"rodent.software/vole/metadata"
+	"rodent.software/vole/server/hook"
 )
 
 const (
@@ -274,28 +276,44 @@ func (s *Server) serveLibraryPinUpdate(ch Session, argv []string, user string) i
 		fmt.Fprintf(ch, "vole: %s requires a linked issue for a new change request; pass --closes <issue>\n", consumer)
 		return 1
 	}
-	branch := fmt.Sprintf("contrib/%s/library-pin-%s-%s", user, library, newRef[:12])
+	branch := libraryProposalBranch(user, library, path, newRef)
 	branchRef := "refs/heads/" + branch
 	if existing, _ := consumerGit.RevParse(branchRef); existing != "" {
 		fmt.Fprintf(ch, "vole: branch %s already exists; a proposal for this commit may already be open\n", branch)
 		return 1
 	}
-	if !s.allowLibraryProposal(user, library, consumer, now) {
-		fmt.Fprintf(ch, "vole: rate limit: too many library update proposals; wait before trying again\n")
-		return 1
-	}
 
 	message := fmt.Sprintf("Update %s library pin in %s", library, path)
-	newCommit, err := git.CommitFilesFrom(consumerGit, baseTip, func(files map[string][]byte) error {
-		files[path] = updated
-		return nil
-	}, message, user)
+	newCommit, err := git.CommitFileFrom(consumerGit, baseTip, path, updated, message, user)
 	if err != nil {
 		fmt.Fprintf(ch, "vole: cannot build the update commit: %v\n", err)
 		return 1
 	}
 	if problems := ci.ValidateTree(consumerGit, newCommit); len(problems) > 0 {
 		fmt.Fprintf(ch, "vole: updated tree is invalid: %s\n", strings.Join(problems, "; "))
+		return 1
+	}
+	role := consumerACL.EffectiveRole(user, s.cfg.Identity.IsAdmin(user))
+	if problems := hook.CheckBranchProposal(hook.Config{
+		RepoDir:            consumerMeta.Dir,
+		Actor:              user,
+		MaxBlobBytes:       s.cfg.MaxBlobBytes,
+		MaxRefs:            s.cfg.MaxRefs,
+		MaxMetadataEntries: s.cfg.MaxMetadataEntries,
+		MaxMetadataBytes:   s.cfg.MaxMetadataBytes,
+		MaxRepoBytes:       s.cfg.MaxRepoBytes,
+		MaxLFSBytes:        s.cfg.MaxLFSBytes,
+		RepoID:             consumerMeta.ID,
+		LFS:                s.cfg.LFS,
+		Locks:              s.cfg.Locks,
+		AuditPath:          s.cfg.AuditPath,
+		Out:                ch,
+	}, consumerGit, consumerMeta.ID, user, branchRef, "", newCommit, role); len(problems) > 0 {
+		fmt.Fprintf(ch, "vole: cannot create branch %s: %s\n", branch, strings.Join(problems, "; "))
+		return 1
+	}
+	if !s.allowLibraryProposal(user, library, consumer, now) {
+		fmt.Fprintf(ch, "vole: rate limit: too many library update proposals; wait before trying again\n")
 		return 1
 	}
 	req.Head = newCommit
@@ -323,6 +341,16 @@ func (s *Server) serveLibraryPinUpdate(ch Session, argv []string, user string) i
 	fmt.Fprintf(ch, "proposed request %s in %s on branch %s (%s -> %s@%s)\n",
 		req.ID, consumer, branch, path, library, newRef)
 	return 0
+}
+
+// libraryProposalBranch names the contributor branch for one path and target
+// commit. The short hash of the declared path keeps two paths for the same
+// library and commit distinct while same-path duplicates still find the same
+// branch and are refused. The path itself is not embedded because it may be up
+// to the maximum library path length.
+func libraryProposalBranch(user, library, path, newRef string) string {
+	sum := sha256.Sum256([]byte(path))
+	return fmt.Sprintf("contrib/%s/library-pin-%s-%s-%x", user, library, newRef[:12], sum[:4])
 }
 
 // readConsumerDependencies reads the declaration from the consumer's default

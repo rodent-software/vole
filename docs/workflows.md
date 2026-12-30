@@ -466,15 +466,21 @@ The command asks the server to:
    consumer's base-branch `.vole/dependencies.yaml` grants this library and
    exact path.
 3. Replace only shared job definition `uses:` pins of the form
-   `<library>/.vole/jobs/<file>.yaml@<sha>` in that path with the target commit,
-   refusing if there is no such pin or if the pinned definition does not exist at
-   that commit. The resulting consumer tree is validated with the same workflow
-   checker as a push.
-4. Create a branch under `contrib/<account>/library-pin-<library>-<short-sha>`
-   and a normal change request in the consumer with the calling account as
-   author. The server never pushes a shared branch, never approves, and never
-   lands anything: each consumer's branch protection, approval count, required
-   checks, path rules, and human reviewers still apply before merge.
+   `<library>/.vole/jobs/<file>.yaml@<sha>` in `jobs.<id>.uses` scalar values
+   in that path with the target commit, refusing if there is no such pin or if
+   the pinned definition does not exist at that commit. Comments, `run:`
+   scripts, `with:` values and every other YAML field are left unchanged. The
+   resulting consumer tree is validated with the same workflow checker as a
+   push.
+4. Create a branch under
+   `contrib/<account>/library-pin-<library>-<short-sha>-<short-path-hash>`
+   (where the path hash keeps multiple declared paths for the same library and
+   commit apart) and a normal change request in the consumer with the calling
+   account as author. The server applies the same pre-receive branch quotas,
+   blob-size limit, and path-lock rules before publishing the branch, and it
+   never pushes a shared branch, never approves, and never lands anything: each
+   consumer's branch protection, approval count, required checks, path rules,
+   and human reviewers still apply before merge.
 5. Record a `library.propose_update` line in the instance audit log and apply
    rate limits: at most 3 proposals per account/library/consumer pair and 20 per
    account in a rolling 10-minute window. Repeating the same target commit finds
@@ -494,9 +500,11 @@ Cross-repository pin updates are not a general cross-repository write token:
   branch are eligible.
 - The caller must already have contributor access in the consumer; declaration
   alone does not add an ACL entry.
-- Only job definition `uses:` pins are rewritten in v1. Cross-repository image
-  `image-file` pins, arbitrary file content proposals, multi-path atomic updates,
-  and automatic landing are rejected or left for follow-up work.
+- Only job definition `uses:` pins in `jobs.<id>.uses` scalar fields are
+  rewritten in v1; matching text in comments, scripts, `with:` values or other
+  fields is never changed. Cross-repository image `image-file` pins, arbitrary
+  file content proposals, multi-path atomic updates, and automatic landing are
+  rejected or left for follow-up work.
 - Forged declarations on an unmerged consumer branch do nothing because
   permission is read from the base branch.
 - The delegation is revocable by landing a change that removes the entry from
