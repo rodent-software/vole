@@ -2,6 +2,7 @@ package web
 
 import (
 	"testing"
+	"time"
 
 	"rodent.software/vole/metadata"
 )
@@ -78,5 +79,22 @@ func TestThreadCommentsTreatsASelfReplyAsARoot(t *testing.T) {
 	thread := threadComments([]commentView{{Comment: metadata.Comment{ID: "01", ReplyTo: "01"}}})
 	if len(thread) != 1 || thread[0].ID != "01" || len(thread[0].Replies) != 0 {
 		t.Fatalf("self reply = %+v", thread)
+	}
+}
+
+func TestThreadCommentsSortsByCreationTime(t *testing.T) {
+	base := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	comments := []commentView{
+		{Comment: metadata.Comment{ID: "z-root", Author: "late", Created: base.Add(2 * time.Hour)}},
+		{Comment: metadata.Comment{ID: "a-root", Author: "early", Created: base.Add(time.Hour)}},
+		{Comment: metadata.Comment{ID: "z-reply", ReplyTo: "a-root", Author: "second", Created: base.Add(4 * time.Hour)}},
+		{Comment: metadata.Comment{ID: "a-reply", ReplyTo: "a-root", Author: "first", Created: base.Add(3 * time.Hour)}},
+	}
+	thread := threadComments(comments)
+	if got := ids(thread); len(got) != 2 || got[0] != "a-root" || got[1] != "z-root" {
+		t.Fatalf("roots = %v, want [a-root z-root]", got)
+	}
+	if got := ids(thread[0].Replies); len(got) != 2 || got[0] != "a-reply" || got[1] != "z-reply" {
+		t.Fatalf("replies = %v, want [a-reply z-reply]", got)
 	}
 }

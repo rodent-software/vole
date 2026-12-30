@@ -95,7 +95,7 @@ func (s *Store) Comments(repoID, kind, parent string) ([]CommentRow, error) {
 	rows, err := s.db.Query(
 		`SELECT kind, comment_kind, severity, head, parent, id, author, created, body,
 		        reply_to, deleted, path, side, line, blob
-		 FROM comments WHERE repo_id=? AND kind=? AND parent=? ORDER BY id`,
+		 FROM comments WHERE repo_id=? AND kind=? AND parent=? ORDER BY created, id`,
 		repoID, kind, parent)
 	if err != nil {
 		return nil, err
@@ -119,7 +119,7 @@ type CommentSummary struct {
 func (s *Store) CommentSummaries(repoID, kind string) ([]CommentSummary, error) {
 	rows, err := s.db.Query(
 		`SELECT parent, id, author, created FROM comments
-		 WHERE repo_id=? AND kind=? ORDER BY parent, id`,
+		 WHERE repo_id=? AND kind=? ORDER BY parent, created, id`,
 		repoID, kind)
 	if err != nil {
 		return nil, err

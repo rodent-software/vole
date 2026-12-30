@@ -347,7 +347,7 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 			}
 		}
 		sort.Slice(req.Approvals, func(i, j int) bool { return req.Approvals[i].Principal < req.Approvals[j].Principal })
-		sort.Slice(req.Comments, func(i, j int) bool { return req.Comments[i].ID < req.Comments[j].ID })
+		sort.Slice(req.Comments, func(i, j int) bool { return commentBefore(req.Comments[i], req.Comments[j]) })
 		problems = append(problems, commentReplyProblems(req.Comments, ChangesDir+"/"+req.ID)...)
 		for rootID, ts := range req.Threads {
 			c, ok := commentOf(req.Comments, rootID)

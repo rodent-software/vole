@@ -134,6 +134,15 @@ func (c Comment) EffectiveKind() string {
 // IsFinding reports whether the comment requests changes that must be resolved.
 func (c Comment) IsFinding() bool { return c.EffectiveKind() == CommentKindFinding }
 
+// commentBefore orders comments by creation time, using the id as a stable
+// tie-breaker when two comments share a timestamp.
+func commentBefore(a, b Comment) bool {
+	if !a.Created.Equal(b.Created) {
+		return a.Created.Before(b.Created)
+	}
+	return a.ID < b.ID
+}
+
 // Anchor points a comment at one line of one file, as that file stood when the
 // comment was written. Blob is the id of the content reviewed, which is what makes
 // "has this changed since?" answerable without a second index: the same file at a
@@ -314,7 +323,7 @@ func ParseIssues(contents map[string]string) ([]*Issue, error) {
 				problems = append(problems, fmt.Sprintf("%s: missing %s (an issue needs a title)", iss.Path, issueName))
 			}
 		}
-		sort.Slice(iss.Comments, func(a, b int) bool { return iss.Comments[a].ID < iss.Comments[b].ID })
+		sort.Slice(iss.Comments, func(a, b int) bool { return commentBefore(iss.Comments[a], iss.Comments[b]) })
 		sort.Slice(iss.Attachments, func(a, b int) bool { return iss.Attachments[a].Name < iss.Attachments[b].Name })
 		for i := range iss.Comments {
 			sort.Slice(iss.Comments[i].Attachments, func(a, b int) bool {

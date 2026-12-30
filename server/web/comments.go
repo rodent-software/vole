@@ -140,6 +140,15 @@ func (w *Web) commentViews(m *repo.Meta, kind, topicID string, comments []metada
 	return out
 }
 
+// commentBefore orders comments by creation time, with the id as a stable
+// tie-breaker when two comments were written in the same instant.
+func commentBefore(a, b metadata.Comment) bool {
+	if !a.Created.Equal(b.Created) {
+		return a.Created.Before(b.Created)
+	}
+	return a.ID < b.ID
+}
+
 // threadComments puts every descendant under its top-level root, oldest root
 // first and replies in the order they were written. A reply whose parent is gone
 // becomes a root: it is still a comment somebody made.
@@ -159,7 +168,9 @@ func threadComments(comments []commentView) []commentView {
 	for id := range nodes {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	sort.Slice(ids, func(i, j int) bool {
+		return commentBefore(nodes[ids[i]].Comment, nodes[ids[j]].Comment)
+	})
 	children := make(map[string][]string, len(nodes))
 	var roots []string
 	for _, id := range ids {
@@ -192,7 +203,9 @@ func threadComments(comments []commentView) []commentView {
 			}
 		}
 		walk(id)
-		sort.Strings(replies)
+		sort.Slice(replies, func(i, j int) bool {
+			return commentBefore(nodes[replies[i]].Comment, nodes[replies[j]].Comment)
+		})
 		placed[id] = true
 		for _, rid := range replies {
 			reply := nodes[rid]
