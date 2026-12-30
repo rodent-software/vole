@@ -41,14 +41,14 @@ func TestOpenFindingsBlockLandingUnlessDisabledOrResolved(t *testing.T) {
 	finding := addOpenFinding(t, f, id, head)
 
 	gate := f.gate("reviewer", access.Maintain)
-	if _, err := gate.Check("main", head, base); err == nil || !strings.Contains(err.Error(), "open review finding") {
+	if _, err := gate.Check("main", head, base); err == nil || !strings.Contains(err.Error(), "open blocking review finding") {
 		t.Fatalf("Check with open finding = %v", err)
 	}
 	plan, err := Prepare(gate, id, "reviewer", time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Ready || !strings.Contains(plan.Blocked, "open review finding") {
+	if plan.Ready || !strings.Contains(plan.Blocked, "open blocking review finding") {
 		t.Fatalf("plan with open finding = %+v", plan)
 	}
 
@@ -79,6 +79,46 @@ func TestOpenFindingsBlockLandingUnlessDisabledOrResolved(t *testing.T) {
 	}
 	if plan, err := Prepare(gate, id, "reviewer", time.Now().UTC()); err != nil || !plan.Ready {
 		t.Fatalf("resolved finding plan = %+v, %v", plan, err)
+	}
+}
+
+func TestNonBlockingFindingsDoNotBlockLanding(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("", "readme.md", "v1\n", "base")
+	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
+		t.Fatal(err)
+	}
+	head := f.commit(base, "readme.md", "v2\n", "change")
+	if err := f.g.UpdateRef("refs/heads/topic", head); err != nil {
+		t.Fatal(err)
+	}
+	f.protectMain(1)
+	id := f.review("keenan", head, "reviewer")
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	c, err := metadata.NewRequestComment("Advisory polish.", "reviewer", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Kind = metadata.CommentKindFinding
+	c.Severity = metadata.SeverityNonBlocking
+	c.Head = head
+	if err := metadata.AddRequestComment(f.g, id, c, "reviewer"); err != nil {
+		t.Fatal(err)
+	}
+	gate := f.gate("reviewer", access.Maintain)
+	if merge, err := gate.Check("main", head, base); err != nil || merge == nil {
+		t.Fatalf("non-blocking finding Check = %+v, %v", merge, err)
+	}
+	if plan, err := Prepare(gate, id, "reviewer", time.Now().UTC()); err != nil || !plan.Ready || plan.Blocked != "" {
+		t.Fatalf("non-blocking finding plan = %+v, %v", plan, err)
+	}
+	req, err := metadata.GetRequest(f.g, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(req.OpenFindings()) != 1 || len(req.OpenBlockingFindings()) != 0 {
+		t.Fatalf("open findings=%v blocking=%v", req.OpenFindings(), req.OpenBlockingFindings())
 	}
 }
 

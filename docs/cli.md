@@ -239,7 +239,7 @@ accounts as approvers for that rule.
 
 `require-issues enable` — Makes a linked issue mandatory when a new change request is opened.
 
-`require-findings enable` — Makes resolving every review finding mandatory before a change request can be merged.
+`require-findings enable` — Makes resolving every blocking review finding mandatory before a change request can be merged.
 
 | Option | Used by | Meaning |
 |---|---|---|

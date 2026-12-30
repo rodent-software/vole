@@ -238,7 +238,7 @@ func TestChangeListShowsOpenFindingsBlock(t *testing.T) {
 		t.Fatalf("change list = %d: %s", rw.Code, rw.Body)
 	}
 	if !strings.Contains(rw.Body.String(), "Waiting for review") ||
-		!strings.Contains(rw.Body.String(), "Open review findings must be resolved") {
+		!strings.Contains(rw.Body.String(), "Open blocking review findings must be resolved") {
 		t.Fatalf("change list does not mark the findings gate block:\n%s", rw.Body)
 	}
 }

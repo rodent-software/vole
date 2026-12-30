@@ -104,7 +104,8 @@ vole change comment 2 --path <file> --line <line> \
 A plain comment is discussion and never counts as unresolved review debt. To
 create an actionable review finding with open/resolved state, add
 `--kind finding` (and optionally `--severity blocking` or `--severity
-non-blocking`; the default is `non-blocking`):
+non-blocking`; the default is `non-blocking`). Only blocking findings block
+landing; non-blocking findings are advisory review threads:
 
 ```sh
 vole change comment 2 --kind finding --severity blocking \
@@ -446,8 +447,10 @@ an older revision or outdated anchor when the request head or file moved on.
 Findings have a resolution record in `threads/<root-comment-ulid>.md` with the
 state (`open` or `resolved`), account, head, and time. Any account that may
 discuss may resolve or reopen a finding; plain comments refuse resolution.
-Findings remain resolvable after a request is merged or closed so old review
-debt can be cleaned up against the frozen head.
+Non-blocking findings remain open/resolved review threads but do not block a
+merge; blocking findings (and legacy findings with no severity) do. Findings
+remain resolvable after a request is merged or closed so old review debt can be
+cleaned up against the frozen head.
 Conversation comments use `#c-<ulid>` anchors; line comments in Files use
 `#inline-c-<ulid>`. A conversation excerpt reads the exact blob named by the
 comment, so later edits do not change the reviewed context.

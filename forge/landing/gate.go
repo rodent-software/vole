@@ -183,10 +183,10 @@ func (g Gate) Approve(branch, newTip, oldTip string) (*metadata.Merge, string, e
 	return m, "", nil
 }
 
-// openFindingsRefusal reports the review findings that still block a landing.
-// Ordinary comments have no resolution state and are not counted.
+// openFindingsRefusal reports the blocking review findings that still block a
+// landing. Ordinary comments and non-blocking findings do not block.
 func openFindingsRefusal(req *metadata.Request) string {
-	open := req.OpenFindings()
+	open := req.OpenBlockingFindings()
 	if len(open) == 0 {
 		return ""
 	}
@@ -198,7 +198,7 @@ func openFindingsRefusal(req *metadata.Request) string {
 	if len(open) > len(shown) {
 		ids += fmt.Sprintf(" and %d more", len(open)-len(shown))
 	}
-	return fmt.Sprintf("change request %s has %d open review %s (%s); resolve them before merging",
+	return fmt.Sprintf("change request %s has %d open blocking review %s (%s); resolve them before merging",
 		req.ID, len(open), pluralNoun(len(open), "finding", "findings"), ids)
 }
 

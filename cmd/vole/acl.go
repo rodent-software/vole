@@ -27,7 +27,7 @@ var aclGroup = &group{
 		{Name: "checks disable", Synopsis: "admin acl checks disable <repo>", Flags: []string{"config"}},
 		{Name: "require-issues enable", Synopsis: "admin acl require-issues enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes a linked issue mandatory when a new change request is opened."}},
 		{Name: "require-issues disable", Synopsis: "admin acl require-issues disable <repo>", Flags: []string{"config"}},
-		{Name: "require-findings enable", Synopsis: "admin acl require-findings enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes resolving every review finding mandatory before a change request can be merged."}},
+		{Name: "require-findings enable", Synopsis: "admin acl require-findings enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes resolving every blocking review finding mandatory before a change request can be merged."}},
 		{Name: "require-findings disable", Synopsis: "admin acl require-findings disable <repo>", Flags: []string{"config"}},
 		{Name: "protect list", Synopsis: "admin acl protect list <repo>", Flags: []string{"config"}},
 		{Name: "protect add", Synopsis: "admin acl protect add <repo> <ref-pattern>...", Flags: []string{"config"}},

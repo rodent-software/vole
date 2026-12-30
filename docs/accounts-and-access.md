@@ -264,13 +264,15 @@ approvals are evaluated against the new head and base as usual.
 
 ## Resolved review findings gate
 
-Repositories require every top-level review finding on a change request to be
-resolved before the request can merge. The gate applies to protected-branch landings by non-admin
-accounts through the browser merge, `vole change merge`, and the pre-receive
-hook, and reports the open finding IDs when it refuses a landing. Admins keep the
-same protected-branch bypass they have for approvals and checks. Ordinary
-comments have no resolution state and do not block a merge; resolved findings,
-including resolutions recorded on a later revision, do not block it.
+Repositories require every top-level blocking review finding on a change request
+to be resolved before the request can merge. Non-blocking findings remain
+open/resolved review threads but are advisory and do not block landing. The gate
+applies to protected-branch landings by non-admin accounts through the browser
+merge, `vole change merge`, and the pre-receive hook, and reports the open
+blocking finding IDs when it refuses a landing. Admins keep the same
+protected-branch bypass they have for approvals and checks. Ordinary comments
+have no resolution state and do not block a merge; resolved findings, including
+resolutions recorded on a later revision, do not block it.
 
 The setting is per repository and enabled by default. Instance admins can turn
 it off when a team wants to land with open findings:
@@ -282,8 +284,8 @@ vole admin acl require-findings enable demo
 
 The equivalent checkbox is under **Settings → Access** ("Require review
 findings to be resolved before merging"). When enabled, a landing refuses while
-any finding is open; when disabled, approvals and CI checks remain the landing
-gate.
+any blocking finding is open; non-blocking findings and ordinary comments do
+not block. When disabled, approvals and CI checks remain the landing gate.
 
 Findings can still be resolved or reopened after a request is merged or closed,
 so review debt left by an older request or an older Vole version can be cleaned

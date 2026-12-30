@@ -370,7 +370,7 @@
             <legend class="sr-only">Severity</legend>
             <label class="segmented-option"><input type="radio" name="severity" value="non-blocking" checked><span>Non-blocking</span></label>
             <label class="segmented-option"><input type="radio" name="severity" value="blocking"><span>Blocking</span></label>
-            {{template "help" "Blocking findings must be fixed before landing. Non-blocking findings still need resolution, but can be addressed as follow-up."}}
+            {{template "help" "Blocking findings must be resolved before landing. Non-blocking findings are advisory and do not block landing."}}
           </fieldset>
         </div>
         {{template "markdown_editor" (mdEditor .Name "inline-comment-body" "body" "" "Leave an inline comment. Markdown is welcome." "" "Inline comment" "" true true true true)}}
