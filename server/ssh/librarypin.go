@@ -364,11 +364,18 @@ func readConsumerDependencies(m *repo.Meta) (*ci.Dependencies, string, bool, err
 	}
 	g := m.Git()
 	tip, err := g.RevParse("refs/heads/" + branch)
-	if err != nil || tip == "" {
+	if err != nil {
+		return nil, "", false, err
+	}
+	if tip == "" {
 		return nil, "", false, nil
 	}
-	raw, err := g.BlobAt(tip, ci.DependenciesPath)
+	files, err := g.FlatTree(tip)
 	if err != nil {
+		return nil, "", false, err
+	}
+	raw, ok := files[ci.DependenciesPath]
+	if !ok {
 		return nil, "", false, nil
 	}
 	deps, problems := ci.ParseDependencies(ci.DependenciesPath, string(raw))
