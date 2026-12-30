@@ -1,6 +1,6 @@
 ---
 title: "Improve workflow run table"
-state: open
+state: closed
 author: keenan
 created: 2026-12-30T17:28:41Z
 labels:
