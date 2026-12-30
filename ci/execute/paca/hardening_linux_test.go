@@ -22,8 +22,11 @@ func TestLinuxGuestHardeningMakesCredentialRootOnly(t *testing.T) {
 		t.Skip("needs root to set root ownership and test an unprivileged uid")
 	}
 	root := t.TempDir()
-	// Make the simulated guest root traversable so the unprivileged check
-	// tests the protected paths, not the test directory.
+	// Make the simulated guest root and its per-test parent traversable so the
+	// unprivileged checks test the protected paths, not the test directory.
+	if err := os.Chmod(filepath.Dir(root), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +83,20 @@ func TestLinuxGuestHardeningMakesCredentialRootOnly(t *testing.T) {
 	if err := os.Symlink(secretSource, secretsFile); err != nil {
 		t.Fatal(err)
 	}
+	// World-readable probes prove uid 65534 can traverse the test root and
+	// each parent directory; only the protected contract paths deny it.
+	runProbe := filepath.Join(root, "run", "probe")
+	tmpProbe := filepath.Join(root, "tmp", "probe")
+	for _, probe := range []string{runProbe, tmpProbe} {
+		if err := os.WriteFile(probe, []byte("probe"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(probe, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 
-	script := linuxGuestHardeningScript(root, true)
+	script := linuxGuestHardeningScript(root, "/tmp/vole-secrets.env")
 	cmd := exec.Command("/bin/sh", "-c", script)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("hardening script: %v\n%s\n%s", err, out, script)
@@ -123,13 +138,22 @@ func TestLinuxGuestHardeningMakesCredentialRootOnly(t *testing.T) {
 			t.Fatalf("root could not read %s: %v: %q", path, err, out)
 		}
 	}
-	// An unprivileged uid must not be able to read either path.
-	for _, path := range []string{idBot, secretsFile} {
+	// An unprivileged uid can traverse the fixture and read world-readable
+	// files, but must not be able to read either protected path.
+	readAsNobody := func(path string) ([]byte, error) {
 		cmd := exec.Command("/bin/cat", path)
 		cmd.SysProcAttr = &syscall.SysProcAttr{
 			Credential: &syscall.Credential{Uid: 65534, Gid: 65534, Groups: []uint32{}},
 		}
-		if out, err := cmd.CombinedOutput(); err == nil {
+		return cmd.CombinedOutput()
+	}
+	for _, probe := range []string{runProbe, tmpProbe} {
+		if out, err := readAsNobody(probe); err != nil {
+			t.Fatalf("uid 65534 could not read probe %s: %v: %s", probe, err, out)
+		}
+	}
+	for _, path := range []string{idBot, secretsFile} {
+		if out, err := readAsNobody(path); err == nil {
 			t.Fatalf("uid 65534 read %s: %q", path, out)
 		}
 	}

@@ -38,16 +38,15 @@ import (
 // that would otherwise act on ordinary host files.
 const hardeningMarker = "# vole-linux-guest-hardening"
 
-// linuxGuestHardeningScript builds the root setup script. Paths are quoted with
-// the same helper as execbits so a test root with unusual characters works
-// without changing production paths.
-func linuxGuestHardeningScript(root string, hasSecrets bool) string {
+// linuxGuestHardeningScript builds the root setup script. secretsFile is the
+// absolute in-guest path every step sources, or empty when the job has no
+// delivered secrets. Paths are quoted with the same helper as execbits so a
+// test root with unusual characters works without changing production paths.
+func linuxGuestHardeningScript(root, secretsFile string) string {
 	quote := shellQuote
 	runDir := root + "/run/vole"
-	runNew := root + "/run/.vole-run.$$"
+	runNewPrefix := root + "/run/.vole-run."
 	mounts := root + "/proc/mounts"
-	secretsFile := root + "/tmp/vole-secrets.env"
-	secretsNew := root + "/tmp/.vole-secrets.$$"
 	pacaSecrets := root + "/paca/secrets"
 
 	var b strings.Builder
@@ -67,7 +66,7 @@ unmount() {
 }
 `)
 	fmt.Fprintf(&b, `run_dir=%s
-run_tmp=%s
+run_tmp=%s$$
 /bin/rm -rf "$run_tmp"
 /bin/mkdir -p "$run_tmp"
 if [ -d "$run_dir" ]; then
@@ -90,10 +89,11 @@ if [ -f "$run_dir/known_hosts" ]; then
   /bin/chown 0:0 "$run_dir/known_hosts"
   /bin/chmod 0644 "$run_dir/known_hosts"
 fi
-`, quote(runDir), quote(runNew))
-	if hasSecrets {
+`, quote(runDir), quote(runNewPrefix))
+	if secretsFile != "" {
+		secretsTarget := root + secretsFile
 		fmt.Fprintf(&b, `secrets_file=%s
-secrets_tmp=%s
+secrets_tmp="$run_dir/.vole-secrets.tmp"
 if [ -e "$secrets_file" ] || [ -L "$secrets_file" ]; then
   /bin/rm -f "$secrets_tmp"
   /bin/cat "$secrets_file" > "$secrets_tmp"
@@ -110,7 +110,7 @@ if [ -d "$paca_secrets" ]; then
   done
   /bin/rm -rf "$paca_secrets"
 fi
-`, quote(secretsFile), quote(secretsNew), quote(pacaSecrets))
+`, quote(secretsTarget), quote(pacaSecrets))
 	}
 	return b.String()
 }
@@ -118,8 +118,8 @@ fi
 // hardenLinuxGuest executes the Linux guest contract setup as root before any
 // workflow step runs. If it fails, the caller removes the guest and the job
 // fails rather than starting steps without the contract in place.
-func (e *Executor) hardenLinuxGuest(ctx context.Context, name string, hasSecrets bool) error {
-	script := linuxGuestHardeningScript("", hasSecrets)
+func (e *Executor) hardenLinuxGuest(ctx context.Context, name, secretsFile string) error {
+	script := linuxGuestHardeningScript("", secretsFile)
 	timeoutCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(timeoutCtx, e.binary,

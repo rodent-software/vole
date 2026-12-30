@@ -39,6 +39,7 @@ func TestStartHardensLinuxGuestPaths(t *testing.T) {
 		`chmod 0600 "$run_dir/id_bot"`,
 		`chmod 0644 "$run_dir/known_hosts"`,
 		`chmod 0600 "$secrets_tmp"`,
+		`secrets_tmp="$run_dir/.vole-secrets.tmp"`,
 		"unmount \"$secrets_file\"",
 		"/paca/secrets",
 	} {
@@ -46,8 +47,43 @@ func TestStartHardensLinuxGuestPaths(t *testing.T) {
 			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
 		}
 	}
-	if strings.Contains(calls, value) {
-		t.Fatalf("a secret value reached the hardening setup arguments:\n%s", calls)
+	for _, unwanted := range []string{
+		"/tmp/.vole-secrets",
+		value,
+	} {
+		if strings.Contains(calls, unwanted) {
+			t.Fatalf("calls:\n%s\nunexpected %q", calls, unwanted)
+		}
+	}
+}
+
+func TestStartLinuxHardeningUsesSpecifiedSecretsPath(t *testing.T) {
+	executor, log := fakePaca(t)
+	source := filepath.Join(t.TempDir(), "secrets.env")
+	if err := os.WriteFile(source, []byte("export TOKEN='value'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const target = "/var/lib/vole/secrets.env"
+	sandbox, err := executor.Start(context.Background(), execute.Spec{
+		Name:          "vole-linux-harden-target",
+		Image:         "linux-base",
+		Work:          execute.Share{Host: "/tmp/work", Path: "/workspace"},
+		SecretsSource: source,
+		SecretsFile:   target,
+		Network:       "none",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sandbox.Stop()
+	calls := readCalls(t, log)
+	for _, want := range []string{
+		"secrets_file='" + target + "'",
+		"--secret vole-secrets=file:" + source + ",target=" + target,
+	} {
+		if !strings.Contains(calls, want) {
+			t.Fatalf("calls:\n%s\nmissing %q", calls, want)
+		}
 	}
 }
 
