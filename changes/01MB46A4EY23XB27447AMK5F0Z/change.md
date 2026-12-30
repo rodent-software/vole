@@ -23,6 +23,6 @@ Resolves issue #698.
 
 ## Validation
 
-- `go test ./...`
-- `go vet ./...`
-- `gofmt -l .`
+- `go test ./ci/... ./client/...`
+- `go vet ./ci/... ./client/...`
+- `gofmt -l ci/library.go client/image.go`
