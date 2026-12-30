@@ -519,9 +519,10 @@ must name a branch that exists. Both events use the same pinned event file and
   and rerun; each action is audited.
 - **Secrets:** declare only the names a job needs with `secrets:` and read them
   as environment variables. A missing value leaves the variable unset and logs a
-  note; require it with `: "${NAME:?NAME is not set}"`. Values are mounted at
-  `/tmp/vole-secrets.env` in the VM and masked in logs on a best-effort basis;
-  transformed values and files published as artifacts or sites are not masked.
+  note; require it with `: "${NAME:?NAME is not set}"`. Values are delivered at
+  `/tmp/vole-secrets.env` in the VM (`root:root` mode `0600` on Linux guests) and
+  masked in logs on a best-effort basis; transformed values and files published as
+  artifacts or sites are not masked.
 - **Concurrency and isolation:** use workflow or job `concurrency` groups to
   serialize or supersede overlapping work, separate runner labels and accounts
   for pools, `--jobs` for slots, and `max_jobs_per_repo` on the instance to bound

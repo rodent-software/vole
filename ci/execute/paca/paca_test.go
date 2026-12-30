@@ -125,6 +125,10 @@ case "$1" in
       printf 'tahoe\tghcr.io/example/tahoe:latest@sha256:abc\t1\tnow\n'
     fi;;
   ps) echo '[{"id":"vole-old"},{"id":"other"}]';;
+  exec)
+    if [ -n "$PACA_TEST_EXEC_STDERR" ]; then printf '%s\n' "$PACA_TEST_EXEC_STDERR" >&2; fi
+    if [ -n "$PACA_TEST_EXEC_EXIT" ] && [ "$PACA_TEST_EXEC_EXIT" != "0" ]; then exit "$PACA_TEST_EXEC_EXIT"; fi
+    ;;
   create)
     if [ -n "$PACA_TEST_CREATE_STDERR" ]; then printf '%s\n' "$PACA_TEST_CREATE_STDERR" >&2; fi
     if [ -n "$PACA_TEST_CREATE_EXIT" ] && [ "$PACA_TEST_CREATE_EXIT" != "0" ]; then exit "$PACA_TEST_CREATE_EXIT"; fi

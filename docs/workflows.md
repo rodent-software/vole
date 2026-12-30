@@ -527,10 +527,11 @@ jobs:
 ```
 
 A missing value leaves the variable unset and adds a note to the log. The shell
-check above makes it required instead. Vole mounts delivered values read-only at
-`/tmp/vole-secrets.env` inside the job VM; every process in that VM can read them,
-and Vole masks delivered values in logs but not transformed values or files
-published as artifacts and sites.
+check above makes it required instead. Vole delivers values at
+`/tmp/vole-secrets.env` inside the job VM; Linux guests make it `root:root` mode
+`0600` before steps start, while macOS and Windows guests make it readable to
+processes in the VM. Vole masks delivered values in logs but not transformed
+values or files published as artifacts and sites.
 
 !!! warning "Secrets go to anyone who can run the job"
     Every account that may run this repository's jobs can read the secrets those
@@ -1745,18 +1746,23 @@ or of any run record. A record names the version of each value the job ran with.
 
 The runner renders the values delivered for an attempt into a mode-`0600` file in
 a private mode-`0700` host directory outside the guest run directory, and passes
-that source to Paca, which mounts it read-only at `/tmp/vole-secrets.env` on POSIX
-guests or `C:\run\vole-secrets.env` on Windows guests. Paca stages its own
-read-only copy and excludes it from image commits and cache snapshots; Vole
-deletes its host copy as soon as the VM is created (and on every failure or
-cancellation path). POSIX values are `export NAME='value'` lines and Windows
-values are PowerShell `$env:NAME = 'value'` lines. Every step sources the file
-before its own script, so a value is in the step's shell and never its argv. Local
-`vole workflow run` uses the same mount path, id, and cleanup.
+that source to Paca, which mounts it at `/tmp/vole-secrets.env` on POSIX guests or
+`C:\run\vole-secrets.env` on Windows guests. Paca stages its own read-only copy
+and excludes it from image commits and cache snapshots; Vole deletes its host copy
+as soon as the VM is created (and on every failure or cancellation path). POSIX
+values are `export NAME='value'` lines and Windows values are PowerShell
+`$env:NAME = 'value'` lines. Every step sources the file before its own script, so
+a value is in the step's shell and never its argv. Local `vole workflow run` uses
+the same mount path, id, and cleanup.
 
-Every process in the job VM can read the mounted file, and Vole's masking is best
-effort as described below. There is no expressions layer: a value is a variable,
-and a step that builds a name at runtime reads the file itself.
+On Linux guests Vole's root setup step localizes `/tmp/vole-secrets.env` to
+guest-local storage owned by `root:root` with mode `0600`, detaches Paca's
+read-only secret share, and removes `/paca/secrets` before any workflow step.
+Unprivileged uids in the guest therefore cannot read the file, while root steps
+can. On macOS and Windows guests every process in the job VM can read the
+delivered file. Vole's masking is best effort as described below. There is no
+expressions layer: a value is a variable, and a step that builds a name at
+runtime reads the file itself.
 
 The runner replaces each delivered value with `***` as the log is written, so a step
 that prints one by accident does not put it in the log the instance stores. This is

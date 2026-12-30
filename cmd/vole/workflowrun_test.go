@@ -189,6 +189,14 @@ exec)
 	if [ "${1:-}" = "/bin/sh" ] && [ "${2:-}" = "-c" ]; then
 		script="$3"
 	fi
+	case "$script" in
+	*"# vole-linux-guest-hardening"*)
+		# The real guest hardens its own root-owned paths. This host-side fake
+		# has no guest to protect, and applying the script to mapped host
+		# files would move the job's credential away from the fake runtime.
+		exit 0
+		;;
+	esac
 	host="$(host_for "$name" "$cwd")"
 	mkdir -p "$host"
 	if [ -f "$state/map.$name" ]; then

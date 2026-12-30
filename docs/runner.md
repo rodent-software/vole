@@ -266,10 +266,40 @@ Guest paths:
   repository's LFS objects;
 - `/cache` is the reusable job cache;
 - `/run/vole` contains the event and the run credential; when a job declares
-  secrets, `/tmp/vole-secrets.env` is a read-only mount of the file each step
-  sources. A job using a shared job definition also sees the pinned library
-  `.vole/` tree read-only at `/opt/vole-library`, exposed as
-  `$VOLE_LIBRARY_ROOT`.
+  secrets, `/tmp/vole-secrets.env` is the file each step sources. A job using a
+  shared job definition also sees the pinned library `.vole/` tree read-only at
+  `/opt/vole-library`, exposed as `$VOLE_LIBRARY_ROOT`.
+
+### Linux guest credential and secret contract
+
+Before the first workflow step, Vole runs a root setup step in every Linux guest
+that makes the credential, event, and secrets root-only. Paca exposes the run
+directory and secret staging as host-backed shares, which report the runner
+account's host uid and mode inside the guest; Vole copies those files to
+guest-local storage, detaches the shares, and sets ownership and modes as root.
+The resulting contract is:
+
+| Path | Owner | Mode | Read by |
+|---|---|---|---|
+| `/run/vole` | `root:root` | `0700` | root |
+| `/run/vole/id_bot` | `root:root` | `0600` | root |
+| `/run/vole/event.json` | `root:root` | `0600` | root |
+| `/run/vole/known_hosts` | `root:root` | `0644` | inside the root-only `/run/vole` directory |
+| `/tmp/vole-secrets.env` | `root:root` | `0600` | root; present only when the job declares delivered secrets |
+
+Vole also unmounts and removes Paca's `/paca/secrets` staging tree in the guest,
+so an unprivileged uid cannot reach the secret through the share even when that
+uid matches the runner account's host uid. Steps run as root and can read all
+three files as before.
+
+Image authors should not create files or symlinks at these paths and should not
+expect a non-root process to read them directly. A sandboxing wrapper that runs
+the agent or another process under an unprivileged uid must pass credentials by
+a root-owned helper or inherited file descriptor, not by loosening the mode or
+ownership of these paths; the contract is enforced on every Linux guest before
+any step starts. `known_hosts` is not a secret and may be copied by root, but it
+stays inside the mode-`0700` run directory so non-root processes cannot traverse
+to it.
 
 `network: none` starts the VM without a network device. `network: bridge` gives
 it Paca's NAT device. `--memory` and `--cpus` become the VM's settings; a job
@@ -436,17 +466,22 @@ collisions and symlinks). The VM has:
 - a writable rootfs overlay that is discarded afterward;
 - the job's declared network only.
 
-Non-push events mount `event.json` under `/run/vole` and set `VOLE_EVENT`,
+Non-push events place `event.json` under `/run/vole` and set `VOLE_EVENT`,
 `VOLE_EVENT_ACTION`, and `VOLE_EVENT_PATH`. When a job declares secrets, Vole
 renders them for that attempt into a mode-`0600` file in a private mode-`0700`
-host directory outside `/run/vole`, has Paca mount it read-only at
+host directory outside `/run/vole`, passes that source to Paca to mount at
 `/tmp/vole-secrets.env`, and removes its host copy as soon as the VM is created
 (and on every failure or cancellation path). Paca stages its own read-only copy,
 excludes it from image commits and cache snapshots, and removes it when the VM
 stops. The runner sources `/tmp/vole-secrets.env` before each step, keeping
-values out of command arguments. Every process in the job VM can read the mounted
-file, and log masking is best effort: a value copied into an artifact, site, or
-release file is published.
+values out of command arguments. On Linux guests Vole localizes the event,
+credential, and secrets file into guest-local root-owned storage and detaches
+the host shares before the first step; see
+[Linux guest credential and secret contract](#linux-guest-credential-and-secret-contract).
+There non-root processes cannot read the credential or secrets, while root steps
+read them normally. On macOS and Windows guests every process in the VM can read
+the delivered secrets file. Log masking is best effort: a value copied into an
+artifact, site, or release file is published.
 
 The run page shows the runner's work before the first step — the clone, pinned
 artifact inputs, the image build, and the environment — as its **Set up runner**
