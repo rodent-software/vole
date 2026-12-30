@@ -2842,7 +2842,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
   margin: 0 0 var(--space-5);
-  overflow: clip;
+  overflow: visible;
 }
 .conversation-panel > article.comment { border-bottom: 1px solid var(--border); }
 .comment-thread { min-width: 0; }
@@ -2989,16 +2989,12 @@ article.comment.deleted { background: transparent; }
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
-  opacity: 0;
   box-shadow: none;
   transform: none;
-  transition: opacity var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
 .comment-reply-button .icon { width: 13px; height: 13px; }
 .comment-reply-button:hover { background: var(--bg-hover); color: var(--fg); }
-article.comment:hover .comment-reply-button,
-article.comment:focus-within .comment-reply-button,
-article.comment:has(.comment-reply:not([hidden])) .comment-reply-button { opacity: 1; }
 .comment-head > .comment-menu { margin-left: auto; }
 .comment-tools .comment-menu { margin-left: 0; }
 .comment-menu { position: relative; }
@@ -4115,9 +4111,6 @@ button.link, .link { min-height: 0; }
 
 /* Replies stay readable on narrow screens: a smaller rail, visible touch
    actions, and no card-inside-card borders. */
-@media (hover: none) {
-  .comment-reply-button { opacity: 1; }
-}
 @media (max-width: 720px) {
   .conversation-panel { border-radius: var(--radius); }
   .comment-head { padding: 10px 12px 0; }
@@ -4127,7 +4120,6 @@ button.link, .link { min-height: 0; }
   .form-block.discussion-composer { padding: var(--space-3) 12px var(--space-4); }
   .comment-replies { margin: 0 10px var(--space-2) 12px; padding-left: 8px; }
   .thread-replies { margin: 0 0 var(--space-2) 12px; }
-  .comment-reply-button { opacity: 1; }
   .comment-menu-toggle { width: 36px; height: 36px; }
   .attachment-image .attachment-link { width: 100%; }
   .comment-snippet { margin: 0 12px var(--space-3); }
@@ -4872,6 +4864,10 @@ article.comment.finding.resolved > .comment-body { opacity: 0.82; }
   background: var(--bg);
 }
 .segmented[hidden] { display: none; }
+/* Without scripts the server still renders Severity hidden, so reveal it from
+   the selected kind; app.js keeps the attribute and submit label in sync when
+   scripting is available. */
+.comment-kind-bar:has(.comment-kind input[value="finding"]:checked) .comment-severity { display: inline-flex; }
 .segmented-option {
   position: relative;
   display: inline-flex;

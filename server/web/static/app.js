@@ -490,7 +490,9 @@ const fitTextarea = (area) => {
         selectedFiles = [];
         releaseObjectURLs();
         syncFiles();
-        if (mode === 'preview') renderPreview();
+        // The reset event fires before the browser restores the controls, so
+        // return to Write mode instead of rendering a preview from the old text.
+        if (mode === 'preview') setMode('write');
       });
       form.addEventListener('click', (event) => {
         const submit = event.target.closest('button[type="submit"], button:not([type])');
@@ -1269,6 +1271,7 @@ const fitTextarea = (area) => {
   });
 
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && event.target.closest && event.target.closest('dialog[open], [data-md-help-dialog][open]')) return;
     if (event.key === 'Escape') {
       const box = event.target.closest && event.target.closest('[data-comment-reply]');
       if (box && !box.hidden) {
@@ -1370,6 +1373,7 @@ const fitTextarea = (area) => {
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    if (event.target.closest && event.target.closest('dialog[open], [data-md-help-dialog][open]')) return;
     const form = event.target.closest('.inline-comment-form');
     if (form) close(form.closest('tr.inline-comment'));
   });
@@ -1566,15 +1570,17 @@ const fitTextarea = (area) => {
   document.addEventListener('focusout', (event) => {
     const menu = event.target.closest && event.target.closest('[data-comment-menu]');
     if (!menu) return;
-    const list = menu.querySelector('[data-comment-menu-list]');
     const next = event.relatedTarget;
-    if (list && next && list.contains(next)) return;
+    // Moving focus to the toggle is still inside the menu; closing here would
+    // make the toggle's click handler reopen the list instead of closing it.
+    if (next && menu.contains(next)) return;
     closeMenus();
   });
   document.addEventListener('submit', (event) => {
     if (event.target.closest('[data-comment-menu]')) closeMenus();
   });
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && event.target.closest && event.target.closest('dialog[open], [data-md-help-dialog][open]')) return;
     const list = event.target.closest && event.target.closest('[data-comment-menu-list]');
     if (list) {
       const items = menuItems(list);
