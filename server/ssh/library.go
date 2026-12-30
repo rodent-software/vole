@@ -11,20 +11,24 @@ import (
 // serveJobDefinitionLibrary resolves a public repository's pinned .vole/ tree for
 // `vole workflow check` and local runs.
 //
-//	vole-job-definition-library <repository> <commit>
-//	vole-workflow-library <repository> <commit>   (accepted legacy alias)
+//	vole-job-definition-library <repository> <commit-or-ref>
+//	vole-workflow-library <repository> <commit-or-ref>          (accepted legacy alias)
+//	vole-workflow-library-pinned <repository> <commit-or-ref>   (JSON with resolved commit)
 //
 // Library sources are public-only in this version: resolution is anonymous and
 // never uses the channel account's repository access. Contents are written only
 // on success; errors name the repository, path or commit and never include file
 // bytes.
 func (s *Server) serveJobDefinitionLibrary(ch Session, argv []string) int {
-	if len(argv) != 3 {
-		verb := "vole-job-definition-library"
-		if len(argv) > 0 && argv[0] == "vole-workflow-library" {
+	verb := "vole-job-definition-library"
+	if len(argv) > 0 {
+		switch argv[0] {
+		case "vole-workflow-library", "vole-workflow-library-pinned":
 			verb = argv[0]
 		}
-		fmt.Fprintf(ch, "vole: usage: %s <repository> <commit>\n", verb)
+	}
+	if len(argv) != 3 {
+		fmt.Fprintf(ch, "vole: usage: %s <repository> <commit-or-ref>\n", verb)
 		return 129
 	}
 	name, ok := repoName(argv[1])
@@ -40,12 +44,16 @@ func (s *Server) serveJobDefinitionLibrary(ch Session, argv []string) int {
 	}
 	defer release()
 	resolver := workflows.Resolver{Repos: s.cfg.Repos}
-	files, err := resolver.ResolveLibrary(name, ref)
+	res, err := resolver.ResolveLibraryPin(name, ref)
 	if err != nil {
 		fmt.Fprintf(ch, "vole: %v\n", err)
 		return 1
 	}
-	body, err := json.Marshal(files)
+	var payload any = res.Files
+	if verb == "vole-workflow-library-pinned" {
+		payload = res
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		fmt.Fprintf(ch, "vole: cannot encode library: %v\n", err)
 		return 1

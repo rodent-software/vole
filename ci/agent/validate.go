@@ -116,7 +116,7 @@ func validateJob(job *runnerJob) error {
 		}
 	}
 
-	librarySet := job.LibraryRepo != "" || job.LibraryPath != "" || job.LibraryRef != "" ||
+	librarySet := job.LibraryRepo != "" || job.LibraryPath != "" || job.LibraryRef != "" || job.LibraryRequestedRef != "" ||
 		job.LibraryWorkflowSHA != "" || job.LibraryWorkflowDigest != "" || job.LibraryDigest != "" || len(job.LibraryFiles) > 0
 	if librarySet {
 		// A job queued before shared job definitions moved to .vole/jobs still
@@ -125,6 +125,11 @@ func validateJob(job *runnerJob) error {
 		if _, err := ci.ValidateJobDefinitionSourceLegacy(job.LibraryRepo, job.LibraryPath, job.LibraryRef); err != nil {
 			add("job definition source: %v", err)
 		} else {
+			if job.LibraryRequestedRef != "" {
+				if _, err := ci.ParsePinRef(job.LibraryRequestedRef); err != nil {
+					add("job definition requested ref: %v", err)
+				}
+			}
 			if !ci.ValidObjectID(job.LibraryWorkflowSHA) {
 				add("job definition revision %q is not a blob id", job.LibraryWorkflowSHA)
 			}
@@ -174,9 +179,13 @@ func validateJob(job *runnerJob) error {
 		if job.ImageDefinition != "" && ci.ImageDigest(job.ImageDefinition) != job.ImageSHA {
 			add("image file %q has a definition that does not match its pinned digest", job.ImageFile)
 		}
-		if job.ImageRepo != "" || job.ImagePath != "" || job.ImageRef != "" {
-			if _, err := ci.ValidateImageSource(job.ImageRepo, job.ImagePath, job.ImageRef); err != nil {
+		if job.ImageRepo != "" || job.ImagePath != "" || job.ImageRef != "" || job.ImageRequestedRef != "" {
+			if _, err := ci.ValidatePinnedImageSource(job.ImageRepo, job.ImagePath, job.ImageRef); err != nil {
 				add("image source: %v", err)
+			} else if job.ImageRequestedRef != "" {
+				if _, err := ci.ParsePinRef(job.ImageRequestedRef); err != nil {
+					add("image requested ref: %v", err)
+				}
 			}
 		}
 	} else {

@@ -570,3 +570,52 @@ func TestRecordAttemptAcceptsLegacyWorkflowLibraryPathForQueuedRun(t *testing.T)
 		t.Fatalf("stored attempt = %+v, %v", stored, err)
 	}
 }
+
+func TestMutableImageRequestedRefRoundTripsAndOldRunnerInfersIt(t *testing.T) {
+	t.Parallel()
+	for _, echo := range []bool{true, false} {
+		name := "new-runner"
+		if !echo {
+			name = "old-runner"
+		}
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			now := time.Now().UTC()
+			queued := run(mustID(t), "demo", now)
+			queued.Image = "file:agent"
+			queued.ImageFile = "agent"
+			queued.ImageDefinition = "version: v1alpha3\nname: agent\n"
+			queued.ImageSHA = strings.Repeat("a", 64)
+			queued.ImageRepo = "factory"
+			queued.ImagePath = ".vole/images/agent.yaml"
+			queued.ImageRef = strings.Repeat("b", 40)
+			queued.ImageRequestedRef = "refs/heads/main"
+			if _, err := s.Enqueue(queued, nil); err != nil {
+				t.Fatal(err)
+			}
+			leased, err := s.Lease(LeaseRequest{Owner: "runner", Repos: []string{"demo"}, TTL: time.Minute}, now)
+			if err != nil || leased == nil {
+				t.Fatalf("lease: %v %v", leased, err)
+			}
+			if leased.ImageRequestedRef != "refs/heads/main" {
+				t.Fatalf("leased requested ref = %q", leased.ImageRequestedRef)
+			}
+			rec := recordFor(leased, "runner", 0, now)
+			rec.Image, rec.ImageFile, rec.ImageSHA = leased.Image, leased.ImageFile, leased.ImageSHA
+			if echo {
+				rec.ImageRepo, rec.ImagePath, rec.ImageRef, rec.ImageRequestedRef = leased.ImageRepo, leased.ImagePath, leased.ImageRef, leased.ImageRequestedRef
+			}
+			if ok, err := s.RecordAttempt(leased.ID, "runner", rec, now); err != nil || !ok {
+				t.Fatalf("RecordAttempt = %v, %v", ok, err)
+			}
+			stored, err := s.Attempt(leased.ID, leased.Attempts)
+			if err != nil || stored == nil || stored.ImageRequestedRef != "refs/heads/main" || stored.ImageRef != leased.ImageRef {
+				t.Fatalf("stored requested provenance = %+v, %v", stored, err)
+			}
+			got, err := s.Get(leased.ID)
+			if err != nil || got == nil || got.ImageRequestedRef != "refs/heads/main" || got.ImageRef != leased.ImageRef {
+				t.Fatalf("run requested provenance = %+v, %v", got, err)
+			}
+		})
+	}
+}

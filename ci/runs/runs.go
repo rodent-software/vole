@@ -293,20 +293,25 @@ type Run struct {
 	ImageFile       string
 	ImageDefinition string
 	ImageSHA        string
-	// ImageRepo, ImagePath, and ImageRef record which repository, path, and commit
-	// supplied a referenced image definition. Empty for local image-file definitions.
-	ImageRepo string
-	ImagePath string
-	ImageRef  string
+	// ImageRepo, ImagePath, and ImageRef record which repository, path, and resolved
+	// commit supplied a referenced image definition. ImageRequestedRef is the ref
+	// the workflow named (a commit SHA or a branch/tag ref). Both are empty for
+	// local image-file definitions.
+	ImageRepo         string
+	ImagePath         string
+	ImageRef          string
+	ImageRequestedRef string
 	// SecretSources maps a delivered secret name to the caller-repository secret
 	// it reads. Empty for ordinary jobs, where a secret reads itself.
 	SecretSources map[string]string
 	// LibraryRepo, LibraryPath, LibraryRef, and the workflow/files digests name the
-	// pinned shared job definition library this job runs against. Empty for ordinary
-	// jobs, keeping their rows and behavior unchanged.
+	// pinned shared job definition library this job runs against. LibraryRequestedRef
+	// is the ref the caller named (a commit SHA or a branch/tag ref). Empty for
+	// ordinary jobs, keeping their rows and behavior unchanged.
 	LibraryRepo           string
 	LibraryPath           string
 	LibraryRef            string
+	LibraryRequestedRef   string
 	LibraryWorkflowSHA    string
 	LibraryWorkflowDigest string
 	LibraryDigest         string
@@ -354,7 +359,7 @@ func (r *Run) SecretBindings() []SecretBinding {
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
 const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
-	artifacts, release_artifacts, pages_path, coverage_path, coverage_format, tag, tag_annotated, secrets, secret_sources, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, image_repo, image_path, image_ref, library_repo, library_path, library_ref, library_workflow_sha, library_workflow_digest, library_digest, library_files, platform, architecture, runtime, network, policy, policy_file, policy_definition, policy_sha, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
+	artifacts, release_artifacts, pages_path, coverage_path, coverage_format, tag, tag_annotated, secrets, secret_sources, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, image_repo, image_path, image_ref, image_requested_ref, library_repo, library_path, library_ref, library_requested_ref, library_workflow_sha, library_workflow_digest, library_digest, library_files, platform, architecture, runtime, network, policy, policy_file, policy_definition, policy_sha, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
 	artifact_decls, needs, inputs, trigger_run_id,
 	concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
 	retry_max_attempts, retry_backoff, next_attempt_at,
@@ -553,7 +558,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 14
+const queueSchemaVersion = 15
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -609,13 +614,16 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runs ADD COLUMN image_repo TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN image_path TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN image_ref TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN image_requested_ref TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE run_attempts ADD COLUMN image_repo TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE run_attempts ADD COLUMN image_path TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE run_attempts ADD COLUMN image_ref TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE run_attempts ADD COLUMN image_requested_ref TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN secret_sources TEXT NOT NULL DEFAULT '{}'`,
 			`ALTER TABLE runs ADD COLUMN library_repo TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN library_path TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN library_ref TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN library_requested_ref TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN library_workflow_sha TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN library_workflow_digest TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN library_digest TEXT NOT NULL DEFAULT ''`,
@@ -623,6 +631,7 @@ func (s *Store) migrate() error {
 			`ALTER TABLE run_attempts ADD COLUMN library_repo TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE run_attempts ADD COLUMN library_path TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE run_attempts ADD COLUMN library_ref TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE run_attempts ADD COLUMN library_requested_ref TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE run_attempts ADD COLUMN library_workflow_sha TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE run_attempts ADD COLUMN library_workflow_digest TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE run_attempts ADD COLUMN library_digest TEXT NOT NULL DEFAULT ''`,
@@ -798,10 +807,12 @@ CREATE TABLE IF NOT EXISTS runs (
   image_repo       TEXT NOT NULL DEFAULT '',
   image_path       TEXT NOT NULL DEFAULT '',
   image_ref        TEXT NOT NULL DEFAULT '',
+  image_requested_ref TEXT NOT NULL DEFAULT '',
   secret_sources   TEXT NOT NULL DEFAULT '{}',
   library_repo     TEXT NOT NULL DEFAULT '',
   library_path     TEXT NOT NULL DEFAULT '',
   library_ref      TEXT NOT NULL DEFAULT '',
+  library_requested_ref TEXT NOT NULL DEFAULT '',
   library_workflow_sha TEXT NOT NULL DEFAULT '',
   library_workflow_digest TEXT NOT NULL DEFAULT '',
   library_digest   TEXT NOT NULL DEFAULT '',
@@ -981,9 +992,11 @@ CREATE TABLE IF NOT EXISTS run_attempts (
   image_repo   TEXT NOT NULL DEFAULT '',
   image_path   TEXT NOT NULL DEFAULT '',
   image_ref    TEXT NOT NULL DEFAULT '',
+  image_requested_ref TEXT NOT NULL DEFAULT '',
   library_repo TEXT NOT NULL DEFAULT '',
   library_path TEXT NOT NULL DEFAULT '',
   library_ref  TEXT NOT NULL DEFAULT '',
+  library_requested_ref TEXT NOT NULL DEFAULT '',
   library_workflow_sha TEXT NOT NULL DEFAULT '',
   library_workflow_digest TEXT NOT NULL DEFAULT '',
   library_digest TEXT NOT NULL DEFAULT '',
@@ -1283,20 +1296,20 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 			(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha,
 			 workflow_name, workflow_description, job, job_name, job_description,
 			 trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
-			 image, image_file, image_definition, image_sha, image_repo, image_path, image_ref,
-			 library_repo, library_path, library_ref, library_workflow_sha, library_workflow_digest, library_digest, library_files, platform, architecture,
+			 image, image_file, image_definition, image_sha, image_repo, image_path, image_ref, image_requested_ref,
+			 library_repo, library_path, library_ref, library_requested_ref, library_workflow_sha, library_workflow_digest, library_digest, library_files, platform, architecture,
 			 artifacts, artifact_decls, release_artifacts, pages_path, coverage_path, coverage_format,
 			 secrets, secret_sources, env, network, policy, policy_file, policy_definition, policy_sha,
 			 timeout, bot, status, created, needs, inputs, trigger_run_id,
 			 concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
 			 retry_max_attempts, retry_backoff, next_attempt_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 			r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
 			r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
 			string(steps), r.StepsSHA,
-			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA, r.ImageRepo, r.ImagePath, r.ImageRef,
-			r.LibraryRepo, r.LibraryPath, r.LibraryRef, r.LibraryWorkflowSHA, r.LibraryWorkflowDigest, r.LibraryDigest, string(libraryFiles), r.Platform, r.Architecture,
+			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA, r.ImageRepo, r.ImagePath, r.ImageRef, r.ImageRequestedRef,
+			r.LibraryRepo, r.LibraryPath, r.LibraryRef, r.LibraryRequestedRef, r.LibraryWorkflowSHA, r.LibraryWorkflowDigest, r.LibraryDigest, string(libraryFiles), r.Platform, r.Architecture,
 			string(arts), string(decls), string(rel), r.PagesPath, r.CoveragePath, r.CoverageFormat,
 			string(secrets), string(secretSources), string(env), r.Network, r.Policy, r.PolicyFile, r.PolicyDefinition, r.PolicySHA,
 			r.Timeout, r.Bot, r.Status, r.Created.Unix(),
@@ -2161,18 +2174,18 @@ func (s *Store) RecordAttemptWithCoverage(id, owner string, rec Record, cov *Cov
 // one commit.
 func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResult, now time.Time) (bool, error) {
 	var repoName, ref, sha, workflow, workflowSHA, job, stepsSHA, occurrence string
-	var image, imageFile, imageSHA, imageRepo, imagePath, imageRef, status, leaseOwner, pinnedSecrets, secretSources string
-	var libRepo, libPath, libRef, libWorkflowSHA, libWorkflowDigest, libDigest string
+	var image, imageFile, imageSHA, imageRepo, imagePath, imageRef, imageRequestedRef, status, leaseOwner, pinnedSecrets, secretSources string
+	var libRepo, libPath, libRef, libRequestedRef, libWorkflowSHA, libWorkflowDigest, libDigest string
 	var coveragePath, coverageFormat string
 	var attempts, cancelRequested, retryMaxAttempts, retryBackoffSeconds int
 	err := tx.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha, occurrence,
-		image, image_file, image_sha, image_repo, image_path, image_ref, status, lease_owner, attempts, secrets, secret_sources, cancel_requested,
-		library_repo, library_path, library_ref, library_workflow_sha, library_workflow_digest, library_digest,
+		image, image_file, image_sha, image_repo, image_path, image_ref, image_requested_ref, status, lease_owner, attempts, secrets, secret_sources, cancel_requested,
+		library_repo, library_path, library_ref, library_requested_ref, library_workflow_sha, library_workflow_digest, library_digest,
 		coverage_path, coverage_format, retry_max_attempts, retry_backoff
 		FROM runs WHERE id = ?`, id).
 		Scan(&repoName, &ref, &sha, &workflow, &workflowSHA, &job, &stepsSHA, &occurrence,
-			&image, &imageFile, &imageSHA, &imageRepo, &imagePath, &imageRef, &status, &leaseOwner, &attempts, &pinnedSecrets, &secretSources,
-			&cancelRequested, &libRepo, &libPath, &libRef, &libWorkflowSHA, &libWorkflowDigest, &libDigest,
+			&image, &imageFile, &imageSHA, &imageRepo, &imagePath, &imageRef, &imageRequestedRef, &status, &leaseOwner, &attempts, &pinnedSecrets, &secretSources,
+			&cancelRequested, &libRepo, &libPath, &libRef, &libRequestedRef, &libWorkflowSHA, &libWorkflowDigest, &libDigest,
 			&coveragePath, &coverageFormat, &retryMaxAttempts, &retryBackoffSeconds)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("runs: no run %s", id)
@@ -2205,6 +2218,12 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 	// partial or different provenance is still refused by checkRecord.
 	if rec.ImageRepo == "" && rec.ImagePath == "" && rec.ImageRef == "" {
 		rec.ImageRepo, rec.ImagePath, rec.ImageRef = imageRepo, imagePath, imageRef
+		rec.ImageRequestedRef = imageRequestedRef
+	} else if rec.ImageRequestedRef == "" && rec.ImageRef == imageRef && rec.ImageRepo == imageRepo && rec.ImagePath == imagePath {
+		rec.ImageRequestedRef = imageRequestedRef
+	}
+	if rec.LibraryRequestedRef == "" && rec.LibraryRepo == libRepo && rec.LibraryPath == libPath && rec.LibraryRef == libRef {
+		rec.LibraryRequestedRef = libRequestedRef
 	}
 	// Unlike the image provenance above, the job definition library fields are never inferred
 	// when a runner omits them. A runner that does not understand the library
@@ -2232,8 +2251,8 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 		return false, nil
 	}
 	if err := checkRecord(rec, repoName, ref, sha, workflow, workflowSHA, job, stepsSHA,
-		image, imageFile, imageSHA, imageRepo, imagePath, imageRef,
-		libRepo, libPath, libRef, libWorkflowSHA, libWorkflowDigest, libDigest,
+		image, imageFile, imageSHA, imageRepo, imagePath, imageRef, imageRequestedRef,
+		libRepo, libPath, libRef, libRequestedRef, libWorkflowSHA, libWorkflowDigest, libDigest,
 		owner, runSecrets, runSecretSources, coveragePath, coverageFormat); err != nil {
 		return false, err
 	}
@@ -2269,15 +2288,15 @@ func recordAttemptTx(tx *sql.Tx, id, owner string, rec Record, cov *CoverageResu
 		if _, err := tx.Exec(`INSERT INTO run_attempts
 			(run_id, attempt, repo, ref, sha, workflow, workflow_sha, job, steps_sha,
 			 exit, finished, signer, os, arch, image, image_file, image_sha,
-			 image_repo, image_path, image_ref, runtime,
-			 library_repo, library_path, library_ref, library_workflow_sha, library_workflow_digest, library_digest,
+			 image_repo, image_path, image_ref, image_requested_ref, runtime,
+			 library_repo, library_path, library_ref, library_requested_ref, library_workflow_sha, library_workflow_digest, library_digest,
 			 secrets, log_size, failure, failure_message, digest, created)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			id, rec.Attempt, rec.Repo, rec.Ref, rec.SHA, rec.Workflow, rec.WorkflowSHA,
 			rec.Job, rec.StepsSHA, rec.Exit, rec.Finished.Unix(), rec.Signer,
 			rec.OS, rec.Arch, rec.Image, rec.ImageFile, rec.ImageSHA,
-			rec.ImageRepo, rec.ImagePath, rec.ImageRef, rec.Runtime,
-			rec.LibraryRepo, rec.LibraryPath, rec.LibraryRef, rec.LibraryWorkflowSHA, rec.LibraryWorkflowDigest, rec.LibraryDigest,
+			rec.ImageRepo, rec.ImagePath, rec.ImageRef, rec.ImageRequestedRef, rec.Runtime,
+			rec.LibraryRepo, rec.LibraryPath, rec.LibraryRef, rec.LibraryRequestedRef, rec.LibraryWorkflowSHA, rec.LibraryWorkflowDigest, rec.LibraryDigest,
 			string(secrets), rec.LogSize, rec.Failure, rec.FailureMessage, digest, now.Unix()); err != nil {
 			return false, err
 		}
@@ -2481,8 +2500,8 @@ func cancelDependentsTx(tx *sql.Tx, repo, ref, sha, workflow, occurrence, failed
 // checkRecord keeps an attempt from describing a different job than the one the
 // queue handed out, or a different account than the one holding the lease.
 func checkRecord(rec Record, repoName, ref, sha, workflow, workflowSHA, job, stepsSHA,
-	image, imageFile, imageSHA, imageRepo, imagePath, imageRef,
-	libRepo, libPath, libRef, libWorkflowSHA, libWorkflowDigest, libDigest string,
+	image, imageFile, imageSHA, imageRepo, imagePath, imageRef, imageRequestedRef,
+	libRepo, libPath, libRef, libRequestedRef, libWorkflowSHA, libWorkflowDigest, libDigest string,
 	owner string, secrets []string, secretSources map[string]string, coveragePath, coverageFormat string) error {
 	switch {
 	case rec.Repo != repoName:
@@ -2503,10 +2522,12 @@ func checkRecord(rec Record, repoName, ref, sha, workflow, workflowSHA, job, ste
 		return fmt.Errorf("runs: the record names %s as the reporter, but %s reported it",
 			rec.Signer, owner)
 	case image != "" && (rec.Image != image || rec.ImageFile != imageFile || rec.ImageSHA != imageSHA ||
-		rec.ImageRepo != imageRepo || rec.ImagePath != imagePath || rec.ImageRef != imageRef):
+		rec.ImageRepo != imageRepo || rec.ImagePath != imagePath || rec.ImageRef != imageRef ||
+		rec.ImageRequestedRef != imageRequestedRef):
 		return fmt.Errorf("runs: the record describes a different image than the one queued")
 	case (libRepo != "" || libPath != "" || libRef != "" || libWorkflowSHA != "" || libWorkflowDigest != "" || libDigest != "") &&
 		(rec.LibraryRepo != libRepo || rec.LibraryPath != libPath || rec.LibraryRef != libRef ||
+			rec.LibraryRequestedRef != libRequestedRef ||
 			rec.LibraryWorkflowSHA != libWorkflowSHA || rec.LibraryWorkflowDigest != libWorkflowDigest || rec.LibraryDigest != libDigest):
 		return fmt.Errorf("runs: the record describes a different job definition than the one queued")
 	case libRepo == "" && libPath == "" && libRef == "" && libWorkflowSHA == "" && libWorkflowDigest == "" && libDigest == "" &&
@@ -2559,14 +2580,14 @@ func (s *Store) Attempt(id string, attempt int) (*Record, error) {
 	var secrets string
 	err := s.db.QueryRow(`SELECT repo, ref, sha, workflow, workflow_sha, job, steps_sha,
 		exit, finished, signer, os, arch, image, image_file, image_sha,
-		image_repo, image_path, image_ref, runtime,
-		library_repo, library_path, library_ref, library_workflow_sha, library_workflow_digest, library_digest,
+		image_repo, image_path, image_ref, image_requested_ref, runtime,
+		library_repo, library_path, library_ref, library_requested_ref, library_workflow_sha, library_workflow_digest, library_digest,
 		secrets, log_size, failure, failure_message FROM run_attempts WHERE run_id = ? AND attempt = ?`,
 		id, attempt).Scan(&rec.Repo, &rec.Ref, &rec.SHA, &rec.Workflow, &rec.WorkflowSHA,
 		&rec.Job, &rec.StepsSHA, &rec.Exit, &finished, &rec.Signer, &rec.OS, &rec.Arch,
 		&rec.Image, &rec.ImageFile, &rec.ImageSHA,
-		&rec.ImageRepo, &rec.ImagePath, &rec.ImageRef, &rec.Runtime,
-		&rec.LibraryRepo, &rec.LibraryPath, &rec.LibraryRef, &rec.LibraryWorkflowSHA, &rec.LibraryWorkflowDigest, &rec.LibraryDigest,
+		&rec.ImageRepo, &rec.ImagePath, &rec.ImageRef, &rec.ImageRequestedRef, &rec.Runtime,
+		&rec.LibraryRepo, &rec.LibraryPath, &rec.LibraryRef, &rec.LibraryRequestedRef, &rec.LibraryWorkflowSHA, &rec.LibraryWorkflowDigest, &rec.LibraryDigest,
 		&secrets, &rec.LogSize,
 		&rec.Failure, &rec.FailureMessage)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -3304,8 +3325,8 @@ func scanRun(row scannable) (*Run, error) {
 		&secrets, &secretSources, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,
 		&created, &started, &finished, &r.ExitCode, &r.OS, &r.Arch,
 		&r.Image, &r.ImageFile, &r.ImageDefinition, &r.ImageSHA,
-		&r.ImageRepo, &r.ImagePath, &r.ImageRef,
-		&r.LibraryRepo, &r.LibraryPath, &r.LibraryRef, &r.LibraryWorkflowSHA, &r.LibraryWorkflowDigest, &r.LibraryDigest, &libraryFiles,
+		&r.ImageRepo, &r.ImagePath, &r.ImageRef, &r.ImageRequestedRef,
+		&r.LibraryRepo, &r.LibraryPath, &r.LibraryRef, &r.LibraryRequestedRef, &r.LibraryWorkflowSHA, &r.LibraryWorkflowDigest, &r.LibraryDigest, &libraryFiles,
 		&r.Platform, &r.Architecture,
 		&r.Runtime, &r.Network, &r.Policy, &r.PolicyFile, &r.PolicyDefinition, &r.PolicySHA,
 		&r.Timeout, &r.Bot, &env,

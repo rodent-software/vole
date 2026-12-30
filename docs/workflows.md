@@ -267,19 +267,25 @@ steps. See also [runner image builds](runner.md#images-and-image-builds).
 ## Shared job definitions
 
 A workflow job can use a shared job definition from another repository at an
-immutable commit. The shared definition is a single job template with optional
-typed inputs and declared secrets. The run remains a normal run of the calling
-repository: it uses the caller's event, concurrency, repository permissions, and
-secrets, while the defined job executes the library's pinned steps and `.vole/`
-files.
+exact commit or a branch/tag ref. A mutable ref is resolved once, when the job is
+queued, and the queued run pins the resolved commit. The shared definition is a
+single job template with optional typed inputs and declared secrets. The run
+remains a normal run of the calling repository: it uses the caller's event,
+concurrency, repository permissions, and secrets, while the defined job executes
+the library's pinned steps and `.vole/` files.
 
 The caller names the source in `uses:` and passes literal inputs and explicit
 secret mappings:
 
 ```yaml
 jobs:
+  agent:
+    # Track the library's main branch; the queued run pins the commit it resolved to.
+    uses: lemming/.vole/jobs/agent.yaml@refs/heads/main
+
   review:
-    uses: factory/.vole/jobs/review.yaml@<full-40-char-commit-sha>
+    # Tags are accepted too; annotated tags peel to their commit.
+    uses: factory/.vole/jobs/review.yaml@refs/tags/v1.4.0
     with:
       model: deepseek/deepseek-flash
     secrets:
@@ -312,14 +318,24 @@ job:
     - run: bash "$VOLE_LIBRARY_ROOT/.vole/agents/review.sh"
 ```
 
-`uses:` is exactly
-`<repo>/.vole/jobs/<file>.yaml@<40-char-lowercase-commit-sha>` (or `.yml`).
-Branches, tags, short SHAs, URLs, traversal, subdirectories, `.vole/workflows`
-paths and malformed repository names are rejected. The server resolves the job
-definition, its `inputs` and `secrets`, its image definition and platform/guest
-before queueing. Cross-repository `image-file` mappings inside a shared job
-definition continue to work; a local `image-file: agent` resolves against the
-**library repository at the same pinned commit**, not the caller repository.
+`uses:` is
+`<repo>/.vole/jobs/<file>.yaml@<ref>` (or `.yml`), where `<ref>` is a
+40-character lowercase commit SHA, `refs/heads/<branch>`, `refs/tags/<tag>`, or
+a bare branch/tag name. URLs, traversal, subdirectories, `.vole/workflows`
+paths, malformed repository names, and short or uppercase SHAs are rejected. A
+bare name that exists as both a branch and a tag is ambiguous and fails with a
+message asking for `refs/heads/...` or `refs/tags/...`. The server resolves the
+requested ref once before queueing, then resolves the job definition, its
+`inputs` and `secrets`, its image definition and platform/guest at that exact
+commit. Cross-repository `image-file` mappings inside a shared job definition
+continue to work; a local `image-file: agent` resolves against the **library
+repository at the same pinned commit**, not the caller repository.
+
+Tracking a mutable ref means trusting the library repository's maintainers to
+change what runs in your repository on future runs. Full commit SHA pins remain
+the recommendation for release- or security-sensitive workflows. A queued or
+running job keeps the commit it resolved to even if the branch or tag moves;
+a later trigger resolves the new tip.
 
 A shared job definition file accepts only `version`, optional `name` and
 `description`, `inputs`, `secrets`, and the required single `job`. Unknown keys,
@@ -358,8 +374,8 @@ any other field. After definitions are resolved, the combined workflow still
 allows only one job with `pages:` and unique named artifacts, so a defined job
 that duplicates a caller job's site publisher or named artifact is rejected.
 Multi-job shared definitions, outputs, `needs` between caller and defined jobs,
-mutable/tag refs, auto-updating pins, private library sources, shared secret
-scopes, and shared policy references are out of scope for v1.
+auto-updating lockfiles, private library sources, shared secret scopes, and
+shared policy references are out of scope for v1.
 
 The server materializes the library commit's whole `.vole/` tree read-only for
 the job and exposes its absolute path as `$VOLE_LIBRARY_ROOT` (`/opt/vole-library`
@@ -387,13 +403,14 @@ A resolution failure skips only the affected job and its `needs:` dependents;
 unrelated jobs still queue, and the landing gate reports the skipped required job
 as a non-wait gap. Errors never include library file contents.
 
-The queued job pins the library repository, definition path, exact commit,
-definition blob and SHA-256 digest, and the materialized `.vole/` file list and
-digest. The runner never re-resolves a ref or fetches the library, so later
-commits cannot change an already-queued run. Provenance appears in the attempt
-record, setup log, run page, and `vole run show` as
-`repo/.vole/jobs/file.yaml@commit` beside the resolved image and secret
-provenance. `vole workflow check`, `vole workflow list`, and local
+The queued job pins the library repository, definition path, requested ref and
+resolved exact commit, definition blob and SHA-256 digest, and the materialized
+`.vole/` file list and digest. The runner never re-resolves a ref or fetches the
+library, so later commits or moved refs cannot change an already-queued run.
+Provenance appears in the attempt record, setup log, run page, and `vole run
+show` as `repo/.vole/jobs/file.yaml@commit`, or
+`repo/.vole/jobs/file.yaml@refs/heads/main (resolved <commit>)` for a mutable
+ref, beside the resolved image and secret provenance. `vole workflow check`, `vole workflow list`, and local
 `vole workflow run` resolve `uses:` through the checkout's remote or `--remote`;
 outside a clone they fail with an actionable error rather than ignoring `uses:`.
 
@@ -1402,9 +1419,9 @@ local `--job` selection.
 |---|---|---|---|---|
 | `name` | string | no | the job ID | Display name on the run page. |
 | `description` | string | no | none | One-line summary of what the job does. |
-| `uses` | string | uses only | — | Pin a shared job definition in another repository: `<repo>/.vole/jobs/<file>.yaml@<40-char-sha>`. May not be combined with the other job fields except `name`, `with`, `secrets`, and `acts-as`. |
+| `uses` | string | uses only | — | Pin a shared job definition in another repository: `<repo>/.vole/jobs/<file>.yaml@<commit-or-ref>`, where the ref may be a 40-char SHA, `refs/heads/<branch>`, `refs/tags/<tag>`, or a bare name. May not be combined with the other job fields except `name`, `with`, `secrets`, and `acts-as`. |
 | `with` | mapping | no | none | Literal input values for a `uses:` job; validated against the shared job definition's `inputs`. |
-| `image-file` | string or mapping | yes* | — | Name of a self-contained PacaFile under `.vole/images/`, or `{repo, path, ref}` naming one in another repository at an exact commit. Inside a shared job definition a local name resolves in the library repository at the pinned commit. |
+| `image-file` | string or mapping | yes* | — | Name of a self-contained PacaFile under `.vole/images/`, or `{repo, path, ref}` naming one in another repository at a commit or branch/tag ref. Inside a shared job definition a local name resolves in the library repository at the pinned commit. |
 | `guest` | string | yes* | — | Guest the job runs in, as `<os>-<arch>`: `linux-amd64`, `linux-arm64`, `macos-arm64`, or `windows-amd64`. |
 | `runs-on` | string or list of strings | no | any runner of the right guest | Machine or pool labels the job requires, such as `gpu`. |
 | `network` | `none` or `bridge` | no | the runner's setting | Whether the job's VM has a network. |
@@ -1459,18 +1476,24 @@ The description is trimmed and must be one line of text, at most 500 bytes.
 
 #### `uses`
 
-Uses one shared job definition in another repository at an exact commit:
+Uses one shared job definition in another repository at an exact commit or a
+branch/tag ref:
 
 ```yaml
 jobs:
+  agent:
+    uses: factory/.vole/jobs/agent.yaml@refs/heads/main
   review:
     uses: factory/.vole/jobs/review.yaml@0123456789abcdef0123456789abcdef01234567
 ```
 
 The value is one string of the form
-`<repo>/.vole/jobs/<file>.yaml@<40-char-lowercase-commit-sha>` (or `.yml`).
-Branches, tags, short SHAs, URLs, traversal, subdirectories, `.vole/workflows`
-paths, and malformed repository names are rejected. A caller job may declare
+`<repo>/.vole/jobs/<file>.yaml@<ref>` (or `.yml`). The ref may be a
+40-character lowercase commit SHA, `refs/heads/<branch>`, `refs/tags/<tag>`, or
+a bare branch/tag name. Short and uppercase SHAs, URLs, traversal,
+subdirectories, `.vole/workflows` paths, and malformed repository names are
+rejected. Mutable refs resolve once at queue time and the run pins the commit. A
+caller job may declare
 only optional `name`, `uses`, `with`, `secrets`, and `acts-as`; any other key is
 an error, and the caller's `acts-as` overrides a default in the shared job
 definition.
@@ -1517,9 +1540,9 @@ with a letter or digit. A definition must live directly under `.vole/images/`, n
 in a subdirectory. Two files for the same name (`go.yaml` and `go.yml`) are
 rejected as ambiguous.
 
-A job can instead name another repository's image definition at an immutable
-commit, so repositories can share images such as a factory agent image without
-copying the PacaFile:
+A job can instead name another repository's image definition at a commit or a
+branch/tag ref, so repositories can share images such as a factory agent image
+without copying the PacaFile:
 
 ```yaml
 jobs:
@@ -1528,7 +1551,7 @@ jobs:
     image-file:
       repo: factory
       path: .vole/images/agent.yaml
-      ref: 0123456789abcdef0123456789abcdef01234567
+      ref: refs/heads/main
     steps:
       - run: vole issue list
 ```
@@ -1540,15 +1563,21 @@ The mapping has exactly three keys:
   rejected.
 - `path` is a flat `.yaml` or `.yml` file directly under `.vole/images/` in the
   source repository. Traversal, subdirectories, and non-image paths are rejected.
-- `ref` is a full-length lowercase commit SHA (40 hex characters). Branches,
-  tags, short SHAs, and any other mutable ref are rejected.
+- `ref` is a full-length lowercase commit SHA (40 hex characters),
+  `refs/heads/<branch>`, `refs/tags/<tag>`, or a bare branch/tag name. Short and
+  uppercase SHAs are rejected, and a bare name that exists as both a branch and
+  a tag fails as ambiguous.
 - Unknown keys are errors, like any other field in a workflow.
 
-The definition is resolved from the exact commit when the job is queued, and in
-`vole workflow check` when the checkout's remote or configured forge can resolve
-it. Resolution fails clearly for a missing repository, private or otherwise
-inaccessible repository, missing commit, missing file, invalid PacaFile, or a
-definition whose platform/architecture does not match the job's `guest`.
+The definition is resolved when the job is queued, and in `vole workflow check`
+when the checkout's remote or configured forge can resolve it. A mutable ref is
+resolved to its exact commit once; the queued run pins that commit, and moving
+the branch or tag afterwards cannot change it. Tracking a mutable ref trusts the
+source repository's maintainers to change what runs in your repository on future
+runs; prefer a full commit SHA for release- or security-sensitive workflows.
+Resolution fails clearly for a missing repository, private or otherwise
+inaccessible repository, missing ref or commit, missing file, invalid PacaFile,
+or a definition whose platform/architecture does not match the job's `guest`.
 
 **Shared image sources must be public in this version.** Cross-repository
 references are always resolved anonymously and only from public repositories: the
@@ -1570,10 +1599,12 @@ ref cursor after skipping an unresolvable job. The protected-branch landing gate
 and merge-when-ready also report a skipped required image job as a non-wait gap
 naming the image error, rather than waiting for a run that will never exist.
 
-The resolved text and its SHA-256 digest are pinned into the queued job exactly
-like a local image definition. The runner executes those pinned bytes and never
-re-resolves `ref` or fetches a branch or tag. Run pages and setup logs show the
-provenance as `repo:path@commit` alongside the resolved digest. Local
+A mutable `ref` resolves once to its exact commit at queue time. The resolved
+text and its SHA-256 digest are pinned into the queued job exactly like a local
+image definition. The runner executes those pinned bytes and never re-resolves
+`ref` or fetches a branch or tag. Run pages and setup logs show the provenance as
+`repo:path@commit`, or `repo:path@ref (resolved <commit>)` for a mutable ref,
+alongside the resolved digest. Local
 `image-file: <name>` references keep their existing resolution, digest, cache,
 record, and provenance behavior unchanged.
 
@@ -2179,10 +2210,9 @@ It does not support:
 - workflow-level `env`, working directories, or shells; `env` is per job and every
   step runs through `/bin/sh -c` in the checkout
 - shared job definitions beyond a single-job template pinned to one public
-  repository commit: no multi-job definitions, outputs, nested `uses:`,
-  mutable/tag refs, auto-updating pins, private library sources, shared secret
-  scopes, or shared policy references in v1. Shell
-  in an image remains another reuse path
+  repository: no multi-job definitions, outputs, nested `uses:`, auto-updating
+  lockfiles, private library sources, shared secret scopes, or shared policy
+  references in v1. Shell in an image remains another reuse path
 - environments, deployment approvals, per-job permissions, or OIDC
 - event payloads larger than 64 KiB; a long body is clipped in the pinned event
 
@@ -2436,9 +2466,12 @@ a contributor tip that changes a definition also approves that build.
   `vole workflow check`.
 - The exact definition text and its digest are pinned with each run; the runner
   builds the pinned text, not what the checkout or source repository says later.
-- A cross-repository reference is resolved at its full commit SHA anonymously
-  from a public source repository in every queue path, validated with the same
-  PacaFile and guest checks, and recorded with `repo:path@commit` provenance.
+- A cross-repository reference is resolved anonymously from a public source
+  repository in every queue path. A mutable branch or tag ref resolves once to
+  its exact commit at queue time and the run pins that commit. The definition is
+  validated with the same PacaFile and guest checks and recorded with
+  `repo:path@commit` provenance, or `repo:path@ref (resolved <commit>)` for a
+  mutable ref.
   Shared image sources must be public in this version; private shared images are
   a possible follow-up. A missing, private, or otherwise inaccessible source
   repository returns the same error. A failure skips only that job and names the

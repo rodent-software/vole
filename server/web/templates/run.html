@@ -131,7 +131,7 @@
         {{if .Run.ImageRepo}}
         <div class="run-detail-row">
           <dt class="run-detail-label">Image</dt>
-          <dd class="run-detail-value"><code>{{.Run.ImageRepo}}:{{.Run.ImagePath}}@{{.Run.ImageRef}}</code></dd>
+          <dd class="run-detail-value"><code>{{.Run.ImageRepo}}:{{.Run.ImagePath}}@{{if and .Run.ImageRequestedRef (ne .Run.ImageRequestedRef .Run.ImageRef)}}{{.Run.ImageRequestedRef}} (resolved {{.Run.ImageRef}}){{else}}{{.Run.ImageRef}}{{end}}</code></dd>
         </div>
         <div class="run-detail-row">
           <dt class="run-detail-label">Digest</dt>
@@ -141,7 +141,7 @@
         {{if .Run.LibraryRepo}}
         <div class="run-detail-row">
           <dt class="run-detail-label">Job definition</dt>
-          <dd class="run-detail-value"><code>{{.Run.LibraryRepo}}/{{.Run.LibraryPath}}@{{.Run.LibraryRef}}</code></dd>
+          <dd class="run-detail-value"><code>{{.Run.LibraryRepo}}/{{.Run.LibraryPath}}@{{if and .Run.LibraryRequestedRef (ne .Run.LibraryRequestedRef .Run.LibraryRef)}}{{.Run.LibraryRequestedRef}} (resolved {{.Run.LibraryRef}}){{else}}{{.Run.LibraryRef}}{{end}}</code></dd>
         </div>
         <div class="run-detail-row">
           <dt class="run-detail-label">Blob</dt>

@@ -5891,3 +5891,138 @@ func TestABadRunnerLabelIsRefusedBeforeConnecting(t *testing.T) {
 		t.Fatalf("the refusal does not explain the rule:\n%s", out)
 	}
 }
+
+// Branch and tag refs in a shared job definition or cross-repository image-file
+// are resolved once at queue time: the queued run pins the resolved commit, records
+// both the requested ref and commit, and keeps them even if the source branch moves.
+func TestWorkflowResolvesMutableRefsAtQueueTime(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.publish(f.repo)
+	factory, err := f.srv.Repos.Create("factory", repo.CreateOptions{Owner: f.ownerID, Visibility: repo.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.Index.Upsert(factory); err != nil {
+		t.Fatal(err)
+	}
+
+	const imageDefinition = `version: v1alpha3
+name: verify
+platform: linux/amd64
+bootstrap: ubuntu-24.04.5-amd64
+build:
+  shell: /bin/sh -c
+  network: nat
+  steps:
+    - run: echo mutable-ref-image
+`
+	definition := `version: 1
+name: Mutable library job
+job:
+  guest: linux-amd64
+  image-file: verify
+  steps:
+    - run: true
+`
+	libraryWork := workRepo(t, map[string]string{
+		".vole/jobs/reviewer.yaml": definition,
+		".vole/images/verify.yaml": imageDefinition,
+	})
+	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push factory: %v\n%s", err, errs)
+	}
+	factoryCommit := strings.TrimSpace(mustGit(t, libraryWork, "rev-parse", "HEAD"))
+
+	caller := `version: 1
+name: Mutable refs
+jobs:
+  library:
+    uses: factory/.vole/jobs/reviewer.yaml@refs/heads/main
+  image:
+    image-file:
+      repo: factory
+      path: .vole/images/verify.yaml
+      ref: refs/tags/v1
+    guest: linux-amd64
+    steps:
+      - run: true
+`
+	if err := os.WriteFile(filepath.Join(libraryWork, ".vole/images/verify.yaml"), []byte(strings.Replace(imageDefinition, "mutable-ref-image", "mutable-ref-tag", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := f.git(libraryWork, "add", "-A"); err != nil {
+		t.Fatalf("add tag image: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(libraryWork, "commit", "-qm", "tag image"); err != nil {
+		t.Fatalf("commit tag image: %v\n%s", err, errs)
+	}
+	tagCommit := strings.TrimSpace(mustGit(t, libraryWork, "rev-parse", "HEAD"))
+	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "refs/heads/main:refs/tags/v1"); err != nil {
+		t.Fatalf("push factory tag: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(libraryWork, "reset", "-q", "--hard", factoryCommit); err != nil {
+		t.Fatalf("reset factory work: %v\n%s", err, errs)
+	}
+
+	callerWork := workRepo(t, map[string]string{
+		".vole/workflows/ci.yaml":  caller,
+		".vole/images/verify.yaml": defaultVerifyImage,
+	})
+	if _, errs, err := f.git(callerWork, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push caller: %s", errs)
+	}
+
+	libraryRun := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Status == runs.StatusQueued && r.Job == "library"
+	})
+	if libraryRun.LibraryRepo != "factory" || libraryRun.LibraryPath != ".vole/jobs/reviewer.yaml" ||
+		libraryRun.LibraryRef != factoryCommit || libraryRun.LibraryRequestedRef != "refs/heads/main" ||
+		libraryRun.ImageRef != factoryCommit || libraryRun.ImageRequestedRef != "refs/heads/main" {
+		t.Fatalf("library run pinned requested/resolved refs wrong: %+v", libraryRun)
+	}
+	imageRun := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+		return r.Status == runs.StatusQueued && r.Job == "image"
+	})
+	if imageRun.ImageRepo != "factory" || imageRun.ImagePath != ".vole/images/verify.yaml" ||
+		imageRun.ImageRef != tagCommit || imageRun.ImageRequestedRef != "refs/tags/v1" ||
+		imageRun.ImageDefinition != strings.Replace(imageDefinition, "mutable-ref-image", "mutable-ref-tag", 1) {
+		t.Fatalf("image run pinned requested/resolved refs wrong: %+v", imageRun)
+	}
+	provenance := "factory/.vole/jobs/reviewer.yaml@refs/heads/main (resolved " + factoryCommit + ")"
+	if code, page := f.get("/" + f.repo + "/runs/" + libraryRun.ID); code != 200 ||
+		!strings.Contains(page, provenance) ||
+		!strings.Contains(page, "factory:.vole/images/verify.yaml@refs/heads/main (resolved "+factoryCommit+")") {
+		t.Fatalf("run page lacks mutable-ref provenance: %d\n%s", code, page)
+	}
+
+	// `vole workflow check` resolves mutable refs through the instance's pinned
+	// CLI verbs and sees the same definitions.
+	clone := filepath.Join(t.TempDir(), "check-clone")
+	if _, errs, err := f.git("", "clone", "-q", f.sshURL(f.repo), clone); err != nil {
+		t.Fatalf("clone: %v\n%s", err, errs)
+	}
+	if out, errs, err := f.cli(clone, "workflow", "check"); err != nil {
+		t.Fatalf("workflow check with mutable refs: %v\n%s\n%s", err, out, errs)
+	} else if !strings.Contains(out, "ok: 1 workflow") {
+		t.Fatalf("workflow check output = %q", out)
+	}
+
+	// Moving the factory branch after queueing must not change the queued run.
+	if err := os.WriteFile(filepath.Join(libraryWork, ".vole/jobs/reviewer.yaml"), []byte(strings.Replace(definition, "Mutable library job", "Moved library job", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := f.git(libraryWork, "add", "-A"); err != nil {
+		t.Fatalf("add moved library: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(libraryWork, "commit", "-qm", "move factory main"); err != nil {
+		t.Fatalf("commit moved library: %v\n%s", err, errs)
+	}
+	if _, errs, err := f.git(libraryWork, "push", f.sshURL("factory"), "main:refs/heads/main"); err != nil {
+		t.Fatalf("move factory main: %v\n%s", err, errs)
+	}
+	got, err := f.srv.Runs.Get(libraryRun.ID)
+	if err != nil || got == nil || got.LibraryRef != factoryCommit || got.LibraryRequestedRef != "refs/heads/main" {
+		t.Fatalf("queued run changed after branch move: %+v, %v", got, err)
+	}
+}

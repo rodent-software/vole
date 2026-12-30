@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"rodent.software/vole/ci"
 	"rodent.software/vole/ci/runs"
 	"rodent.software/vole/core/id"
 	"rodent.software/vole/forge/access"
@@ -249,12 +250,12 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 	fmt.Fprintf(ch, "job:        %s\n", nameAndPath(run.JobTitle(), run.Job))
 	fmt.Fprintf(ch, "commit:     %s\n", commitLine(run))
 	if run.ImageRepo != "" {
-		fmt.Fprintf(ch, "image:      %s:%s@%s (sha256 %s)\n",
-			run.ImageRepo, run.ImagePath, run.ImageRef, run.ImageSHA)
+		fmt.Fprintf(ch, "image:      %s (sha256 %s)\n",
+			ci.PinProvenance(run.ImageRepo+":"+run.ImagePath, run.ImageRequestedRef, run.ImageRef), run.ImageSHA)
 	}
 	if run.LibraryRepo != "" {
-		fmt.Fprintf(ch, "job definition: %s/%s@%s (blob %s sha256 %s; files sha256 %s)\n",
-			run.LibraryRepo, run.LibraryPath, run.LibraryRef,
+		fmt.Fprintf(ch, "job definition: %s (blob %s sha256 %s; files sha256 %s)\n",
+			ci.PinProvenance(run.LibraryRepo+"/"+run.LibraryPath, run.LibraryRequestedRef, run.LibraryRef),
 			run.LibraryWorkflowSHA, run.LibraryWorkflowDigest, run.LibraryDigest)
 	}
 	if bindings := run.SecretBindings(); len(bindings) > 0 {

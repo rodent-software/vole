@@ -82,8 +82,8 @@ func TestCrossRepoImageRejectsBadSyntax(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"branch ref", refWorkflow("main"), "not an immutable full-length commit SHA"},
-		{"tag ref", refWorkflow("v1.2.3"), "not an immutable full-length commit SHA"},
+		{"unsupported ref namespace", refWorkflow("refs/remotes/origin/main"), "not a supported ref"},
+		{"bad branch ref", refWorkflow("refs/heads/../main"), "not a valid branch ref"},
 		{"short sha", refWorkflow("0123456789abcdef"), "not an immutable full-length commit SHA"},
 		{"uppercase sha", refWorkflow(strings.ToUpper(commitA)), "not an immutable full-length commit SHA"},
 		{"unknown key", "version: 1\njobs:\n  test:\n    image-file:\n      repo: factory\n      path: .vole/images/agent.yaml\n      ref: " + commitA + "\n      branch: main\n    guest: linux-amd64\n    steps:\n      - run: true\n", "not a known key"},
@@ -158,12 +158,21 @@ func TestPreReceiveAcceptsValidRemoteSyntaxWithoutResolver(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatalf("valid remote syntax rejected at push: %v", problems)
 	}
+	// Branch and tag refs are accepted at push and resolved when queued.
+	for _, ref := range []string{"refs/heads/main", "refs/tags/v1.2.3", "main", "v1.2.3"} {
+		_, problems = checkWithImages(
+			map[string]string{".vole/workflows/ci.yaml": refWorkflow(ref)},
+			nil, nil, true)
+		if len(problems) > 0 {
+			t.Fatalf("valid ref %q rejected at push: %v", ref, problems)
+		}
+	}
 	// Malformed syntax is still refused locally.
 	_, problems = checkWithImages(
-		map[string]string{".vole/workflows/ci.yaml": refWorkflow("main")},
+		map[string]string{".vole/workflows/ci.yaml": refWorkflow("0123456789abcdef")},
 		nil, nil, true)
 	if len(problems) == 0 {
-		t.Fatal("mutable ref accepted at push")
+		t.Fatal("short SHA accepted at push")
 	}
 }
 
@@ -239,5 +248,43 @@ jobs:
 	}
 	if !strings.Contains(jobs["chained"].ImageError, "dependency dependent was skipped") {
 		t.Fatalf("transitive dependent ImageError = %q", jobs["chained"].ImageError)
+	}
+}
+
+func TestCrossRepoImageResolvesMutableRefAndPinsCommit(t *testing.T) {
+	t.Parallel()
+	const requested = "refs/heads/main"
+	resolver := PinnedImageResolverFunc(func(repo, imagePath, ref string) (ImageResolution, error) {
+		if repo != "factory" || imagePath != ".vole/images/agent.yaml" || ref != requested {
+			t.Fatalf("resolved %s:%s@%s", repo, imagePath, ref)
+		}
+		return ImageResolution{Content: refImageA, Commit: commitA}, nil
+	})
+	wfs, problems := CheckWithResolver(map[string]string{".vole/workflows/ci.yaml": refWorkflow(requested)}, resolver)
+	if len(problems) > 0 {
+		t.Fatalf("resolution problems: %v", problems)
+	}
+	job := wfs[0].Jobs[0]
+	if job.ImageDefinition != refImageA || job.ImageSHA != ImageDigest(refImageA) ||
+		job.ImageRef != commitA || job.ImageRequestedRef != requested ||
+		job.ImageRepo != "factory" || job.ImagePath != ".vole/images/agent.yaml" {
+		t.Fatalf("mutable image pin = %+v, want resolved %s from %s", job, commitA, requested)
+	}
+	if got := PinProvenance(job.ImageRepo+":"+job.ImagePath, job.ImageRequestedRef, job.ImageRef); got !=
+		"factory:.vole/images/agent.yaml@refs/heads/main (resolved "+commitA+")" {
+		t.Fatalf("provenance = %q", got)
+	}
+}
+
+func TestCrossRepoImageRejectsPinnedResolverInvalidCommit(t *testing.T) {
+	t.Parallel()
+	for _, commit := range []string{"", "refs/heads/main", strings.ToUpper(commitA), "abcdef01"} {
+		resolver := PinnedImageResolverFunc(func(repo, imagePath, ref string) (ImageResolution, error) {
+			return ImageResolution{Content: refImageA, Commit: commit}, nil
+		})
+		_, problems := CheckWithResolver(map[string]string{".vole/workflows/ci.yaml": refWorkflow("refs/heads/main")}, resolver)
+		if len(problems) == 0 || !strings.Contains(strings.Join(problems, "\n"), "invalid resolved commit") {
+			t.Fatalf("invalid resolved commit %q: problems = %v", commit, problems)
+		}
 	}
 }

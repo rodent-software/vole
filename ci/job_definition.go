@@ -2,14 +2,16 @@ package ci
 
 // Shared job definitions from pinned public library repositories.
 //
-// A caller job names one definition file in another repository at a full commit:
+// A caller job names one definition file in another repository at a commit or
+// branch/tag ref:
 //
 //	uses: factory/.vole/jobs/review.yaml@<40-char-commit-sha>
+//	uses: factory/.vole/jobs/review.yaml@refs/heads/main
 //
 // The definition is a single job with optional typed inputs and declared secrets,
 // stored directly under .vole/jobs/ in the library repository. The server resolves
-// the exact commit and pins the definition and the library's whole .vole/ tree
-// into the queued job. The runner materializes those pinned bytes read-only and
+// the requested ref once to an exact commit and pins that commit, the definition
+// and the library's whole .vole/ tree into the queued job. The runner materializes those pinned bytes read-only and
 // exposes their root as $VOLE_LIBRARY_ROOT. It never re-resolves a ref, and the
 // caller repository remains the working checkout.
 

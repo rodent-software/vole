@@ -120,18 +120,22 @@ type Record struct {
 	ImageFile string
 	ImageSHA  string
 	// ImageRepo, ImagePath, and ImageRef are the provenance of a referenced image.
-	// They are empty for a local .vole/images definition, so older records keep the
-	// same digest bytes.
-	ImageRepo string `json:"image_repo,omitempty"`
-	ImagePath string `json:"image_path,omitempty"`
-	ImageRef  string `json:"image_ref,omitempty"`
+	// ImageRef is the resolved commit; ImageRequestedRef is the ref the workflow
+	// named (a commit SHA or a branch/tag ref). They are empty for a local
+	// .vole/images definition, so older records keep the same digest bytes.
+	ImageRepo         string `json:"image_repo,omitempty"`
+	ImagePath         string `json:"image_path,omitempty"`
+	ImageRef          string `json:"image_ref,omitempty"`
+	ImageRequestedRef string `json:"image_requested_ref,omitempty"`
 	// LibraryRepo, LibraryPath, LibraryRef, and the definition/files digests pin
-	// the shared job definition library the job ran against. They are empty for
-	// ordinary jobs, keeping their record bytes unchanged; the field and JSON names
-	// stay as they were so existing run records remain readable.
+	// the shared job definition library the job ran against. LibraryRef is the
+	// resolved commit and LibraryRequestedRef is the ref the caller named. They are
+	// empty for ordinary jobs, keeping their record bytes unchanged; the field and
+	// JSON names stay as they were so existing run records remain readable.
 	LibraryRepo           string `json:"library_repo,omitempty"`
 	LibraryPath           string `json:"library_path,omitempty"`
 	LibraryRef            string `json:"library_ref,omitempty"`
+	LibraryRequestedRef   string `json:"library_requested_ref,omitempty"`
 	LibraryWorkflowSHA    string `json:"library_workflow_sha,omitempty"`
 	LibraryWorkflowDigest string `json:"library_workflow_digest,omitempty"`
 	LibraryDigest         string `json:"library_digest,omitempty"`
@@ -220,7 +224,17 @@ func (r Record) Validate() error {
 	case r.FailureMessage != "" && metadata.ValidText(r.FailureMessage) != nil:
 		return fmt.Errorf("runs: the failure message is not one line of text")
 	}
-	librarySet := r.LibraryRepo != "" || r.LibraryPath != "" || r.LibraryRef != "" ||
+	if r.ImageRepo != "" || r.ImagePath != "" || r.ImageRef != "" || r.ImageRequestedRef != "" {
+		if _, err := ci.ValidatePinnedImageSource(r.ImageRepo, r.ImagePath, r.ImageRef); err != nil {
+			return fmt.Errorf("runs: image source: %w", err)
+		}
+		if r.ImageRequestedRef != "" {
+			if _, err := ci.ParsePinRef(r.ImageRequestedRef); err != nil {
+				return fmt.Errorf("runs: requested image ref: %w", err)
+			}
+		}
+	}
+	librarySet := r.LibraryRepo != "" || r.LibraryPath != "" || r.LibraryRef != "" || r.LibraryRequestedRef != "" ||
 		r.LibraryWorkflowSHA != "" || r.LibraryWorkflowDigest != "" || r.LibraryDigest != ""
 	if librarySet {
 		// A run queued before shared job definitions moved to .vole/jobs records
@@ -228,6 +242,11 @@ func (r Record) Validate() error {
 		// check against the queued row prevent a forged or mismatched path.
 		if _, err := ci.ValidateJobDefinitionSourceLegacy(r.LibraryRepo, r.LibraryPath, r.LibraryRef); err != nil {
 			return fmt.Errorf("runs: job definition source: %w", err)
+		}
+		if r.LibraryRequestedRef != "" {
+			if _, err := ci.ParsePinRef(r.LibraryRequestedRef); err != nil {
+				return fmt.Errorf("runs: requested job definition ref: %w", err)
+			}
 		}
 		if !ci.ValidObjectID(r.LibraryWorkflowSHA) {
 			return fmt.Errorf("runs: job definition revision %q is not a blob id", r.LibraryWorkflowSHA)

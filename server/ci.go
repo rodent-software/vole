@@ -382,6 +382,7 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				ImageRepo:                   job.ImageRepo,
 				ImagePath:                   job.ImagePath,
 				ImageRef:                    job.ImageRef,
+				ImageRequestedRef:           job.ImageRequestedRef,
 				SecretSources:               job.SecretSources,
 				Platform:                    job.Platform,
 				Architecture:                job.Architecture,
@@ -416,6 +417,7 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				run.LibraryRepo = job.JobDefinition.Repo
 				run.LibraryPath = job.JobDefinition.Path
 				run.LibraryRef = job.JobDefinition.Ref
+				run.LibraryRequestedRef = job.JobDefinition.RequestedRef
 				run.LibraryWorkflowSHA = job.JobDefinition.DefinitionSHA
 				run.LibraryWorkflowDigest = job.JobDefinition.DefinitionDigest
 				run.LibraryDigest = job.JobDefinition.Digest

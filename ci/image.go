@@ -53,7 +53,6 @@ var (
 	imageNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	envNameRE   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	imageRepoRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
-	imageRefRE  = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 // reservedImageRepos mirrors the repository store's reserved root names. An image
@@ -65,13 +64,17 @@ var reservedImageRepos = map[string]bool{
 	"sitemap-pages.xml": true,
 }
 
-// ImageSource names another repository's image definition at one immutable commit.
+// ImageSource names another repository's image definition at a requested ref.
 // It is the mapping form of image-file:
 //
 //	image-file:
 //	  repo: factory
 //	  path: .vole/images/agent.yaml
-//	  ref: 0123456789abcdef0123456789abcdef01234567
+//	  ref: refs/heads/main
+//
+// ref may be a 40-character commit SHA, refs/heads/<branch>, refs/tags/<tag>,
+// or a bare branch/tag name. The resolver returns the exact commit and the
+// queued job pins that commit, never the mutable ref.
 type ImageSource struct {
 	Repo string
 	Path string
@@ -83,11 +86,26 @@ func (s ImageSource) String() string {
 	return s.Repo + ":" + s.Path + "@" + s.Ref
 }
 
-// ImageResolver reads one image definition from another repository at an exact
-// commit. Implementations only read public source repositories and must answer
-// missing and inaccessible sources with the same non-disclosing error.
+// ImageResolution is one resolved image reference: the exact definition bytes
+// and the full commit they were read from.
+type ImageResolution struct {
+	Content string `json:"content"`
+	Commit  string `json:"commit"`
+}
+
+// ImageResolver reads one image definition from another repository. The ref may
+// be an exact commit or a mutable branch/tag ref. Implementations only read
+// public source repositories and must answer missing and inaccessible sources
+// with the same non-disclosing error.
 type ImageResolver interface {
 	ResolveImage(repo, path, ref string) (string, error)
+}
+
+// PinnedImageResolver is an ImageResolver that also reports the exact commit a
+// mutable ref resolved to. Resolvers used for queueing implement this so the
+// queued job pins the commit rather than the requested ref.
+type PinnedImageResolver interface {
+	ResolveImagePin(repo, path, ref string) (ImageResolution, error)
 }
 
 // ImageResolverFunc adapts a function to ImageResolver.
@@ -96,6 +114,20 @@ type ImageResolverFunc func(repo, path, ref string) (string, error)
 // ResolveImage implements ImageResolver.
 func (f ImageResolverFunc) ResolveImage(repo, path, ref string) (string, error) {
 	return f(repo, path, ref)
+}
+
+// PinnedImageResolverFunc adapts a function to PinnedImageResolver.
+type PinnedImageResolverFunc func(repo, path, ref string) (ImageResolution, error)
+
+// ResolveImagePin implements PinnedImageResolver.
+func (f PinnedImageResolverFunc) ResolveImagePin(repo, path, ref string) (ImageResolution, error) {
+	return f(repo, path, ref)
+}
+
+// ResolveImage satisfies ImageResolver for callers that only need the bytes.
+func (f PinnedImageResolverFunc) ResolveImage(repo, path, ref string) (string, error) {
+	res, err := f(repo, path, ref)
+	return res.Content, err
 }
 
 // ValidateImageRepo reports why repo is not a repository name. The value is a name
@@ -141,15 +173,20 @@ func ValidateImagePath(p string) error {
 	return nil
 }
 
-// ValidateImageRef reports why ref is not an immutable commit. Only a full-length
-// lowercase commit SHA is accepted; branches, tags, short SHAs and mutable refs are
-// refused.
+// ValidateImageRef reports why ref is not a valid source reference. A
+// full-length lowercase commit SHA, refs/heads/<branch>, refs/tags/<tag>, or a
+// bare branch/tag name is accepted; short and uppercase SHAs are refused.
 func ValidateImageRef(ref string) error {
-	switch {
-	case ref == "":
-		return fmt.Errorf("a commit ref is required")
-	case !imageRefRE.MatchString(ref):
-		return fmt.Errorf("%q is not an immutable full-length commit SHA (40 lowercase hex characters); branches, tags and short SHAs are not accepted", ref)
+	_, err := ParsePinRef(ref)
+	return err
+}
+
+// ValidatePinnedImageRef reports why ref is not an immutable committed pin. It
+// is used for queued runs and runner leases, whose provenance must be the exact
+// resolved commit rather than a requested mutable ref.
+func ValidatePinnedImageRef(ref string) error {
+	if !commitRefRE.MatchString(ref) {
+		return fmt.Errorf("%q is not an immutable full-length commit SHA (40 lowercase hex characters)", ref)
 	}
 	return nil
 }
@@ -164,6 +201,21 @@ func ValidateImageSource(repo, imagePath, ref string) (ImageSource, error) {
 		return ImageSource{}, err
 	}
 	if err := ValidateImageRef(ref); err != nil {
+		return ImageSource{}, err
+	}
+	return ImageSource{Repo: repo, Path: imagePath, Ref: ref}, nil
+}
+
+// ValidatePinnedImageSource validates a queued or recorded image source, whose
+// ref must be the resolved commit.
+func ValidatePinnedImageSource(repo, imagePath, ref string) (ImageSource, error) {
+	if err := ValidateImageRepo(repo); err != nil {
+		return ImageSource{}, err
+	}
+	if err := ValidateImagePath(imagePath); err != nil {
+		return ImageSource{}, err
+	}
+	if err := ValidatePinnedImageRef(ref); err != nil {
 		return ImageSource{}, err
 	}
 	return ImageSource{Repo: repo, Path: imagePath, Ref: ref}, nil
