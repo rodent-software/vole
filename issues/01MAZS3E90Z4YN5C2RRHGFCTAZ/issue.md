@@ -1,6 +1,6 @@
 ---
 title: "Fix flaky tests in CI"
-state: open
+state: closed
 author: keenan
 created: 2026-12-29T02:12:08Z
 labels:
