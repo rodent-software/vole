@@ -265,11 +265,12 @@ approvals are evaluated against the new head and base as usual.
 ## Resolved review findings gate
 
 Repositories require every top-level review finding on a change request to be
-resolved before the request can merge. The gate applies to the browser merge,
-`vole change merge`, and the pre-receive hook, and reports the open finding IDs
-when it refuses a landing. Ordinary comments have no resolution state and do not
-block a merge; resolved findings, including resolutions recorded on a later
-revision, do not block it.
+resolved before the request can merge. The gate applies to protected-branch landings by non-admin
+accounts through the browser merge, `vole change merge`, and the pre-receive
+hook, and reports the open finding IDs when it refuses a landing. Admins keep the
+same protected-branch bypass they have for approvals and checks. Ordinary
+comments have no resolution state and do not block a merge; resolved findings,
+including resolutions recorded on a later revision, do not block it.
 
 The setting is per repository and enabled by default. Instance admins can turn
 it off when a team wants to land with open findings:

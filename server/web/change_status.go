@@ -149,15 +149,34 @@ func (w *Web) decorateChangeStatuses(m *repo.Meta, rows []requestRow) {
 		}
 		row.Status = changeStatusFor(row.State, row.Base, row.Current, row.Required, checks, ciHeld, conflictBase)
 		if row.Status.Key == "ready" {
-			if acl, err := m.ACL(); err == nil && acl != nil && len(acl.PathRules) > 0 &&
-				w.pathPolicyBlocks(m, acl, *row) {
-				row.Status = changeStatus{
-					Key: "review", Label: "Waiting for path review", Icon: "circle-dot",
-					Note: "Path merge rules require additional approvals for files this change touches.",
+			if acl, err := m.ACL(); err == nil && acl != nil {
+				switch {
+				case len(acl.PathRules) > 0 && w.pathPolicyBlocks(m, acl, *row):
+					row.Status = changeStatus{
+						Key: "review", Label: "Waiting for path review", Icon: "circle-dot",
+						Note: "Path merge rules require additional approvals for files this change touches.",
+					}
+				case acl.RequiresResolvedFindings() && acl.IsProtected("refs/heads/"+row.Base) &&
+					w.openFindingsBlock(m, *row):
+					row.Status = changeStatus{
+						Key: "review", Label: "Waiting for review", Icon: "circle-dot",
+						Note: "Open review findings must be resolved before merging.",
+					}
 				}
 			}
 		}
 	}
+}
+
+// openFindingsBlock asks whether a ready-looking row is still held by open
+// findings under the repository merge gate. It loads only the one request and
+// only after approvals, checks, conflicts, and path rules already pass.
+func (w *Web) openFindingsBlock(m *repo.Meta, row requestRow) bool {
+	req, found, err := metadata.LoadRequestAt(m.Git(), metadata.Ref, row.ID)
+	if err != nil || !found || req.Head != row.Head || req.Base != row.Base {
+		return false
+	}
+	return len(req.OpenFindings()) > 0
 }
 
 // pathPolicyBlocks asks the path rules whether a change that already satisfies

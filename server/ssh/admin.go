@@ -992,6 +992,11 @@ func (s *Server) aclResult(m *repo.Meta, a *access.ACL) (any, adminRender, error
 		} else {
 			fmt.Fprintln(out, "review findings: open findings do not block merging")
 		}
+		if a.RequiresLinkedIssue() {
+			fmt.Fprintln(out, "linked issues: required for new change requests")
+		} else {
+			fmt.Fprintln(out, "linked issues: optional for new change requests")
+		}
 		if len(runners) == 0 {
 			fmt.Fprintln(out, "runners: none besides maintainers and admins")
 			return
