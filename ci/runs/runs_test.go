@@ -39,6 +39,7 @@ func TestTriggerTitleNamesWhatStartedTheRun(t *testing.T) {
 		{"combined", Run{Trigger: "push", TriggerAction: "combined", Branch: "main"}, "combined result"},
 		{"change opened", Run{Trigger: "change_request", TriggerAction: "opened"}, "opened change"},
 		{"change ready", Run{Trigger: "change_request", TriggerAction: "ready"}, "marked change ready"},
+		{"change conflicted", Run{Trigger: "change_request", TriggerAction: "conflicted"}, "found merge conflict"},
 		{"issue assigned", Run{Trigger: "issue", TriggerAction: "assigned"}, "assigned issue"},
 		{"comment", Run{Trigger: "comment", TriggerAction: "created"}, "commented"},
 		{"schedule", Run{Trigger: "schedule", TriggerAction: "scheduled"}, "scheduled"},

@@ -412,6 +412,8 @@ func (r *Run) TriggerTitle() string {
 			return "updated change"
 		case "ready":
 			return "marked change ready"
+		case "conflicted":
+			return "found merge conflict"
 		case "closed":
 			return "closed change"
 		case "merged":
@@ -3043,6 +3045,27 @@ func (s *Store) Skips(repo, sha string) (map[string]string, error) {
 		out[Key(workflow, job)] = reason
 	}
 	return out, rows.Err()
+}
+
+// HasOccurrence reports whether a run with this event occurrence has already been
+// queued for the repository. Occurrence is durable, so an event that is meant to
+// fire once per key can check the queue after a restart instead of emitting again.
+// The row's status does not matter: a finished or canceled run still records that
+// the event happened.
+func (s *Store) HasOccurrence(repo, occurrence string) (bool, error) {
+	if repo == "" || occurrence == "" {
+		return false, nil
+	}
+	var found int
+	err := s.db.QueryRow(`SELECT 1 FROM runs WHERE repo = ? AND occurrence = ? LIMIT 1`,
+		repo, occurrence).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // AutoMerge is one merger's request to land a change as soon as its combined result

@@ -915,8 +915,8 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `on.issue.assigned-to` | string or list | no | none | This event must assign one of these accounts. |
 | `on.issue.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
 | `on.comment.mentioned` | string or list | no | none | Body must mention one of these accounts. |
-| `on.comment.replied-to` | string or list | no | none | Parent comment must be by one of these accounts. |
-| `on.comment.include-self` | boolean | no | `false` | Let a comment mention or reply to its own author. |
+| `on.comment.replied-to` | string or list | no | none | Parent comment must be by one of these accounts; never a reply to the same author. |
+| `on.comment.include-self` | boolean | no | `false` | Let a comment mention its own author. Self-replies remain excluded. |
 | `on.comment.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
 | `on.workflow-run` | mapping or empty | no | none | A job run result that triggers this workflow. |
 | `on.workflow-run.types` | list of strings | no | `[succeeded]` | `succeeded`, `failed`, or `canceled`. |
@@ -1066,6 +1066,7 @@ on:
 | `opened` | A request was created. |
 | `updated` | Its head, base, title, description, or followed branch changed. |
 | `ready` | The required approvals for the exact base and head were reached. |
+| `conflicted` | The current base and head do not merge cleanly. The payload names the conflicting paths. |
 | `closed` | It was closed without landing. |
 | `merged` | It landed. |
 
@@ -1124,9 +1125,9 @@ on:
 | Field | Availability | Meaning |
 |---|---|---|
 | `mentioned` | change request, issue, comment | The event body names one of these accounts. |
-| `replied-to` | comment | The comment answers a comment written by one of these accounts. |
+| `replied-to` | comment | The comment answers a comment written by one of these accounts, but never its own author. |
 | `assigned-to` | issue | This event added one of these accounts as an assignee, including assignees set when the issue was opened. |
-| `include-self` | comment | Let a comment address its own author; `mentioned`/`replied-to` otherwise ignore self-addresses. |
+| `include-self` | comment | Let a comment mention its own author; `mentioned` otherwise ignores self-addresses and self-replies never match. |
 | `author.name` | change request, issue, comment | The account that caused the event is one of these. |
 | `author.role` | change request, issue, comment | The account that caused the event holds at least this repository role. |
 
@@ -1149,7 +1150,11 @@ author: [keenan, wilbur]
 an account or answers an account, so a workflow that should run for either can
 declare both. By default a comment is never treated as addressed to its own
 author, which keeps an agent's reply from waking itself. A single-account agent
-that emits an explicit handoff comment can opt in with `include-self: true`.
+that emits an explicit handoff mention can opt in with `include-self: true`.
+`include-self` applies only to `mentioned`: a reply to a comment written by the
+same account never matches, even with `include-self`, so an agent replying on its
+own review findings cannot trigger itself. Use an explicit mention for a
+single-account handoff.
 
 `author.role` is the ACL filter. Its value is one role — `reader`, `contributor`,
 `runner`, `maintainer`, or `admin` — and it means "at least this role" for the
@@ -1321,8 +1326,9 @@ by a non-push trigger also gets three variables:
 The JSON is pinned when the run is queued. It is data: read it with `jq` or a
 program, never by interpolating it into a shell command. Common fields are
 `event`, `action`, `repository`, `ref`, `branch`, `commit`, `sender`, and for a
-change request `base_sha`, `head_sha`, and `changed_files`. A comment on a change
-request carries those same three review fields. The entity is under
+change request `base_sha`, `head_sha`, and `changed_files`; a `conflicted` event
+also carries `conflicts`, the paths that do not merge cleanly. A comment on a
+change request carries those same three review fields. The entity is under
 `issue`, `change_request`, or `comment`; a manual run puts its resolved values
 under `inputs`. A workflow-run event adds `run_id`, `workflow`, `workflow_name`,
 `job`, and `run_status`. When that producer is a combined result, `candidate_ref`,

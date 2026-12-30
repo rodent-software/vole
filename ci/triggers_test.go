@@ -199,8 +199,10 @@ func TestEventFilters(t *testing.T) {
 	}
 }
 
-// A single-account agent can opt in to a comment addressing itself so an explicit
-// handoff comment starts the next run. The default remains off to prevent loops.
+// A single-account agent can opt in to mentioning itself so an explicit handoff
+// mention starts the next run. Replies to its own comments stay excluded so thread
+// replies on its own findings cannot wake it. The default remains off to prevent
+// loops.
 func TestCommentIncludeSelfOptIn(t *testing.T) {
 	t.Parallel()
 	src := `version: 1
@@ -226,8 +228,12 @@ jobs:
 		t.Fatal("include-self did not accept a self mention")
 	}
 	selfReply := EventContext{Kind: "comment", Action: "created", Sender: "coding-agent", ReplyToAuthor: "coding-agent"}
-	if !wf.AppliesToEvent(selfReply) {
-		t.Fatal("include-self did not accept a self reply")
+	if wf.AppliesToEvent(selfReply) {
+		t.Fatal("include-self accepted a self reply")
+	}
+	humanReply := EventContext{Kind: "comment", Action: "created", Sender: "wilbur", ReplyToAuthor: "coding-agent"}
+	if !wf.AppliesToEvent(humanReply) {
+		t.Fatal("a reply to the agent did not match")
 	}
 	bad := `version: 1
 on:
@@ -243,6 +249,28 @@ jobs:
 `
 	if _, problems := Parse(".vole/workflows/bad.yaml", bad); len(problems) == 0 || !strings.Contains(strings.Join(problems, " "), "include-self") {
 		t.Fatalf("include-self on issue was not rejected: %v", problems)
+	}
+}
+
+func TestChangeRequestConflictActionAccepted(t *testing.T) {
+	t.Parallel()
+	src := `version: 1
+on:
+  change-request:
+    types: [opened, updated, conflicted]
+jobs:
+  build:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo hi
+`
+	wf, problems := Parse(".vole/workflows/conflict.yaml", src)
+	if len(problems) > 0 {
+		t.Fatalf("conflicted action rejected: %v", problems)
+	}
+	if wf.ChangeRequest == nil || !containsString(wf.ChangeRequest.Types, "conflicted") {
+		t.Fatalf("change_request actions = %+v", wf.ChangeRequest)
 	}
 }
 

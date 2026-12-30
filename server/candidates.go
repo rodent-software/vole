@@ -69,9 +69,11 @@ func (s *Server) reconcileCandidates() {
 			if req.State != "open" || req.Head == "" {
 				// A closed or merged request has no landing to test. Its refs can go
 				// once the runs that were using them have finished.
+				s.clearRequestConflict(m.Name, req.ID)
 				s.pruneCandidates(m, req, "")
 				continue
 			}
+			s.reconcileRequestConflict(m, acl, req)
 			if acl == nil || !acl.RequiresChecks() || !acl.IsProtected("refs/heads/"+req.Base) {
 				continue
 			}
@@ -197,6 +199,80 @@ func (s *Server) ensureRequestCandidate(m *repo.Meta, acl *access.ACL, req *meta
 	}
 	s.pruneCandidates(m, req, cand.Ref)
 	return n, nil
+}
+
+// reconcileRequestConflict checks an open request against its current base and
+// emits a change-request `conflicted` event when the pair does not merge cleanly.
+// The check is remembered per base/head pair so the 30s reconciler loop does not
+// queue the same conflict event forever; a new head or base re-checks the pair.
+// The event occurrence is deterministic for the pair, and the queue is checked
+// before emitting, so restarting the server does not replay conflicts for pairs
+// that an earlier process already reported.
+// It runs before the combined-result check because an unapproved request still
+// needs its author to know the base moved under it.
+func (s *Server) reconcileRequestConflict(m *repo.Meta, acl *access.ACL, req *metadata.Request) {
+	baseTip, err := m.Git().RevParse("refs/heads/" + req.Base)
+	if err != nil || baseTip == "" {
+		return
+	}
+	head, err := m.Git().RevParse(req.Head)
+	if err != nil || head == "" {
+		return
+	}
+	if landed, err := m.Git().IsAncestor(head, baseTip); err == nil && landed {
+		s.clearRequestConflict(m.Name, req.ID)
+		return
+	}
+	if ff, err := m.Git().IsAncestor(baseTip, head); err == nil && ff {
+		s.clearRequestConflict(m.Name, req.ID)
+		return
+	}
+	key := m.Name + "/" + req.ID
+	sig := baseTip + ":" + head
+	s.conflictMu.Lock()
+	if s.conflictSeen == nil {
+		s.conflictSeen = map[string]string{}
+	}
+	if s.conflictSeen[key] == sig {
+		s.conflictMu.Unlock()
+		return
+	}
+	s.conflictMu.Unlock()
+	occurrence := conflictOccurrence(req.ID, baseTip, head)
+	seen, err := s.Runs.HasOccurrence(m.Name, occurrence)
+	if err != nil {
+		s.Log.Warn("ci: cannot check whether a conflict event was queued", "repo", m.Name, "request", req.ID, "err", err)
+		return
+	}
+	if seen {
+		s.markRequestConflictSeen(key, sig)
+		return
+	}
+	_, conflicts, err := m.Git().MergeTree(baseTip, head)
+	if err != nil {
+		s.Log.Warn("ci: cannot check a change request for conflicts", "repo", m.Name, "request", req.ID, "err", err)
+		return
+	}
+	s.markRequestConflictSeen(key, sig)
+	if len(conflicts) == 0 {
+		return
+	}
+	s.queueConflictEvent(m, acl, req, baseTip, head, conflicts)
+}
+
+func (s *Server) markRequestConflictSeen(key, sig string) {
+	s.conflictMu.Lock()
+	if s.conflictSeen == nil {
+		s.conflictSeen = map[string]string{}
+	}
+	s.conflictSeen[key] = sig
+	s.conflictMu.Unlock()
+}
+
+func (s *Server) clearRequestConflict(repoName, requestID string) {
+	s.conflictMu.Lock()
+	delete(s.conflictSeen, repoName+"/"+requestID)
+	s.conflictMu.Unlock()
 }
 
 // headRunnable decides whether the head may be built at all. A contributor's code

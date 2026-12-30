@@ -12,7 +12,7 @@ on:
     author:
       role: maintainer
   change-request:
-    types: [opened, updated]
+    types: [opened, updated, conflicted]
     author:
       name: [rodent-coder]
   comment:
@@ -22,13 +22,16 @@ on:
     include-self: true
     author:
       role: contributor
+# Agent runs write branches, comments, and findings. Do not cancel one in
+# progress while it finishes those writes; queue at most the newest event and
+# let explicit handoff mentions start the next pass afterward.
 concurrency:
   group: [workflow, entity]
   policy: latest
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   agent:
-    uses: lemming/.vole/jobs/agent.yaml@0df0a36160712575865c4b47069c745ae67af645
+    uses: lemming/.vole/jobs/agent.yaml@fe68c4cc5b6b98576ea088a664bfdc4be452c0fa
     acts-as: rodent-coder
     secrets:
       DEEPSEEK_API_KEY: DEEPSEEK_API_KEY

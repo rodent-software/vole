@@ -145,7 +145,7 @@ var (
 )
 
 var (
-	changeRequestActions        = []string{"opened", "updated", "ready", "closed", "merged"}
+	changeRequestActions        = []string{"opened", "updated", "ready", "conflicted", "closed", "merged"}
 	defaultChangeRequestActions = []string{"opened", "updated", "ready"}
 	issueActions                = []string{"opened", "edited", "assigned", "closed", "reopened"}
 	defaultIssueActions         = []string{"opened"}
@@ -423,9 +423,11 @@ type EventTrigger struct {
 	// issue author, or the maintainer who assigned it. Name is an allowlist; Role
 	// is the minimum repository role, which is the ACL filter.
 	Author AuthorFilter
-	// IncludeSelf lets a comment address its own author. It is off by default so
+	// IncludeSelf lets a comment mention its own author. It is off by default so
 	// an agent's reply does not wake itself; a single-account agent that emits an
-	// explicit handoff comment can opt in.
+	// explicit handoff mention can opt in. Replies to the comment's own author
+	// never match, because thread replies are addressed to the findings they
+	// answer and would otherwise wake the agent that wrote the finding.
 	IncludeSelf bool
 }
 
@@ -624,9 +626,11 @@ func workflowRefMatches(want, wfPath, name string) bool {
 
 // matches applies the filters to one event. Author and AssignedTo are requirements;
 // Mentioned and RepliedTo are alternatives, because a comment can address someone
-// either by naming them or by answering them. By default a comment never addresses
-// its own author, which keeps an agent's reply from waking itself; include-self opts
-// in for a deliberate single-account handoff comment.
+// either by naming them or by answering them. A comment never addresses its own
+// author, which keeps an agent's reply from waking itself; include-self opts in for
+// a deliberate single-account handoff mention. Self-replies stay excluded even with
+// include-self: a threaded reply answers a finding and must not re-trigger its
+// author.
 func (t *EventTrigger) matches(ev EventContext) bool {
 	if len(t.Author.Names) > 0 && !containsString(t.Author.Names, ev.Sender) {
 		return false
@@ -643,7 +647,7 @@ func (t *EventTrigger) matches(ev EventContext) bool {
 	if len(t.Mentioned) > 0 && mentionsAccount(t.Mentioned, ev.Mentions, ev.Sender, t.IncludeSelf) {
 		return true
 	}
-	if len(t.RepliedTo) > 0 && ev.ReplyToAuthor != "" && (t.IncludeSelf || ev.ReplyToAuthor != ev.Sender) &&
+	if len(t.RepliedTo) > 0 && ev.ReplyToAuthor != "" && ev.ReplyToAuthor != ev.Sender &&
 		containsString(t.RepliedTo, ev.ReplyToAuthor) {
 		return true
 	}

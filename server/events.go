@@ -49,6 +49,7 @@ type eventPayload struct {
 	BaseSHA         string            `json:"base_sha,omitempty"`
 	HeadSHA         string            `json:"head_sha,omitempty"`
 	ChangedFiles    []string          `json:"changed_files,omitempty"`
+	Conflicts       []string          `json:"conflicts,omitempty"`
 	Issue           *payloadIssue     `json:"issue,omitempty"`
 	Change          *payloadRequest   `json:"change_request,omitempty"`
 	Comment         *payloadComment   `json:"comment,omitempty"`
@@ -578,6 +579,39 @@ func (s *Server) queueEvent(m *repo.Meta, trigger, subject, ref, branch, tag, co
 	for i, action := range actions {
 		s.queuePayload(m, trigger, action, ref, branch, tag, commit, acl, payload, batch[i], subject, batch)
 	}
+}
+
+// conflictOccurrence is the durable identity of one base/head pair's conflict
+// event. A deterministic key lets a restarted server see from the queue that the
+// pair was already reported, while moving the base or head produces a new key.
+func conflictOccurrence(requestID, baseTip, head string) string {
+	return fmt.Sprintf("conflict:%s:%s:%s", requestID, baseTip, head)
+}
+
+// queueConflictEvent asks the request author's workflow to resolve a conflict
+// between the current base tip and the request head. The event runs on the base
+// branch tip (the trusted tree); the payload names the conflicting head and paths.
+func (s *Server) queueConflictEvent(m *repo.Meta, acl *access.ACL, req *metadata.Request, baseTip, head string, conflicts []string) {
+	baseRef := "refs/heads/" + req.Base
+	changed, err := changedPaths(m.Git(), baseTip, head)
+	if err != nil {
+		s.Log.Warn("ci: cannot read changed paths for a conflict event", "repo", m.Name, "request", req.ID, "err", err)
+	}
+	body, clipped := clipBody(req.Description)
+	payload := eventPayload{
+		Event: "change_request", Action: "conflicted", Repository: m.Name, Ref: baseRef,
+		Branch: req.Base, Commit: baseTip, Sender: req.Author, BaseSHA: baseTip,
+		HeadSHA: head, ChangedFiles: changed, Conflicts: conflicts,
+		Change: &payloadRequest{
+			ID: req.ID, Title: req.Title, State: req.State, Author: req.Author,
+			Base: req.Base, Head: req.Head, HeadRef: req.HeadRef,
+			Mentions: metadata.Mentions(req.Description), Body: body, BodyTruncated: clipped,
+			URL: "/" + m.Name + "/changes/" + req.ID,
+		},
+	}
+	occurrence := conflictOccurrence(req.ID, baseTip, head)
+	s.queuePayload(m, "change_request", "conflicted", baseRef, req.Base, "", baseTip, acl,
+		payload, occurrence, req.ID, []string{occurrence})
 }
 
 func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, commit string, acl *access.ACL, payload eventPayload, occurrence, subject string, batch []string) {
