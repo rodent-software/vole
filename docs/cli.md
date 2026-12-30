@@ -826,39 +826,6 @@ a tool at /cache; --no-cache mounts it and empties it after every job.
 
 See [Workflows](workflows.md), [Workflow reference](workflows.md#workflow-reference).
 
-### library
-
-```sh
-vole library consumers [--library <repo>] [--remote <name|url>]
-vole library pin-update --consumer <repo> --path <file> --to <commit> [--title <title>] [-m <text> | -F <file>] [--closes <issue>]... [--library <repo>] [--remote <name|url>]
-```
-
-Library dependency declarations are ordinary files in the consumer repository, so
-granting or revoking a library's ability to propose updates is a reviewed change
-on the consumer's base branch. Only declared repositories and exact paths are
-eligible; the server never pushes a shared branch or bypasses approvals.
-
-A workflow or job uses the same commands with its per-run credential. That
-credential can call the library verbs only for the repository it belongs to.
-
-`consumers` — Lists consumer repository/path declarations that name this library and that your account can read. The declaration lives in .vole/dependencies.yaml on each consumer's default branch.
-
-`pin-update` — Proposes a change request in the consumer repository from a contributor branch, updating shared job definition uses: pins of this library in the named declared path. The consumer must declare the library and path in .vole/dependencies.yaml on its base branch, and your account must hold contributor access there. A human still reviews, approves, and merges in the consumer.
-
-| Option | Used by | Meaning |
-|---|---|---|
-| `--remote <name\|url>` | all | the remote naming the instance (default origin) |
-| `--library <repo>` | all | the library repository; default the repository named by the remote |
-| `--consumer <repo>` | pin-update | the consumer repository to propose a change in |
-| `--path <file>` | pin-update | the declared consumer file whose pin should move |
-| `--to <commit>` | pin-update | the library commit to pin to (full 40-character SHA) |
-| `-t, --title <title>` | pin-update | the change request title |
-| `-m, --message <text>` | pin-update | the change request description; an alternative to -F |
-| `-F, --file <file\|->` | pin-update | read the description from a file; - reads standard input |
-| `--closes <issue>` | pin-update | a full issue id in the consumer repository the request closes; repeatable |
-
-See [Workflows](workflows.md#library-dependency-updates).
-
 ## Internal
 
 ### hook

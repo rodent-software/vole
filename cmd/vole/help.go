@@ -138,7 +138,7 @@ var cliSections = []section{
 	},
 	{
 		Title:  "CI",
-		Groups: []*group{runnerGroup, runGroup, workflowGroup, libraryGroup},
+		Groups: []*group{runnerGroup, runGroup, workflowGroup},
 	},
 	{
 		Title:  "Internal",

@@ -286,11 +286,10 @@ job and its dependents. Multi-job shared definitions, outputs, nested `uses:`,
 mutable refs, private library sources, and shared secret scopes are out of scope
 for v1.
 
-A library change can propose a pin bump in a consumer without receiving broad
-cross-repository access: the consumer declares the library and exact files in
-`.vole/dependencies.yaml`, and a library job runs `vole library pin-update` to
-create a contributor branch and change request that still needs normal review and
-landing. See [Library dependency updates](../workflows.md#library-dependency-updates).
+To update a consumer's pin, open a normal change request in the consumer
+repository that changes the `uses:` commit SHA. Normal repository access,
+reviews, checks, path rules, and landing apply; no special cross-repository
+command or dependency declaration is involved.
 
 ### Triggers and filters
 

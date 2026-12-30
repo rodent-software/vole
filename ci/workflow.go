@@ -3650,8 +3650,6 @@ func ValidateTree(g *git.Repo, commit string) []string {
 	files := map[string]string{}
 	images := map[string]string{}
 	policies := map[string]string{}
-	var dependencies string
-	hasDependencies := false
 	for _, e := range blobs {
 		switch {
 		case strings.HasPrefix(e.Name, Dir+"/"), strings.HasPrefix(e.Name, JobDefinitionDir+"/"):
@@ -3672,21 +3670,9 @@ func ValidateTree(g *git.Repo, commit string) []string {
 				return []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
 			}
 			policies[e.Name] = string(data)
-		case e.Name == DependenciesPath:
-			data, err := g.BlobBySHA(e.SHA)
-			if err != nil {
-				return []string{fmt.Sprintf("cannot read %s: %v", e.Name, err)}
-			}
-			dependencies = string(data)
-			hasDependencies = true
 		}
 	}
 	_, problems := checkWithImagesOptions(files, images, nil, checkOptions{allowUnresolvedRemote: true, policies: policies})
-	if hasDependencies {
-		if _, depProblems := ParseDependencies(DependenciesPath, dependencies); len(depProblems) > 0 {
-			problems = append(problems, depProblems...)
-		}
-	}
 	return problems
 }
 
