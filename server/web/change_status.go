@@ -203,7 +203,7 @@ func (w *Web) refineChangeStatus(m *repo.Meta, acl *access.ACL, status changeSta
 			Key: "review", Label: "Changes requested", Icon: "circle-dot",
 			Note: "A reviewer requested changes on this head. Address them and submit a new review.",
 		}
-	case status.Key == "ready" && acl.RequiresResolvedFindings() && acl.IsProtected("refs/heads/"+row.Base) &&
+	case acl.RequiresResolvedFindings() && acl.IsProtected("refs/heads/"+row.Base) &&
 		w.openFindingsBlock(m, row):
 		return changeStatus{
 			Key: "review", Label: "Waiting for review", Icon: "circle-dot",

@@ -283,6 +283,7 @@
     <h2 class="comment-thread-title">{{icon "message-square"}}{{.Title}} <span class="muted">({{.CommentCount}})</span></h2>
     {{if .Review}}
     <nav class="chips review-filters" aria-label="Review thread filters">
+      <span class="filter-label">Review threads</span>
       {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.URL}}"{{if .Active}} aria-current="true"{{end}} hx-get="{{.URL}}" hx-target="#request-discussion" hx-swap="outerHTML" hx-push-url="{{.URL}}">{{.Label}} <span class="chip-count">{{.Count}}</span></a>{{end}}
     </nav>
     {{end}}
@@ -291,25 +292,37 @@
   {{if .Reviews}}
   <div class="review-list">
     {{range .Reviews}}
-    <article class="comment review-card" id="review-{{.ID}}">
+    <article class="comment review-card{{if not .HeadCurrent}} older-head{{else if not .BaseCurrent}} older-base{{end}}" id="review-{{.ID}}">
       <header class="comment-head">
         {{$u := user .Author}}
         <span class="comment-author">{{template "userlink" $u}}</span>
         <span class="chip chip-review">{{.StateLabel}}</span>
         {{if .HeadShort}}<span class="muted">reviewed head <code>{{.HeadShort}}</code></span>{{end}}
+        {{if and .HeadCurrent (not .BaseCurrent) .Base}}<span class="muted">reviewed base <code>{{.Base}}</code></span>{{end}}
+        {{if .Current}}<span class="chip chip-current">current head</span>{{else if .HeadCurrent}}<span class="chip chip-older">older base</span>{{else}}<span class="chip chip-older">older head</span>{{end}}
         <a class="comment-time" href="#review-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
         {{if or .Open .Resolved}}<span class="muted">{{.Open}} open · {{.Resolved}} resolved</span>{{end}}
+        {{if ne .State "commented"}}
+          {{if .Current}}
+            {{if .Superseded}}<span class="muted review-decision">superseded by a later review on the current head</span>{{else}}<span class="muted review-decision">decision applies to the current head</span>{{end}}
+          {{else if .HeadCurrent}}<span class="muted review-decision">decision does not apply to the current base</span>
+          {{else}}<span class="muted review-decision">decision does not apply to the current head</span>{{end}}
+        {{else if not .Current}}
+          {{if .HeadCurrent}}<span class="muted review-decision">commented on an older base</span>{{else}}<span class="muted review-decision">commented on an older head</span>{{end}}
+        {{end}}
       </header>
       {{if .Body}}<div class="comment-body md">{{.Body}}</div>{{end}}
       {{if .Threads}}<div class="review-threads">{{range .Threads}}{{template "comment_thread_root" .}}{{end}}</div>{{end}}
     </article>
     {{end}}
   </div>
+  {{else if and .Review (ne .Filter "all")}}
+  <div class="empty-state"><p>No review findings match this filter.</p></div>
   {{end}}
   {{if .Comments}}
     {{range .Comments}}{{template "comment_thread_root" .}}{{end}}
-  {{else if not .Reviews}}
-    <div class="empty-state"><p>{{if and .Review (ne .Filter "all")}}No threads match this filter.{{else}}{{.EmptyText}}{{end}}</p></div>
+  {{else if and (not .Reviews) (or (not .Review) (eq .Filter "all"))}}
+    <div class="empty-state"><p>{{.EmptyText}}</p></div>
   {{end}}
 
   {{if .CanDiscuss}}
