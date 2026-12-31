@@ -259,6 +259,10 @@
 </div>
 {{end}}
 
+{{/* An empty response body for an outerHTML swap that removes a target, used
+     when a full render would no longer include it. */}}
+{{define "empty_fragment"}}{{end}}
+
 {{/* One anchored review thread on the Files diff. Its wrapper is the swap
      target itself, so resolving, replying, editing or deleting replaces only
      this thread and keeps the file and scroll position in place. Current

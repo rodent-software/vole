@@ -269,6 +269,66 @@ func TestRequestFilesThreadActionsSwapInPlaceAndUpdateConversation(t *testing.T)
 	}
 }
 
+func TestRequestFilesPlainOutdatedThreadWritesRedirectToOutdatedAnchor(t *testing.T) {
+	t.Parallel()
+	x := seedFilesThreadFixture(t)
+	commentURL := "/demo/changes/" + x.req.ID + "/comments/"
+	values := map[string]string{"name": "demo", "id": x.req.ID}
+	want := "/demo/changes/" + x.req.ID + "/files/README.md#outdated-c-" + x.staleID
+
+	// Plain form posts from an outdated thread (resolve/edit/delete) share the
+	// same redirect target; it must name the outdated wrapper, not inline-c-.
+	rw := x.f.do(t, "alice", x.f.web.ResolveRequestThread, "POST",
+		commentURL+x.staleID+"/resolve",
+		url.Values{"surface": {"files"}, "file": {"README.md"}},
+		withComment(values, x.staleID))
+	if rw.Code != http.StatusSeeOther || rw.Header().Get("Location") != want {
+		t.Fatalf("plain outdated resolve = %d %q, want 303 %q", rw.Code, rw.Header().Get("Location"), want)
+	}
+	rw = x.f.do(t, "alice", x.f.web.EditRequestComment, "POST",
+		commentURL+x.staleID+"/edit",
+		url.Values{"body": {"Stale edited."}, "surface": {"files"}, "file": {"README.md"}},
+		withComment(values, x.staleID))
+	if rw.Code != http.StatusSeeOther || rw.Header().Get("Location") != want {
+		t.Fatalf("plain outdated edit = %d %q, want 303 %q", rw.Code, rw.Header().Get("Location"), want)
+	}
+}
+
+func TestRequestFilesRootDeleteRemovesThreadLikeReload(t *testing.T) {
+	t.Parallel()
+	x := seedFilesThreadFixture(t)
+	commentURL := "/demo/changes/" + x.req.ID + "/comments/"
+	values := map[string]string{"name": "demo", "id": x.req.ID}
+	rw := htmxDo(x.f, t, "alice", x.f.web.DeleteRequestComment, "POST",
+		commentURL+x.rootID+"/delete",
+		url.Values{"surface": {"files"}, "file": {"README.md"}},
+		withComment(values, x.rootID))
+	if rw.Code != http.StatusOK {
+		t.Fatalf("delete root from files = %d: %s", rw.Code, rw.Body)
+	}
+	if body := rw.Body.String(); body != "" {
+		t.Fatalf("delete root Files fragment = %q, want empty removal", body)
+	}
+
+	filesURL := "/demo/changes/" + x.req.ID + "/files/README.md"
+	page := x.f.do(t, "alice", x.f.web.RequestFiles, "GET", filesURL, nil,
+		map[string]string{"name": "demo", "id": x.req.ID, "path": "README.md"})
+	if page.Code != http.StatusOK {
+		t.Fatalf("RequestFiles after root delete = %d: %s", page.Code, page.Body)
+	}
+	body := page.Body.String()
+	for _, gone := range []string{
+		"Root thread body.",
+		"Reply thread body.",
+		`id="inline-c-` + x.rootID + `"`,
+		`id="outdated-c-` + x.rootID + `"`,
+	} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("Files page after root delete still contains %q:\n%s", gone, body)
+		}
+	}
+}
+
 func withComment(values map[string]string, commentID string) map[string]string {
 	out := make(map[string]string, len(values)+1)
 	for k, v := range values {

@@ -326,11 +326,9 @@ func (w *Web) reviewFileThreads(r *http.Request, m *repo.Meta, req *metadata.Req
 	for i := range threaded {
 		root := &threaded[i]
 		root.ThreadOpen = true
+		root.DOMID = reviewThreadDOMID(root)
 		if !root.Current {
 			root.SnippetOpen = true
-			root.DOMID = "outdated-c-" + root.ID
-		} else {
-			root.DOMID = "inline-c-" + root.ID
 		}
 		tmp := []commentView{*root}
 		w.markCommentActions(r, m, discussion{
@@ -339,6 +337,20 @@ func (w *Web) reviewFileThreads(r *http.Request, m *repo.Meta, req *metadata.Req
 		threaded[i] = tmp[0]
 	}
 	return threaded
+}
+
+// reviewThreadDOMID names a thread root's wrapper on the Files tab. Current
+// threads live on a diff line under #inline-c-<id>; outdated threads live in the
+// file's outdated section under #outdated-c-<id>, so the two anchors never
+// collide. The caller has already computed Current on the root.
+func reviewThreadDOMID(root *commentView) string {
+	if root == nil || root.ID == "" {
+		return ""
+	}
+	if root.Current {
+		return "inline-c-" + root.ID
+	}
+	return "outdated-c-" + root.ID
 }
 
 // reviewThreadRootID walks reply links to the top-level review comment a thread

@@ -140,12 +140,22 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 	filesFile, filesSurface := requestFilesSurface(r)
 	filesTarget := func(rootID, commentID string) string {
 		path := filesFile
-		if path == "" && rootID != "" {
-			for _, c := range req.AllReviewComments() {
-				if c.ID == rootID && c.Anchor != nil {
-					path = w.reviewPathFor(m, req, c.Anchor.Path)
-					break
+		domID := ""
+		if rootID != "" {
+			// Find the root's live view so a stale thread returns to its
+			// outdated anchor rather than the current-line one.
+			for _, c := range w.requestReviewComments(m, req) {
+				if c.ID != rootID {
+					continue
 				}
+				if path == "" && c.Anchor != nil {
+					path = w.reviewPathFor(m, req, c.Anchor.Path)
+				}
+				domID = reviewThreadDOMID(&c)
+				break
+			}
+			if domID == "" {
+				domID = "inline-c-" + rootID
 			}
 		}
 		url := "/" + m.Name + "/changes/" + id + "/files"
@@ -153,7 +163,7 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 			url += "/" + pathURL(path)
 		}
 		if rootID != "" {
-			return url + "#inline-c-" + rootID
+			return url + "#" + domID
 		}
 		if commentID != "" {
 			return url + "#c-" + commentID
@@ -314,6 +324,12 @@ func (w *Web) fileThreadFragment(r *http.Request, m *repo.Meta, req *metadata.Re
 			continue
 		}
 		root := &threads[i]
+		if root.Deleted || root.Anchor == nil {
+			// A deleted root loses its anchor, so a full Files render omits it
+			// and its replies. Return an empty fragment to remove the wrapper
+			// instead of swapping in a thread the next load would not show.
+			return "empty_fragment", nil, true
+		}
 		root.Posted = posted
 		if errMsg != "" && replyTo != "" {
 			applyThreadReplyDraft(root, replyTo, draftBody, errMsg)
