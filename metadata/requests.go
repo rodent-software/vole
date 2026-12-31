@@ -270,7 +270,6 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 		reqID    string
 		comment  Comment
 		path     string
-		legacy   bool
 		reviewID string
 	}
 	var pending []pendingAttachment

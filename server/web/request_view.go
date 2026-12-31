@@ -718,17 +718,6 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 	return v
 }
 
-func reviewThreadRank(c commentView) int {
-	switch {
-	case c.Finding && !c.Resolved:
-		return 0
-	case !c.Finding:
-		return 1
-	default:
-		return 2
-	}
-}
-
 func (w *Web) RequestView(rw http.ResponseWriter, r *http.Request) {
 	if htmxRequest(r) && r.Header.Get("HX-History-Restore-Request") != "true" {
 		m, ok := w.open(rw, r)

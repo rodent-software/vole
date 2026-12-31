@@ -412,10 +412,10 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 		if err != nil {
 			return err
 		}
-		state = strings.TrimSpace(state)
-		if state == "" || state == "resolved" {
+		switch strings.TrimSpace(state) {
+		case "", "resolved":
 			state = metadata.ThreadResolved
-		} else if state == "open" || state == "unresolved" || state == "reopened" {
+		case "open", "unresolved", "reopened":
 			state = metadata.ThreadOpen
 		}
 		batch.Resolves = append(batch.Resolves, metadata.ReviewThreadResolution{CommentID: full, State: state})

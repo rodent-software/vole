@@ -36,9 +36,6 @@ jobs:
     runs-on: linux-kvm
     image-file: verify
     network: bridge
-    retry:
-      max-attempts: 3
-      backoff: 30s
     steps:
       - name: format
         run: |
@@ -190,9 +187,6 @@ jobs:
       CGO_ENABLED: "0"
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod
-    retry:
-      max-attempts: 3
-      backoff: 30s
     steps:
       - name: Go toolchain
         run: |
@@ -226,9 +220,6 @@ jobs:
     env:
       PATH: 'C:\Go\bin;C:\Git\mingit\cmd;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0'
       GOTOOLCHAIN: local
-    retry:
-      max-attempts: 3
-      backoff: 30s
     steps:
       - name: toolchain
         run: |

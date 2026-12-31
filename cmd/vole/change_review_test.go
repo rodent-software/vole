@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,12 +73,9 @@ func TestChangeReviewSubmitsWholeReviewInOneCommit(t *testing.T) {
 	}
 
 	// Reply and resolve in one review reply action.
-	replyOut, _ := mustCLI(t, func() error {
+	_, _ = mustCLI(t, func() error {
 		return cmdChange([]string{"review", "reply", requestID, result.CommentIDs[0], "-m", "Addressed", "--resolve", "--no-push"})
 	})
-	if !strings.Contains(replyOut, result.CommentIDs[0]) {
-		// reply command prints only stderr; output may be empty. Check stored state instead.
-	}
 	stored, _ = metadata.GetRequest(git.Open(filepath.Join(repo.dir, ".git")), requestID)
 	if ts := stored.Threads[result.CommentIDs[0]]; ts.State != metadata.ThreadResolved {
 		t.Fatalf("thread state = %+v", ts)
@@ -150,7 +146,6 @@ func TestChangeReviewSummaryOnlyAndTextOutput(t *testing.T) {
 	if strings.TrimSpace(out) == "" || strings.Contains(out, "{") {
 		t.Fatalf("text output = %q", out)
 	}
-	_ = fmt.Sprintf("%s", out)
 }
 
 func TestChangeReviewApprovalAndWithdrawal(t *testing.T) {
