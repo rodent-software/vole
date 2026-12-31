@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T03:32:16Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Implemented the batch review write path.
 

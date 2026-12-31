@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T19:01:05Z
 reply_to: 01MB4552D495C1Z21DD5ZJ19K4
-kind: ""
-severity: ""
-head: ""
 ---
 Vole already has the important property we need: every queued job pins the resolved commit, definition blob/digest, library tree digest, and image definition. The change is to separate the **requested ref** (which may be mutable) from the **resolved commit** (which stays immutable), and resolve the former once when the job is queued.
 

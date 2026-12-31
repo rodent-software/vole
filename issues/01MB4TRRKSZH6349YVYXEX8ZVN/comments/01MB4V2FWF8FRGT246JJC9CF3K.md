@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T01:22:46Z
 reply_to: 01MB4TSCA4PGYR9B289WDPGZDV
-kind: ""
-severity: ""
-head: ""
 ---
 ## HTTPS-only forge endpoints and public-key auth
 

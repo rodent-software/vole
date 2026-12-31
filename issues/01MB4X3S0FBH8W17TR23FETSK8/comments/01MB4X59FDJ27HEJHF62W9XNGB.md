@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T01:59:15Z
 reply_to: 01MB4X45KP03N0SF16KZZVB7PV
-kind: ""
-severity: ""
-head: ""
 ---
 Confirmed — the issue exists.
 

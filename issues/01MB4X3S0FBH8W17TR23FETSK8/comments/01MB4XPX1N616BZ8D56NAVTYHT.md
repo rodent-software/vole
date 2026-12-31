@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T02:08:52Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Implemented the workflow-run failure metadata and scoped log retrieval.
 

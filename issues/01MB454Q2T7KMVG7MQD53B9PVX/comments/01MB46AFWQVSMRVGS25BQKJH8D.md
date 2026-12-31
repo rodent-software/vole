@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T19:20:08Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Implemented resolve-at-queue mutable refs for reusable workflow and cross-repository image pins.
 

@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T02:58:47Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Updated the run details header to be clearer and more concise:
 

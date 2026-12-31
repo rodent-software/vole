@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T01:17:30Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Implemented the smallest safe slice for scoped cross-repository library pin updates, plus follow-up issues for the remaining design.
 

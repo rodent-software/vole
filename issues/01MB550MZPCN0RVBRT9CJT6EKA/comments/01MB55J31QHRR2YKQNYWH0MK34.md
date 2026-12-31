@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T04:26:03Z
 reply_to: 01MB5513FQ77RBTKE4ENMVSHEA
-kind: ""
-severity: ""
-head: ""
 ---
 I looked at the workflow/image definitions and ran targeted checks locally to estimate the hot spots.
 

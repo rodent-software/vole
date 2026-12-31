@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T15:30:52Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 `.vole/workflows/agent.yaml` already contains the requested concurrency configuration:
 

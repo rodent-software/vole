@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T01:27:12Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Implemented failed combined-result workflow-run handoffs with change-request context, loop prevention, and docs/tests.
 

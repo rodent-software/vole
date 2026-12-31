@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T15:38:29Z
 reply_to: 01MB3SKKB4F5DSDKX1G3869R87
-kind: ""
-severity: ""
-head: ""
 ---
 Yes — the issue is still relevant, with one part now partially covered.
 

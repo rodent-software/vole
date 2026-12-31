@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-29T21:55:58Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Automated implementation run by `rodent-coder`.
 

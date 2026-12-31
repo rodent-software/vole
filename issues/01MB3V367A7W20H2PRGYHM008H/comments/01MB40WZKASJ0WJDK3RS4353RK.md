@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T17:45:22Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Implemented the comments UI/UX improvements on the issue branch and opened a change request with visual review screenshots attached.
 

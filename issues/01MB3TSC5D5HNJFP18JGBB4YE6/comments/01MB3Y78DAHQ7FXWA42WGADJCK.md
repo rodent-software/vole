@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T16:58:33Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Implemented the approval toggle on change requests:
 

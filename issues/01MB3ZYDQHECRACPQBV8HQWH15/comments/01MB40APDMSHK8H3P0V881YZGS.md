@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T17:35:23Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Reworked the run page summary into three organized bands:
 

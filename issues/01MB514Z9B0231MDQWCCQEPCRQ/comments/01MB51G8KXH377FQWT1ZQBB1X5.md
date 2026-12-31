@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T03:15:09Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Implemented a consolidated status entry at the top of the change request details panel.
 

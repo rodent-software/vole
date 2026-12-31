@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T04:51:27Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Audited the live forge at mobile widths and fixed the main mobile layout regressions:
 

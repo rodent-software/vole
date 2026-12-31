@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T16:45:14Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Fixed the index so resolved review findings render correctly on change pages.
 

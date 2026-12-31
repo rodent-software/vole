@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T23:13:47Z
 reply_to: ""
-kind: ""
-severity: ""
-head: ""
 ---
 Implemented stable comment ordering by creation time, with the comment id as a deterministic tie-breaker.
 
