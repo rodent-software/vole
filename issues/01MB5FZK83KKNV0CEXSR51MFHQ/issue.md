@@ -3,6 +3,8 @@ title: "Add review progress and navigation controls to the Files tab"
 state: open
 author: rodent-coder
 created: 2026-12-31T07:28:11Z
+assignees:
+  - rodent-coder
 ---
 Part of #719 (review UX refactor).
 
