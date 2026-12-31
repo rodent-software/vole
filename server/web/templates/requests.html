@@ -432,7 +432,7 @@
 {{if or .CanDiscuss .CanUnapprove .CanClose .CanMerge .MergeArmed .ContributorCI .Live}}
 <div id="request-actions" class="page-head-actions"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
   {{if .CanDiscuss}}
-  <button type="button" class="secondary" data-review-dialog-open aria-haspopup="dialog" aria-controls="review-dialog">{{icon "git-pull-request"}}Submit review{{with .ReviewPanel}}<span class="chip-count" data-review-count{{if not .Draft.Count}} hidden{{end}}>{{.Draft.Count}}</span>{{end}}</button>
+  <a class="button secondary" href="#review-dialog" data-review-dialog-open aria-haspopup="dialog" aria-controls="review-dialog">{{icon "git-pull-request"}}Submit review{{with .ReviewPanel}}<span class="chip-count" data-review-count{{if not .Draft.Count}} hidden{{end}}>{{.Draft.Count}}</span>{{end}}</a>
   {{end}}
   {{with .ContributorCI}}{{if .CanAllow}}
   <form method="post" action="/{{$.Name}}/ci/allow">

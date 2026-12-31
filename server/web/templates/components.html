@@ -391,11 +391,12 @@
 {{end}}
 
 {{define "review_submit"}}
-{{/* The review submission form is a modal opened from the Submit review button
+{{/* The review submission form is a modal opened from the Submit review action
      in the change's top actions. Save draft posts the summary/decision, Submit
      review posts the whole draft, and inline comments are staged on the server
-     from the Files tab. app.js enhances it with the modal, autosave, and
-     in-place refreshes. */}}
+     from the Files tab. Without JavaScript noscript.css renders it in the page
+     flow and the top action links to it; app.js enhances it with the modal,
+     autosave, and in-place refreshes. */}}
 <dialog id="review-dialog" class="review-dialog" data-review-draft data-review-dialog
         data-review-panel-url="/{{.Name}}/changes/{{.Request.ID}}/draft"{{if .Draft.Stale}} data-review-stale="true"{{end}}
         aria-labelledby="review-dialog-title">

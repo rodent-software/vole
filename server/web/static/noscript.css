@@ -1,0 +1,24 @@
+/* Without JavaScript the Submit review modal is an ordinary panel in the page
+   flow, reachable from the top action's #review-dialog anchor. */
+dialog.review-dialog {
+  display: block;
+  position: static;
+  width: auto;
+  max-height: none;
+  margin: 0 0 var(--space-4);
+  box-shadow: none;
+  overflow: visible;
+}
+.review-dialog .review-dialog-head,
+.review-dialog .review-dialog-close { display: none; }
+.review-dialog .review-dialog-body { overflow: visible; padding: 0; }
+.review-dialog .review-draft {
+  margin: 0 0 var(--space-4);
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--shape-lg);
+  background: var(--bg-panel);
+}
+@media (max-width: 560px) {
+  .review-dialog .review-draft { padding: 12px; }
+}

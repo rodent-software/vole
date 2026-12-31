@@ -82,7 +82,8 @@ func TestReviewDraftPersistsStagesAttachmentsAndSubmits(t *testing.T) {
 		body := rw.Body.String()
 		for _, want := range []string{
 			`id="review-dialog"`, `class="review-dialog"`, `data-review-dialog`,
-			`data-review-dialog-open`, `aria-controls="review-dialog"`,
+			`href="#review-dialog"`, `data-review-dialog-open`,
+			`aria-controls="review-dialog"`, `noscript.css`,
 			`data-review-dialog-close`, `id="review-draft"`, `data-review-draft`,
 			`data-review-count>1</span>`,
 			"Keep **this** summary.", `value="changes_requested" selected`,

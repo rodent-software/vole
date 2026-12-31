@@ -497,7 +497,8 @@ and inline review comments; each review is pinned to the head it reviewed.
 In the web interface, review work is kept in a server-side draft for the account
 on the request, so it survives reloads, tab changes, and another browser session.
 The **Submit review** form is a modal opened from the change's top actions on
-Conversation, Files, Commits, and Runs. It shows the staged comment count, the
+Conversation, Files, Commits, and Runs; without JavaScript it falls back to an
+inline panel linked from that action. It shows the staged comment count, the
 saved summary and decision, and attachment previews. Staging an inline comment
 or uploading an attachment on the Files tab adds it to the draft even without
 JavaScript; **Save draft** persists the summary and decision, and **Submit

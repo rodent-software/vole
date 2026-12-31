@@ -2525,9 +2525,10 @@ const since = (unix, now) => {
   });
 })();
 
-// Review drafts live on the server. This enhances the visible panel with a
-// debounced summary/decision autosave and stages inline comments in place; the
-// same forms also work as ordinary posts without JavaScript.
+// Review drafts live on the server. This opens the review form as a modal,
+// adds a debounced summary/decision autosave, and stages inline comments in
+// place; without JavaScript the form renders inline and the same forms work as
+// ordinary posts (see static/noscript.css).
 (() => {
   const announce = (message) => {
     document.querySelectorAll('[data-review-status]').forEach((status) => {
