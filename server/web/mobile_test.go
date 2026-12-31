@@ -12,12 +12,89 @@ import (
 
 func cssBlock(t *testing.T, source, selector string) string {
 	t.Helper()
-	pattern := regexp.MustCompile(`(?m)(?:^|\n)` + regexp.QuoteMeta(selector) + `\s*\{([^}]*)\}`)
+	pattern := regexp.MustCompile(`(?m)(?:^|\n)[ \t]*` + regexp.QuoteMeta(selector) + `\s*\{([^}]*)\}`)
 	match := pattern.FindStringSubmatch(source)
 	if match == nil {
 		t.Fatalf("stylesheet has no %s rule", selector)
 	}
 	return match[1]
+}
+
+func cssLastBlock(t *testing.T, source, selector string) string {
+	t.Helper()
+	pattern := regexp.MustCompile(`(?m)(?:^|\n)[ \t]*` + regexp.QuoteMeta(selector) + `\s*\{([^}]*)\}`)
+	matches := pattern.FindAllStringSubmatch(source, -1)
+	if len(matches) == 0 {
+		t.Fatalf("stylesheet has no %s rule", selector)
+	}
+	return matches[len(matches)-1][1]
+}
+
+// A narrow-screen rule must come after the component's base rule, or the
+// desktop height, width, or margin overrides it and clips the mobile layout.
+func TestMobileCascadeOverridesBaseRules(t *testing.T) {
+	t.Parallel()
+	css, err := fs.ReadFile(staticFS, "static/vole.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(css)
+	checks := []struct {
+		selector string
+		want     []string
+	}{
+		{".code-tabbar", []string{"height: auto", "flex-wrap: wrap"}},
+		{".blame", []string{"min-width: 0"}},
+		{".blame td.blame-meta", []string{"width: 9rem"}},
+		{".credential-dialog", []string{"margin-top: 12px", "max-height: calc(100dvh - 24px)"}},
+	}
+	for _, check := range checks {
+		body := cssLastBlock(t, source, check.selector)
+		for _, want := range check.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("last %s rule lacks %q: %s", check.selector, want, strings.TrimSpace(body))
+			}
+		}
+	}
+}
+
+// Generic mobile table cards stack fields in one full-width column; only the
+// tables with an explicit two-column layout place a value at the right edge.
+func TestMobileCardsDefaultToSingleColumn(t *testing.T) {
+	t.Parallel()
+	css, err := fs.ReadFile(staticFS, "static/vole.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := cssBlock(t, string(css), ".mobile-cards tr")
+	if !strings.Contains(body, "grid-template-columns: minmax(0, 1fr)") {
+		t.Errorf(".mobile-cards tr lacks single-column layout: %s", strings.TrimSpace(body))
+	}
+}
+
+func TestMobileConfigTableWraps(t *testing.T) {
+	t.Parallel()
+	css, err := fs.ReadFile(staticFS, "static/vole.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(css)
+	checks := []struct {
+		selector string
+		want     []string
+	}{
+		{".config-table td:first-child", []string{"width: auto"}},
+		{".config-table td:first-child code", []string{"white-space: normal", "overflow-wrap: anywhere"}},
+		{".config-table td[data-label]", []string{"display: block"}},
+	}
+	for _, check := range checks {
+		body := cssLastBlock(t, source, check.selector)
+		for _, want := range check.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("last %s rule lacks %q: %s", check.selector, want, strings.TrimSpace(body))
+			}
+		}
+	}
 }
 
 func TestCodeViewsScrollHorizontally(t *testing.T) {
@@ -79,6 +156,7 @@ func TestMobileLayoutMarkup(t *testing.T) {
 		"templates/code.html":            {"data-tree-toggle", `class="tree-head"`},
 		"templates/commit.html":          {"data-tree-toggle", "commit-body"},
 		"templates/request_files.html":   {"data-tree-toggle"},
+		"templates/run.html":             {`data-label="Percent"`},
 	}
 	for name, wants := range templates {
 		body, err := fs.ReadFile(templateFS, name)

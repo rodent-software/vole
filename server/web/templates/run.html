@@ -354,14 +354,14 @@ instance's content-addressed store, and are swept only when nothing names them.<
   <p><strong>{{.Coverage.PercentText}}</strong> <span class="muted">{{.Coverage.LinesCovered}} of {{.Coverage.LinesTotal}} lines · {{.Coverage.Format}}</span></p>
   {{if .Coverage.Files}}
   <div class="panel">
-    <table>
+    <table class="mobile-cards">
       <thead><tr><th>File</th><th>Covered</th><th>Percent</th></tr></thead>
       <tbody>
       {{range .Coverage.Files}}
       <tr>
-        <td><code>{{.Path}}</code></td>
-        <td class="muted">{{.LinesCovered}} / {{.LinesTotal}}</td>
-        <td class="muted">{{.PercentText}}</td>
+        <td data-label="File"><code>{{.Path}}</code></td>
+        <td class="muted" data-label="Covered">{{.LinesCovered}} / {{.LinesTotal}}</td>
+        <td class="muted" data-label="Percent">{{.PercentText}}</td>
       </tr>
       {{end}}
       </tbody>

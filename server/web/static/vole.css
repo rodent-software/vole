@@ -1875,10 +1875,6 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   .repohead { gap: 0 10px; }
   th, td { padding: 7px 9px; }
   .nowrap { white-space: normal; }
-  /* The file actions cannot share one line with the breadcrumbs on a small
-     phone; wrapping keeps every action inside the tab bar. */
-  .code-tabbar { height: auto; min-height: var(--control-height-lg); flex-wrap: wrap; padding-block: 6px; }
-  .code-tab-actions { flex-wrap: wrap; row-gap: 4px; }
 }
 
 /* ---------- repository overview ---------- */
@@ -2104,6 +2100,13 @@ td.fit { width: 1%; white-space: nowrap; }
   border-top: 0;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
+}
+@media (max-width: 720px) {
+  /* The file actions cannot share one line with the breadcrumbs on a small
+     phone; wrapping keeps every action inside the tab bar and lets the bar
+     grow above the file instead of overlapping its first line. */
+  .code-tabbar { height: auto; min-height: var(--control-height-lg); flex-wrap: wrap; padding-block: 6px; }
+  .code-tab-actions { flex-wrap: wrap; row-gap: 4px; }
 }
 
 /* ---------- code browser and file tree ---------- */
@@ -3583,7 +3586,6 @@ table.acl select { min-width: 9rem; }
 }
 .device-link-copy .form-actions { margin-top: 8px; justify-content: flex-start; }
 @media (max-width: 560px) {
-  .credential-dialog { margin-top: 12px; max-height: calc(100dvh - 24px); }
   .device-link-share { grid-template-columns: 1fr; }
   .device-link-qr-wrap { display: flex; flex-direction: column; align-items: center; }
 }
@@ -3704,6 +3706,9 @@ button.link, .link { min-height: 0; }
   border-radius: var(--shape-lg);
   box-shadow: var(--bevel-plate), var(--shadow-lg);
   overflow: hidden;
+}
+@media (max-width: 560px) {
+  .credential-dialog { margin-top: 12px; max-height: calc(100dvh - 24px); }
 }
 .credential-dialog[open] { display: flex; flex-direction: column; }
 .credential-dialog[hidden], .credential-dialog [hidden] { display: none !important; }
@@ -4406,7 +4411,7 @@ textarea:focus-visible {
   .mobile-cards tbody { display: block; }
   .mobile-cards tr {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 3px 12px;
     padding: 10px 12px;
@@ -4436,6 +4441,14 @@ textarea:focus-visible {
     text-transform: uppercase;
   }
 
+  /* These rows keep a primary identity cell beside a right-hand action or
+     status cell; every other mobile card stacks its fields in one column. */
+  .runs-table tr,
+  .request-runs-table tr,
+  .channels-table tr,
+  .release-files-table tr,
+  .images-table tr { grid-template-columns: minmax(0, 1fr) auto; }
+
   .issue-list tr { grid-template-columns: minmax(0, 1fr) auto; }
   .issue-list td:nth-child(1) { grid-column: 1; grid-row: 1; }
   .issue-list td:nth-child(5) { grid-column: 2; grid-row: 1; justify-self: end; }
@@ -4455,9 +4468,6 @@ textarea:focus-visible {
   .commits td:nth-child(4) { grid-column: 2; grid-row: 1; justify-self: end; }
   .commits td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
   .commits td:nth-child(3) { grid-column: 1 / -1; grid-row: 3; }
-
-  .blame { min-width: 0; }
-  .blame td.blame-meta { width: 9rem; }
 
   .user-list tr {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4558,6 +4568,10 @@ textarea:focus-visible {
 .blame td.blame-meta .sha { font-size: var(--text-xs); }
 .blame td.ln { width: 6ch; text-align: right; color: var(--fg-faint); font-family: var(--mono); font-size: var(--text-xs); }
 .blame td.code { font-family: var(--mono); font-size: var(--text-md); white-space: pre; }
+@media (max-width: 720px) {
+  .blame { min-width: 0; }
+  .blame td.blame-meta { width: 9rem; }
+}
 
 /* ---------- landing page ---------- */
 
@@ -4759,6 +4773,12 @@ textarea:focus-visible {
 .config-table td:first-child { width: 15rem; }
 .config-table td:first-child code { white-space: nowrap; }
 .config-table td:last-child { overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .config-table td:first-child { width: auto; }
+  .config-table td:first-child code { white-space: normal; overflow-wrap: anywhere; }
+  .config-table td[data-label] { display: block; }
+  .config-table td[data-label]::before { display: block; margin-bottom: 2px; }
+}
 .config-group td {
   background: var(--bg-raised);
   color: var(--fg-muted);
