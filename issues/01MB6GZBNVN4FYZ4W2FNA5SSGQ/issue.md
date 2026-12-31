@@ -1,6 +1,6 @@
 ---
 title: "Fix comments UI"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T17:04:46Z
 labels:

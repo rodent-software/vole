@@ -1,6 +1,6 @@
 ---
 title: "Fix review thread rendering on change requests"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 61f0fc22dd86ee5f4dd75c04c8f6dd159e77b95f
@@ -8,6 +8,10 @@ head_ref: agent/rodent-coder/issue-01MB6GZBNVN4FYZ4W2FNA5SSGQ
 closes:
   - 01MB6GZBNVN4FYZ4W2FNA5SSGQ
 created: 2026-12-31T17:08:52Z
+merged_base: a17982b13fbc91b3497b59e7a31014461060426c
+merged_head: 61f0fc22dd86ee5f4dd75c04c8f6dd159e77b95f
+merged_by: keenan
+merged_at: 2026-12-31T17:31:52Z
 ---
 Fixes #730.
 
