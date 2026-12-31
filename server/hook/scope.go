@@ -133,6 +133,21 @@ func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []st
 			}
 			continue
 		}
+		// A review draft is one account's unfinished work. Only that account may
+		// write or remove it; even a maintainer should not edit somebody else's
+		// draft through a push.
+		if info, ok := metadata.ParseReviewDraftPath(path); ok {
+			if !acl.CanDiscuss(actor) {
+				problems = append(problems, fmt.Sprintf(
+					"%s: %s may not review changes in this repository", path, actor))
+				continue
+			}
+			if info.Author != actor {
+				problems = append(problems, fmt.Sprintf(
+					"%s: %s may not change %s's review draft", path, actor, info.Author))
+			}
+			continue
+		}
 		// Everything else on the branch is a maintainer's to write: triage covers
 		// issues, changes, and the files they carry.
 		if acl.CanTriage(actor) {

@@ -10,16 +10,19 @@ import (
 )
 
 type stagedReviewComment struct {
-	Body string `json:"body"`
-	Path string `json:"path"`
-	Line int    `json:"line"`
-	Side string `json:"side"`
+	Body        string                `json:"body"`
+	Path        string                `json:"path"`
+	Line        int                   `json:"line"`
+	Side        string                `json:"side"`
+	Attachments []metadata.Attachment `json:"attachments,omitempty"`
 }
 
 // SubmitRequestReview writes one review atomically: summary, decision, inline
-// review comments, and any replies/resolutions. The browser stages inline
-// comments client-side and posts them as JSON in the comments field; without
-// JavaScript, an inline form posts one comment directly as a commented review.
+// review comments, and any replies/resolutions. The browser stages comments in
+// the account's server-side draft and submits them together with the summary
+// and decision from any review form on the page. A caller that still posts the
+// comments JSON directly is accepted, as is the no-script single inline form
+// that posts one comment directly.
 func (w *Web) SubmitRequestReview(rw http.ResponseWriter, r *http.Request) {
 	ctx, ok := w.beginWrite(rw, r, w.formBodyLimit(r, maxFormBody))
 	if !ok {
@@ -35,9 +38,27 @@ func (w *Web) SubmitRequestReview(rw http.ResponseWriter, r *http.Request) {
 		w.notFound(rw, r)
 		return
 	}
-	state := strings.TrimSpace(r.PostFormValue("state"))
+	stateRaw := strings.TrimSpace(r.PostFormValue("state"))
+	summaryRaw := r.PostFormValue("summary")
+	_, summaryProvided := r.PostForm["summary"]
+	var draft *metadata.ReviewDraft
+	if stateRaw != metadata.ReviewStateDismissed {
+		d, found, derr := metadata.LoadReviewDraft(m.Git(), req.ID, ctx.Name)
+		if derr != nil {
+			http.Error(rw, "cannot read the review draft: "+derr.Error(), http.StatusBadRequest)
+			return
+		}
+		if found {
+			draft = d
+		}
+	}
+	state := stateRaw
 	if state == "" {
-		state = metadata.ReviewStateCommented
+		if draft != nil && draft.State != "" {
+			state = draft.State
+		} else {
+			state = metadata.ReviewStateCommented
+		}
 	}
 	if !metadata.ValidReviewState(state) {
 		http.Error(rw, "review state must be commented, changes_requested, approved, or dismissed", http.StatusBadRequest)
@@ -69,16 +90,59 @@ func (w *Web) SubmitRequestReview(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	summary := strings.TrimSpace(r.PostFormValue("summary"))
+
+	summary := summaryRaw
+	if !summaryProvided && draft != nil {
+		summary = draft.Summary
+	}
+	// Persist the summary/decision before validation so a refused submission
+	// still leaves the written review in the draft. The form sends draft=1; a
+	// draft that already exists is updated even when an older client posts the
+	// form without that marker.
+	if state != metadata.ReviewStateDismissed && (r.PostFormValue("draft") == "1" || draft != nil) {
+		saveBase, saveHead := expectedBase, expectedHead
+		if draft != nil {
+			saveBase, saveHead = draft.Base, draft.Head
+		}
+		if err := metadata.SaveReviewDraft(m.Git(), req.ID, ctx.Name, saveBase, saveHead, state, summary, ctx.Name, time.Now().UTC()); err != nil {
+			http.Error(rw, "cannot save the review draft: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		d, found, derr := metadata.LoadReviewDraft(m.Git(), req.ID, ctx.Name)
+		if derr != nil {
+			http.Error(rw, "cannot read the review draft: "+derr.Error(), http.StatusBadRequest)
+			return
+		}
+		if found {
+			draft = d
+		}
+	}
+	if state != metadata.ReviewStateDismissed && draft != nil &&
+		(draft.Head != req.Head || (draft.Base != "" && draft.Base != req.Base)) {
+		http.Error(rw,
+			"this review draft targets an older base or head; move it to the current head or discard it before submitting",
+			http.StatusConflict)
+		return
+	}
 	var inputs []stagedReviewComment
+	if state != metadata.ReviewStateDismissed && draft != nil {
+		for _, c := range draft.Comments {
+			inputs = append(inputs, stagedReviewComment{
+				Body: c.Body, Path: c.Path, Line: c.Line, Side: c.Side, Attachments: c.Attachments,
+			})
+		}
+	}
 	if raw := strings.TrimSpace(r.PostFormValue("comments")); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &inputs); err != nil {
+		var legacy []stagedReviewComment
+		if err := json.Unmarshal([]byte(raw), &legacy); err != nil {
 			http.Error(rw, "cannot read staged review comments: "+err.Error(), http.StatusBadRequest)
 			return
 		}
+		inputs = append(inputs, legacy...)
 	}
 	// Single-comment fallback from an inline form (no JavaScript).
-	if path := strings.TrimSpace(r.PostFormValue("path")); path != "" {
+	path := strings.TrimSpace(r.PostFormValue("path"))
+	if path != "" {
 		line := 0
 		if v := strings.TrimSpace(r.PostFormValue("line")); v != "" {
 			for _, ch := range v {
@@ -114,9 +178,10 @@ func (w *Web) SubmitRequestReview(rw http.ResponseWriter, r *http.Request) {
 		Review:       &metadata.Review{State: state, Body: summary},
 		ExpectedBase: expectedBase,
 		ExpectedHead: expectedHead,
+		DropDraft:    draft != nil,
 	}
 	var singleAttachments []metadata.Attachment
-	if strings.TrimSpace(r.PostFormValue("path")) != "" {
+	if path != "" {
 		if arts, err := w.readUploadedAttachments(r, m); err != nil {
 			http.Error(rw, "cannot attach files: "+err.Error(), http.StatusBadRequest)
 			return
@@ -148,8 +213,11 @@ func (w *Web) SubmitRequestReview(rw http.ResponseWriter, r *http.Request) {
 			cm.Anchor = anchor
 		}
 		cm.Head = req.Head
+		if len(in.Attachments) > 0 {
+			cm.Attachments = append([]metadata.Attachment(nil), in.Attachments...)
+		}
 		if i == len(inputs)-1 && len(singleAttachments) > 0 {
-			cm.Attachments = singleAttachments
+			cm.Attachments = append(cm.Attachments, singleAttachments...)
 		}
 		batch.Comments = append(batch.Comments, cm)
 	}

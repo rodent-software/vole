@@ -2525,147 +2525,287 @@ const since = (unix, now) => {
   });
 })();
 
-// Review submission staging. Inline review comments are kept in a browser-local
-// draft for the current review head and submitted together with the summary and
-// decision from any review form on the page. Without JS, the same inline form
-// posts directly as a one-comment commented review.
+// Review drafts live on the server. This enhances the visible panel with a
+// debounced summary/decision autosave and stages inline comments in place; the
+// same forms also work as ordinary posts without JavaScript.
 (() => {
-  const readDraft = (key) => {
-    if (!key) return [];
-    try {
-      const parsed = JSON.parse(localStorage.getItem(key) || '[]');
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (_) {
-      return [];
-    }
+  const announce = (message) => {
+    document.querySelectorAll('[data-review-status]').forEach((status) => {
+      status.textContent = message;
+    });
   };
-  const writeDraft = (key, items) => {
-    if (!key) return;
+
+  const refreshPanel = async () => {
+    const panel = document.querySelector('[data-review-draft]');
+    if (!panel || !panel.dataset.reviewPanelUrl) return;
+    const oldForm = panel.querySelector('form[data-review-form]');
+    // Flush pending summary/decision edits and wait for their autosaves before
+    // asking the server for the refreshed panel.
+    await settleReviewSaves(oldForm);
+    const url = new URL(panel.dataset.reviewPanelUrl, window.location.origin);
+    url.searchParams.set('next', window.location.pathname + window.location.search);
     try {
-      if (items.length === 0) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify(items));
+      const res = await fetch(url.toString(), { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const html = (await res.text()).trim();
+      if (!html) return;
+      const holder = document.createElement('div');
+      holder.innerHTML = html;
+      const next = holder.firstElementChild;
+      if (!next) return;
+      if (!panel.isConnected) return;
+      // Finish any edits made while the request was in flight; the timers and
+      // save maps are keyed by the old form element that is about to go away.
+      await settleReviewSaves(oldForm);
+      if (!panel.isConnected) return;
+      const summary = oldForm && oldForm.querySelector('[name="summary"]');
+      const state = oldForm && oldForm.querySelector('[name="state"]');
+      const summaryValue = summary ? summary.value : null;
+      const stateValue = state ? state.value : null;
+      panel.replaceWith(next);
+      // Preserve the form's current values across the swap in case a save
+      // failed or the user typed while the refresh was in flight.
+      const newForm = next.querySelector('form[data-review-form]');
+      if (newForm) {
+        const newSummary = newForm.querySelector('[name="summary"]');
+        const newState = newForm.querySelector('[name="state"]');
+        if (newSummary && summaryValue !== null) newSummary.value = summaryValue;
+        if (newState && stateValue !== null) newState.value = stateValue;
+      }
+      // The header action's staged count lives outside the swapped panel.
+      const countEl = next.querySelector('[data-review-count]');
+      if (countEl) {
+        const count = parseInt(countEl.textContent.trim(), 10) || 0;
+        document.querySelectorAll('[data-review-count]').forEach((badge) => {
+          if (next.contains(badge)) return;
+          badge.textContent = String(count);
+          badge.hidden = count === 0;
+        });
+      }
+      if (oldForm) {
+        timers.delete(oldForm);
+        runningSaves.delete(oldForm);
+      }
+      document.body.dispatchEvent(new Event('htmx:afterSwap', { bubbles: true }));
     } catch (_) {}
   };
-  const stagedLabel = (count) => count + ' inline review comment' + (count === 1 ? '' : 's') + ' staged';
-  const render = (announce = false) => {
-    const forms = Array.from(document.querySelectorAll('[data-review-form]'));
-    if (!forms.length) return;
-    const key = forms[0].dataset.reviewKey || '';
-    const items = readDraft(key);
-    for (const form of forms) {
-      const box = form.querySelector('[data-review-staged]');
-      const hidden = form.querySelector('[data-review-comments]');
-      if (hidden) hidden.value = JSON.stringify(items);
-      if (!box) continue;
-      box.replaceChildren();
-      if (!items.length) {
-        const p = document.createElement('p');
-        p.className = 'muted';
-        p.textContent = 'No inline review comments staged. Add them from the Changes tab.';
-        box.appendChild(p);
-        continue;
-      }
-      const heading = document.createElement('p');
-      heading.className = 'muted';
-      heading.textContent = stagedLabel(items.length);
-      box.appendChild(heading);
-      items.forEach((item, index) => {
-        const row = document.createElement('div');
-        row.className = 'staged-review-comment';
-        const head = document.createElement('div');
-        head.className = 'staged-review-head';
-        const loc = document.createElement('code');
-        loc.textContent = (item.path || '') + (item.line ? ':' + item.line : '') + (item.side && item.side !== 'new' ? ' (' + item.side + ')' : '');
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'link';
-        remove.dataset.reviewRemove = String(index);
-        remove.textContent = 'Remove';
-        head.appendChild(loc);
-        head.appendChild(remove);
-        const body = document.createElement('div');
-        body.textContent = item.body || '';
-        row.appendChild(head);
-        row.appendChild(body);
-        box.appendChild(row);
-      });
+
+  const draftBody = (form) => {
+    const data = new FormData();
+    for (const name of ['csrf', 'draft', 'base', 'head', 'next', 'state']) {
+      const field = form.querySelector(`[name="${name}"]`);
+      if (field) data.set(name, field.value);
     }
-    // The dialog is closed while most comments are staged on the Files tab, so
-    // show the pending count on the action and announce the change there too.
-    document.querySelectorAll('[data-review-count]').forEach((badge) => {
-      badge.textContent = items.length ? String(items.length) : '';
-      badge.hidden = items.length === 0;
-    });
-    document.querySelectorAll('[data-review-dialog-open]').forEach((button) => {
-      if (items.length) button.setAttribute('aria-label', 'Submit review (' + stagedLabel(items.length) + ')');
-      else button.removeAttribute('aria-label');
-    });
-    if (announce) {
-      document.querySelectorAll('[data-review-status]').forEach((status) => {
-        status.textContent = items.length ? stagedLabel(items.length) + ' for review.' : 'No inline review comments staged.';
+    const summary = form.querySelector('[name="summary"]');
+    data.set('summary', summary ? summary.value : '');
+    return data;
+  };
+
+  const saveDraft = async (form) => {
+    const panel = form.closest('[data-review-draft]');
+    const saved = panel && panel.querySelector('[data-review-saved]');
+    if (saved) saved.textContent = 'Saving draft…';
+    try {
+      const res = await fetch(form.getAttribute('action'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Vole-Draft': 'autosave' },
+        body: draftBody(form),
       });
+      if (!res.ok) {
+        const message = (await res.text()).trim() || `HTTP ${res.status}`;
+        throw new Error(message);
+      }
+      if (saved) saved.textContent = 'Draft saved';
+    } catch (error) {
+      if (saved) saved.textContent = 'Could not save draft: ' + error.message;
     }
   };
-  document.addEventListener('submit', (event) => {
-    const inline = event.target.closest && event.target.closest('form[data-review-inline]');
-    if (inline) {
-      event.preventDefault();
-      const key = inline.dataset.reviewKey || '';
-      const body = (inline.querySelector('[name="body"]')?.value || '').trim();
-      if (!body) return;
-      const items = readDraft(key);
-      items.push({
-        body,
-        path: inline.querySelector('[name="path"]')?.value || '',
-        line: parseInt(inline.querySelector('[name="line"]')?.value || '0', 10) || 0,
-        side: inline.querySelector('[name="side"]')?.value || 'new',
+
+  const timers = new Map();
+  const runningSaves = new Map();
+  const rememberSave = (form, promise) => {
+    let set = runningSaves.get(form);
+    if (!set) {
+      set = new Set();
+      runningSaves.set(form, set);
+    }
+    set.add(promise);
+    const done = () => {
+      set.delete(promise);
+      if (!set.size && runningSaves.get(form) === set) runningSaves.delete(form);
+    };
+    promise.then(done, done);
+    return promise;
+  };
+
+  const settleReviewSaves = async (form) => {
+    if (!form) return;
+    for (;;) {
+      const pending = timers.get(form);
+      if (pending) {
+        clearTimeout(pending);
+        timers.delete(form);
+        if (form.dataset.reviewSubmitting !== '1') {
+          rememberSave(form, saveDraft(form));
+        }
+      }
+      const saves = runningSaves.get(form);
+      if (!saves || !saves.size) return;
+      await Promise.allSettled(Array.from(saves));
+    }
+  };
+
+  const scheduleSave = (form, immediate = false) => {
+    if (!form || form.dataset.reviewSubmitting === '1') return;
+    const pending = timers.get(form);
+    if (pending) clearTimeout(pending);
+    if (immediate) {
+      timers.delete(form);
+      rememberSave(form, saveDraft(form));
+      return;
+    }
+    timers.set(form, window.setTimeout(() => {
+      timers.delete(form);
+      if (form.dataset.reviewSubmitting === '1') return;
+      rememberSave(form, saveDraft(form));
+    }, 450));
+  };
+
+  document.addEventListener('input', (event) => {
+    const form = event.target.closest && event.target.closest('form[data-review-form]');
+    if (!form || event.target.name !== 'summary') return;
+    scheduleSave(form);
+  });
+
+  document.addEventListener('change', (event) => {
+    const form = event.target.closest && event.target.closest('form[data-review-form]');
+    if (!form || event.target.name !== 'state') return;
+    scheduleSave(form, true);
+  });
+
+  document.addEventListener('focusout', (event) => {
+    const form = event.target.closest && event.target.closest('form[data-review-form]');
+    if (!form || event.target.name !== 'summary') return;
+    // Moving focus to any control in the review panel (Save/Submit/Discard, the
+    // stale-head actions, or a staged comment control) is an explicit action;
+    // the submit handler cancels pending timers and awaits in-flight saves, so
+    // do not flush one just before the click.
+    const next = event.relatedTarget;
+    const panel = form.closest('[data-review-draft]');
+    if (next && panel && panel.contains(next)) return;
+    if (timers.has(form)) scheduleSave(form, true);
+  });
+
+  window.addEventListener('pagehide', () => {
+    document.querySelectorAll('form[data-review-form]').forEach((form) => {
+      if (form.dataset.reviewSubmitting === '1') return;
+      if (!timers.has(form)) return;
+      clearTimeout(timers.get(form));
+      timers.delete(form);
+      try {
+        fetch(form.getAttribute('action'), {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+          headers: { 'X-Vole-Draft': 'autosave' },
+          body: draftBody(form),
+        });
+      } catch (_) {}
+    });
+  });
+
+  document.addEventListener('submit', async (event) => {
+    // A confirmation dialog prevents the first submit and re-dispatches after
+    // acceptance; let that pass through to the dialog's own replay.
+    if (event.defaultPrevented) return;
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const reviewForm = form.matches('form[data-review-form]') ? form : null;
+    const panel = form.closest('[data-review-draft]');
+    // Any form inside the review panel can delete or change the draft (the
+    // review form itself, the stale-head retarget/discard forms, staged comment
+    // edits/removals). Guard all of them against an in-flight autosave from the
+    // panel's review form, not just the primary review form.
+    const owner = reviewForm || (panel && panel.querySelector('form[data-review-form]'));
+    if (owner) {
+      // Only the one-shot replay after waiting for an autosave may proceed
+      // while submitting. Any other submit of the same form (double-clicking
+      // Submit review, confirming discard again while the first submit is
+      // awaiting) must not race the in-flight autosave.
+      if (form.dataset.reviewSubmitting === '1') {
+        if (form.dataset.reviewReplay === '1') {
+          delete form.dataset.reviewReplay;
+          return;
+        }
+        event.preventDefault();
+        return;
+      }
+      const pending = timers.get(owner);
+      if (pending) {
+        clearTimeout(pending);
+        timers.delete(owner);
+      }
+      // Mark the review form as submitting too, so scheduleSave/pagehide stop
+      // generating fresh autosaves while any guarded action proceeds.
+      owner.dataset.reviewSubmitting = '1';
+      const saves = runningSaves.get(owner);
+      if (saves && saves.size) {
+        // Do not let an autosave land after submit/discard deletes the draft.
+        // Finish in-flight saves first, then resubmit the user's action.
+        event.preventDefault();
+        form.dataset.reviewSubmitting = '1';
+        const submitter = event.submitter;
+        await Promise.allSettled(Array.from(saves));
+        // The confirmation dialog was already accepted for this action; do not
+        // prompt again when replaying it after the autosave settled.
+        const confirmMessage = form.getAttribute('data-confirm');
+        if (confirmMessage !== null) form.removeAttribute('data-confirm');
+        form.dataset.reviewReplay = '1';
+        try {
+          if (submitter) form.requestSubmit(submitter);
+          else form.requestSubmit();
+        } finally {
+          delete form.dataset.reviewReplay;
+          if (confirmMessage !== null) form.setAttribute('data-confirm', confirmMessage);
+        }
+        return;
+      }
+      form.dataset.reviewSubmitting = '1';
+      return;
+    }
+    const inline = form.closest('form[data-review-inline]');
+    if (!inline) return;
+    event.preventDefault();
+    const errorBox = inline.querySelector('[data-inline-error]');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    try {
+      const res = await fetch(inline.getAttribute('action'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-Vole-Draft': 'fetch' },
+        body: new FormData(inline),
       });
-      writeDraft(key, items);
+      if (!res.ok) {
+        const message = (await res.text()).trim() || `HTTP ${res.status}`;
+        if (errorBox) {
+          errorBox.textContent = message;
+          errorBox.hidden = false;
+        }
+        return;
+      }
       const row = inline.closest('tr.inline-comment');
       if (row) row.remove();
-      render(true);
-      return;
-    }
-    const review = event.target.closest && event.target.closest('form[data-review-form]');
-    if (review) {
-      const key = review.dataset.reviewKey || '';
-      const hidden = review.querySelector('[data-review-comments]');
-      const items = readDraft(key);
-      if (hidden) hidden.value = JSON.stringify(items);
-      writeDraft(key, []);
+      await refreshPanel();
+      announce('Inline review comment staged in your draft.');
+    } catch (error) {
+      if (errorBox) {
+        errorBox.textContent = 'Could not stage the review comment: ' + error.message;
+        errorBox.hidden = false;
+      }
     }
   });
-  document.addEventListener('click', (event) => {
-    const opener = event.target.closest && event.target.closest('[data-review-dialog-open]');
-    if (opener) {
-      const dialog = document.querySelector('[data-review-dialog]');
-      if (!dialog) return;
-      event.preventDefault();
-      render();
-      if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
-      else dialog.setAttribute('open', '');
-      const field = dialog.querySelector('textarea[name="summary"], select[name="state"]');
-      if (field) field.focus();
-      return;
-    }
-    const dialog = event.target.closest && event.target.closest('[data-review-dialog]');
-    if (dialog && (event.target.closest('[data-review-dialog-close]') || event.target === dialog)) {
-      event.preventDefault();
-      if (typeof dialog.close === 'function') dialog.close();
-      else dialog.removeAttribute('open');
-      return;
-    }
-    const remove = event.target.closest && event.target.closest('[data-review-remove]');
-    if (!remove) return;
-    event.preventDefault();
-    const form = remove.closest('[data-review-form]');
-    if (!form) return;
-    const key = form.dataset.reviewKey || '';
-    const items = readDraft(key);
-    items.splice(parseInt(remove.dataset.reviewRemove, 10), 1);
-    writeDraft(key, items);
-    render(true);
-  });
-  document.addEventListener('htmx:afterSwap', () => render());
-  render();
 })();
