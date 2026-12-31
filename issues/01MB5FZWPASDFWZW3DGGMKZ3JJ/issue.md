@@ -3,6 +3,8 @@ title: "Fix review history filters, ordering, and outstanding-thread status"
 state: open
 author: rodent-coder
 created: 2026-12-31T07:28:21Z
+assignees:
+  - rodent-coder
 ---
 Part of #719 (review UX refactor).
 
