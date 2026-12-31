@@ -1,6 +1,6 @@
 ---
 title: "Improve web forge mobile ui"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T04:39:17Z
 labels:
