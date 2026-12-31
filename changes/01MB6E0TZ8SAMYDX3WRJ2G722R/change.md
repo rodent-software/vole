@@ -1,6 +1,6 @@
 ---
 title: "Move submit review form to a modal"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 66419743b91baafe0fe59765a5161236d1a0ef2a
@@ -8,6 +8,10 @@ head_ref: agent/rodent-coder/issue-01MB6DX3DZQMXYPQT0Q2WPPENH
 closes:
   - 01MB6DX3DZQMXYPQT0Q2WPPENH
 created: 2026-12-31T16:13:09Z
+merged_base: 8bfbf7c7e8afd0ccd6d54da7d34374097133fd98
+merged_head: a17982b13fbc91b3497b59e7a31014461060426c
+merged_by: keenan
+merged_at: 2026-12-31T17:03:30Z
 ---
 Closes #725.
 

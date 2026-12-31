@@ -1,6 +1,6 @@
 ---
 title: "Submit review modal"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T16:11:07Z
 labels:
