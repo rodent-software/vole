@@ -1851,6 +1851,9 @@ const fitTextarea = (area) => {
   };
   window.addEventListener('hashchange', fromHash);
   window.addEventListener('load', fromHash);
+  // A swapped diff pane may contain the deep-linked inline comment. Wait until
+  // the URL push has settled, then open every collapsed ancestor before scroll.
+  document.body.addEventListener('htmx:afterSettle', fromHash);
   document.addEventListener('click', (event) => {
     const link = event.target.closest('a[href^="#"]');
     if (!link) return;
@@ -1924,6 +1927,135 @@ const fitTextarea = (area) => {
       main.scrollIntoView({ block: 'start' });
     }
   });
+})();
+
+// Review Files tab: viewed progress is browser-local, scoped by repository,
+// request, account and head so a moved revision starts unreviewed. The tree and
+// previous/next controls share this key; Reset clears it explicitly.
+(() => {
+  const fallback = new Map();
+  const read = (key) => {
+    if (!key) return new Set();
+    try {
+      const stored = localStorage.getItem(key);
+      if (stored !== null) {
+        const raw = JSON.parse(stored);
+        if (Array.isArray(raw)) return new Set(raw.filter((value) => typeof value === 'string'));
+      }
+    } catch (_) {}
+    const raw = fallback.get(key);
+    return raw ? new Set(raw) : new Set();
+  };
+  const write = (key, set) => {
+    if (!key) return;
+    const values = Array.from(set).sort();
+    try {
+      if (values.length === 0) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(values));
+      fallback.delete(key);
+    } catch (_) {
+      fallback.set(key, values);
+    }
+  };
+  const host = () => document.querySelector('[data-review-viewed-key]');
+  const key = () => {
+    const el = host();
+    return el ? el.dataset.reviewViewedKey || '' : '';
+  };
+  const main = () => document.getElementById('review-main');
+  const currentPath = () => {
+    const el = main();
+    return el ? el.dataset.path || '' : '';
+  };
+  const fileRows = () => Array.from(document.querySelectorAll('#review-tree .tree-file[data-path]'));
+  const setMarker = (row, viewed) => {
+    row.classList.toggle('is-viewed', viewed);
+    const mark = row.querySelector('[data-viewed-mark]');
+    if (!mark) return;
+    mark.classList.toggle('is-viewed', viewed);
+    const label = viewed ? 'Viewed' : 'Not viewed';
+    mark.setAttribute('aria-label', label);
+    mark.setAttribute('title', label);
+  };
+  const apply = () => {
+    const nav = host();
+    if (!nav) return;
+    const viewed = read(key());
+    const rows = fileRows();
+    let count = 0;
+    rows.forEach((row) => {
+      const on = viewed.has(row.dataset.path || '');
+      setMarker(row, on);
+      if (on) count += 1;
+    });
+    const progress = nav.querySelector('[data-review-progress]');
+    const total = parseInt(progress && progress.dataset.reviewedTotal || '', 10) || rows.length;
+    const reviewed = Math.min(count, total);
+    const remaining = Math.max(0, total - reviewed);
+    if (progress) {
+      progress.dataset.reviewedCount = String(reviewed);
+      progress.textContent = `${reviewed} of ${total} file${total === 1 ? '' : 's'} reviewed · ${remaining} remaining`;
+    }
+    const toggle = nav.querySelector('[data-review-viewed-toggle]');
+    if (toggle) {
+      const path = currentPath();
+      toggle.checked = !!path && viewed.has(path);
+      toggle.disabled = !path;
+      const label = toggle.closest('.review-viewed-toggle');
+      if (label) {
+        label.title = (toggle.checked
+          ? 'Mark this file as not reviewed. '
+          : 'Mark this file as reviewed. ') + 'Viewed state is saved in this browser for this revision.';
+      }
+    }
+    const reset = nav.querySelector('[data-review-viewed-reset]');
+    if (reset) reset.disabled = viewed.size === 0;
+  };
+  const setViewed = (checked) => {
+    const storeKey = key();
+    const path = currentPath();
+    if (!storeKey || !path) return;
+    const viewed = read(storeKey);
+    if (checked) viewed.add(path);
+    else viewed.delete(path);
+    write(storeKey, viewed);
+    apply();
+  };
+  document.addEventListener('change', (event) => {
+    const toggle = event.target.closest && event.target.closest('[data-review-viewed-toggle]');
+    if (toggle) setViewed(toggle.checked);
+  });
+  document.addEventListener('click', (event) => {
+    const reset = event.target.closest && event.target.closest('[data-review-viewed-reset]');
+    if (!reset) return;
+    event.preventDefault();
+    write(key(), new Set());
+    apply();
+    const status = document.querySelector('[data-review-status]');
+    if (status) status.textContent = 'Viewed marks reset for this revision.';
+  });
+  document.addEventListener('keydown', (event) => {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const target = event.target;
+    if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"], dialog[open]')) return;
+    if (!host()) return;
+    const control = document.querySelector(event.key === 'ArrowLeft' ? '[data-review-prev]' : '[data-review-next]');
+    if (!control || control.tagName !== 'A') return;
+    event.preventDefault();
+    control.click();
+  });
+  const init = (scope) => {
+    if (!host()) return;
+    if (scope instanceof Element) {
+      if (scope.matches('#review-main') || scope.querySelector('#review-main')) apply();
+      return;
+    }
+    apply();
+  };
+  init(document);
+  document.body.addEventListener('htmx:afterSwap', (event) => init(event.target));
+  window.addEventListener('storage', () => apply());
 })();
 
 // Live step output. A running attempt reports each step's byte range, so the

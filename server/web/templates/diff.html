@@ -3,101 +3,119 @@
      only the table, including the inline review-comment row and its notes. Each
      file's header carries the file's own counts, so a pane that shows one file
      needs no separate summary line above it; the total line is for the multi-file
-     diff a compare renders. */}}
+     diff a compare renders.
+
+     A file and each hunk are native details elements: they fold with pointer and
+     keyboard input without extra script, and the hash reveal in app.js opens the
+     ancestors of a deep link such as #inline-c-<id> before scrolling to it. */}}
 {{define "diff"}}
 {{if ne (len .Files) 1}}<div class="diffsum muted">{{len .Files}} file{{if ne (len .Files) 1}}s{{end}} changed{{if .Added}} · <span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}} · <span class="dels">−{{.Removed}}</span>{{end}}</div>{{end}}
 {{range .Files}}
 {{$file := .}}
 {{$old := .OldMedia}}{{$new := .NewMedia}}
 <section class="diff"{{if .Language}} data-highlight="{{.Language}}"{{end}}>
-  <h3>
-    <span class="path">{{if and .OldPath .NewPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}}<span class="label">binary</span>{{end}}
-    {{if .OutdatedComments}}<span class="conflict" title="The file has changed since these comments were written">{{len .OutdatedComments}} outdated comment{{if ne (len .OutdatedComments) 1}}s{{end}}</span>{{end}}
-    <span class="diffstat">{{if .Added}}<span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}}<span class="dels">−{{.Removed}}</span>{{end}}</span>
-  </h3>
-  {{if .OutdatedComments}}
-  <div class="outdated-comments">
-    <ul>
-      {{range .OutdatedComments}}
-      <li><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">{{if .Finding}}{{if .Resolved}}resolved review thread{{else}}unresolved review thread{{end}}{{else}}comment{{end}} by {{who .Author}}</a> on <code>{{.Path}}:{{.Line}}</code>{{if .OlderRevision}} · older revision {{.HeadShort}}{{end}}</li>
-      {{end}}
-    </ul>
-  </div>
-  {{end}}
-  {{/* A picture or a model has no lines to read, so git calls it binary. The
-       two sides are still in the repository, and the raw route can show both
-       of them; the line diff stays below for an SVG, an OBJ or a glTF, which
-       git does read as text. */}}
-  {{if or $old.Src $new.Src}}
-  <div class="media-diff">
-    {{if $old.Src}}
-    <figure>
-      {{if $old.Model}}
-      <div class="model-viewer" data-model="{{$old.Src}}" data-format="{{$old.Format}}" data-title="{{$file.Label}} before">
-        <p class="model-fallback"><a href="{{$old.Src}}">Download</a> the before model to open it in a 3D application.</p>
+  <details class="diff-file" open>
+    <summary class="diff-file-summary">
+      <h3>
+        <span class="diff-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
+        <span class="path">{{if and .OldPath .NewPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}}<span class="label">binary</span>{{end}}
+        {{if .OutdatedComments}}<span class="conflict" title="The file has changed since these comments were written">{{len .OutdatedComments}} outdated comment{{if ne (len .OutdatedComments) 1}}s{{end}}</span>{{end}}
+        {{if .CommentCount}}<span class="diff-comments" title="{{.CommentCount}} inline comment{{if ne .CommentCount 1}}s{{end}}">{{icon "message-square"}}<span>{{.CommentCount}}</span></span>{{end}}
+        <span class="diffstat">{{if .Added}}<span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}}<span class="dels">−{{.Removed}}</span>{{end}}</span>
+      </h3>
+    </summary>
+    <div class="diff-file-body">
+      {{if .OutdatedComments}}
+      <div class="outdated-comments">
+        <ul>
+          {{range .OutdatedComments}}
+          <li><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">{{if .Finding}}{{if .Resolved}}resolved review thread{{else}}unresolved review thread{{end}}{{else}}comment{{end}} by {{who .Author}}</a> on <code>{{.Path}}:{{.Line}}</code>{{if .OlderRevision}} · older revision {{.HeadShort}}{{end}}</li>
+          {{end}}
+        </ul>
       </div>
-      {{else}}
-      <a href="{{$old.Src}}"><img src="{{$old.Src}}" alt="{{$file.Label}} before" loading="lazy" decoding="async"></a>
       {{end}}
-      <figcaption class="muted">before</figcaption>
-    </figure>
-    {{end}}
-    {{if $new.Src}}
-    <figure>
-      {{if $new.Model}}
-      <div class="model-viewer" data-model="{{$new.Src}}" data-format="{{$new.Format}}" data-title="{{$file.Label}} after">
-        <p class="model-fallback"><a href="{{$new.Src}}">Download</a> the after model to open it in a 3D application.</p>
+      {{/* A picture or a model has no lines to read, so git calls it binary. The
+           two sides are still in the repository, and the raw route can show both
+           of them; the line diff stays below for an SVG, an OBJ or a glTF, which
+           git does read as text. */}}
+      {{if or $old.Src $new.Src}}
+      <div class="media-diff">
+        {{if $old.Src}}
+        <figure>
+          {{if $old.Model}}
+          <div class="model-viewer" data-model="{{$old.Src}}" data-format="{{$old.Format}}" data-title="{{$file.Label}} before">
+            <p class="model-fallback"><a href="{{$old.Src}}">Download</a> the before model to open it in a 3D application.</p>
+          </div>
+          {{else}}
+          <a href="{{$old.Src}}"><img src="{{$old.Src}}" alt="{{$file.Label}} before" loading="lazy" decoding="async"></a>
+          {{end}}
+          <figcaption class="muted">before</figcaption>
+        </figure>
+        {{end}}
+        {{if $new.Src}}
+        <figure>
+          {{if $new.Model}}
+          <div class="model-viewer" data-model="{{$new.Src}}" data-format="{{$new.Format}}" data-title="{{$file.Label}} after">
+            <p class="model-fallback"><a href="{{$new.Src}}">Download</a> the after model to open it in a 3D application.</p>
+          </div>
+          {{else}}
+          <a href="{{$new.Src}}"><img src="{{$new.Src}}" alt="{{$file.Label}} after" loading="lazy" decoding="async"></a>
+          {{end}}
+          <figcaption class="muted">after</figcaption>
+        </figure>
+        {{end}}
       </div>
-      {{else}}
-      <a href="{{$new.Src}}"><img src="{{$new.Src}}" alt="{{$file.Label}} after" loading="lazy" decoding="async"></a>
       {{end}}
-      <figcaption class="muted">after</figcaption>
-    </figure>
-    {{end}}
-  </div>
-  {{end}}
-  {{if .Binary}}{{if not (or $old.Src $new.Src)}}
-  <p class="binary">Binary file: no line diff to show. Use <code>git show</code> to inspect it.</p>
-  {{end}}{{end}}
-  {{if .Hunks}}
-  <table>
-    <colgroup><col class="comment-col"><col class="ln-col"><col class="ln-col"><col></colgroup>
-    <tbody>
-    {{range .Hunks}}
-    <tr class="hunk"><td colspan="4">{{.Header}}</td></tr>
-    {{range .Lines}}
-    {{$side := "new"}}{{$path := $file.NewPath}}
-    {{if eq .Kind "del"}}{{$side = "old"}}{{$path = $file.OldPath}}{{end}}
-    <tr class="{{.Kind}}{{if .Coverage}} cov-{{.Coverage}}{{end}}">
-      <td class="comment-cell">
-        {{if and $.LineCommentURL $path}}<a href="{{$.LineCommentURL}}?path={{urlquery $path}}&amp;line={{if eq $side "old"}}{{.OldNo}}{{else}}{{.NewNo}}{{end}}&amp;side={{$side}}#request-comment-form" hx-get="{{$.LineCommentURL}}/comment-form?path={{urlquery $path}}&amp;line={{if eq $side "old"}}{{.OldNo}}{{else}}{{.NewNo}}{{end}}&amp;side={{$side}}" hx-target="closest tr" hx-swap="afterend" data-inline-comment-add title="Comment on this line" aria-label="Comment on this line">{{icon "plus"}}</a>{{end}}
-      </td>
-      <td class="ln">{{if .OldNo}}{{.OldNo}}{{end}}</td>
-      <td class="ln">{{if .NewNo}}{{.NewNo}}{{end}}{{if .Coverage}}<span class="cov-mark cov-{{.Coverage}}" title="{{if eq .Coverage "covered"}}covered{{else}}not covered{{end}}"></span>{{end}}</td>
-      <td class="code" data-highlight-side="{{$side}}">{{.Text}}</td>
-    </tr>
-    {{if .Comments}}
-    <tr class="note"><td colspan="4">
-      {{range .Comments}}
-      <div class="inline-note{{if .Finding}} finding{{if .Resolved}} resolved{{end}}{{end}}" id="inline-c-{{.ID}}">
-        <div class="inline-note-head">
-          <a class="comment-author" href="#c-{{.ID}}">{{who .Author}}</a>
-          <span class="muted">{{since .Created.Unix}}</span>
-          {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}">{{if .Resolved}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
-          {{if .OlderRevision}}<span class="chip chip-older">older revision {{.HeadShort}}</span>{{end}}
+      {{if .Binary}}{{if not (or $old.Src $new.Src)}}
+      <p class="binary">Binary file: no line diff to show. Use <code>git show</code> to inspect it.</p>
+      {{end}}{{end}}
+      {{range .Hunks}}
+      <details class="diff-hunk" open>
+        <summary class="diff-hunk-summary">
+          <span class="diff-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
+          <span class="hunk-header">{{.Header}}</span>
+          {{if .CommentCount}}<span class="hunk-comments" data-hunk-comments="{{.CommentCount}}" title="{{.CommentCount}} inline comment{{if ne .CommentCount 1}}s{{end}}" aria-label="{{.CommentCount}} inline comment{{if ne .CommentCount 1}}s{{end}}">{{icon "message-square"}}<span>{{.CommentCount}}</span></span>{{end}}
+        </summary>
+        <div class="diff-hunk-body">
+          <table>
+            <colgroup><col class="comment-col"><col class="ln-col"><col class="ln-col"><col></colgroup>
+            <tbody>
+            {{range .Lines}}
+            {{$side := "new"}}{{$path := $file.NewPath}}
+            {{if eq .Kind "del"}}{{$side = "old"}}{{$path = $file.OldPath}}{{end}}
+            <tr class="{{.Kind}}{{if .Coverage}} cov-{{.Coverage}}{{end}}">
+              <td class="comment-cell">
+                {{if and $.LineCommentURL $path}}<a href="{{$.LineCommentURL}}?path={{urlquery $path}}&amp;line={{if eq $side "old"}}{{.OldNo}}{{else}}{{.NewNo}}{{end}}&amp;side={{$side}}#request-comment-form" hx-get="{{$.LineCommentURL}}/comment-form?path={{urlquery $path}}&amp;line={{if eq $side "old"}}{{.OldNo}}{{else}}{{.NewNo}}{{end}}&amp;side={{$side}}" hx-target="closest tr" hx-swap="afterend" data-inline-comment-add title="Comment on this line" aria-label="Comment on this line">{{icon "plus"}}</a>{{end}}
+              </td>
+              <td class="ln">{{if .OldNo}}{{.OldNo}}{{end}}</td>
+              <td class="ln">{{if .NewNo}}{{.NewNo}}{{end}}{{if .Coverage}}<span class="cov-mark cov-{{.Coverage}}" title="{{if eq .Coverage "covered"}}covered{{else}}not covered{{end}}"></span>{{end}}</td>
+              <td class="code" data-highlight-side="{{$side}}">{{.Text}}</td>
+            </tr>
+            {{if .Comments}}
+            <tr class="note"><td colspan="4">
+              {{range .Comments}}
+              <div class="inline-note{{if .Finding}} finding{{if .Resolved}} resolved{{end}}{{end}}" id="inline-c-{{.ID}}">
+                <div class="inline-note-head">
+                  <a class="comment-author" href="#c-{{.ID}}">{{who .Author}}</a>
+                  <span class="muted">{{since .Created.Unix}}</span>
+                  {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}">{{if .Resolved}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
+                  {{if .OlderRevision}}<span class="chip chip-older">older revision {{.HeadShort}}</span>{{end}}
+                </div>
+                <div class="comment-body md">{{.Body}}</div>
+                <div class="inline-note-links"><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">Open in discussion</a></div>
+                {{template "attachment_list" .Attachments}}
+              </div>
+              {{end}}
+            </td></tr>
+            {{end}}
+            {{end}}
+            </tbody>
+          </table>
         </div>
-        <div class="comment-body md">{{.Body}}</div>
-        <div class="inline-note-links"><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">Open in discussion</a></div>
-        {{template "attachment_list" .Attachments}}
-      </div>
+      </details>
       {{end}}
-    </td></tr>
-    {{end}}
-    {{end}}
-    {{end}}
-    </tbody>
-  </table>
-  {{end}}
+    </div>
+  </details>
 </section>
 {{end}}
 {{end}}

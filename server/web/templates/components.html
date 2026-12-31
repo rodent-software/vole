@@ -123,6 +123,20 @@
     <a class="tree-row tree-file{{if .Active}} active{{end}}" data-path="{{.Path}}" href="{{$href}}" hx-get="{{$href}}" hx-target="{{if $.Diff}}#review-main{{else}}#code-main{{end}}" hx-swap="outerHTML" hx-push-url="true" title="{{.Path}}">
       {{if $.Diff}}<span class="review-mark" data-status="{{.Status}}">{{.Status}}</span>{{else}}<span class="tree-icon {{fileclass .Name}}">{{icon (fileicon .Name)}}</span>{{end}}
       <span class="tree-name">{{.Name}}</span>
+      {{if $.Review}}
+      {{if .ReviewComments}}
+      <span class="review-badges" title="{{.ReviewComments}} anchored comment{{if ne .ReviewComments 1}}s{{end}}">
+        {{if .ReviewOpen}}<span class="review-badge review-badge-open" data-open-findings="{{.ReviewOpen}}" title="{{.ReviewOpen}} open finding{{if ne .ReviewOpen 1}}s{{end}}" aria-label="{{.ReviewOpen}} open finding{{if ne .ReviewOpen 1}}s{{end}}">{{icon "message-square"}}<span>{{.ReviewOpen}}</span></span>{{end}}
+        {{if .ReviewResolved}}<span class="review-badge review-badge-resolved" data-resolved-findings="{{.ReviewResolved}}" title="{{.ReviewResolved}} resolved finding{{if ne .ReviewResolved 1}}s{{end}}" aria-label="{{.ReviewResolved}} resolved finding{{if ne .ReviewResolved 1}}s{{end}}">{{icon "check"}}<span>{{.ReviewResolved}}</span></span>{{end}}
+        {{if .ReviewOutdated}}<span class="review-badge review-badge-outdated" data-outdated-comments="{{.ReviewOutdated}}" title="{{.ReviewOutdated}} outdated anchored comment{{if ne .ReviewOutdated 1}}s{{end}}" aria-label="{{.ReviewOutdated}} outdated anchored comment{{if ne .ReviewOutdated 1}}s{{end}}">{{icon "history"}}<span>{{.ReviewOutdated}}</span></span>{{end}}
+        {{if and (not .ReviewOpen) (not .ReviewResolved)}}<span class="review-badge review-badge-comment" data-anchored-comments="{{.ReviewComments}}" title="{{.ReviewComments}} anchored comment{{if ne .ReviewComments 1}}s{{end}}" aria-label="{{.ReviewComments}} anchored comment{{if ne .ReviewComments 1}}s{{end}}">{{icon "message-square"}}<span>{{.ReviewComments}}</span></span>{{end}}
+      </span>
+      {{end}}
+      <span class="review-viewed" data-viewed-mark title="Not viewed" aria-label="Not viewed">
+        <span class="review-viewed-dot" aria-hidden="true"></span>
+        <span class="review-viewed-check" aria-hidden="true">{{icon "check"}}</span>
+      </span>
+      {{end}}
     </a>
     {{end}}
   </li>

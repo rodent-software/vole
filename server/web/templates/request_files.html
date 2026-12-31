@@ -23,7 +23,26 @@
 {{end}}
 
 {{define "review_main"}}
-<section id="review-main" class="review-main" data-path="{{.Path}}">
+<section id="review-main" class="review-main" data-path="{{.Path}}" data-review-position="{{.Nav.Position}}" data-review-total="{{.Nav.Total}}">
+  {{if .Nav.Total}}
+  <div class="review-nav" data-review-viewed-key="{{.Nav.ViewedKey}}" aria-label="Review progress and navigation">
+    <div class="review-progress">
+      <span class="review-position" data-review-position-text>{{.Nav.Position}} of {{.Nav.Total}}</span>
+      <span class="muted review-progress-count" data-review-progress data-reviewed-count="0" data-reviewed-total="{{.Nav.Total}}" aria-live="polite">0 of {{.Nav.Total}} {{plural .Nav.Total "file" "files"}} reviewed · {{.Nav.Total}} remaining</span>
+    </div>
+    <div class="review-nav-actions">
+      <label class="review-viewed-toggle" title="Mark this file as reviewed. Viewed state is saved in this browser for this revision.">
+        <input type="checkbox" data-review-viewed-toggle>
+        <span>{{icon "check"}}Viewed</span>
+      </label>
+      <button type="button" class="ghost compact" data-review-viewed-reset title="Clear viewed marks stored in this browser for this revision">Reset viewed</button>
+      <span class="review-nav-sep" aria-hidden="true"></span>
+      {{if .Nav.PrevURL}}<a class="button secondary compact review-nav-link review-nav-prev" href="{{.Nav.PrevURL}}" hx-get="{{.Nav.PrevURL}}" hx-target="#review-main" hx-swap="outerHTML" hx-push-url="true" title="Previous file: {{.Nav.PrevPath}}" aria-label="Previous file: {{.Nav.PrevPath}}" aria-keyshortcuts="Alt+ArrowLeft" data-review-prev>{{icon "chevron-right"}}<span>Previous</span></a>{{else}}<span class="button secondary compact review-nav-link review-nav-prev is-disabled" aria-disabled="true" title="No previous file" data-review-prev>{{icon "chevron-right"}}<span>Previous</span></span>{{end}}
+      {{if .Nav.NextURL}}<a class="button secondary compact review-nav-link review-nav-next" href="{{.Nav.NextURL}}" hx-get="{{.Nav.NextURL}}" hx-target="#review-main" hx-swap="outerHTML" hx-push-url="true" title="Next file: {{.Nav.NextPath}}" aria-label="Next file: {{.Nav.NextPath}}" aria-keyshortcuts="Alt+ArrowRight" data-review-next><span>Next</span>{{icon "chevron-right"}}</a>{{else}}<span class="button secondary compact review-nav-link review-nav-next is-disabled" aria-disabled="true" title="No next file" data-review-next><span>Next</span>{{icon "chevron-right"}}</span>{{end}}
+    </div>
+    <p class="review-scope muted">Viewed state is stored in this browser for this revision (<span class="sha">{{short .Request.Head}}</span>). Reset clears it for this revision.</p>
+  </div>
+  {{end}}
   {{if .Coverage}}
   <p class="muted coverage-summary">Changed lines: {{if .Coverage.Known}}{{.Coverage.Covered}}/{{.Coverage.Known}} covered ({{.Coverage.PercentText}}){{else}}none in a coverage report{{end}}{{if .Coverage.NotReported}} · {{.Coverage.NotReported}} not in a report{{end}} · {{.Coverage.Reports}} {{plural .Coverage.Reports "report" "reports"}}</p>
   {{end}}

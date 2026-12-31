@@ -43,6 +43,59 @@ func reviewFileStatus(f diffFile) string {
 	}
 }
 
+// reviewFileMarker is the review state of one changed file for the tree:
+// open and resolved findings, outdated anchored comments and the total number
+// of anchored comments on the file.
+type reviewFileMarker struct {
+	Open     int
+	Resolved int
+	Outdated int
+	Comments int
+}
+
+// reviewFileMarkers folds the review comments into per-file tree markers. A
+// comment on the old side of a rename still marks the file under its new path,
+// because that is the row the Files tree shows.
+func reviewFileMarkers(files []diffFile, comments []commentView) map[string]reviewFileMarker {
+	byPath := make(map[string]string, len(files)*2)
+	for _, f := range files {
+		key := diffFilePath(f)
+		if key == "" {
+			continue
+		}
+		if f.OldPath != "" {
+			byPath[f.OldPath] = key
+		}
+		if f.NewPath != "" {
+			byPath[f.NewPath] = key
+		}
+	}
+	marks := make(map[string]reviewFileMarker)
+	for _, c := range comments {
+		if c.Anchor == nil || c.Deleted {
+			continue
+		}
+		key, ok := byPath[c.Anchor.Path]
+		if !ok {
+			continue
+		}
+		m := marks[key]
+		m.Comments++
+		if !c.Current {
+			m.Outdated++
+		}
+		if c.Finding {
+			if c.Resolved {
+				m.Resolved++
+			} else {
+				m.Open++
+			}
+		}
+		marks[key] = m
+	}
+	return marks
+}
+
 // buildReviewTree folds the changed paths into the same nested shape the code
 // browser uses. Only changed files are present, so the tree stays an index of
 // the review rather than a second copy of the repository.
@@ -52,12 +105,19 @@ func reviewFileStatus(f diffFile) string {
 // whether something is in it; a folder can still be collapsed by hand, and the tree
 // opens the way back to the selected file when a link moves it.
 func buildReviewTree(files []diffFile, active string) []*treeNode {
+	return buildReviewTreeMarked(files, active, nil)
+}
+
+// buildReviewTreeMarked is buildReviewTree with the per-file review comment
+// markers attached. The commit view and the plain builder pass no markers.
+func buildReviewTreeMarked(files []diffFile, active string, marks map[string]reviewFileMarker) []*treeNode {
 	root := &treeNode{Type: "tree"}
 	for _, f := range files {
 		path := diffFilePath(f)
 		if path == "" {
 			continue
 		}
+		mark := marks[path]
 		parts := strings.Split(path, "/")
 		cur := root
 		for i, part := range parts {
@@ -67,6 +127,8 @@ func buildReviewTree(files []diffFile, active string) []*treeNode {
 				cur.Children = append(cur.Children, &treeNode{
 					Name: part, Path: nodePath, Type: "blob",
 					Status: reviewFileStatus(f), Active: nodePath == active,
+					ReviewOpen: mark.Open, ReviewResolved: mark.Resolved,
+					ReviewOutdated: mark.Outdated, ReviewComments: mark.Comments,
 				})
 				continue
 			}
@@ -122,6 +184,20 @@ type reviewMainView struct {
 	Coverage       *changedCoverageView
 	AlreadyMerged  bool
 	LineCommentURL string
+	Nav            reviewNavView
+}
+
+// reviewNavView is the Files tab progress and previous/next controls. Viewed
+// state is browser-local, so the server supplies the key scope and the file
+// order; app.js reads and writes the marks under that key.
+type reviewNavView struct {
+	Position  int
+	Total     int
+	PrevURL   string
+	PrevPath  string
+	NextURL   string
+	NextPath  string
+	ViewedKey string
 }
 
 type requestFilesView struct {
@@ -176,6 +252,33 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 		AlreadyMerged:  change.Merged,
 		LineCommentURL: "/" + m.Name + "/changes/" + req.ID,
 	}
+	fileURL := func(f diffFile) string {
+		return "/" + m.Name + "/changes/" + req.ID + "/files/" + pathURL(diffFilePath(f))
+	}
+	main.Nav = reviewNavView{
+		Total:     len(files),
+		ViewedKey: "vole-viewed:" + m.Name + ":" + req.ID + ":" + w.accountName(r) + ":" + req.Head,
+	}
+	if chosen != nil {
+		idx := 0
+		for i := range files {
+			if diffFilePath(files[i]) == active {
+				idx = i
+				break
+			}
+		}
+		main.Nav.Position = idx + 1
+		if idx > 0 {
+			prev := files[idx-1]
+			main.Nav.PrevPath = diffFilePath(prev)
+			main.Nav.PrevURL = fileURL(prev)
+		}
+		if idx+1 < len(files) {
+			next := files[idx+1]
+			main.Nav.NextPath = diffFilePath(next)
+			main.Nav.NextURL = fileURL(next)
+		}
+	}
 	if chosen != nil {
 		main.Files, err = reviewFileDiff(m.Git(), change, *chosen)
 		if err != nil {
@@ -205,7 +308,7 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 		requestSidebarView: w.requestSidebar(r, m, req, "changes", ""),
 		Tab:                "files",
 		FileCount:          len(files),
-		Tree:               buildReviewTree(files, active),
+		Tree:               buildReviewTreeMarked(files, active, reviewFileMarkers(files, comments)),
 		Main:               main,
 	}, 0)
 }

@@ -46,6 +46,28 @@ func (f diffFile) Label() string {
 	return f.OldPath
 }
 
+// CommentCount is the number of current inline review comments attached to the
+// file's lines. The file header uses it so a folded file still says discussion
+// is inside.
+func (f diffFile) CommentCount() int {
+	n := 0
+	for _, h := range f.Hunks {
+		n += h.CommentCount()
+	}
+	return n
+}
+
+// CommentCount is the number of current inline review comments inside the hunk.
+// A collapsed hunk keeps the count in its summary so comments remain
+// discoverable without unfolding every hunk.
+func (h diffHunk) CommentCount() int {
+	n := 0
+	for _, l := range h.Lines {
+		n += len(l.Comments)
+	}
+	return n
+}
+
 // diffMedia is one side of a changed file that can be shown rather than read: a
 // picture, or a 3D model. Src is the raw URL and "" when that side does not
 // exist or has nothing to preview; Model says which kind it is, and Format names

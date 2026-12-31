@@ -26,6 +26,14 @@ type treeNode struct {
 	// Status is A, M, D or R on review-tree file rows. The code browser leaves
 	// it empty.
 	Status string
+	// Review comment markers on changed-file rows. ReviewOpen and ReviewResolved
+	// count top-level review threads, ReviewOutdated counts anchored comments
+	// whose blob has moved on, and ReviewComments counts every anchored comment
+	// on the file. The code browser and commit view leave them zero.
+	ReviewOpen     int
+	ReviewResolved int
+	ReviewOutdated int
+	ReviewComments int
 }
 
 // treeView is the context passed to the recursive tree template. Templates
