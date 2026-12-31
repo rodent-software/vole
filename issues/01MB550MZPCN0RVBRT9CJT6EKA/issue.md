@@ -1,6 +1,6 @@
 ---
 title: "Improve workflow run times"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T04:16:31Z
 labels:
