@@ -171,6 +171,14 @@
 {{define "request_review_status"}}
 <div id="request-review-status"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
   <h2 class="with-more"><span>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over."}}</span> <a class="more sha" href="/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></h2>
+  {{if .ReviewOpen}}
+  <p class="review-debt"><a href="/{{.Name}}/changes/{{.Request.ID}}?threads=open#request-discussion">{{.ReviewOpen}} open review {{plural .ReviewOpen "thread" "threads"}}</a>{{if .ReviewOpenOnCurrentHead}} <span class="muted">· {{.ReviewOpenOnCurrentHead}} on the current head</span>{{end}}{{if .ReviewResolved}} <span class="muted">· {{.ReviewResolved}} resolved</span>{{end}}</p>
+  {{else if .ReviewResolved}}
+  <p class="muted review-debt">{{.ReviewResolved}} resolved review {{plural .ReviewResolved "thread" "threads"}} · no open review threads.</p>
+  {{end}}
+  {{if .ChangesRequestedBy}}
+  <p class="review-debt review-debt-changes">Changes requested on the current head by {{range $i, $name := .ChangesRequestedBy}}{{if $i}}, {{end}}{{$name}}{{end}}.</p>
+  {{end}}
 </div>
 {{end}}
 

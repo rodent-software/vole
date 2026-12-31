@@ -3130,6 +3130,9 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   min-width: 0;
 }
 .review-card { min-width: 0; }
+.review-card.older-head { border-style: dashed; }
+.review-card.older-head > .comment-head { background: color-mix(in srgb, var(--fg-muted) 4%, transparent); }
+.review-decision { font-size: var(--text-sm); }
 .review-threads {
   margin: 10px var(--space-3) var(--space-3);
   padding-left: var(--space-3);
@@ -5093,10 +5096,14 @@ textarea:focus-visible {
 .chip-current { color: var(--fg-muted); border-color: var(--border); }
 .thread-state-form { margin: 0; }
 .review-filters {
+  align-items: center;
   margin: 0;
   padding: 0;
   border: 0;
 }
+.review-debt { margin: 6px 0 0; font-size: var(--text-sm); }
+.review-debt a { color: var(--bad); font-weight: 600; }
+.review-debt-changes { color: var(--warn); }
 .anchor-note {
   margin: 0 0 var(--space-2);
   padding: 8px 12px;

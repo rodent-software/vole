@@ -105,6 +105,13 @@ type requestSidebarView struct {
 	Checks       []*runs.Run
 	Required     int
 	Current      int
+	// Review debt in the conversation: open review threads, how many of them
+	// name the current head, resolved threads, and the reviewers whose latest
+	// decision on the current target requests changes.
+	ReviewOpen              int
+	ReviewOpenOnCurrentHead int
+	ReviewResolved          int
+	ChangesRequestedBy      []string
 	// PathRules are the path-scoped merge rules that matched this landing and the
 	// current base/head approvals that satisfy them. They are additive to Required.
 	PathRules []landing.PathRequirement
@@ -210,10 +217,17 @@ type reviewView struct {
 	StateLabel string
 	Head       string
 	HeadShort  string
-	Body       template.HTML
-	Threads    []commentView
-	Open       int
-	Resolved   int
+	Base       string
+	// Current reports that the review names the request's current base and
+	// head, rather than an older revision. Current decisions still apply unless
+	// a later review by the same reviewer superseded them.
+	Current         bool
+	DecisionApplies bool
+	Superseded      bool
+	Body            template.HTML
+	Threads         []commentView
+	Open            int
+	Resolved        int
 }
 
 type requestPageView struct {
@@ -395,9 +409,18 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 			Author: req.Author, Current: current, Required: required,
 		})
 	}
+	reviewOpen, reviewOpenCurrent, reviewResolved := reviewDebt(req)
+	var changesRequested []string
+	if req.Open() {
+		for _, rv := range req.ActiveChangesRequested() {
+			changesRequested = append(changesRequested, rv.Author)
+		}
+	}
 	view := requestSidebarView{
 		Page: w.page(r, ""), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
+		ReviewOpen: reviewOpen, ReviewOpenOnCurrentHead: reviewOpenCurrent,
+		ReviewResolved: reviewResolved, ChangesRequestedBy: changesRequested,
 		PathRules:  pathRules,
 		CanApprove: approvable, CanUnapprove: canUnapprove, CanClose: canClose, HeadRefNote: headRefNote,
 		CanEdit:       canClose,
@@ -623,6 +646,89 @@ func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Req
 	return w.decorateReviewThread(r, m, req, v)
 }
 
+// reviewDebt counts the conversation's review threads: top-level findings that
+// are still open, how many of those name the current head, and how many are
+// resolved. Deleted comments and replies are not threads; the count matches
+// Request.OpenReviewThreads so the sidebar and the merge gate cannot disagree.
+func reviewDebt(req *metadata.Request) (open, openCurrent, resolved int) {
+	if req == nil {
+		return 0, 0, 0
+	}
+	for ri := range req.Reviews {
+		rv := &req.Reviews[ri]
+		for ci := range rv.Comments {
+			c := &rv.Comments[ci]
+			if c.Deleted || c.ReplyTo != "" {
+				continue
+			}
+			if ts, ok := req.Threads[c.ID]; ok && ts.State == metadata.ThreadResolved {
+				resolved++
+				continue
+			}
+			open++
+			head := c.Head
+			if head == "" {
+				head = rv.Head
+			}
+			if head != "" && head == req.Head {
+				openCurrent++
+			}
+		}
+	}
+	return open, openCurrent, resolved
+}
+
+// reviewThreadRank orders findings so unresolved threads on the current head come
+// first, then unresolved threads from older revisions, then resolved threads.
+// Sorting is stable and only touches top-level roots, so replies to a thread stay
+// in chronological order.
+func reviewThreadRank(c commentView, currentHead ...string) int {
+	older := c.OlderRevision
+	if len(currentHead) > 0 {
+		older = currentHead[0] != "" && c.Head != currentHead[0]
+	}
+	switch {
+	case c.Finding && !c.Resolved && !older:
+		return 0
+	case c.Finding && !c.Resolved:
+		return 1
+	case c.Finding && c.Resolved && !older:
+		return 2
+	case c.Finding && c.Resolved:
+		return 3
+	default:
+		return 4
+	}
+}
+
+// reviewViewRank is the best rank of any thread in a review card, so a card with
+// an unresolved current-head finding surfaces before one with only older or
+// resolved history. A summary-only review keeps chronology after review threads.
+func reviewViewRank(rv reviewView) int {
+	best := 4
+	for _, t := range rv.Threads {
+		if rank := reviewThreadRank(t); rank < best {
+			best = rank
+		}
+	}
+	return best
+}
+
+// sortReviewViews puts unresolved current-head work first and keeps review
+// history chronological when two cards have the same urgency.
+func sortReviewViews(reviews []reviewView) {
+	sort.SliceStable(reviews, func(i, j int) bool {
+		ri, rj := reviewViewRank(reviews[i]), reviewViewRank(reviews[j])
+		if ri != rj {
+			return ri < rj
+		}
+		if !reviews[i].Created.Equal(reviews[j].Created) {
+			return reviews[i].Created.Before(reviews[j].Created)
+		}
+		return reviews[i].ID < reviews[j].ID
+	})
+}
+
 // requestReviews groups each submitted review's comments into one card and
 // marks their reply/resolve actions with the same writer URLs as comments.
 func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Request) []reviewView {
@@ -632,24 +738,62 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 	acl, _ := m.ACL()
 	canDiscuss := w.canDiscuss(r, acl)
 	base := "/" + m.Name + "/changes/" + req.ID + "/comments"
+	all := w.requestReviewComments(m, req)
+	byID := make(map[string]commentView, len(all))
+	for _, c := range all {
+		byID[c.ID] = c
+	}
+	// The latest decisive review by each author on the current target is the one
+	// whose decision still applies; an earlier review on the same target is
+	// superseded, and a review on an older head does not apply at all.
+	latestDecision := map[string]string{}
+	for _, rv := range req.Reviews {
+		if rv.Head != req.Head || (rv.Base != "" && rv.Base != req.Base) {
+			continue
+		}
+		switch rv.State {
+		case metadata.ReviewStateApproved, metadata.ReviewStateChangesRequested, metadata.ReviewStateDismissed:
+			latestDecision[rv.Author] = rv.ID
+		}
+	}
 	out := make([]reviewView, 0, len(req.Reviews))
 	for ri := range req.Reviews {
 		rv := &req.Reviews[ri]
 		label := strings.ReplaceAll(rv.State, "_", " ")
+		current := rv.Head == req.Head && (rv.Base == "" || rv.Base == req.Base)
 		view := reviewView{ID: rv.ID, Author: rv.Author, Created: rv.Created, State: rv.State,
-			StateLabel: label, Head: rv.Head, HeadShort: shortCommit(rv.Head),
-			Body: w.renderMarkdownWithAttachments(m.Name, rv.Body, requestAttachmentBase(m.Name, req.ID))}
-		all := w.requestReviewComments(m, req)
-		var mine []commentView
-		for _, c := range all {
-			for _, rc := range rv.Comments {
-				if rc.ID == c.ID {
-					mine = append(mine, c)
-					break
+			StateLabel: label, Head: rv.Head, HeadShort: shortCommit(rv.Head), Base: rv.Base,
+			Current: current,
+			Body:    w.renderMarkdownWithAttachments(m.Name, rv.Body, requestAttachmentBase(m.Name, req.ID))}
+		if current {
+			switch rv.State {
+			case metadata.ReviewStateApproved, metadata.ReviewStateChangesRequested, metadata.ReviewStateDismissed:
+				if latestDecision[rv.Author] == rv.ID {
+					view.DecisionApplies = true
+				} else {
+					view.Superseded = true
 				}
 			}
 		}
+		var mine []commentView
+		for _, rc := range rv.Comments {
+			if c, ok := byID[rc.ID]; ok {
+				if c.Head == "" {
+					c.Head = rv.Head
+					c.HeadShort = shortCommit(rv.Head)
+					c.OlderRevision = req.Head != "" && rv.Head != req.Head
+				}
+				mine = append(mine, c)
+			}
+		}
 		threaded := threadComments(mine)
+		sort.SliceStable(threaded, func(i, j int) bool {
+			ri, rj := reviewThreadRank(threaded[i]), reviewThreadRank(threaded[j])
+			if ri != rj {
+				return ri < rj
+			}
+			return commentBefore(threaded[i].Comment, threaded[j].Comment)
+		})
 		w.markCommentActions(r, m, discussion{base: base, target: "#request-discussion"}, threaded, canDiscuss)
 		for _, t := range threaded {
 			if t.Finding {
@@ -663,19 +807,31 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 		view.Threads = threaded
 		out = append(out, view)
 	}
+	sortReviewViews(out)
 	return out
 }
 
 // decorateReviewThread adds the review filters to a change-request discussion.
-// Comments from older heads stay in the same list: a request for changes may
+// The chips filter review threads/findings only; ordinary discussion comments
+// stay in the conversation, and every chip counts the threads in the rendered
+// set. Comments from older heads stay in the same list: a request for changes may
 // still apply even when the file or head has moved on. Issues keep the plain
 // comment thread.
 func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.Request, v threadView) threadView {
 	v.Review = true
-	open, resolved := 0, 0
+	allCount, open, resolved := 0, 0, 0
 	for _, rv := range v.Reviews {
-		open += rv.Open
-		resolved += rv.Resolved
+		for _, t := range rv.Threads {
+			if !t.Finding {
+				continue
+			}
+			allCount++
+			if t.Resolved {
+				resolved++
+			} else {
+				open++
+			}
+		}
 	}
 	filter := strings.TrimSpace(r.URL.Query().Get("threads"))
 	switch filter {
@@ -686,7 +842,7 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 	v.Filter = filter
 	base := "/" + m.Name + "/changes/" + req.ID
 	counts := map[string]int{
-		"all":      v.CommentCount + len(v.Reviews),
+		"all":      allCount,
 		"open":     open,
 		"resolved": resolved,
 	}
@@ -709,18 +865,31 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 	filteredReviews := make([]reviewView, 0, len(v.Reviews))
 	for _, rv := range v.Reviews {
 		var keep []commentView
+		rvOpen, rvResolved := 0, 0
 		for _, c := range rv.Threads {
-			if filter == "open" && c.Finding && !c.Resolved {
-				keep = append(keep, c)
-			} else if filter == "resolved" && c.Finding && c.Resolved {
-				keep = append(keep, c)
+			if !c.Finding {
+				continue
+			}
+			if filter == "open" && c.Resolved {
+				continue
+			}
+			if filter == "resolved" && !c.Resolved {
+				continue
+			}
+			keep = append(keep, c)
+			if c.Resolved {
+				rvResolved++
+			} else {
+				rvOpen++
 			}
 		}
 		if len(keep) > 0 {
 			rv.Threads = keep
+			rv.Open, rv.Resolved = rvOpen, rvResolved
 			filteredReviews = append(filteredReviews, rv)
 		}
 	}
+	sortReviewViews(filteredReviews)
 	v.Reviews = filteredReviews
 	return v
 }

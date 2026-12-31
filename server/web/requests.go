@@ -357,11 +357,21 @@ func (w *Web) requestReviewComments(m *repo.Meta, req *metadata.Request) []comme
 		blobs[key] = blob
 		return blob
 	}
+	reviewHead := map[string]string{}
+	for ri := range req.Reviews {
+		rv := &req.Reviews[ri]
+		for ci := range rv.Comments {
+			reviewHead[rv.Comments[ci].ID] = rv.Head
+		}
+	}
 	snippetBlobs := map[string][]string{}
 	all := w.commentViews(m, "request", req.ID, req.AllReviewComments())
 	for i := range all {
 		c := &all[i]
-		c.Finding = c.ReplyTo == ""
+		c.Finding = c.ReplyTo == "" && !c.Deleted
+		if c.Head == "" {
+			c.Head = reviewHead[c.ID]
+		}
 		if c.Head != "" {
 			c.HeadShort = shortCommit(c.Head)
 		}
