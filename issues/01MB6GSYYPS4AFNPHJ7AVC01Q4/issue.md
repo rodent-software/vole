@@ -1,6 +1,6 @@
 ---
 title: "Make event supersession respect workflow concurrency policy"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T17:01:49Z
 assignees:
