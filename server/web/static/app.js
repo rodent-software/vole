@@ -2476,8 +2476,6 @@ const since = (unix, now) => {
       const row = inline.closest('tr.inline-comment');
       if (row) row.remove();
       render();
-      const composer = document.querySelector('[data-review-composer]');
-      if (composer) composer.open = true;
       return;
     }
     const review = event.target.closest && event.target.closest('form[data-review-form]');
@@ -2490,6 +2488,25 @@ const since = (unix, now) => {
     }
   });
   document.addEventListener('click', (event) => {
+    const opener = event.target.closest && event.target.closest('[data-review-dialog-open]');
+    if (opener) {
+      const dialog = document.querySelector('[data-review-dialog]');
+      if (!dialog) return;
+      event.preventDefault();
+      render();
+      if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
+      else dialog.setAttribute('open', '');
+      const field = dialog.querySelector('textarea[name="summary"], select[name="state"]');
+      if (field) field.focus();
+      return;
+    }
+    const dialog = event.target.closest && event.target.closest('[data-review-dialog]');
+    if (dialog && (event.target.closest('[data-review-dialog-close]') || event.target === dialog)) {
+      event.preventDefault();
+      if (typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+      return;
+    }
     const remove = event.target.closest && event.target.closest('[data-review-remove]');
     if (!remove) return;
     event.preventDefault();
