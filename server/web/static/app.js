@@ -2502,11 +2502,13 @@ const since = (unix, now) => {
   document.addEventListener('focusout', (event) => {
     const form = event.target.closest && event.target.closest('form[data-review-form]');
     if (!form || event.target.name !== 'summary') return;
-    // Moving focus to Save/Submit/Discard is a form action; the submit handler
-    // cancels pending autosaves, so do not flush one just before the click.
+    // Moving focus to any control in the review panel (Save/Submit/Discard, the
+    // stale-head actions, or a staged comment control) is an explicit action;
+    // the submit handler cancels pending timers and awaits in-flight saves, so
+    // do not flush one just before the click.
     const next = event.relatedTarget;
-    const button = next && next.closest && next.closest('button, input[type="submit"]');
-    if (button && button.form === form) return;
+    const panel = form.closest('[data-review-draft]');
+    if (next && panel && panel.contains(next)) return;
     if (timers.has(form)) scheduleSave(form, true);
   });
 
@@ -2529,31 +2531,53 @@ const since = (unix, now) => {
   });
 
   document.addEventListener('submit', async (event) => {
-    const reviewForm = event.target.closest && event.target.closest('form[data-review-form]');
-    if (reviewForm) {
+    // A confirmation dialog prevents the first submit and re-dispatches after
+    // acceptance; let that pass through to the dialog's own replay.
+    if (event.defaultPrevented) return;
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const reviewForm = form.matches('form[data-review-form]') ? form : null;
+    const panel = form.closest('[data-review-draft]');
+    // Any form inside the review panel can delete or change the draft (the
+    // review form itself, the stale-head retarget/discard forms, staged comment
+    // edits/removals). Guard all of them against an in-flight autosave from the
+    // panel's review form, not just the primary review form.
+    const owner = reviewForm || (panel && panel.querySelector('form[data-review-form]'));
+    if (owner) {
       // A replay submit after waiting for an autosave should proceed natively.
-      if (reviewForm.dataset.reviewSubmitting === '1') return;
-      const pending = timers.get(reviewForm);
+      if (form.dataset.reviewSubmitting === '1') return;
+      const pending = timers.get(owner);
       if (pending) {
         clearTimeout(pending);
-        timers.delete(reviewForm);
+        timers.delete(owner);
       }
-      const saves = runningSaves.get(reviewForm);
+      // Mark the review form as submitting too, so scheduleSave/pagehide stop
+      // generating fresh autosaves while any guarded action proceeds.
+      owner.dataset.reviewSubmitting = '1';
+      const saves = runningSaves.get(owner);
       if (saves && saves.size) {
         // Do not let an autosave land after submit/discard deletes the draft.
         // Finish in-flight saves first, then resubmit the user's action.
         event.preventDefault();
-        reviewForm.dataset.reviewSubmitting = '1';
-        await Promise.allSettled(Array.from(saves));
+        form.dataset.reviewSubmitting = '1';
         const submitter = event.submitter;
-        if (submitter) reviewForm.requestSubmit(submitter);
-        else reviewForm.requestSubmit();
+        await Promise.allSettled(Array.from(saves));
+        // The confirmation dialog was already accepted for this action; do not
+        // prompt again when replaying it after the autosave settled.
+        const confirmMessage = form.getAttribute('data-confirm');
+        if (confirmMessage !== null) form.removeAttribute('data-confirm');
+        try {
+          if (submitter) form.requestSubmit(submitter);
+          else form.requestSubmit();
+        } finally {
+          if (confirmMessage !== null) form.setAttribute('data-confirm', confirmMessage);
+        }
         return;
       }
-      reviewForm.dataset.reviewSubmitting = '1';
+      form.dataset.reviewSubmitting = '1';
       return;
     }
-    const inline = event.target.closest && event.target.closest('form[data-review-inline]');
+    const inline = form.closest('form[data-review-inline]');
     if (!inline) return;
     event.preventDefault();
     const errorBox = inline.querySelector('[data-inline-error]');
