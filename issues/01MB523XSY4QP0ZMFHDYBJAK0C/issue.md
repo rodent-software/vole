@@ -3,6 +3,8 @@ title: "Batch review comment writes into one metadata commit and push"
 state: open
 author: keenan
 created: 2026-12-31T03:25:53Z
+assignees:
+  - rodent-coder
 ---
 The lemming review agent posts a review as one `vole change comment` invocation per inline finding plus one more for the summary. Each invocation repeats the full metadata write path: fetch the metadata branch over SSH, `ResolveActor` (`vole-whoami`), `LoadRoster` (`vole-roster`), local commit, and one `git push` with pre/post-receive hooks. Each SSH round trip is ~1.2–1.3s here, so a comment write takes ~7s; a review with six findings spends ~40–50s just posting them sequentially.
 
