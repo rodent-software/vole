@@ -249,8 +249,8 @@ func TestWebApprovalNamesTheSessionAccount(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
-		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
+	resp, body := f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/review", cookie,
+		url.Values{"csrf": {sess.CSRF}, "state": {"approved"}, "summary": {"Approved"}, "base": {"main"}, "head": {head}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("approve: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -263,9 +263,9 @@ func TestWebApprovalNamesTheSessionAccount(t *testing.T) {
 	}
 }
 
-// The approval control is a toggle: after the maintainer approves, the page offers
-// Unapprove instead of Approve, and clicking it withdraws only that account's
-// approval so the Approve button comes back.
+// A submitted review approves the request; the page then offers a withdrawal
+// control. Withdrawing submits a dismissed review and removes only that account's
+// approval.
 func TestWebUnapprovalTogglesTheActionButton(t *testing.T) {
 	t.Parallel()
 	f := browserFixture(t)
@@ -282,36 +282,35 @@ func TestWebUnapprovalTogglesTheActionButton(t *testing.T) {
 
 	sess, cookie := f.browserSession(t, f.ownerID)
 	resp, body := f.browserGet(t, "/"+f.repo+"/changes/"+req.ID, cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Approve</button>") ||
-		strings.Contains(body, "Unapprove</button>") {
-		t.Fatalf("before approval the page should offer Approve: status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `option value="approved"`) ||
+		strings.Contains(body, "Withdraw approval</button>") {
+		t.Fatalf("before approval the page should offer the approved review decision: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
-		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/review", cookie,
+		url.Values{"csrf": {sess.CSRF}, "state": {"approved"}, "summary": {"Approved"}, "base": {"main"}, "head": {head}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("approve: status=%d body=%s", resp.StatusCode, body)
 	}
 	resp, body = f.browserGet(t, "/"+f.repo+"/changes/"+req.ID, cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Unapprove</button>") ||
-		strings.Contains(body, "Approve</button>") {
-		t.Fatalf("after approval the page should offer Unapprove: status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Withdraw approval</button>") {
+		t.Fatalf("after approval the page should offer Withdraw approval: status=%d body=%s", resp.StatusCode, body)
 	}
-	// A toggle submission without the target, or for a stale target, is refused
-	// rather than removing an approval of a target the page did not show.
-	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/unapprove", cookie,
-		url.Values{"csrf": {sess.CSRF}, "base": {"main"}})
+	// A withdrawal without the target, or for a stale target, is refused rather
+	// than removing an approval of a target the page did not show.
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/review", cookie,
+		url.Values{"csrf": {sess.CSRF}, "state": {"dismissed"}, "base": {"main"}})
 	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("unapprove without head: status=%d body=%s", resp.StatusCode, body)
+		t.Fatalf("withdraw without head: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/unapprove", cookie,
-		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {"stale"}})
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/review", cookie,
+		url.Values{"csrf": {sess.CSRF}, "state": {"dismissed"}, "base": {"main"}, "head": {"stale"}})
 	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("stale unapprove: status=%d body=%s", resp.StatusCode, body)
+		t.Fatalf("stale withdraw: status=%d body=%s", resp.StatusCode, body)
 	}
-	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/unapprove", cookie,
-		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/review", cookie,
+		url.Values{"csrf": {sess.CSRF}, "state": {"dismissed"}, "base": {"main"}, "head": {head}})
 	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("unapprove: status=%d body=%s", resp.StatusCode, body)
+		t.Fatalf("withdraw: status=%d body=%s", resp.StatusCode, body)
 	}
 	list, err := metadata.LoadRequests(m.Git(), metadata.Ref)
 	if err != nil {
@@ -321,9 +320,8 @@ func TestWebUnapprovalTogglesTheActionButton(t *testing.T) {
 		t.Fatalf("approval was not withdrawn: %+v", list)
 	}
 	resp, body = f.browserGet(t, "/"+f.repo+"/changes/"+req.ID, cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Approve</button>") ||
-		strings.Contains(body, "Unapprove</button>") {
-		t.Fatalf("after withdrawal the page should offer Approve again: status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "Withdraw approval</button>") {
+		t.Fatalf("after withdrawal the page should not offer Withdraw approval: status=%d body=%s", resp.StatusCode, body)
 	}
 }
 
@@ -347,8 +345,8 @@ func TestWebApprovalRefusesAStaleTarget(t *testing.T) {
 	}
 
 	sess, cookie := f.browserSession(t, f.ownerID)
-	resp, body := f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
-		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {stale}})
+	resp, body := f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/review", cookie,
+		url.Values{"csrf": {sess.CSRF}, "state": {"approved"}, "summary": {"Approved"}, "base": {"main"}, "head": {stale}})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("stale approval: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -361,8 +359,8 @@ func TestWebApprovalRefusesAStaleTarget(t *testing.T) {
 	if _, err := metadata.SetRequestBase(m.Git(), req.ID, "other", f.ownerID); err != nil {
 		t.Fatal(err)
 	}
-	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/approve", cookie,
-		url.Values{"csrf": {sess.CSRF}, "base": {"main"}, "head": {head}})
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+req.ID+"/review", cookie,
+		url.Values{"csrf": {sess.CSRF}, "state": {"approved"}, "summary": {"Approved"}, "base": {"main"}, "head": {head}})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("stale base approval: status=%d body=%s", resp.StatusCode, body)
 	}
@@ -815,8 +813,8 @@ jobs:
 	ownerSess, ownerCookie := f.browserSession(t, f.ownerID)
 	resp, body = f.browserGet(t, requestURL, ownerCookie)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Allow CI</button>") ||
-		!strings.Contains(body, `class="warn"`) || !strings.Contains(body, "Approve</button>") ||
-		!strings.Contains(body, `class="success"`) || !strings.Contains(body, "View runs") {
+		!strings.Contains(body, `class="warn"`) || !strings.Contains(body, `option value="approved"`) ||
+		!strings.Contains(body, "View runs") {
 		t.Fatalf("maintainer actions missing from request: status=%d body=%s", resp.StatusCode, body)
 	}
 	resp, runsPage := f.browserGet(t, "/"+f.repo+"/runs", ownerCookie)

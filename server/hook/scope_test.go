@@ -607,6 +607,31 @@ func TestAContributorKeyCannotApprove(t *testing.T) {
 	}
 }
 
+func TestAContributorCannotApproveThroughAReview(t *testing.T) {
+	t.Parallel()
+	s := newScopedFixture(t)
+	req, err := metadata.NewRequest("Theirs", "body", "writer", "main", s.head, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(s.m.Git(), req, "writer"); err != nil {
+		t.Fatal(err)
+	}
+	code, out := s.pushAs("contributor", "", func() {
+		if _, err := metadata.WriteRequestReview(s.m.Git(), req.ID, metadata.RequestReviewBatch{
+			Review: &metadata.Review{State: metadata.ReviewStateApproved, Body: "Approved"},
+		}, "contributor", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if code == 0 {
+		t.Fatal("a contributor approved a change through a review")
+	}
+	if !strings.Contains(out, "may not approve changes here") {
+		t.Fatalf("refusal does not explain the role: %s", out)
+	}
+}
+
 // A maintainer keeps everything a maintainer has, and gains the one rule the browser
 // applies to everyone: a review is somebody else's judgement.
 func TestAMaintainerKeyApprovesSomebodyElsesChange(t *testing.T) {

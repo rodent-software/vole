@@ -4951,7 +4951,7 @@ textarea:focus-visible {
 
 /* Review thread kinds and resolution. Plain comments have no status chrome;
    requests for changes carry open/resolved state in their badges. */
-.chip-finding { color: var(--bad); border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.chip-unresolved { color: var(--bad); border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 .chip-resolved { color: var(--good, var(--fg-muted)); border-color: var(--border); }
 .chip-older { color: var(--fg-muted); border-color: var(--border); border-style: dashed; }
 .chip-current { color: var(--fg-muted); border-color: var(--border); }

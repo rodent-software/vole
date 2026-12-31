@@ -43,6 +43,32 @@ func (w *Web) SubmitRequestReview(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "review state must be commented, changes_requested, approved, or dismissed", http.StatusBadRequest)
 		return
 	}
+	expectedBase := strings.TrimSpace(r.PostFormValue("base"))
+	expectedHead := strings.TrimSpace(r.PostFormValue("head"))
+	switch state {
+	case metadata.ReviewStateApproved:
+		if !ctx.canApproveChange() {
+			w.refuse(rw, r, "you do not have permission to approve here")
+			return
+		}
+		if ctx.Name == req.Author {
+			http.Error(rw, "you cannot approve your own change", http.StatusForbidden)
+			return
+		}
+		if expectedBase == "" || expectedHead == "" {
+			http.Error(rw, "reload the change before approving: the form did not name the base and head you reviewed", http.StatusBadRequest)
+			return
+		}
+	case metadata.ReviewStateDismissed:
+		if !ctx.canApproveChange() {
+			w.refuse(rw, r, "you do not have permission to withdraw an approval here")
+			return
+		}
+		if expectedBase == "" || expectedHead == "" {
+			http.Error(rw, "reload the change before withdrawing an approval: the form did not name the base and head you reviewed", http.StatusBadRequest)
+			return
+		}
+	}
 	summary := strings.TrimSpace(r.PostFormValue("summary"))
 	var inputs []stagedReviewComment
 	if raw := strings.TrimSpace(r.PostFormValue("comments")); raw != "" {
@@ -84,7 +110,11 @@ func (w *Web) SubmitRequestReview(rw http.ResponseWriter, r *http.Request) {
 		seq++
 		return t
 	}
-	batch := metadata.RequestReviewBatch{Review: &metadata.Review{State: state, Body: summary}}
+	batch := metadata.RequestReviewBatch{
+		Review:       &metadata.Review{State: state, Body: summary},
+		ExpectedBase: expectedBase,
+		ExpectedHead: expectedHead,
+	}
 	var singleAttachments []metadata.Attachment
 	if strings.TrimSpace(r.PostFormValue("path")) != "" {
 		if arts, err := w.readUploadedAttachments(r, m); err != nil {

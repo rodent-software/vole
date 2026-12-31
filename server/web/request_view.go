@@ -107,10 +107,13 @@ type requestSidebarView struct {
 	Current      int
 	// PathRules are the path-scoped merge rules that matched this landing and the
 	// current base/head approvals that satisfy them. They are additive to Required.
-	PathRules  []landing.PathRequirement
+	PathRules []landing.PathRequirement
+	// CanApprove reports that this account may submit an approving review for
+	// this request: an eligible approver who is not the author and is looking at
+	// the current target.
 	CanApprove bool
-	// CanUnapprove is the toggle's other half: the same account has already
-	// approved this exact base and head, so the approval control withdraws it.
+	// CanUnapprove reports that this account already approved this exact base
+	// and head, so the page offers a control to withdraw that approval.
 	CanUnapprove bool
 	CanClose     bool
 	// CanEdit is the title and description control. It is the author's or a
@@ -272,9 +275,8 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 	// approve it while the followed branch is known to be ahead: the page is showing
 	// an older tip than the branch, and the head control is the way to catch up.
 	mayApprove := req.Open() && canApproveRequest(acl, who, req.Author) && headRefNote != "branch moved"
-	approved := mayApprove && req.ApprovedBy(who)
-	approvable := mayApprove && !approved
-	canUnapprove := approved
+	approvable := mayApprove
+	canUnapprove := mayApprove && req.ApprovedBy(who)
 	canRetarget := req.Open() && canTriage(acl, who, req.Author)
 	// Preflight the landing rather than guessing from the approval count: the same
 	// gate the handler calls is asked here, so the button and the write agree about
@@ -384,7 +386,7 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 		// The detail panel always names a branch that conflicts, even while
 		// review or checks are still pending; a rebase is a next move of its own.
 		status = conflictChangeStatus(req.Base)
-	case status.Key == "ready" && acl != nil:
+	case req.Open() && acl != nil && (status.Key == "ready" || status.Key == "review"):
 		status = w.refineChangeStatus(m, acl, status, requestRow{
 			ID: req.ID, State: req.State, Base: req.Base, Head: req.Head,
 			Author: req.Author, Current: current, Required: required,

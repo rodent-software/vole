@@ -89,9 +89,9 @@ vole change show 2
 mergeability, and combined-result state when a merge is needed. It also prints
 comment IDs for replies and edits.
 
-In the browser, use **Conversation** for discussion and approvals, **Commits**
-for the branch history, **Files** for the diff and line comments, and **Runs**
-for workflow results.
+In the browser, use **Conversation** for discussion and submitted reviews,
+**Commits** for the branch history, **Files** for the diff and line comments,
+and **Runs** for workflow results.
 
 Add general feedback or comment in the discussion:
 
@@ -109,7 +109,20 @@ vole change review 2 --state changes_requested -F review.json
 ```
 
 The states are `commented` (the default), `changes_requested`, `approved`, and
-`dismissed`. To submit summary text in a file or JSON review payload:
+`dismissed`. A review records the base and head it reviewed. For each reviewer,
+their latest decision on the current target determines the result:
+
+- `approved` records that reviewer's approval when they are an eligible
+  non-author approver; it counts toward the merge requirement.
+- `changes_requested` removes that reviewer's approval and blocks landing on the
+  current target until they later approve or dismiss their decision, or the
+  target moves.
+- `dismissed` withdraws that reviewer's approval and clears their requested
+  changes.
+- `commented` is neutral: it leaves any existing approval or requested-changes
+  decision alone.
+
+To submit summary text in a file or JSON review payload:
 
 ```json
 {
@@ -163,14 +176,25 @@ retarget the review; changing the base also invalidates earlier approvals.
 ## 5. Approve and merge
 
 A reviewer other than the author, with maintainer or admin access, approves the
-exact displayed head:
+exact displayed base and head by submitting a review with state `approved`:
 
 ```sh
-vole change approve 2
+vole change review 2 --state approved -m "Looks good."
 ```
 
-Vole refuses self-approval. After the required approvals and trusted CI checks
-pass, a maintainer can merge the request:
+The approval is written in the same metadata commit as the review. Vole refuses
+self-approval. To withdraw an approval without asking for changes, submit a
+`dismissed` review:
+
+```sh
+vole change review 2 --state dismissed -m "Withdrawing approval."
+```
+
+In the browser, choose **Approved**, **Request changes**, or **Commented** in the
+review form. After you approve, the page offers **Withdraw approval**.
+
+After the required approvals, no active changes-requested decision, and trusted
+CI checks pass, a maintainer can merge the request:
 
 ```sh
 vole change merge 2
@@ -316,13 +340,18 @@ workflow above.
 ```text
 changes/<ulid>/change.md
 changes/<ulid>/comments/<ulid>.md
+changes/<ulid>/reviews/<ulid>.md
+changes/<ulid>/reviews/<ulid>/comments/<ulid>.md
 changes/<ulid>/threads/<root-comment-ulid>.md
 changes/<ulid>/approvals/<account-name>.md
 ```
 
 `change.md` records the title, state, author, base, head, followed head ref, and
-`closes:` issue IDs. Discussion and approvals use the same metadata branch and
-pre-receive validation as issues. CI records remain in `data/instance.db`.
+`closes:` issue IDs. Reviews record the author, state, reviewed base and head,
+creation time, and summary. Discussion, reviews, and approvals use the same
+metadata branch and pre-receive validation as issues. Approvals are the current
+merge-gate records written atomically from approved reviews. CI records remain in
+`data/instance.db`.
 
 ### Branch following and pinning
 
@@ -361,9 +390,12 @@ new requests with an empty list; existing requests remain valid.
 
 ### Approval validity
 
-An approval names the base branch and proposed head commit. Only the account
-named by `approvals/<account-name>.md` can create, change, or remove that file.
-The request's author cannot approve their own request. An admin repair is
+An approval names the base branch and proposed head commit. It comes from a
+submitted review with state `approved`, from an account that is not the request
+author; only the account named by `approvals/<account-name>.md` can create,
+change, or remove that file. The request's author cannot approve their own
+request. A later `changes_requested` or `dismissed` review from the same reviewer
+removes their approval; a `commented` review leaves it alone. An admin repair is
 recorded in the audit log.
 
 An approval counts only while:
@@ -378,9 +410,19 @@ without deleting its file. The page marks it **no longer counts**. Moving the
 head or base invalidates the approval; moving only the base branch's current tip
 does not, because the approval names the base branch rather than its old commit.
 
-Browser approvals carry the base and head displayed by the form. Vole refuses an
-approval submitted after either target moved, preventing an approver from
-approving a diff they did not see.
+Review submissions carry the base and head displayed by the form. Vole refuses
+a review or approval submitted after either target moved, preventing an approver
+from approving a diff they did not see.
+
+### Review decisions and threads
+
+Each reviewer's latest `approved`, `changes_requested`, or `dismissed` review on
+the current base and head is their active decision; `commented` reviews are
+neutral. An active `changes_requested` decision blocks landing on that target
+independently of the review-thread setting. Unlike approvals, it does not depend
+on an approval count: any reviewer who may discuss the repository can request
+changes and must later approve, dismiss, or leave the target behind for the
+block to clear.
 
 ### Approvals and combined results
 
@@ -456,10 +498,12 @@ grouped underneath; the Files tab renders the same comments beneath their diff
 lines. A comment is marked as an older revision or outdated anchor when the
 request head or file moved on.
 
-Each top-level review comment has a resolution record in
+Each top-level review comment is a review thread and has a resolution record in
 `threads/<root-comment-ulid>.md` with the state (`open` or `resolved`), account,
 head, and time. Any account that may discuss may resolve or reopen a review
-thread. Every open review thread blocks a merge under the repository gate.
+thread. When `require-review-threads` is enabled (the default), every open review
+thread blocks a merge under the repository gate; disabling it stops thread state
+from blocking, but an active `changes_requested` review decision still blocks.
 
 Review threads remain resolvable after a request is merged or closed so old
 review debt can be cleaned up against the frozen head. Review comments use
@@ -479,10 +523,12 @@ ending in one `*`, such as `refs/heads/release/*`. Invalid patterns are rejected
 rather than stored without effect.
 
 `set-approvals` controls the number of valid approvals; `0` means admin-only.
-`checks enable` additionally requires passing trusted CI results. `require-review-threads disable` turns off the default merge gate that refuses a
-landing while any review thread is open; `require-review-threads enable` restores it. Admins can push
-protected branches directly. Merges through review and privileged overrides are
-recorded in `data/audit.log`.
+`checks enable` additionally requires passing trusted CI results. An active
+`changes_requested` review blocks landing regardless of the approval count or
+thread setting. `require-review-threads disable` turns off the default merge gate
+that refuses a landing while any review thread is open; `require-review-threads
+enable` restores it. Admins can push protected branches directly. Merges through
+review and privileged overrides are recorded in `data/audit.log`.
 
 ## Next
 

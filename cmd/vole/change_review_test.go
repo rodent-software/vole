@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/metadata"
@@ -144,10 +145,74 @@ func TestChangeReviewSummaryOnlyAndTextOutput(t *testing.T) {
 	})
 	requestID := cliRequestID(t)
 	out, _ := mustCLI(t, func() error {
-		return cmdChange([]string{"review", requestID, "--state", "approved", "-m", "Looks good", "--format", "text", "--no-push"})
+		return cmdChange([]string{"review", requestID, "--state", "commented", "-m", "Looks good", "--format", "text", "--no-push"})
 	})
 	if strings.TrimSpace(out) == "" || strings.Contains(out, "{") {
 		t.Fatalf("text output = %q", out)
 	}
 	_ = fmt.Sprintf("%s", out)
+}
+
+func TestChangeReviewApprovalAndWithdrawal(t *testing.T) {
+	repo := newCLIRepo(t)
+	g := git.Open(filepath.Join(repo.dir, ".git"))
+	now := time.Now().UTC()
+	req, err := metadata.NewRequest("Add feature", "body\n", "bob", "main", repo.featureSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(g, req, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := mustCLI(t, func() error {
+		return cmdChange([]string{"review", req.ID, "--state", "approved", "-m", "Looks good", "--no-push"})
+	})
+	var result reviewOutput
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("review output: %v\n%s", err, out)
+	}
+	stored, err := metadata.GetRequest(g, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Approvals) != 1 || stored.Approvals[0].Principal != "alice" ||
+		stored.Approvals[0].Base != "main" || stored.Approvals[0].Head != repo.featureSHA {
+		t.Fatalf("approval after approved review = %+v", stored.Approvals)
+	}
+	if stored.Reviews[0].Base != "main" || stored.Reviews[0].Head != repo.featureSHA {
+		t.Fatalf("review target = base %q head %q", stored.Reviews[0].Base, stored.Reviews[0].Head)
+	}
+
+	// Requesting changes withdraws the approval and blocks the current target.
+	_, _ = mustCLI(t, func() error {
+		return cmdChange([]string{"review", req.ID, "--state", "changes_requested", "-m", "Please revise", "--no-push"})
+	})
+	stored, _ = metadata.GetRequest(g, req.ID)
+	if len(stored.Approvals) != 0 {
+		t.Fatalf("approval after changes_requested = %+v", stored.Approvals)
+	}
+	if active := stored.ActiveChangesRequested(); len(active) != 1 || active[0].Author != "alice" {
+		t.Fatalf("active changes requested = %+v", active)
+	}
+
+	// A later dismissed review clears the block without restoring approval.
+	_, _ = mustCLI(t, func() error {
+		return cmdChange([]string{"review", req.ID, "--state", "dismissed", "-m", "Withdrawing", "--no-push"})
+	})
+	stored, _ = metadata.GetRequest(g, req.ID)
+	if len(stored.ActiveChangesRequested()) != 0 || len(stored.Approvals) != 0 {
+		t.Fatalf("state after dismissal = approvals %+v active %+v", stored.Approvals, stored.ActiveChangesRequested())
+	}
+
+	// The request author cannot approve their own request.
+	selfReq, err := metadata.NewRequest("Self approval", "body\n", "alice", "main", repo.featureSHA, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.CreateRequest(g, selfReq, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	wantCLIError(t, func() error {
+		return cmdChange([]string{"review", selfReq.ID, "--state", "approved", "-m", "Self", "--no-push"})
+	})
 }

@@ -69,6 +69,9 @@ func TestSubmittedReviewRendersAndResolvesThreads(t *testing.T) {
 	if strings.Contains(body, "/comments/"+discussionID+"/resolve") {
 		t.Fatalf("discussion comment has a resolve form:\n%s", body)
 	}
+	if !strings.Contains(body, ">Unresolved</span>") || strings.Contains(body, ">Changes requested</span>") {
+		t.Fatalf("review thread chip does not describe the thread state:\n%s", body)
+	}
 	if strings.Contains(body, `data-comment-kind-input`) || strings.Contains(body, "value=\"finding\"") {
 		t.Fatalf("page still renders finding-kind controls:\n%s", body)
 	}

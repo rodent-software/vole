@@ -225,8 +225,9 @@ is impossible, Vole tests the combined merge result before landing.
 
 Only results from the `runner` role, maintainers, or admins count as required
 checks. Admins can push protected branches directly, and Vole records that
-override in `data/audit.log`. Use `vole change approve`, `vole change merge`, or
-the browser's review page; landing a linked request closes its issues.
+override in `data/audit.log`. Use `vole change review --state approved`,
+`vole change merge`, or the browser's review form; landing a linked request
+closes its issues.
 
 A contributor's branch does not run CI until a maintainer chooses **Allow CI**
 for that exact commit. Allowing a run executes the proposed workflow, shared job

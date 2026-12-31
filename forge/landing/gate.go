@@ -100,6 +100,9 @@ func (g Gate) Check(branch, newTip, oldTip string) (*metadata.Merge, error) {
 	if m == nil {
 		return nil, errors.New(refusal)
 	}
+	if refusal := changesRequestedRefusal(m.Request); refusal != "" {
+		return nil, errors.New(refusal)
+	}
 	if g.ACL.RequiresResolvedFindings() {
 		if refusal := openFindingsRefusal(m.Request); refusal != "" {
 			return nil, errors.New(refusal)
@@ -183,8 +186,32 @@ func (g Gate) Approve(branch, newTip, oldTip string) (*metadata.Merge, string, e
 	return m, "", nil
 }
 
-// openFindingsRefusal reports the requested changes that still block a landing.
-// Ordinary comments do not block.
+// changesRequestedRefusal reports reviewers whose latest decision on the
+// current target requests changes. A later approved or dismissed review from the
+// same reviewer clears it.
+func changesRequestedRefusal(req *metadata.Request) string {
+	reviews := req.ActiveChangesRequested()
+	if len(reviews) == 0 {
+		return ""
+	}
+	authors := make([]string, 0, len(reviews))
+	for _, rv := range reviews {
+		authors = append(authors, rv.Author)
+	}
+	shown := authors
+	if len(shown) > 5 {
+		shown = shown[:5]
+	}
+	names := strings.Join(shown, ", ")
+	if len(authors) > len(shown) {
+		names += fmt.Sprintf(" and %d more", len(authors)-len(shown))
+	}
+	return fmt.Sprintf("change request %s has changes requested by %s; address them and submit a new review before merging",
+		req.ID, names)
+}
+
+// openFindingsRefusal reports the open review threads that still block a landing.
+// Unanchored discussion comments do not block.
 func openFindingsRefusal(req *metadata.Request) string {
 	open := req.OpenReviewThreads()
 	if len(open) == 0 {

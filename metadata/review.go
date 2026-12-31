@@ -9,6 +9,7 @@ import (
 
 	"rodent.software/vole/core/git"
 	voleid "rodent.software/vole/core/id"
+	"rodent.software/vole/internal/format"
 )
 
 // ReviewThreadResolution changes one review thread's resolution state. Empty
@@ -42,6 +43,7 @@ type Review struct {
 	Author   string
 	Created  time.Time
 	State    string
+	Base     string
 	Head     string
 	Body     string
 	Comments []Comment
@@ -56,6 +58,11 @@ type RequestReviewBatch struct {
 	Comments []*Comment
 	Replies  []*Comment
 	Resolves []ReviewThreadResolution
+	// ExpectedBase and ExpectedHead are the target the reviewer saw. When set
+	// they must still match the request inside the write, so a stale form cannot
+	// review or approve a target that moved underneath it.
+	ExpectedBase string
+	ExpectedHead string
 }
 
 // RequestReviewResult reports what the batch actually wrote.
@@ -134,6 +141,41 @@ func (r *Request) AllReviewComments() []Comment {
 	return out
 }
 
+// ActiveChangesRequested returns the latest changes_requested decision from each
+// reviewer on the request's current base and head. A later approved or dismissed
+// review from the same reviewer supersedes it; a commented review is neutral.
+func (r *Request) ActiveChangesRequested() []Review {
+	if r == nil {
+		return nil
+	}
+	decisions := map[string]Review{}
+	for _, rv := range r.Reviews {
+		if rv.Head != r.Head {
+			continue
+		}
+		if rv.Base != "" && rv.Base != r.Base {
+			continue
+		}
+		switch rv.State {
+		case ReviewStateApproved, ReviewStateChangesRequested, ReviewStateDismissed:
+			decisions[rv.Author] = rv
+		}
+	}
+	var out []Review
+	for _, rv := range decisions {
+		if rv.State == ReviewStateChangesRequested {
+			out = append(out, rv)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Created.Equal(out[j].Created) {
+			return out[i].Created.Before(out[j].Created)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
 // OpenReviewThreads returns the ids of top-level review comments that are still
 // open. Deleted comments and resolved threads are excluded.
 func (r *Request) OpenReviewThreads() []string {
@@ -167,6 +209,7 @@ func parseReviewRecord(reviewID, raw, path string) (Review, string) {
 		Author  string `yaml:"author"`
 		Created string `yaml:"created"`
 		State   string `yaml:"state"`
+		Base    string `yaml:"base"`
 		Head    string `yaml:"head"`
 	}
 	if err := Decode(head, &m); err != nil {
@@ -194,6 +237,10 @@ func parseReviewRecord(reviewID, raw, path string) (Review, string) {
 	if !ValidReviewState(r.State) {
 		return r, fmt.Sprintf("%s: state must be one of %s, got %q", path, strings.Join(reviewStates, ", "), r.State)
 	}
+	r.Base = strings.TrimSpace(m.Base)
+	if r.Base != "" && !validBranchName(r.Base) {
+		return r, fmt.Sprintf("%s: base must name the branch that was reviewed", path)
+	}
 	r.Head = strings.TrimSpace(m.Head)
 	if !shaRE.MatchString(r.Head) {
 		return r, fmt.Sprintf("%s: head must be the full 40-character commit id reviewed", path)
@@ -209,6 +256,9 @@ func renderReviewRecord(r Review) ([]byte, error) {
 	d := NewDoc()
 	d.Word("author", r.Author)
 	d.Word("state", r.State)
+	if r.Base != "" {
+		d.Word("base", r.Base)
+	}
 	d.Word("head", r.Head)
 	d.Word("created", r.Created.UTC().Format(time.RFC3339))
 	return d.Bytes(strings.TrimRight(r.Body, "\n"))
@@ -334,6 +384,10 @@ func prepareReviewRecord(in *Review, actor string, now time.Time, newID func(tim
 	if !ValidReviewState(r.State) {
 		return nil, fmt.Errorf("requests: review state must be one of %s, got %q", strings.Join(reviewStates, ", "), r.State)
 	}
+	r.Base = strings.TrimSpace(r.Base)
+	if r.Base != "" && !validBranchName(r.Base) {
+		return nil, fmt.Errorf("requests: review base must be a branch name, got %q", r.Base)
+	}
 	r.Head = strings.TrimSpace(r.Head)
 	if r.Head != "" && !shaRE.MatchString(r.Head) {
 		return nil, fmt.Errorf("requests: review head must be the full 40-character commit id, got %q", r.Head)
@@ -381,6 +435,47 @@ func prepareReviewComment(in *Comment, role, actor string, now time.Time, newID 
 		}
 	}
 	return &c, nil
+}
+
+// applyReviewApproval keeps the current approval record in step with the
+// reviewer's latest decision on the request's current target. A review pinned to
+// an older head is history and never changes the current approval.
+func applyReviewApproval(files map[string][]byte, r *Request, rv *Review) error {
+	if rv == nil || rv.Head != r.Head || (rv.Base != "" && rv.Base != r.Base) {
+		if rv != nil && rv.State == ReviewStateApproved {
+			return fmt.Errorf("requests: an approving review must name the current base %q and head %s", r.Base, format.SHA(r.Head))
+		}
+		return nil
+	}
+	principal := rv.Author
+	if principal == "" || !assigneeRE.MatchString(principal) {
+		return fmt.Errorf("requests: %q is not an account name", principal)
+	}
+	approvalPath := fmt.Sprintf("%s/%s/%s/%s.md", ChangesDir, r.ID, approvalDir, principal)
+	switch rv.State {
+	case ReviewStateApproved:
+		if r.State != "open" {
+			return fmt.Errorf("requests: %s is %s, so it cannot be approved", r.ID, r.State)
+		}
+		if r.Author == principal {
+			return fmt.Errorf("requests: the author cannot approve their own request")
+		}
+		raw, err := renderApproval(Approval{
+			Principal: principal,
+			Base:      r.Base,
+			Head:      r.Head,
+			Created:   rv.Created,
+		})
+		if err != nil {
+			return err
+		}
+		files[approvalPath] = raw
+	case ReviewStateChangesRequested, ReviewStateDismissed:
+		if r.State == "open" {
+			delete(files, approvalPath)
+		}
+	}
+	return nil
 }
 
 // WriteRequestReview applies one review submission atomically.
@@ -451,6 +546,16 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 		if err != nil {
 			return err
 		}
+		if batch.ExpectedBase != "" && r.Base != batch.ExpectedBase {
+			return fmt.Errorf(
+				"requests: %s moved base from %s to %s before the review was written; reload and submit again",
+				requestID, batch.ExpectedBase, r.Base)
+		}
+		if batch.ExpectedHead != "" && r.Head != batch.ExpectedHead {
+			return fmt.Errorf(
+				"requests: %s moved from %s to %s before the review was written; reload and submit again",
+				requestID, format.SHA(batch.ExpectedHead), format.SHA(r.Head))
+		}
 		type loc struct {
 			reviewID string
 			comment  Comment
@@ -464,6 +569,9 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 		var rv *Review
 		if review != nil {
 			copyReview := *review
+			if copyReview.Base == "" {
+				copyReview.Base = r.Base
+			}
 			if copyReview.Head == "" {
 				copyReview.Head = r.Head
 			}
@@ -481,6 +589,9 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 			files[path] = raw
 			rv = &copyReview
 			res.Review = rv
+			if err := applyReviewApproval(files, r, rv); err != nil {
+				return err
+			}
 		}
 		addComment := func(c *Comment, reviewID string, reply bool) error {
 			if strings.TrimSpace(c.Author) == "" {

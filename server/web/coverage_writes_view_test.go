@@ -272,7 +272,7 @@ func TestMergeCancelArmAndGate(t *testing.T) {
 		t.Fatalf("missing merge request = %d", rw.Code)
 	}
 	// Once a second maintainer approves, the request can land.
-	if rw := f.do(t, "root", f.web.ApproveRequest, "POST", "/demo/changes/"+req.ID+"/approve", url.Values{"base": {"main"}, "head": {req.Head}}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusSeeOther {
+	if rw := f.do(t, "root", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{"state": {"approved"}, "summary": {"Approved"}, "base": {"main"}, "head": {req.Head}}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusSeeOther {
 		t.Fatalf("approve merge = %d: %s", rw.Code, rw.Body)
 	}
 	if rw := f.do(t, "root", f.web.MergeRequest, "POST", "/demo/changes/"+req.ID+"/merge", url.Values{}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusSeeOther {

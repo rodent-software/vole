@@ -19,7 +19,7 @@
   <div class="outdated-comments">
     <ul>
       {{range .OutdatedComments}}
-      <li><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">{{if .Finding}}{{if .Resolved}}resolved review thread{{else}}changes requested{{end}}{{else}}comment{{end}} by {{who .Author}}</a> on <code>{{.Path}}:{{.Line}}</code>{{if .OlderRevision}} · older revision {{.HeadShort}}{{end}}</li>
+      <li><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">{{if .Finding}}{{if .Resolved}}resolved review thread{{else}}unresolved review thread{{end}}{{else}}comment{{end}} by {{who .Author}}</a> on <code>{{.Path}}:{{.Line}}</code>{{if .OlderRevision}} · older revision {{.HeadShort}}{{end}}</li>
       {{end}}
     </ul>
   </div>
@@ -83,7 +83,7 @@
         <div class="inline-note-head">
           <a class="comment-author" href="#c-{{.ID}}">{{who .Author}}</a>
           <span class="muted">{{since .Created.Unix}}</span>
-          {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}">{{if .Resolved}}Resolved{{else}}Changes requested{{end}}</span>{{end}}
+          {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}">{{if .Resolved}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
           {{if .OlderRevision}}<span class="chip chip-older">older revision {{.HeadShort}}</span>{{end}}
         </div>
         <div class="comment-body md">{{.Body}}</div>

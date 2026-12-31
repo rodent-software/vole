@@ -253,7 +253,7 @@ approves then merges or uses **Merge when ready**:
 
 ```sh
 vole change show 2
-vole change approve 2
+vole change review 2 --state approved -m "Looks good."
 vole change merge 2
 ```
 

@@ -493,7 +493,6 @@ vole change threads <id> [--format <fmt>]
 vole change edit-comment <id> <comment-id> [-m <text> | -F <file>] [--attach <file>]...
 vole change rm-comment <id> <comment-id>
 vole change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes] [--attach <file>]...
-vole change approve <id> [--as <account>]
 vole change merge <id>
 vole change close <id>
 vole change reopen <id>
@@ -517,7 +516,7 @@ delete; an admin may repair somebody else's, audited.
 
 `comment` — Posts immediate discussion comments. Review comments belong in a submitted review: use `vole change review`.
 
-`review` — Submits one review atomically: state, summary, inline review comments, replies, and thread resolutions. JSON payloads are accepted directly with -F; use --batch for YAML or non-JSON input. `change review reply` answers an existing review thread.
+`review` — Submits one review atomically: state, summary, inline review comments, replies, and thread resolutions. State `approved` records an approval from an eligible non-author; `changes_requested` or `dismissed` withdraws the reviewer's current approval. JSON payloads are accepted directly with -F; use --batch for YAML or non-JSON input. `change review reply` answers an existing review thread.
 
 `resolve` — Resolves a review thread at the current head.
 
@@ -526,8 +525,6 @@ delete; an admin may repair somebody else's, audited.
 `threads` — `--format json` prints review threads with review id, anchors, heads, replies, and resolution state.
 
 `update` — `--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request.
-
-`approve` — An approval is only accepted from the account it names, and never by the author's own account.
 
 `merge` — Lands the request. When the combined result is still building it says the request will merge when the result passes, which is the same merge-when-ready a click on the page arms.
 
@@ -539,12 +536,11 @@ delete; an admin may repair somebody else's, audited.
 | `--closes <issue>` | new, update | an issue the request closes; repeatable, and comma lists are accepted |
 | `-m, --message <text>` | new, comment, review, edit-comment, update | the text; an alternative to -F |
 | `-F, --file <file\|->` | new, comment, review, edit-comment, update | read the text from a file; - reads standard input |
-| `--as <account>` | approve | the account an approval is made for |
 | `--reply-to <comment-id>` | comment | the discussion comment this one replies to |
 | `--state <state>` | list, review | open, closed, or all for list; commented, changes_requested, approved, or dismissed for review |
 | `--remote <name>` | all | the remote naming the instance (default origin) |
 | `--format <fmt>` | list, review, threads | a template, or json |
-| `--no-push` | new, comment, review, resolve, unresolve, edit-comment, rm-comment, update, approve, close, reopen | commit locally without pushing |
+| `--no-push` | new, comment, review, resolve, unresolve, edit-comment, rm-comment, update, close, reopen | commit locally without pushing |
 | `--batch` | review | treat the review body as a JSON/YAML review payload |
 | `--resolve` | review | resolve the review thread a reply answers |
 | `--no-closes` | update | clear the issues the request closes |

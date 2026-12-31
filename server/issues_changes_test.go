@@ -837,30 +837,23 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 	}
 	id := strings.TrimPrefix(resp.Header.Get("Location"), "/"+f.repo+"/changes/")
 
-	// A maintainer approves; the data-only regions and the action buttons come
-	// back as out-of-band updates, so the Issues section and any open search are
-	// left alone.
+	// A maintainer approves through a submitted review. The page's poll then
+	// returns only out-of-band data regions: no sidebar wrapper and no form, so
+	// it cannot close a search or replace a picker.
 	writerSess, writerCookie := f.browserSession(t, f.writerID)
 	request, err := metadata.GetRequest(mustRepo(t, f).Git(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, body = f.htmxPost(t, "/"+f.repo+"/changes/"+id+"/approve", writerCookie, url.Values{
-		"csrf": {writerSess.CSRF}, "base": {request.Base}, "head": {request.Head},
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/review", writerCookie, url.Values{
+		"csrf": {writerSess.CSRF}, "state": {"approved"}, "summary": {"Approved"},
+		"base": {request.Base}, "head": {request.Head},
 	})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `hx-swap-oob="outerHTML"`) ||
-		!strings.Contains(body, `id="request-approvals"`) || !strings.Contains(body, "1 of 1 required approval.") ||
-		!strings.Contains(body, `id="request-actions"`) || !strings.Contains(body, `id="request-review-status"`) {
-		t.Fatalf("approval response is not the expected live update (%d):\n%s", resp.StatusCode, body)
-	}
-	for _, unwanted := range []string{`id="request-issues"`, `id="request-target"`, `request-issue-search`} {
-		if strings.Contains(body, unwanted) {
-			t.Fatalf("approval response reset unrelated state %q:\n%s", unwanted, body)
-		}
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("review approval = %d:\n%s", resp.StatusCode, body)
 	}
 
-	// The page's poll returns only out-of-band data regions. It has no sidebar
-	// wrapper and no form, so it cannot close a search or replace a picker.
+	// The page's poll returns only out-of-band data regions.
 	resp, body = f.htmxGet(t, "/"+f.repo+"/changes/"+id+"/live", writerCookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(body, "<!doctype html>") ||
 		strings.Contains(body, "<form") || strings.Contains(body, `id="request-aside"`) ||
