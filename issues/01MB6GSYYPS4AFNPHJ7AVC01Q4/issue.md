@@ -3,6 +3,8 @@ title: "Make event supersession respect workflow concurrency policy"
 state: open
 author: keenan
 created: 2026-12-31T17:01:49Z
+assignees:
+  - rodent-coder
 ---
 Vole currently cancels older queued event runs in two independent places:
 
