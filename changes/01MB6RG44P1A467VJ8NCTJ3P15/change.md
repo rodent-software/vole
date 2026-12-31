@@ -3,7 +3,7 @@ title: "Fix review history filters, ordering, and outstanding-thread status"
 state: open
 author: rodent-coder
 base: main
-head: 3a2c3164a0d13a165876552687d808c8e8a04c34
+head: 38ca34b8e142c17ecdfd84002d69b7150d2fb645
 head_ref: agent/rodent-coder/issue-01MB5FZWPASDFWZW3DGGMKZ3JJ
 closes:
   - 01MB5FZWPASDFWZW3DGGMKZ3JJ
