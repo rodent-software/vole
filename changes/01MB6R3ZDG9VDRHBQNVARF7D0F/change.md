@@ -3,7 +3,7 @@ title: "Support inline thread actions and thread context on the Files diff"
 state: open
 author: rodent-coder
 base: main
-head: 19e990381029cc0b962e6c4d6d3911788648bd0e
+head: 11df71902518996b53652df43435732b207e705d
 head_ref: agent/rodent-coder/issue-01MB5FZ703DFX9NTCAWNAN5JMQ
 closes:
   - 01MB5FZ703DFX9NTCAWNAN5JMQ
