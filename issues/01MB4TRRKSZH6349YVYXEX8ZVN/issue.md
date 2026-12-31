@@ -1,6 +1,6 @@
 ---
 title: "Research HTTPS only forge endpoints"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T01:17:27Z
 labels:
