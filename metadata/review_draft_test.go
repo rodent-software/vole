@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"rodent.software/vole/core/git"
+	voleid "rodent.software/vole/core/id"
 	"rodent.software/vole/core/lfs"
 )
 
@@ -135,4 +136,102 @@ func TestReviewDraftAttachmentPointerValidation(t *testing.T) {
 	if info, ok := ParseReviewDraftPath(path); !ok || info.Kind != "attachment" || info.CommentID != comment.ID || info.Author != "alice" {
 		t.Fatalf("ParseReviewDraftPath = %+v, %v", info, ok)
 	}
+}
+
+func TestReviewDraftUpdateNormalisesIDAndReplacesAttachment(t *testing.T) {
+	t.Parallel()
+	g := newRequestRepo(t)
+	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	req, err := NewRequest("Draft update", "body\n", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	oidA := strings.Repeat("a", 64)
+	oidB := strings.Repeat("b", 64)
+	comment, err := NewReviewDraftComment("Staged note", "alice", "a.go", 1, "new", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment.Attachments = []Attachment{{Name: "one.txt", OID: oidA, Size: 3}}
+	if err := StageReviewDraftComment(g, req.ID, "alice", "main", headSHA, comment, "alice", now); err != nil {
+		t.Fatal(err)
+	}
+	// A lowercase id with a same-name attachment whose pointer changed must
+	// update the uppercase path, not return ErrNoChange or write a bad path.
+	if err := UpdateReviewDraftComment(g, req.ID, "alice", strings.ToLower(comment.ID), "Staged note",
+		[]Attachment{{Name: "one.txt", OID: oidB, Size: 4}}, "alice", now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if problems := ValidateRequests(g, Ref); len(problems) > 0 {
+		t.Fatalf("draft update wrote an invalid tree: %v", problems)
+	}
+	draft, found, err := LoadReviewDraft(g, req.ID, "alice")
+	if err != nil || !found || len(draft.Comments) != 1 || len(draft.Comments[0].Attachments) != 1 ||
+		draft.Comments[0].Attachments[0].OID != oidB || draft.Comments[0].Attachments[0].Size != 4 {
+		t.Fatalf("draft after replacement = %+v, found=%v err=%v", draft, found, err)
+	}
+}
+
+func TestReviewDraftTreeRejectsOrphanedDraftFiles(t *testing.T) {
+	t.Parallel()
+	newReq := func(t *testing.T) (*git.Repo, *Request, time.Time) {
+		t.Helper()
+		g := newRequestRepo(t)
+		now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+		req, err := NewRequest("Draft tree", "body\n", "keenan", "main", headSHA, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := CreateRequest(g, req, "keenan"); err != nil {
+			t.Fatal(err)
+		}
+		return g, req, now
+	}
+
+	t.Run("comment without draft", func(t *testing.T) {
+		g, req, now := newReq(t)
+		c, err := NewReviewDraftComment("Orphan", "alice", "a.go", 1, "new", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := renderReviewDraftComment(*c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := ReviewDraftCommentPath(req.ID, "alice", c.ID)
+		if _, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+			files[path] = raw
+			return nil
+		}, "orphan draft comment", "alice"); err != nil {
+			t.Fatal(err)
+		}
+		if problems := ValidateRequests(g, Ref); len(problems) == 0 || !strings.Contains(strings.Join(problems, " "), "draft files exist without") {
+			t.Fatalf("orphan comment problems = %v", problems)
+		}
+	})
+
+	t.Run("attachment without comment", func(t *testing.T) {
+		g, req, now := newReq(t)
+		if err := SaveReviewDraft(g, req.ID, "alice", "main", headSHA, ReviewStateCommented, "Summary", "alice", now); err != nil {
+			t.Fatal(err)
+		}
+		id, err := voleid.New(now.Add(time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		oid := strings.Repeat("e", 64)
+		path := reviewDraftCommentAttachmentPrefix(req.ID, "alice", id) + "shot.png"
+		if _, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+			files[path] = []byte("version https://git-lfs.github.com/spec/v1\noid sha256:" + oid + "\nsize 5\n")
+			return nil
+		}, "orphan draft attachment", "alice"); err != nil {
+			t.Fatal(err)
+		}
+		if problems := ValidateRequests(g, Ref); len(problems) == 0 || !strings.Contains(strings.Join(problems, " "), "missing draft comment") {
+			t.Fatalf("orphan attachment problems = %v", problems)
+		}
+	})
 }

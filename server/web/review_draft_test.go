@@ -311,3 +311,108 @@ func TestReviewDraftValidationErrorKeepsSummary(t *testing.T) {
 		t.Fatalf("page after validation failure = %d:\n%s", rw.Code, rw.Body)
 	}
 }
+
+func TestReviewDraftLegacySubmissionKeepsStagedComments(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, head)
+
+	rw := f.do(t, "alice", f.web.SaveReviewDraft, "POST", "/demo/changes/"+req.ID+"/draft", url.Values{
+		"csrf": {f.session.CSRF}, "draft": {"1"}, "state": {"commented"},
+		"summary": {"Combined summary."}, "base": {"main"}, "head": {head},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("save draft = %d: %s", rw.Code, rw.Body)
+	}
+	rw = f.do(t, "alice", f.web.StageRequestReviewComment, "POST", "/demo/changes/"+req.ID+"/draft/comments", url.Values{
+		"csrf": {f.session.CSRF}, "path": {"README.md"}, "line": {"1"}, "side": {"new"}, "body": {"Staged draft comment."},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("stage comment = %d: %s", rw.Code, rw.Body)
+	}
+
+	// A legacy caller that posts comments JSON alongside an existing draft must
+	// not lose the staged draft comments when the drop happens.
+	rw = f.do(t, "alice", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{
+		"csrf": {f.session.CSRF}, "state": {"commented"}, "summary": {"Combined summary."},
+		"base": {"main"}, "head": {head},
+		"comments": {`[{"body":"Legacy comment.","path":"README.md","line":1,"side":"new"}]`},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("legacy submit = %d: %s", rw.Code, rw.Body)
+	}
+	loaded, err := metadata.GetRequest(m.Git(), req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Reviews) != 1 || len(loaded.Reviews[0].Comments) != 2 {
+		t.Fatalf("legacy review comments = %+v", loaded.Reviews)
+	}
+	bodies := map[string]bool{}
+	for _, c := range loaded.Reviews[0].Comments {
+		bodies[strings.TrimSpace(c.Body)] = true
+	}
+	if !bodies["Staged draft comment."] || !bodies["Legacy comment."] {
+		t.Fatalf("legacy review bodies = %v", bodies)
+	}
+	if _, found, err := metadata.LoadReviewDraft(m.Git(), req.ID, "alice"); err != nil || found {
+		t.Fatalf("draft survived legacy submission: found=%v err=%v", found, err)
+	}
+}
+
+func TestReviewDraftStaleEditRefused(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldHead := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, oldHead)
+
+	rw := f.do(t, "alice", f.web.SaveReviewDraft, "POST", "/demo/changes/"+req.ID+"/draft", url.Values{
+		"csrf": {f.session.CSRF}, "draft": {"1"}, "state": {"commented"},
+		"summary": {"Old head summary."}, "base": {"main"}, "head": {oldHead},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("save draft = %d: %s", rw.Code, rw.Body)
+	}
+	rw = f.do(t, "alice", f.web.StageRequestReviewComment, "POST", "/demo/changes/"+req.ID+"/draft/comments", url.Values{
+		"csrf": {f.session.CSRF}, "path": {"README.md"}, "line": {"1"}, "side": {"new"}, "body": {"Original."},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("stage comment = %d: %s", rw.Code, rw.Body)
+	}
+	draft, found, err := metadata.LoadReviewDraft(m.Git(), req.ID, "alice")
+	if err != nil || !found || len(draft.Comments) != 1 {
+		t.Fatalf("draft = %+v, found=%v err=%v", draft, found, err)
+	}
+	commentID := draft.Comments[0].ID
+
+	newHead, err := git.CommitFiles(m.Git(), "refs/heads/feature", func(files map[string][]byte) error {
+		files["main.go"] = []byte("package main\n\nfunc main() { println(\"moved\") }\n")
+		return nil
+	}, "move head", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.SetRequestHead(m.Git(), req.ID, newHead, "feature", "alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	rw = serveMultipart(t, f, "alice", "POST", "/demo/changes/"+req.ID+"/draft/comments/"+commentID, map[string]string{
+		"csrf": f.session.CSRF, "body": "Edited stale comment.",
+	}, nil, f.web.EditRequestReviewDraftComment, map[string]string{"name": "demo", "id": req.ID, "comment": commentID})
+	if rw.Code != http.StatusConflict {
+		t.Fatalf("stale edit = %d: %s", rw.Code, rw.Body)
+	}
+	draft, found, err = metadata.LoadReviewDraft(m.Git(), req.ID, "alice")
+	if err != nil || !found || len(draft.Comments) != 1 || draft.Comments[0].Body != "Original." {
+		t.Fatalf("stale edit changed comment: %+v, found=%v err=%v", draft, found, err)
+	}
+}

@@ -326,6 +326,15 @@ func (w *Web) EditRequestReviewDraftComment(rw http.ResponseWriter, r *http.Requ
 		w.notFound(rw, r)
 		return
 	}
+	draft, found, err := metadata.LoadReviewDraft(m.Git(), req.ID, ctx.Name)
+	if err != nil {
+		http.Error(rw, "cannot read the review draft: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if found && (draft.Head != req.Head || (draft.Base != "" && draft.Base != req.Base)) {
+		http.Error(rw, "this review draft targets an older base or head; move it to the current head or discard it before changing comments", http.StatusConflict)
+		return
+	}
 	body := strings.TrimSpace(r.PostFormValue("body"))
 	if body == "" {
 		http.Error(rw, "a review comment needs a body", http.StatusBadRequest)

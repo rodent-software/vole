@@ -623,6 +623,10 @@ func StageReviewDraftComment(g *git.Repo, requestID, author, base, head string, 
 // UpdateReviewDraftComment replaces a staged comment's body and adds or
 // replaces any new attachments while keeping the ones already staged.
 func UpdateReviewDraftComment(g *git.Repo, requestID, author, commentID, body string, newAtts []Attachment, actor string, now time.Time) error {
+	commentID = strings.ToUpper(strings.TrimSpace(commentID))
+	if !voleid.Valid(commentID) {
+		return fmt.Errorf("requests: staged comment id %q is not a ULID", commentID)
+	}
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return fmt.Errorf("requests: a staged review comment needs a body")
@@ -645,7 +649,7 @@ func UpdateReviewDraftComment(g *git.Repo, requestID, author, commentID, body st
 		}
 		var target *ReviewDraftComment
 		for i := range draft.Comments {
-			if draft.Comments[i].ID == strings.ToUpper(strings.TrimSpace(commentID)) {
+			if draft.Comments[i].ID == commentID {
 				target = &draft.Comments[i]
 				break
 			}
@@ -662,7 +666,7 @@ func UpdateReviewDraftComment(g *git.Repo, requestID, author, commentID, body st
 			byName[a.Name] = a
 		}
 		for _, a := range newAtts {
-			if _, exists := byName[a.Name]; !exists {
+			if existing, exists := byName[a.Name]; !exists || existing.OID != a.OID || existing.Size != a.Size {
 				changed = true
 			}
 			byName[a.Name] = a
@@ -795,31 +799,4 @@ func DeleteReviewDraft(g *git.Repo, requestID, author, actor string) error {
 		return nil
 	}
 	return err
-}
-
-// validateDraftPaths is used by ParseRequests for drafts it encounters while
-// loading a request tree. It validates the same shape the draft reader expects
-// without needing to materialise the request.
-func validateDraftFile(path, raw string, problems *[]string) {
-	if m := requestDraftRE.FindStringSubmatch(path); m != nil {
-		if _, prob := parseReviewDraftRecord(raw, path, m[1], m[2]); prob != "" {
-			*problems = append(*problems, prob)
-		}
-		return
-	}
-	if m := requestDraftCommentRE.FindStringSubmatch(path); m != nil {
-		if _, prob := parseReviewDraftComment(m[3], raw, path, m[2]); prob != "" {
-			*problems = append(*problems, prob)
-		}
-		return
-	}
-	if m := requestDraftAttachmentRE.FindStringSubmatch(path); m != nil {
-		if err := artifactpath.Valid(m[4]); err != nil {
-			*problems = append(*problems, fmt.Sprintf("%s: %v", path, err))
-			return
-		}
-		if _, prob := parseAttachmentPointer(path, m[4], raw); prob != "" {
-			*problems = append(*problems, prob)
-		}
-	}
 }

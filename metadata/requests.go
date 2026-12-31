@@ -272,8 +272,13 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 		path     string
 		reviewID string
 	}
+	type draftGroupKey struct {
+		requestID string
+		author    string
+	}
 	var pending []pendingAttachment
 	var reviewComments []pendingComment
+	draftGroups := map[draftGroupKey]map[string][]byte{}
 	explicitReviews := map[string]map[string]bool{}
 
 	for _, path := range paths {
@@ -339,18 +344,20 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 			ensure(m[1]).Comments = append(ensure(m[1]).Comments, c)
 			continue
 		}
-		if IsReviewDraftPath(path) {
+		if info, ok := ParseReviewDraftPath(path); ok {
 			// Drafts are validated here so a malformed one cannot land on the
 			// metadata branch, but they are not part of the Request value: a
-			// saved summary is not a change to the request.
-			if m := requestDraftRE.FindStringSubmatch(path); m != nil {
-				ensure(m[1])
-			} else if m := requestDraftCommentRE.FindStringSubmatch(path); m != nil {
-				ensure(m[1])
-			} else if m := requestDraftAttachmentRE.FindStringSubmatch(path); m != nil {
-				ensure(m[1])
+			// saved summary is not a change to the request. Validate each
+			// request/account draft as a group so orphaned comments or
+			// attachments cannot pass as valid files.
+			ensure(info.RequestID)
+			key := draftGroupKey{requestID: info.RequestID, author: info.Author}
+			group := draftGroups[key]
+			if group == nil {
+				group = map[string][]byte{}
+				draftGroups[key] = group
 			}
-			validateDraftFile(path, contents[path], &problems)
+			group[path] = []byte(contents[path])
 			continue
 		}
 		if info, ok := ParseRequestAttachmentPath(path); ok {
@@ -364,6 +371,24 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 		}
 		problems = append(problems, fmt.Sprintf(
 			"%s: not part of the change format (expected %s/<ulid>/%s, approvals/<account>.md, comments/<ulid>.md, threads/<ulid>.md, reviews/<ulid>.md, reviews/<ulid>/comments/<ulid>.md, drafts/<account>/draft.md or attachments/<path>)", path, ChangesDir, changeName))
+	}
+
+	if len(draftGroups) > 0 {
+		keys := make([]draftGroupKey, 0, len(draftGroups))
+		for key := range draftGroups {
+			keys = append(keys, key)
+		}
+		sort.Slice(keys, func(i, j int) bool {
+			if keys[i].requestID != keys[j].requestID {
+				return keys[i].requestID < keys[j].requestID
+			}
+			return keys[i].author < keys[j].author
+		})
+		for _, key := range keys {
+			if _, _, err := loadReviewDraftFromFiles(draftGroups[key], key.requestID, key.author); err != nil {
+				problems = append(problems, err.Error())
+			}
+		}
 	}
 
 	// New review comments need their review record. Existing review records were

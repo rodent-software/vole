@@ -2455,18 +2455,35 @@ const since = (unix, now) => {
   };
 
   const timers = new Map();
+  const runningSaves = new Map();
+  const rememberSave = (form, promise) => {
+    let set = runningSaves.get(form);
+    if (!set) {
+      set = new Set();
+      runningSaves.set(form, set);
+    }
+    set.add(promise);
+    const done = () => {
+      set.delete(promise);
+      if (!set.size && runningSaves.get(form) === set) runningSaves.delete(form);
+    };
+    promise.then(done, done);
+    return promise;
+  };
+
   const scheduleSave = (form, immediate = false) => {
-    if (!form) return;
+    if (!form || form.dataset.reviewSubmitting === '1') return;
     const pending = timers.get(form);
     if (pending) clearTimeout(pending);
     if (immediate) {
       timers.delete(form);
-      saveDraft(form);
+      rememberSave(form, saveDraft(form));
       return;
     }
     timers.set(form, window.setTimeout(() => {
       timers.delete(form);
-      saveDraft(form);
+      if (form.dataset.reviewSubmitting === '1') return;
+      rememberSave(form, saveDraft(form));
     }, 450));
   };
 
@@ -2485,11 +2502,17 @@ const since = (unix, now) => {
   document.addEventListener('focusout', (event) => {
     const form = event.target.closest && event.target.closest('form[data-review-form]');
     if (!form || event.target.name !== 'summary') return;
+    // Moving focus to Save/Submit/Discard is a form action; the submit handler
+    // cancels pending autosaves, so do not flush one just before the click.
+    const next = event.relatedTarget;
+    const button = next && next.closest && next.closest('button, input[type="submit"]');
+    if (button && button.form === form) return;
     if (timers.has(form)) scheduleSave(form, true);
   });
 
   window.addEventListener('pagehide', () => {
     document.querySelectorAll('form[data-review-form]').forEach((form) => {
+      if (form.dataset.reviewSubmitting === '1') return;
       if (!timers.has(form)) return;
       clearTimeout(timers.get(form));
       timers.delete(form);
@@ -2506,6 +2529,30 @@ const since = (unix, now) => {
   });
 
   document.addEventListener('submit', async (event) => {
+    const reviewForm = event.target.closest && event.target.closest('form[data-review-form]');
+    if (reviewForm) {
+      // A replay submit after waiting for an autosave should proceed natively.
+      if (reviewForm.dataset.reviewSubmitting === '1') return;
+      const pending = timers.get(reviewForm);
+      if (pending) {
+        clearTimeout(pending);
+        timers.delete(reviewForm);
+      }
+      const saves = runningSaves.get(reviewForm);
+      if (saves && saves.size) {
+        // Do not let an autosave land after submit/discard deletes the draft.
+        // Finish in-flight saves first, then resubmit the user's action.
+        event.preventDefault();
+        reviewForm.dataset.reviewSubmitting = '1';
+        await Promise.allSettled(Array.from(saves));
+        const submitter = event.submitter;
+        if (submitter) reviewForm.requestSubmit(submitter);
+        else reviewForm.requestSubmit();
+        return;
+      }
+      reviewForm.dataset.reviewSubmitting = '1';
+      return;
+    }
     const inline = event.target.closest && event.target.closest('form[data-review-inline]');
     if (!inline) return;
     event.preventDefault();
