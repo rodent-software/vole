@@ -489,10 +489,11 @@ func TestRequestViewLiveSearchAndHelpers(t *testing.T) {
 	if from, to := mergedDiffRange(m.Git(), &metadata.Request{Head: head}); from != "" || to != "" {
 		t.Fatalf("mergedDiffRange no base = %q, %q", from, to)
 	}
-	// requestLanding + requestLinkedIssues with an unavailable issue row.
-	if landing := f.web.requestLanding(m, req); !landing.MergeChecked {
+	// requestLanding summarises the diff for the Changes section.
+	if landing := f.web.requestLanding(m, &metadata.Request{Base: "main", Head: featureHead}); landing.FileCount != 1 {
 		t.Fatalf("requestLanding = %+v", landing)
 	}
+	// requestLinkedIssues with an unavailable issue row.
 	req.Closes = []string{issueID, "missing-issue-id"}
 	linked := f.web.requestLinkedIssues(memoOf(httptest.NewRequest("GET", "/", nil)), m, req, map[string]int{})
 	if len(linked) != 2 || linked[1].Title != "Linked issue unavailable" {
