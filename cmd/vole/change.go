@@ -33,6 +33,7 @@ var changeGroup = &group{
 		{long: "remote", arg: "<name>", desc: "the remote naming the instance (default origin)"},
 		{long: "format", arg: "<fmt>", desc: "a template, or json"},
 		{long: "no-push", boolean: true, desc: "commit locally without pushing"},
+		{long: "batch", boolean: true, desc: "treat the body as a JSON/YAML review batch"},
 		{long: "no-closes", boolean: true, desc: "clear the issues the request closes"},
 		{long: "attach", arg: "<file>", desc: "a file to attach; repeatable"},
 	},
@@ -40,7 +41,7 @@ var changeGroup = &group{
 		{Name: "new", Synopsis: "change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>] [--attach <file>]...", Flags: []string{"title", "base", "head", "closes", "message", "file", "attach", "remote", "no-push"}},
 		{Name: "list", Synopsis: "change list [--state <state>] [--format <fmt>]", Flags: []string{"state", "format", "remote"}, Notes: []string{"`--format json` prints one JSON object per request; any other value is used as a template."}},
 		{Name: "show", Synopsis: "change show <id>", Flags: []string{"remote"}, Notes: []string{"Prints the combined result and whether the landing is ready."}},
-		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--kind comment|finding] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]...", Flags: []string{"message", "file", "path", "line", "side", "reply-to", "kind", "attach", "remote", "no-push"}},
+		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--kind comment|finding] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]... [--batch] [--format json|text]", Flags: []string{"message", "file", "path", "line", "side", "reply-to", "kind", "attach", "batch", "format", "remote", "no-push"}, Notes: []string{"With `--batch`, the body is a JSON or YAML review payload applied in one metadata commit: an optional `summary` comment, top-level `comments`/`findings` with `body`, `kind`, `path`, `line` and `side`, `replies` with `reply_to` and an optional `resolve` flag, and top-level `resolves` thread ids. `-F -` reads standard input. `--format json` (the default) reports every created comment id and the resolved threads; `--format text` prints one created id per line. A rejected item rejects the whole batch before anything is pushed."}},
 		{Name: "resolve", Synopsis: "change resolve <id> <comment-id>", Flags: []string{"remote", "no-push"}, Notes: []string{"Resolves a requested change at the current head; comments have no resolution state."}},
 		{Name: "unresolve", Synopsis: "change unresolve <id> <comment-id>", Flags: []string{"remote", "no-push"}, Notes: []string{"Reopens a resolved request for changes."}},
 		{Name: "threads", Synopsis: "change threads <id> [--format <fmt>]", Flags: []string{"format", "remote"}, Notes: []string{"`--format json` prints the review threads with anchors, heads, replies, and resolution state; comments are listed alongside requests for changes."}},
@@ -111,9 +112,6 @@ func cmdChange(args []string) error {
 		author = who.Name
 	}
 	noPush := f.has("no-push")
-	// `approve --as` names another account, so it must be on the roster. The
-	// roster is one SSH verb away, on the same key.
-	ros, rosterErr := client.LoadRoster(c.Repo.Dir, c.Remote)
 
 	switch sub {
 	case "new":
@@ -243,6 +241,24 @@ func cmdChange(args []string) error {
 		r, err := metadata.FindRequest(c.Repo, f.rest[0])
 		if err != nil {
 			return err
+		}
+		if sub == "comment" && f.has("batch") {
+			if len(f.rest) != 1 {
+				return usagef("usage: vole change comment <id> --batch (-m <json> | -F <file|->)")
+			}
+			for _, name := range []string{"path", "line", "side", "reply-to", "kind", "attach"} {
+				if f.given(name) {
+					return usagef("--%s cannot be combined with --batch; put anchors, replies, kinds, and attachments in the payload", name)
+				}
+			}
+			data, err := readBody(f)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(data) == "" {
+				return usagef("change comment --batch needs a payload: use -m or -F")
+			}
+			return runChangeReview(c, who, author, r.ID, []byte(data), noPush, f.one("format"))
 		}
 		body := ""
 		if sub != "rm-comment" {
@@ -635,6 +651,9 @@ func cmdChange(args []string) error {
 		if principal == "" {
 			principal = author
 		}
+		// `approve --as` names another account, so it must be on the roster. The
+		// roster is one SSH verb away, on the same key; only approve pays for it.
+		ros, rosterErr := client.LoadRoster(c.Repo.Dir, c.Remote)
 		if rosterErr != nil {
 			return rosterErr
 		}
