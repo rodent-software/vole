@@ -868,9 +868,9 @@ func TestRequestSidebarAndDiscussionUpdateWithHtmx(t *testing.T) {
 		t.Fatalf("live poll is not the expected data-only fragment (%d):\n%s", resp.StatusCode, body)
 	}
 	for _, want := range []string{
-		`hx-swap-oob="outerHTML"`, `id="request-review-status"`, `id="request-changes"`,
+		`hx-swap-oob="outerHTML"`, `id="request-status"`, `id="request-review-status"`, `id="request-changes"`,
 		`id="request-approvals"`, `id="request-checks"`, `id="request-combined"`,
-		`id="request-merge-note"`, "Merges into main cleanly", "1 of 1 required approval.",
+		`id="request-merge-note"`, "Ready to merge", "1 of 1 required approval.",
 		`class="help"`,
 	} {
 		if !strings.Contains(body, want) {

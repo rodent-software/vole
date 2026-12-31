@@ -119,6 +119,8 @@
 
 {{define "request_sidebar"}}
   <div id="request-sidebar">
+    {{template "request_status" .}}
+
     <section id="request-review">
       {{template "request_review_status" .}}
       {{template "request_target" .}}
@@ -144,6 +146,7 @@
 {{end}}
 
 {{define "request_live"}}
+{{template "request_status" .}}
 {{template "request_review_status" .}}
 {{template "request_changes" .}}
 {{template "request_approvals" .}}
@@ -158,15 +161,16 @@
 {{template "request_live" .}}
 {{end}}
 
+{{define "request_status"}}
+<section id="request-status" class="request-status"{{if .Live}} hx-swap-oob="outerHTML"{{end}} aria-label="Change status">
+  {{template "change_status" .Status}}
+  <p class="muted">{{.Status.Note}}</p>
+</section>
+{{end}}
+
 {{define "request_review_status"}}
 <div id="request-review-status"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
-  <h2 class="with-more"><span>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over. A conflict here blocks landing."}}</span> <a class="more sha" href="/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></h2>
-  {{if .MergeChecked}}{{if .Conflicts}}
-  <p class="conflict">This branch no longer merges into {{.Request.Base}} cleanly:
-  {{range .Conflicts}}<code>{{.}}</code> {{end}}— rebase or merge {{.Request.Base}} before landing it.</p>
-  {{else}}
-  <p class="muted">Merges into {{.Request.Base}} cleanly.</p>
-  {{end}}{{end}}
+  <h2 class="with-more"><span>{{icon "git-branch"}}Review{{template "help" "The request follows its head branch, so a push moves the head with it. Changing the base or head starts approvals over."}}</span> <a class="more sha" href="/{{.Name}}/commit/{{.Request.Head}}" title="commit under review">{{short .Request.Head}}</a></h2>
 </div>
 {{end}}
 

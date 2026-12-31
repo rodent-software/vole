@@ -2834,6 +2834,12 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .row-status.review { color: var(--warn); }
 .row-status.closed { color: var(--fg-faint); }
 
+/* The consolidated state at the top of a change's details panel. It reads like a
+   list row's status, with the reason in a quiet line underneath. */
+.request-status { display: flex; flex-direction: column; gap: 4px; }
+.request-status .row-status { margin-bottom: 0; }
+.request-status p { margin: 0; }
+
 /* A search snippet is the sentence the query matched, with the matched words
    marked. It sits under the row title, quieter than the title and smaller than
    the body it came from. */
@@ -2873,7 +2879,7 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .thread-main { min-width: 0; }
 .thread-side section { padding: var(--space-3) 0 14px; border-bottom: 1px solid var(--border); }
-.thread-side #request-sidebar > #request-review { padding-top: 0; }
+.thread-side #request-sidebar > :first-child { padding-top: 0; }
 .thread-side > section:last-child,
 .thread-side #request-sidebar > section:last-child { border-bottom: 0; }
 .thread-side h2 { margin: 0 0 8px; }

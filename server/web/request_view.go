@@ -163,6 +163,9 @@ type requestSidebarView struct {
 	CombinedSHA   string
 	CombinedRuns  []*runs.Run
 	CombinedState string
+	// Status is the consolidated state at the top of the details panel. It uses
+	// the change list's words, with merge conflicts shown as their own state.
+	Status changeStatus
 	// Notice is a non-error message a write wants beside the controls.
 	Notice     string
 	CanDiscuss bool
@@ -351,13 +354,31 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 		}
 	}
 	var contributorCI *requestCI
+	ciHeld := ""
 	if req.Open() {
 		if ref := w.pendingContributorCI(m, req.Head); ref != "" {
 			contributorCI = &requestCI{
 				Ref:      strings.TrimPrefix(ref, "refs/heads/"),
 				CanAllow: canApprove(acl, who),
 			}
+			ciHeld = contributorCI.Ref
 		}
+	}
+	conflictBase := ""
+	if req.Open() {
+		conflictBase = w.changeConflictBase(m, requestRow{Base: req.Base, Head: req.Head})
+	}
+	status := changeStatusFor(req.State, req.Base, current, required, changeChecksForRuns(checks), ciHeld, conflictBase)
+	switch {
+	case req.Open() && conflictBase != "":
+		// The detail panel always names a branch that conflicts, even while
+		// review or checks are still pending; a rebase is a next move of its own.
+		status = conflictChangeStatus(req.Base)
+	case status.Key == "ready" && acl != nil:
+		status = w.refineChangeStatus(m, acl, status, requestRow{
+			ID: req.ID, State: req.State, Base: req.Base, Head: req.Head,
+			Author: req.Author, Current: current, Required: required,
+		})
 	}
 	return requestSidebarView{
 		Page: w.page(r, ""), Name: m.Name, Request: req,
@@ -373,6 +394,7 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 		CombinedRuns: combinedRuns, CombinedState: combinedState,
 		CanDiscuss:    w.canDiscuss(r, acl),
 		ContributorCI: contributorCI,
+		Status:        status,
 		Error:         errMsg,
 	}
 }

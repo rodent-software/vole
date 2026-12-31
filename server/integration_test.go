@@ -1725,8 +1725,11 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("request page: %d", code)
 	}
-	if !strings.Contains(body, "no longer merges into main cleanly") || !strings.Contains(body, "code.txt") {
+	if !strings.Contains(body, "Merge conflict") || !strings.Contains(body, "This branch conflicts with main.") {
 		t.Fatalf("the page did not report the conflict:\n%s", body)
+	}
+	if strings.Contains(body, "no longer merges into main cleanly") || strings.Contains(body, "<code>code.txt</code>") {
+		t.Fatalf("the page still lists the conflicting file in the status:\n%s", body)
 	}
 	// The requirement is on the page, not left to memory.
 	if !strings.Contains(body, "0 of 1 required approval") {
@@ -1744,8 +1747,9 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 	}, "clean request"); err != nil {
 		t.Fatalf("clean request push: %v", err)
 	}
-	if _, body := f.get("/" + f.repo + "/changes/" + cleanID); !strings.Contains(body, "Merges into main cleanly.") {
-		t.Fatalf("a mergeable branch was not reported as clean:\n%s", body)
+	if _, body := f.get("/" + f.repo + "/changes/" + cleanID); strings.Contains(body, "Merge conflict") ||
+		!strings.Contains(body, "Waiting for review") {
+		t.Fatalf("a mergeable branch was not reported without a conflict:\n%s", body)
 	}
 
 	// The CLI asks the same question from the clone, and answers it while the head
@@ -1789,7 +1793,7 @@ func TestRequestPageSaysWhenItWouldConflict(t *testing.T) {
 		t.Fatalf("ghost request push: %v", err)
 	}
 	if code, body := f.get("/" + f.repo + "/changes/" + ghostID); code != 200 ||
-		strings.Contains(body, "no longer merges") || strings.Contains(body, "Merges into main cleanly.") {
+		strings.Contains(body, "Merge conflict") || strings.Contains(body, "Ready to merge") {
 		t.Fatalf("the page claimed a merge result it could not compute (%d):\n%s", code, body)
 	}
 }

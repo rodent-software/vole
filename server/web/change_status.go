@@ -46,6 +46,38 @@ type changeChecks struct {
 	Broken bool
 }
 
+// observe folds one run into the summary the status reads.
+func (c *changeChecks) observe(status string) {
+	switch status {
+	case runs.StatusFailed, runs.StatusCanceled:
+		c.Failed = true
+	case runs.StatusQueued, runs.StatusRunning:
+		c.Pending = true
+	case runs.StatusError:
+		c.Broken = true
+	}
+}
+
+// changeChecksForRuns summarises the runs already loaded for the change page.
+func changeChecksForRuns(list []*runs.Run) changeChecks {
+	var checks changeChecks
+	for _, run := range list {
+		if run != nil {
+			checks.observe(run.Status)
+		}
+	}
+	return checks
+}
+
+// conflictChangeStatus is the single merge-conflict status. The detail panel shows
+// it without enumerating paths: the files belong in the tree, not in the status.
+func conflictChangeStatus(base string) changeStatus {
+	return changeStatus{
+		Key: "conflict", Label: "Merge conflict", Icon: "git-branch",
+		Note: "This branch conflicts with " + branchName(base) + ". Rebase or merge it before landing.",
+	}
+}
+
 // changeStatusFor picks the single status. The order is the order of the next
 // move: a held CI run blocks everything, a failure is the author's turn, running
 // jobs are only a wait, and review comes after the checks that inform it.
@@ -94,10 +126,7 @@ func changeStatusFor(state, base string, current, required int, checks changeChe
 		}
 	}
 	if conflictBase != "" {
-		return changeStatus{
-			Key: "conflict", Label: "Merge conflict", Icon: "git-branch",
-			Note: "This no longer merges cleanly into " + conflictBase + ". Update the branch.",
-		}
+		return conflictChangeStatus(conflictBase)
 	}
 	note := "No approval is required and the checks on this commit passed."
 	if required > 0 {
@@ -150,22 +179,33 @@ func (w *Web) decorateChangeStatuses(m *repo.Meta, rows []requestRow) {
 		row.Status = changeStatusFor(row.State, row.Base, row.Current, row.Required, checks, ciHeld, conflictBase)
 		if row.Status.Key == "ready" {
 			if acl, err := m.ACL(); err == nil && acl != nil {
-				switch {
-				case len(acl.PathRules) > 0 && w.pathPolicyBlocks(m, acl, *row):
-					row.Status = changeStatus{
-						Key: "review", Label: "Waiting for path review", Icon: "circle-dot",
-						Note: "Path merge rules require additional approvals for files this change touches.",
-					}
-				case acl.RequiresResolvedFindings() && acl.IsProtected("refs/heads/"+row.Base) &&
-					w.openFindingsBlock(m, *row):
-					row.Status = changeStatus{
-						Key: "review", Label: "Waiting for review", Icon: "circle-dot",
-						Note: "Changes requested must be resolved before merging.",
-					}
-				}
+				row.Status = w.refineChangeStatus(m, acl, row.Status, *row)
 			}
 		}
 	}
+}
+
+// refineChangeStatus adds the policy gates that turn an otherwise ready change
+// into a wait for review. The list and the detail panel both call it so they
+// cannot promise a merge the other refuses.
+func (w *Web) refineChangeStatus(m *repo.Meta, acl *access.ACL, status changeStatus, row requestRow) changeStatus {
+	if status.Key != "ready" {
+		return status
+	}
+	switch {
+	case len(acl.PathRules) > 0 && w.pathPolicyBlocks(m, acl, row):
+		return changeStatus{
+			Key: "review", Label: "Waiting for path review", Icon: "circle-dot",
+			Note: "Path merge rules require additional approvals for files this change touches.",
+		}
+	case acl.RequiresResolvedFindings() && acl.IsProtected("refs/heads/"+row.Base) &&
+		w.openFindingsBlock(m, row):
+		return changeStatus{
+			Key: "review", Label: "Waiting for review", Icon: "circle-dot",
+			Note: "Changes requested must be resolved before merging.",
+		}
+	}
+	return status
 }
 
 // openFindingsBlock asks whether a ready-looking row is still held by open
@@ -232,14 +272,7 @@ func (w *Web) changeChecks(m *repo.Meta, rows []requestRow) map[string]changeChe
 	for sha, byKey := range bySHA {
 		var checks changeChecks
 		for _, run := range byKey {
-			switch run.Status {
-			case runs.StatusFailed, runs.StatusCanceled:
-				checks.Failed = true
-			case runs.StatusQueued, runs.StatusRunning:
-				checks.Pending = true
-			case runs.StatusError:
-				checks.Broken = true
-			}
+			checks.observe(run.Status)
 		}
 		out[sha] = checks
 	}
