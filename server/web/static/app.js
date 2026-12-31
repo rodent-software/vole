@@ -2538,7 +2538,6 @@ const since = (unix, now) => {
   const refreshPanel = async () => {
     const panel = document.querySelector('[data-review-draft]');
     if (!panel || !panel.dataset.reviewPanelUrl) return;
-    const wasOpen = Boolean(panel.open);
     const oldForm = panel.querySelector('form[data-review-form]');
     // Flush pending summary/decision edits and wait for their autosaves before
     // asking the server for the refreshed panel.
@@ -2563,6 +2562,9 @@ const since = (unix, now) => {
       const state = oldForm && oldForm.querySelector('[name="state"]');
       const summaryValue = summary ? summary.value : null;
       const stateValue = state ? state.value : null;
+      // Read the dialog's open state immediately before replacing it: the user
+      // may have opened or closed it while the save and fetch were in flight.
+      const wasOpen = Boolean(panel.open);
       panel.replaceWith(next);
       // The dialog is a native modal: replacing its node closes it, so restore
       // the open state when a swap happens while the composer is on screen.
