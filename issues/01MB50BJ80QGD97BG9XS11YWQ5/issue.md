@@ -1,6 +1,6 @@
 ---
 title: "Improve run details header"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T02:55:06Z
 labels:
