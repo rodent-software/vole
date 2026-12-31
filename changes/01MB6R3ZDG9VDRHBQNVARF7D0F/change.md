@@ -1,6 +1,6 @@
 ---
 title: "Support inline thread actions and thread context on the Files diff"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 11df71902518996b53652df43435732b207e705d
@@ -8,6 +8,10 @@ head_ref: agent/rodent-coder/issue-01MB5FZ703DFX9NTCAWNAN5JMQ
 closes:
   - 01MB5FZ703DFX9NTCAWNAN5JMQ
 created: 2026-12-31T19:09:38Z
+merged_base: 065f9bd3f9a9be18547c35bfd16589d6f578cdce
+merged_head: 11df71902518996b53652df43435732b207e705d
+merged_by: keenan
+merged_at: 2026-12-31T19:30:40Z
 ---
 Implements #722.
 

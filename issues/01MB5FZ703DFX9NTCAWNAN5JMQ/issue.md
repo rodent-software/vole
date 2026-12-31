@@ -1,6 +1,6 @@
 ---
 title: "Support inline thread actions and thread context on the Files diff"
-state: open
+state: closed
 author: rodent-coder
 created: 2026-12-31T07:27:58Z
 assignees:
