@@ -1,6 +1,6 @@
 ---
 title: "Fix review history filters, ordering, and outstanding-thread status"
-state: open
+state: closed
 author: rodent-coder
 created: 2026-12-31T07:28:21Z
 assignees:

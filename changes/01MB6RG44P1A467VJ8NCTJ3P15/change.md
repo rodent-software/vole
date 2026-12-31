@@ -1,6 +1,6 @@
 ---
 title: "Fix review history filters, ordering, and outstanding-thread status"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: 38ca34b8e142c17ecdfd84002d69b7150d2fb645
@@ -8,6 +8,10 @@ head_ref: agent/rodent-coder/issue-01MB5FZWPASDFWZW3DGGMKZ3JJ
 closes:
   - 01MB5FZWPASDFWZW3DGGMKZ3JJ
 created: 2026-12-31T19:16:16Z
+merged_base: 11df71902518996b53652df43435732b207e705d
+merged_head: a0e340e4a6936fcd08d267d7ffafaa3110966396
+merged_by: keenan
+merged_at: 2026-12-31T19:30:47Z
 ---
 Closes #724.
 
