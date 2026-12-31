@@ -9,7 +9,7 @@ closes:
   - 01MB523XSY4QP0ZMFHDYBJAK0C
 created: 2026-12-31T03:32:06Z
 ---
-Adds `vole change review` / `vole change comment --batch` and `metadata.WriteRequestReview` to write a review summary, top-level comments/findings, replies, resolutions, and attachments in one validated metadata commit and one push.
+Adds `vole change comment --batch` and `metadata.WriteRequestReview` to write a review summary, top-level comments/findings, replies, resolutions, and attachments in one validated metadata commit and one push.
 
 - Accepts structured JSON or YAML payloads with anchors and kinds matching individual commands.
 - Preserves IDs, timestamps, anchors, reply/thread validation, and attachment handling.
