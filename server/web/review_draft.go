@@ -267,7 +267,7 @@ func (w *Web) StageRequestReviewComment(rw http.ResponseWriter, r *http.Request)
 		side = "new"
 	}
 	line, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("line")))
-	if path == "" || line <= 0 || (side != "new" && side != "old") {
+	if err != nil || path == "" || line <= 0 || (side != "new" && side != "old") {
 		http.Error(rw, "choose a line to comment on", http.StatusBadRequest)
 		return
 	}

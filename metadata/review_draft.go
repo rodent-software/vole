@@ -298,7 +298,7 @@ func NewReviewDraftComment(body, author, path string, line int, side string, now
 func LoadReviewDraft(g *git.Repo, requestID, author string) (*ReviewDraft, bool, error) {
 	commit, err := g.RevParse(Ref)
 	if err != nil {
-		return nil, false, nil
+		return nil, false, err
 	}
 	return LoadReviewDraftAt(g, commit, requestID, author)
 }
