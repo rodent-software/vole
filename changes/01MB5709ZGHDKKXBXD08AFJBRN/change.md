@@ -14,6 +14,7 @@ Fixes mobile layout regressions found while auditing the live forge:
 - Generic `.mobile-cards` tables stack their fields in one full-width column, while explicit two-column tables keep their identity/action layout.
 - Mobile `.code-tabbar` rules now follow the base component rules, so source file actions wrap above the code instead of overlapping line 1.
 - Mobile `.blame` sizing and `.credential-dialog` sizing are no longer overridden by later base rules.
+- The changes list gives Base and Head branch names full-width rows on phones so they cannot squeeze/overlap each other.
 - The admin configuration table wraps keys/values and stacks labels above values on phones.
 - The run coverage table uses mobile cards.
 - Regression tests added in `server/web/mobile_test.go`.
