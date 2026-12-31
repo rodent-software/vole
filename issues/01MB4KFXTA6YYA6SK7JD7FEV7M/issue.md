@@ -1,6 +1,6 @@
 ---
 title: "Stable comment sorting"
-state: open
+state: closed
 author: keenan
 created: 2026-12-30T23:10:17Z
 labels:

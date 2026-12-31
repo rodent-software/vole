@@ -1,6 +1,6 @@
 ---
 title: "Sort comments by creation time"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: f84aad4d07d41fac52ea4313f9a5b709d0bdae55
@@ -8,6 +8,10 @@ head_ref: agent/rodent-coder/issue-01MB4KFXTA6YYA6SK7JD7FEV7M
 closes:
   - 01MB4KFXTA6YYA6SK7JD7FEV7M
 created: 2026-12-30T23:13:38Z
+merged_base: 719b13afe2c4377337b223ce31a41eae4b7383a4
+merged_head: f84aad4d07d41fac52ea4313f9a5b709d0bdae55
+merged_by: keenan
+merged_at: 2026-12-31T01:16:22Z
 ---
 Fixes #700.
 
