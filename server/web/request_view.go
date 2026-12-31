@@ -912,18 +912,11 @@ func (w *Web) reviewPathFor(m *repo.Meta, req *metadata.Request, path string) st
 	return path
 }
 
-// attachRequestComments puts each current anchored comment beneath the line it
-// names. A comment on a deleted line belongs to the file as it stood at the
-// merge base; stale comments stay in the discussion and lose their line note.
+// attachRequestComments puts each current anchored thread beneath the line it
+// names, with its replies together on that line. A comment on a deleted line
+// belongs to the file as it stood at the merge base; stale threads move to the
+// file's outdated section while keeping their original snippet and actions.
 func attachRequestComments(files []diffFile, comments []commentView) {
-	diffOf := func(rc commentView) diffComment {
-		return diffComment{
-			ID: rc.ID, Author: rc.Author, Created: rc.Created, Body: rc.Body,
-			Attachments: rc.Attachments, Finding: rc.Finding,
-			Resolved: rc.Resolved, HeadShort: rc.HeadShort, OlderRevision: rc.OlderRevision,
-			Path: rc.Anchor.Path, Line: rc.Anchor.Line, Side: rc.Anchor.Side,
-		}
-	}
 	for _, rc := range comments {
 		if rc.Anchor == nil || rc.Deleted {
 			continue
@@ -932,7 +925,7 @@ func attachRequestComments(files []diffFile, comments []commentView) {
 			for i := range files {
 				f := &files[i]
 				if f.OldPath == rc.Anchor.Path || f.NewPath == rc.Anchor.Path {
-					f.OutdatedComments = append(f.OutdatedComments, diffOf(rc))
+					f.OutdatedComments = append(f.OutdatedComments, rc)
 					break
 				}
 			}
@@ -948,7 +941,7 @@ func attachRequestComments(files []diffFile, comments []commentView) {
 						path, no = f.OldPath, lines[l].OldNo
 					}
 					if path == rc.Anchor.Path && no == rc.Anchor.Line {
-						lines[l].Comments = append(lines[l].Comments, diffOf(rc))
+						lines[l].Comments = append(lines[l].Comments, rc)
 					}
 				}
 			}

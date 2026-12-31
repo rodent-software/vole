@@ -137,6 +137,29 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 		return nil, false
 	}
 	page := "/" + m.Name + "/changes/" + id
+	filesFile, filesSurface := requestFilesSurface(r)
+	filesTarget := func(rootID, commentID string) string {
+		path := filesFile
+		if path == "" && rootID != "" {
+			for _, c := range req.AllReviewComments() {
+				if c.ID == rootID && c.Anchor != nil {
+					path = w.reviewPathFor(m, req, c.Anchor.Path)
+					break
+				}
+			}
+		}
+		url := "/" + m.Name + "/changes/" + id + "/files"
+		if path != "" {
+			url += "/" + pathURL(path)
+		}
+		if rootID != "" {
+			return url + "#inline-c-" + rootID
+		}
+		if commentID != "" {
+			return url + "#c-" + commentID
+		}
+		return url
+	}
 	t := &commentTopic{
 		id: id,
 		lookup: func(commentID string) *metadata.Comment {
@@ -184,17 +207,37 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 			_, err := metadata.SetRequestThreadState(m.Git(), id, commentID, state, author, time.Now().UTC())
 			return err
 		},
-		validate:     func() []string { return metadata.ValidateRequests(m.Git(), metadata.Ref) },
-		auditAdd:     "web.request.comment",
-		auditEdit:    "web.request.comment.edit",
-		auditRemove:  "web.request.comment.delete",
-		afterAdd:     func(c *metadata.Comment) string { return page + "#c-" + c.ID },
-		afterComment: func(commentID string) string { return page + "#c-" + commentID },
+		validate:    func() []string { return metadata.ValidateRequests(m.Git(), metadata.Ref) },
+		auditAdd:    "web.request.comment",
+		auditEdit:   "web.request.comment.edit",
+		auditRemove: "web.request.comment.delete",
+		afterAdd: func(c *metadata.Comment) string {
+			if filesSurface {
+				url, _, _ := strings.Cut(filesTarget(reviewThreadRootID(req, c.ReplyTo), ""), "#")
+				return url + "#c-" + c.ID
+			}
+			return page + "#c-" + c.ID
+		},
+		afterComment: func(commentID string) string {
+			if filesSurface {
+				return filesTarget(reviewThreadRootID(req, commentID), commentID)
+			}
+			return page + "#c-" + commentID
+		},
 	}
 	// A rejected anchored comment re-renders the note it was written from, so the
 	// reader keeps the line they chose; the success path drops it, because the
 	// comment is no longer waiting to be written.
 	t.view = func(msg string) (string, any) {
+		if filesSurface {
+			targetID := strings.TrimSpace(r.PathValue("comment"))
+			if targetID == "" {
+				targetID = strings.TrimSpace(r.PostFormValue("reply_to"))
+			}
+			if name, data, ok := w.fileThreadFragment(r, m, req, targetID, "", t.draft.Body, t.draft.ReplyTo, msg); ok {
+				return name, data
+			}
+		}
 		v := w.requestThread(r, m, req, t.target, msg)
 		v.Draft = t.draft
 		applyCommentDraft(&v)
@@ -203,16 +246,96 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 	t.reload = func() (string, any) {
 		updated, err := w.requestAt(memoOf(r), m, id)
 		if err != nil {
+			if filesSurface {
+				if name, data, ok := w.fileThreadFragment(r, m, req, strings.TrimSpace(r.PathValue("comment")), "", "", "", ""); ok {
+					return name, data
+				}
+			}
 			v := w.requestThread(r, m, req, nil,
 				"the comment was saved, but the discussion could not be re-read: "+err.Error())
 			v.PostedComment = t.posted
 			return "comment_thread", v
+		}
+		if filesSurface {
+			targetID := strings.TrimSpace(r.PathValue("comment"))
+			if targetID == "" {
+				targetID = t.posted
+			}
+			if targetID == "" {
+				targetID = strings.TrimSpace(r.PostFormValue("reply_to"))
+			}
+			if name, data, ok := w.fileThreadFragment(r, m, updated, targetID, t.posted, "", "", ""); ok {
+				return name, data
+			}
 		}
 		v := w.requestThread(r, m, updated, nil, "")
 		v.PostedComment = t.posted
 		return "comment_thread", v
 	}
 	return t, true
+}
+
+// requestFilesSurface reports whether a comment write came from the Files tab and
+// which changed file it was showing, so the response can stay on that file.
+func requestFilesSurface(r *http.Request) (file string, ok bool) {
+	if strings.TrimSpace(r.PostFormValue("surface")) != "files" {
+		return "", false
+	}
+	file = strings.TrimSpace(r.PostFormValue("file"))
+	if !safePath(file) {
+		file = ""
+	}
+	return file, true
+}
+
+// fileThreadFragment renders the updated inline thread for an HTMX write on the
+// Files tab. It replaces only that thread wrapper, so resolving, replying,
+// editing or deleting leaves the diff scroll position and file selection alone.
+func (w *Web) fileThreadFragment(r *http.Request, m *repo.Meta, req *metadata.Request, commentID, posted, draftBody, replyTo, errMsg string) (string, any, bool) {
+	rootID := reviewThreadRootID(req, commentID)
+	if rootID == "" {
+		rootID = commentID
+	}
+	if rootID == "" {
+		return "", nil, false
+	}
+	filePath, _ := requestFilesSurface(r)
+	if filePath == "" {
+		for _, c := range req.AllReviewComments() {
+			if c.ID == rootID && c.Anchor != nil {
+				filePath = w.reviewPathFor(m, req, c.Anchor.Path)
+				break
+			}
+		}
+	}
+	threads := w.reviewFileThreads(r, m, req, filePath, w.requestReviewComments(m, req))
+	for i := range threads {
+		if threads[i].ID != rootID {
+			continue
+		}
+		root := &threads[i]
+		root.Posted = posted
+		if errMsg != "" && replyTo != "" {
+			applyThreadReplyDraft(root, replyTo, draftBody, errMsg)
+		}
+		return "diff_thread", root, true
+	}
+	return "", nil, false
+}
+
+// applyThreadReplyDraft restores a refused reply into its card on the Files tab.
+func applyThreadReplyDraft(root *commentView, replyTo, body, errMsg string) {
+	if root == nil {
+		return
+	}
+	if root.ID == replyTo {
+		root.ReplyOpen = true
+		root.ReplyBody = body
+		root.ReplyError = errMsg
+	}
+	for i := range root.Replies {
+		applyThreadReplyDraft(&root.Replies[i], replyTo, body, errMsg)
+	}
 }
 
 func (w *Web) AddIssueComment(rw http.ResponseWriter, r *http.Request) {
@@ -284,8 +407,11 @@ func (w *Web) setThreadState(rw http.ResponseWriter, r *http.Request, state stri
 	if state == metadata.ThreadOpen {
 		action = "web.request.thread.reopen"
 	}
-	w.finishComment(rw, r, ctx, t, action, ctx.Repo.Name, t.id+" "+commentID,
-		"/"+ctx.Repo.Name+"/changes/"+t.id+"#c-"+commentID)
+	next := "/" + ctx.Repo.Name + "/changes/" + t.id + "#c-" + commentID
+	if t.afterComment != nil {
+		next = t.afterComment(commentID)
+	}
+	w.finishComment(rw, r, ctx, t, action, ctx.Repo.Name, t.id+" "+commentID, next)
 }
 
 // topicLoader is how a handler names which surface's comments it writes.

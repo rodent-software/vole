@@ -27,11 +27,14 @@
     <div class="diff-file-body">
       {{if .OutdatedComments}}
       <div class="outdated-comments">
-        <ul>
-          {{range .OutdatedComments}}
-          <li><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">{{if .Finding}}{{if .Resolved}}resolved review thread{{else}}unresolved review thread{{end}}{{else}}comment{{end}} by {{who .Author}}</a> on <code>{{.Path}}:{{.Line}}</code>{{if .OlderRevision}} · older revision {{.HeadShort}}{{end}}</li>
-          {{end}}
-        </ul>
+        <p class="outdated-title muted">{{len .OutdatedComments}} outdated thread{{if ne (len .OutdatedComments) 1}}s{{end}} on this file: written against an earlier version, so {{if eq (len .OutdatedComments) 1}}it is{{else}}they are{{end}} no longer attached to a current line.</p>
+        {{range .OutdatedComments}}
+        {{$thread := .}}
+        <div class="outdated-thread">
+          {{with .Anchor}}<p class="outdated-anchor muted">Originally on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side){{if $thread.OlderRevision}} · older revision {{$thread.HeadShort}}{{end}}</p>{{end}}
+          {{template "diff_thread" .}}
+        </div>
+        {{end}}
       </div>
       {{end}}
       {{/* A picture or a model has no lines to read, so git calls it binary. The
@@ -93,19 +96,7 @@
             </tr>
             {{if .Comments}}
             <tr class="note"><td colspan="4">
-              {{range .Comments}}
-              <div class="inline-note{{if .Finding}} finding{{if .Resolved}} resolved{{end}}{{end}}" id="inline-c-{{.ID}}">
-                <div class="inline-note-head">
-                  <a class="comment-author" href="#c-{{.ID}}">{{who .Author}}</a>
-                  <span class="muted">{{since .Created.Unix}}</span>
-                  {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}">{{if .Resolved}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
-                  {{if .OlderRevision}}<span class="chip chip-older">older revision {{.HeadShort}}</span>{{end}}
-                </div>
-                <div class="comment-body md">{{.Body}}</div>
-                <div class="inline-note-links"><a href="/{{$.Name}}/changes/{{$.Request.ID}}#c-{{.ID}}">Open in discussion</a></div>
-                {{template "attachment_list" .Attachments}}
-              </div>
-              {{end}}
+              {{range .Comments}}{{template "diff_thread" .}}{{end}}
             </td></tr>
             {{end}}
             {{end}}

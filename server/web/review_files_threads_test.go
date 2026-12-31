@@ -1,0 +1,279 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/metadata"
+)
+
+type filesThreadFixture struct {
+	f        *webFixture
+	req      *metadata.Request
+	rootID   string
+	replyID  string
+	staleID  string
+	baseHead string
+	head     string
+}
+
+func seedFilesThreadFixture(t *testing.T) filesThreadFixture {
+	t.Helper()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := seedCommit(t, f, m)
+	if err := m.Git().UpdateRef("refs/heads/feature", base); err != nil {
+		t.Fatal(err)
+	}
+	head, err := git.CommitFiles(m.Git(), "refs/heads/feature", func(files map[string][]byte) error {
+		files["README.md"] = []byte("# Changed\n\nUpdated line.\n")
+		return nil
+	}, "update readme", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := seedRequest(t, f, m, head)
+	headBlob, err := m.Git().RevParseAny(head + ":README.md")
+	if err != nil || headBlob == "" {
+		t.Fatalf("head blob: %q, %v", headBlob, err)
+	}
+	baseBlob, err := m.Git().RevParseAny(base + ":README.md")
+	if err != nil || baseBlob == "" {
+		t.Fatalf("base blob: %q, %v", baseBlob, err)
+	}
+	now := time.Now().UTC()
+	root, err := metadata.NewReviewComment("Root thread body.", "alice", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.Anchor = &metadata.Anchor{Path: "README.md", Side: "new", Line: 3, Blob: headBlob}
+	stale, err := metadata.NewReviewComment("Stale thread body.", "alice", now.Add(time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale.Anchor = &metadata.Anchor{Path: "README.md", Side: "new", Line: 1, Blob: baseBlob}
+	res, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
+		Comments: []*metadata.Comment{root, stale},
+	}, "alice", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootID := res.Comments[0].ID
+	staleID := res.Comments[1].ID
+	reply, err := metadata.NewRequestComment("Reply thread body.", "bob", now.Add(2*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := metadata.AddReviewReply(m.Git(), req.ID, rootID, reply, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	return filesThreadFixture{
+		f: f, req: req, rootID: rootID, replyID: reply.ID, staleID: staleID,
+		baseHead: base, head: head,
+	}
+}
+
+func TestRequestFilesRendersThreadRootRepliesOutdatedAndPermissions(t *testing.T) {
+	t.Parallel()
+	x := seedFilesThreadFixture(t)
+	filesURL := "/demo/changes/" + x.req.ID + "/files/README.md"
+	rw := x.f.do(t, "alice", x.f.web.RequestFiles, "GET", filesURL, nil,
+		map[string]string{"name": "demo", "id": x.req.ID, "path": "README.md"})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("RequestFiles = %d: %s", rw.Code, rw.Body)
+	}
+	page := rw.Body.String()
+	for _, want := range []string{
+		`id="inline-c-` + x.rootID + `"`,
+		`id="outdated-c-` + x.staleID + `"`,
+		`id="c-` + x.rootID + `"`,
+		`id="c-` + x.replyID + `"`,
+		`class="thread-replies" data-replies-for="` + x.rootID + `" open`,
+		"Root thread body.",
+		"Reply thread body.",
+		`action="/demo/changes/` + x.req.ID + `/comments/` + x.rootID + `/resolve"`,
+		`hx-target="#inline-c-` + x.rootID + `"`,
+		`action="/demo/changes/` + x.req.ID + `/comments/` + x.rootID + `/edit"`,
+		`action="/demo/changes/` + x.req.ID + `/comments/` + x.rootID + `/delete"`,
+		`data-reply-to="` + x.replyID + `"`,
+		`name="surface" value="files"`,
+		`name="file" value="README.md"`,
+		`href="/demo/changes/` + x.req.ID + `#c-` + x.rootID + `"`,
+		"Stale thread body.",
+		"no longer attached to a current line",
+		`class="comment-snippet" open`,
+		"# Demo",
+		`Originally on <code>README.md:1</code> (new side)`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("files page missing %q:\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, `id="inline-c-`+x.staleID+`"`) {
+		t.Fatalf("outdated thread was attached as a current inline note:\n%s", page)
+	}
+	// Anonymous readers can see the thread and its snippet, but no write controls.
+	rw = x.f.do(t, "", x.f.web.RequestFiles, "GET", filesURL, nil,
+		map[string]string{"name": "demo", "id": x.req.ID, "path": "README.md"})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("anonymous RequestFiles = %d: %s", rw.Code, rw.Body)
+	}
+	anon := rw.Body.String()
+	for _, want := range []string{"Root thread body.", "Reply thread body.", "Stale thread body.", "# Demo"} {
+		if !strings.Contains(anon, want) {
+			t.Fatalf("anonymous files page missing %q:\n%s", want, anon)
+		}
+	}
+	for _, forbidden := range []string{
+		`data-reply-to=`, `comment-reply-form`, `/resolve"`, `/unresolve"`,
+		`/edit"`, `/delete"`, `data-comment-edit`,
+	} {
+		if strings.Contains(anon, forbidden) {
+			t.Fatalf("anonymous files page exposed %q:\n%s", forbidden, anon)
+		}
+	}
+}
+
+func TestRequestFilesThreadActionsSwapInPlaceAndUpdateConversation(t *testing.T) {
+	t.Parallel()
+	x := seedFilesThreadFixture(t)
+	commentURL := "/demo/changes/" + x.req.ID + "/comments/"
+	values := map[string]string{"name": "demo", "id": x.req.ID}
+	// Resolve from the Files tab: a thread fragment, not the conversation page.
+	rw := htmxDo(x.f, t, "alice", x.f.web.ResolveRequestThread, "POST",
+		commentURL+x.rootID+"/resolve", url.Values{"surface": {"files"}, "file": {"README.md"}},
+		withComment(values, x.rootID))
+	if rw.Code != http.StatusOK {
+		t.Fatalf("resolve from files = %d: %s", rw.Code, rw.Body)
+	}
+	resolved := rw.Body.String()
+	for _, want := range []string{
+		`id="inline-c-` + x.rootID + `"`,
+		`id="c-` + x.rootID + `"`,
+		`id="c-` + x.replyID + `"`,
+		"Root thread body.",
+		"Reply thread body.",
+		`hx-post="/demo/changes/` + x.req.ID + `/comments/` + x.rootID + `/unresolve"`,
+		`hx-target="#inline-c-` + x.rootID + `"`,
+		"chip-resolved",
+		`name="surface" value="files"`,
+	} {
+		if !strings.Contains(resolved, want) {
+			t.Fatalf("resolved Files fragment missing %q:\n%s", want, resolved)
+		}
+	}
+	if strings.Contains(resolved, "<!doctype html>") || strings.Contains(resolved, `id="request-discussion"`) {
+		t.Fatalf("resolve swapped in the conversation instead of the inline thread:\n%s", resolved)
+	}
+	m, err := x.f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := metadata.GetRequest(m.Git(), x.req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ts := loaded.Threads[x.rootID]; ts.State != metadata.ThreadResolved {
+		t.Fatalf("thread state after resolve = %+v", ts)
+	}
+
+	// Conversation reflects the resolution.
+	conv := x.f.do(t, "alice", x.f.web.RequestView, "GET", "/demo/changes/"+x.req.ID, nil,
+		map[string]string{"name": "demo", "id": x.req.ID})
+	if conv.Code != http.StatusOK || !strings.Contains(conv.Body.String(), "Resolved by") ||
+		!strings.Contains(conv.Body.String(), "Reply thread body.") {
+		t.Fatalf("conversation after Files resolve = %d:\n%s", conv.Code, conv.Body)
+	}
+
+	// Reopen from the Files tab.
+	rw = htmxDo(x.f, t, "alice", x.f.web.UnresolveRequestThread, "POST",
+		commentURL+x.rootID+"/unresolve", url.Values{"surface": {"files"}, "file": {"README.md"}},
+		withComment(values, x.rootID))
+	if rw.Code != http.StatusOK {
+		t.Fatalf("reopen from files = %d: %s", rw.Code, rw.Body)
+	}
+	reopened := rw.Body.String()
+	if !strings.Contains(reopened, `id="inline-c-`+x.rootID+`"`) ||
+		!strings.Contains(reopened, `/comments/`+x.rootID+`/resolve"`) ||
+		!strings.Contains(reopened, "chip-unresolved") ||
+		strings.Contains(reopened, "<!doctype html>") {
+		t.Fatalf("reopened Files fragment = %d:\n%s", rw.Code, reopened)
+	}
+
+	// Reply from the Files tab.
+	rw = htmxDo(x.f, t, "alice", x.f.web.AddRequestComment, "POST",
+		commentURL[:len(commentURL)-len("comments/")]+"comments", url.Values{
+			"body": {"Files posted reply."}, "reply_to": {x.rootID}, "surface": {"files"}, "file": {"README.md"},
+		}, values)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("reply from files = %d: %s", rw.Code, rw.Body)
+	}
+	replied := rw.Body.String()
+	if strings.Contains(replied, "<!doctype html>") ||
+		!strings.Contains(replied, `id="inline-c-`+x.rootID+`"`) ||
+		!strings.Contains(replied, "Files posted reply.") ||
+		!strings.Contains(replied, `data-posted="`) {
+		t.Fatalf("reply Files fragment = %d:\n%s", rw.Code, replied)
+	}
+	loaded, err = metadata.GetRequest(m.Git(), x.req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newReplyID := ""
+	for _, c := range loaded.AllReviewComments() {
+		if strings.Contains(c.Body, "Files posted reply.") {
+			newReplyID = c.ID
+		}
+	}
+	if newReplyID == "" || !strings.Contains(replied, `id="c-`+newReplyID+`"`) {
+		t.Fatalf("new reply not rendered in Files fragment (id=%q):\n%s", newReplyID, replied)
+	}
+	conv = x.f.do(t, "alice", x.f.web.RequestView, "GET", "/demo/changes/"+x.req.ID, nil,
+		map[string]string{"name": "demo", "id": x.req.ID})
+	if !strings.Contains(conv.Body.String(), "Files posted reply.") {
+		t.Fatalf("conversation is missing the Files reply:\n%s", conv.Body)
+	}
+
+	// Edit from the Files tab swaps the same inline thread.
+	rw = htmxDo(x.f, t, "alice", x.f.web.EditRequestComment, "POST",
+		commentURL+x.rootID+"/edit", url.Values{"body": {"Root edited from Files."}, "surface": {"files"}, "file": {"README.md"}},
+		withComment(values, x.rootID))
+	if rw.Code != http.StatusOK {
+		t.Fatalf("edit from files = %d: %s", rw.Code, rw.Body)
+	}
+	edited := rw.Body.String()
+	if strings.Contains(edited, "<!doctype html>") || !strings.Contains(edited, "Root edited from Files.") ||
+		strings.Contains(edited, "Root thread body.") {
+		t.Fatalf("edit Files fragment = %d:\n%s", rw.Code, edited)
+	}
+
+	// Delete a reply from the Files tab; the root stays and the reply becomes a tombstone.
+	rw = htmxDo(x.f, t, "alice", x.f.web.DeleteRequestComment, "POST",
+		commentURL+x.replyID+"/delete", url.Values{"surface": {"files"}, "file": {"README.md"}},
+		withComment(values, x.replyID))
+	if rw.Code != http.StatusOK {
+		t.Fatalf("delete reply from files = %d: %s", rw.Code, rw.Body)
+	}
+	deleted := rw.Body.String()
+	if strings.Contains(deleted, "<!doctype html>") || !strings.Contains(deleted, `id="inline-c-`+x.rootID+`"`) ||
+		!strings.Contains(deleted, "Root edited from Files.") || !strings.Contains(deleted, "Comment deleted") {
+		t.Fatalf("delete Files fragment = %d:\n%s", rw.Code, deleted)
+	}
+}
+
+func withComment(values map[string]string, commentID string) map[string]string {
+	out := make(map[string]string, len(values)+1)
+	for k, v := range values {
+		out[k] = v
+	}
+	out["comment"] = commentID
+	return out
+}

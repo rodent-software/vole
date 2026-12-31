@@ -171,8 +171,10 @@
     {{if and .Anchor (not .Snippet)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
     <div class="comment-tools">
       {{if and .Finding .CanResolve}}
-      <form class="thread-state-form" method="post" action="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-post="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-target="#request-discussion" hx-swap="outerHTML">
+      <form class="thread-state-form" method="post" action="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-post="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-target="#{{.ThreadSection}}" hx-swap="outerHTML">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
+        {{if .Surface}}<input type="hidden" name="surface" value="{{.Surface}}">{{end}}
+        {{if .FilePath}}<input type="hidden" name="file" value="{{.FilePath}}">{{end}}
         <button class="comment-action-button" type="submit">{{if .Resolved}}{{icon "rotate-ccw"}}Reopen{{else}}{{icon "check"}}Resolve{{end}}</button>
       </form>
       {{end}}
@@ -184,8 +186,10 @@
           <button type="button" role="menuitem" data-copy-link="{{.ID}}">Copy link</button>
           {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
           {{if .CanDelete}}
-          <form method="post" action="{{.DeleteURL}}" data-confirm="Delete this comment?">
+          <form method="post" action="{{.DeleteURL}}" hx-post="{{.DeleteURL}}" hx-target="#{{.ThreadSection}}" hx-swap="outerHTML" data-confirm="Delete this comment?">
             <input type="hidden" name="csrf" value="{{.CSRF}}">
+            {{if .Surface}}<input type="hidden" name="surface" value="{{.Surface}}">{{end}}
+            {{if .FilePath}}<input type="hidden" name="file" value="{{.FilePath}}">{{end}}
             <button type="submit" role="menuitem" class="menu-danger">Delete</button>
           </form>
           {{end}}
@@ -196,7 +200,7 @@
   <div class="comment-body md">{{.Body}}</div>
   {{template "attachment_list" .Attachments}}
   {{if .Snippet}}
-  <details class="comment-snippet">
+  <details class="comment-snippet"{{if .SnippetOpen}} open{{end}}>
     <summary>
       <span class="snippet-chevron">{{icon "chevron-right"}}</span>
       <code>{{.Snippet.Path}}:{{.Snippet.Line}}</code>
@@ -210,6 +214,8 @@
   {{if .CanEdit}}
   <form class="comment-edit-form" data-comment-edit-form hidden method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="{{.Target}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if .Surface}}<input type="hidden" name="surface" value="{{.Surface}}">{{end}}
+    {{if .FilePath}}<input type="hidden" name="file" value="{{.FilePath}}">{{end}}
     {{template "markdown_editor" (mdEditor .RepoName (printf "comment-edit-%s" .ID) "body" .Source "Leave a comment. Markdown is welcome." "" "Comment" .PreviewBase true true false false)}}
     <div class="form-actions">
       <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
@@ -221,6 +227,8 @@
   <div class="comment-reply" data-comment-reply data-reply-for="{{.ID}}"{{if not .ReplyOpen}} hidden{{end}}>
     <form class="comment-reply-form" data-comment-form method="post" action="{{.ReplyURL}}" hx-post="{{.ReplyURL}}" hx-target="#{{.ThreadSection}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{if .Surface}}<input type="hidden" name="surface" value="{{.Surface}}">{{end}}
+      {{if .FilePath}}<input type="hidden" name="file" value="{{.FilePath}}">{{end}}
       <input type="hidden" name="reply_to" value="{{.ID}}" data-reply-input>
       {{if .ReplyError}}<p class="error form-error" role="alert" tabindex="-1" data-form-error>{{.ReplyError}}</p>{{end}}
       {{template "markdown_editor" (mdEditor .RepoName (printf "comment-reply-%s" .ID) "body" .ReplyBody "Write a reply…" "" "Reply" "" true false false true)}}
@@ -243,11 +251,24 @@
 <div class="comment-thread-item">
 {{template "comment_card" .}}
 {{if .Replies}}
-<details class="thread-replies" data-replies-for="{{.ID}}">
+<details class="thread-replies" data-replies-for="{{.ID}}"{{if .ThreadOpen}} open{{end}}>
   <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
   <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
 </details>
 {{end}}
+</div>
+{{end}}
+
+{{/* One anchored review thread on the Files diff. Its wrapper is the swap
+     target itself, so resolving, replying, editing or deleting replaces only
+     this thread and keeps the file and scroll position in place. Current
+     threads keep the #inline-c-<id> deep link; outdated threads use their own
+     anchor so a stale note is never mistaken for one on a current line. */}}
+{{define "diff_thread"}}
+{{$domID := .DOMID}}{{if not $domID}}{{$domID = printf "inline-c-%s" .ID}}{{end}}
+<div class="inline-thread" id="{{$domID}}" data-inline-thread="{{.ID}}" data-comment-thread data-section="{{$domID}}"{{if .Posted}} data-posted="{{.Posted}}"{{end}}>
+{{template "comment_thread_root" .}}
+{{if .DiscussionURL}}<div class="inline-note-links"><a href="{{.DiscussionURL}}">Open in discussion</a></div>{{end}}
 </div>
 {{end}}
 

@@ -112,6 +112,26 @@ type commentView struct {
 	// Target is the section an edit swaps, so the form can replace the thread it
 	// came from without the template knowing which surface that is.
 	Target string
+	// Surface and FilePath carry the Files-tab context through the shared comment
+	// forms so a write answers with the updated inline thread and a plain form
+	// post returns to the same file.
+	Surface  string
+	FilePath string
+	// DiscussionURL is the conversation anchor for this comment. On the Files tab
+	// a card still links back to the discussion without leaving its thread actions.
+	DiscussionURL string
+	// ThreadOpen shows a diff thread's replies with the root instead of folding
+	// them behind the conversation disclosure; SnippetOpen shows an outdated
+	// thread's original lines immediately so the stale context is inspectable.
+	ThreadOpen  bool
+	SnippetOpen bool
+	// DOMID names the inline thread wrapper on the Files tab. Current threads use
+	// inline-c-<root>, while outdated threads use a separate anchor so they are
+	// never mistaken for notes attached to a current line.
+	DOMID string
+	// Posted is the comment just written, carried on an HTMX Files thread swap so
+	// the browser moves focus to the new card.
+	Posted string
 }
 
 // commentViews renders every comment's body through the markdown boundary. It
@@ -250,8 +270,10 @@ func threadComments(comments []commentView) []commentView {
 // discussion is where a thread lives: the URL its comment actions post to and the
 // section an edit replaces. The two surfaces differ only in those two strings.
 type discussion struct {
-	base   string
-	target string
+	base    string
+	target  string
+	surface string
+	file    string
 }
 
 // markCommentActions fills the menu state for a threaded list: who may reply,
@@ -271,6 +293,9 @@ func (w *Web) markCommentActions(r *http.Request, m *repo.Meta, d discussion, co
 		c.Target = d.target
 		c.ReplyURL = d.base
 		c.ThreadSection = strings.TrimPrefix(d.target, "#")
+		c.Surface = d.surface
+		c.FilePath = d.file
+		c.DiscussionURL = strings.TrimSuffix(d.base, "/comments") + "#c-" + c.ID
 		c.CanReply = canDiscuss && !c.Deleted
 		c.CanEdit = !c.Deleted && canModerateComment(acl, name, c.Author)
 		c.CanDelete = c.CanEdit
@@ -286,6 +311,64 @@ func (w *Web) markCommentActions(r *http.Request, m *repo.Meta, d discussion, co
 			c.ReopenURL = url + "/unresolve"
 		}
 		w.markCommentActions(r, m, d, c.Replies, canDiscuss)
+	}
+}
+
+// reviewFileThreads groups the Enriched review comments into one-level threads
+// and marks each with the Files-tab actions. Every thread swaps itself in place:
+// its target is the thread wrapper, while the forms carry enough context for a
+// plain form post to come back to the same file.
+func (w *Web) reviewFileThreads(r *http.Request, m *repo.Meta, req *metadata.Request, filePath string, comments []commentView) []commentView {
+	threaded := threadComments(comments)
+	acl, _ := m.ACL()
+	canDiscuss := w.canDiscuss(r, acl)
+	base := "/" + m.Name + "/changes/" + req.ID + "/comments"
+	for i := range threaded {
+		root := &threaded[i]
+		root.ThreadOpen = true
+		if !root.Current {
+			root.SnippetOpen = true
+			root.DOMID = "outdated-c-" + root.ID
+		} else {
+			root.DOMID = "inline-c-" + root.ID
+		}
+		tmp := []commentView{*root}
+		w.markCommentActions(r, m, discussion{
+			base: base, target: "#" + root.DOMID, surface: "files", file: filePath,
+		}, tmp, canDiscuss)
+		threaded[i] = tmp[0]
+	}
+	return threaded
+}
+
+// reviewThreadRootID walks reply links to the top-level review comment a thread
+// belongs to. It returns "" when the id is not a review comment on the request.
+func reviewThreadRootID(req *metadata.Request, commentID string) string {
+	if req == nil || commentID == "" {
+		return ""
+	}
+	parents := make(map[string]string)
+	for _, c := range req.AllReviewComments() {
+		parents[c.ID] = c.ReplyTo
+	}
+	if _, ok := parents[commentID]; !ok {
+		return ""
+	}
+	seen := make(map[string]bool)
+	cur := commentID
+	for {
+		if seen[cur] {
+			return cur
+		}
+		seen[cur] = true
+		parent := parents[cur]
+		if parent == "" {
+			return cur
+		}
+		if _, ok := parents[parent]; !ok {
+			return cur
+		}
+		cur = parent
 	}
 }
 

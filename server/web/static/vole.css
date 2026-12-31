@@ -1640,6 +1640,11 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
 }
 /* A wide code line can make the diff table very wide; keep an inline note a
    readable width inside its row rather than stretching it across every line. */
+.diff tr.note .inline-thread { max-width: min(52rem, calc(100vw - 2 * var(--page-gutter) - 2rem)); }
+.inline-thread { scroll-margin-top: 16px; }
+.inline-thread + .inline-thread { margin-top: 8px; }
+.inline-thread:target > .comment-thread-item > article.comment { border-color: var(--accent); }
+.inline-thread .inline-note-links { padding: 5px 2px 0; }
 .diff tr.note .inline-note { max-width: min(52rem, calc(100vw - 2 * var(--page-gutter) - 2rem)); }
 .inline-note {
   padding: var(--space-2) 10px;
@@ -5116,6 +5121,10 @@ textarea:focus-visible {
 .outdated-comments ul { margin: 0; padding-left: 18px; }
 .diff h3 .conflict { flex: 0 0 auto; font-size: var(--text-sm); font-weight: 500; }
 .outdated-comments li { margin: 2px 0; }
+.outdated-title { margin: 0 0 8px; }
+.outdated-thread + .outdated-thread { margin-top: 12px; }
+.outdated-anchor { margin: 0 0 5px; font-size: var(--text-sm); }
+.outdated-thread .inline-thread { max-width: min(52rem, calc(100vw - 2 * var(--page-gutter) - 2rem)); }
 .inline-note-links { margin-top: 5px; font-size: var(--text-sm); }
 
 /* The submit review form is a modal opened from the change's top actions. It

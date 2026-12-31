@@ -329,7 +329,8 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 			oldRef, newRef := change.sides(m.Git())
 			withDiffMedia(m.Name, oldRef, newRef, main.Files)
 		}
-		attachRequestComments(main.Files, comments)
+		threads := w.reviewFileThreads(r, m, req, active, comments)
+		attachRequestComments(main.Files, threads)
 		main.Added, main.Removed = diffSummary(main.Files)
 		if reports := w.coverageForCommit(m.Name, req.Head); len(reports) > 0 {
 			cov := annotateDiffCoverage(main.Files, reports)

@@ -382,8 +382,14 @@ func (w *Web) requestReviewComments(m *repo.Meta, req *metadata.Request) []comme
 		c.Current = currentBlob(c.Anchor.Side, c.Anchor.Path) == c.Anchor.Blob
 		c.Snippet = buildCommentSnippet(m.Git(), c.Anchor, snippetBlobs)
 		if c.Snippet != nil {
+			anchor := "#inline-c-"
+			if !c.Current {
+				// An outdated thread lives in the file's outdated section, not on a
+				// current line; its card keeps the shared #c-<id> anchor there.
+				anchor = "#c-"
+			}
 			c.Snippet.FilesURL = "/" + m.Name + "/changes/" + req.ID +
-				"/files/" + pathURL(c.Snippet.Path) + "#inline-c-" + c.ID
+				"/files/" + pathURL(c.Snippet.Path) + anchor + c.ID
 		}
 	}
 	return all

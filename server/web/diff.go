@@ -7,12 +7,10 @@ package web
 // as cut off rather than as a smaller change.
 
 import (
-	"html/template"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 )
 
 type diffFile struct {
@@ -25,8 +23,9 @@ type diffFile struct {
 	Removed  int
 	// OutdatedComments are anchored threads on this file whose blob has moved on
 	// since they were written. They cannot be attached to a current line without
-	// lying about where the code is, so the file header links to the discussion.
-	OutdatedComments []diffComment
+	// lying about where the code is, so the file header shows their original
+	// snippet and anchor context instead.
+	OutdatedComments []commentView
 
 	// Repo, OldRef and NewRef locate each side of the file in the raw route,
 	// which is what lets an image be shown instead of a "binary file" note. A
@@ -154,26 +153,10 @@ type diffLine struct {
 	// report, and empty when no report names the line. It is filled in by the
 	// request view, not by the diff parser.
 	Coverage string
-	// Comments are review comments anchored to this line, filled in by the request
+	// Comments are review threads anchored to this line, filled in by the request
 	// view rather than by the parser. They are rendered beneath the line so the
-	// reviewer can read the note where it applies.
-	Comments []diffComment
-}
-
-// diffComment is one review comment shown beneath the line it is anchored to.
-type diffComment struct {
-	ID            string
-	Author        string
-	Created       time.Time
-	Body          template.HTML
-	Attachments   []attachmentView
-	Finding       bool
-	Resolved      bool
-	HeadShort     string
-	OlderRevision bool
-	Path          string
-	Line          int
-	Side          string
+	// reviewer can read the note and answer it where it applies.
+	Comments []commentView
 }
 
 var (
