@@ -1,6 +1,6 @@
 ---
 title: "Refactor web review UX"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T07:19:29Z
 labels:
