@@ -9,9 +9,8 @@ closes:
   - 01MB70MXF14M5X3W4P9Q6T9H0Z
 created: 2026-12-31T21:43:00Z
 ---
-Closes #737.
+The review submission form remains a modal with JavaScript, but now falls back to an inline panel without JavaScript.
 
-- Render the review submission form as a `<dialog class="review-dialog">` modal.
-- Add a **Submit review** button with the staged comment count to the change request top actions.
-- Wire open/close behavior, backdrop dismissal, and preserve modal state across draft panel refreshes.
-- Update documentation and UI test coverage.
+- The top **Submit review** action is an anchor to `#review-dialog`, so it still works without script.
+- `noscript.css` renders the dialog in the page flow and loads only when JavaScript is disabled.
+- Documentation and UI test coverage now describe and verify the fallback.
