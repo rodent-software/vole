@@ -166,8 +166,11 @@ type requestSidebarView struct {
 	// the change list's words, with merge conflicts shown as their own state.
 	Status changeStatus
 	// Notice is a non-error message a write wants beside the controls.
-	Notice     string
-	CanDiscuss bool
+	Notice string
+	// ReviewPanel is the visible review draft composer for this account, shared
+	// by every change tab.
+	ReviewPanel *reviewPanelView
+	CanDiscuss  bool
 	// Live says this render is an out-of-band update to the data-only regions,
 	// not a page or a targeted section swap. Each live region adds hx-swap-oob so
 	// one poll can update several places without replacing a form or a picker.
@@ -392,7 +395,7 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 			Author: req.Author, Current: current, Required: required,
 		})
 	}
-	return requestSidebarView{
+	view := requestSidebarView{
 		Page: w.page(r, ""), Name: m.Name, Request: req,
 		Approvals: approvals, Checks: checks, Required: required, Current: current,
 		PathRules:  pathRules,
@@ -409,6 +412,10 @@ func (w *Web) requestStatus(r *http.Request, m *repo.Meta, req *metadata.Request
 		Status:        status,
 		Error:         errMsg,
 	}
+	if view.CanDiscuss {
+		view.ReviewPanel = w.newReviewPanel(r, m, req, approvable, r.URL.RequestURI())
+	}
+	return view
 }
 
 // requestSidebar adds the stateful regions to requestStatus: the branch picker's

@@ -339,62 +339,113 @@
 {{end}}
 
 {{define "review_submit"}}
-{{/* The dialog needs JavaScript to open. Keep a plain <details> composer for
-     no-script readers so submitting a summary or decision still works. */}}
-<dialog class="review-dialog" id="submit-review" data-review-dialog aria-labelledby="review-submit-title">
-  <div class="review-dialog-head">
-    <h2 id="review-submit-title">{{icon "git-pull-request"}}Submit review</h2>
-    <button type="button" class="ghost compact review-dialog-close" data-review-dialog-close aria-label="Close dialog">{{icon "x"}}</button>
+{{/* One visible review staging area, rendered on every change tab. It works
+     without JavaScript: Save draft posts the summary/decision, Submit review
+     posts the whole draft, and inline comments are staged on the server from the
+     Files tab. app.js only enhances it with autosave and in-place refreshes. */}}
+<section id="review-draft" class="review-draft" aria-label="Review draft"
+         data-review-draft
+         data-review-panel-url="/{{.Name}}/changes/{{.Request.ID}}/draft"{{if .Draft.Stale}} data-review-stale="true"{{end}}>
+  <div class="review-draft-head">
+    <h2>{{icon "git-pull-request"}}Review draft
+      <span class="chip-count" data-review-count>{{.Draft.Count}}</span>
+      <span class="muted" data-review-count-label>{{.Draft.Count}} inline comment{{if ne .Draft.Count 1}}s{{end}} staged</span>
+    </h2>
+    {{if .Draft.Exists}}<span class="muted small" data-review-saved>saved {{since .Draft.Updated.Unix}}</span>{{else}}<span class="muted small" data-review-saved></span>{{end}}
   </div>
-  <div class="review-dialog-body">
-    <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/review" class="form-block review-submit-form" data-review-form data-review-key="vole-review:{{.Name}}:{{.Request.ID}}:{{.AccountName}}:{{.Request.Head}}">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="base" value="{{.Request.Base}}">
-      <input type="hidden" name="head" value="{{.Request.Head}}">
-      <input type="hidden" name="comments" value="" data-review-comments>
-      <div class="review-fields">
-        <label>Decision
-          <select name="state">
-            <option value="commented">Commented</option>
-            <option value="changes_requested">Request changes</option>
-            {{if .CanApprove}}<option value="approved">Approved</option>{{end}}
-          </select>
-        </label>
-        <label class="review-summary-label">Summary
-          <textarea name="summary" rows="4" placeholder="Summarize the review. Markdown is welcome."></textarea>
-        </label>
-      </div>
-      <div class="review-staged" data-review-staged><p class="muted">No inline review comments staged. Add them from the Changes tab.</p></div>
-      <div class="form-actions">
-        <button type="button" class="secondary" data-review-dialog-close>Cancel</button>
-        <button type="submit" class="warn">{{icon "check"}}<span>Submit review</span></button>
-      </div>
-    </form>
+  {{if .Draft.Stale}}
+  <div class="review-draft-stale" role="alert" data-review-stale-warning>
+    <p><strong>This draft targets an older head.</strong>
+      Draft head <code>{{.Draft.HeadShort}}</code>, current head <code>{{short .Request.Head}}</code>{{if ne .Draft.Base .Request.Base}} (base is now <code>{{.Request.Base}}</code>){{end}}.
+      Move the draft to the current head before submitting, or discard it explicitly.</p>
+    <div class="form-actions">
+      <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/draft/retarget">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="next" value="{{.Next}}">
+        <button type="submit" class="secondary">{{icon "rotate-ccw"}}Move draft to current head</button>
+      </form>
+      <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/draft/discard" data-confirm="Discard this review draft and its staged comments?">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="next" value="{{.Next}}">
+        <button type="submit" class="danger">Discard draft</button>
+      </form>
+    </div>
   </div>
-</dialog>
-<noscript>
-<details class="review-composer">
-  <summary>{{icon "git-pull-request"}}Submit review</summary>
-  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/review" class="form-block review-submit-form">
+  {{end}}
+  <form id="review-draft-form" method="post" action="/{{.Name}}/changes/{{.Request.ID}}/draft" class="form-block review-submit-form"
+        data-review-form data-review-key="vole-review:{{.Name}}:{{.Request.ID}}:{{.AccountName}}:{{.Request.Head}}"
+        data-review-panel-url="/{{.Name}}/changes/{{.Request.ID}}/draft">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input type="hidden" name="base" value="{{.Request.Base}}">
-    <input type="hidden" name="head" value="{{.Request.Head}}">
+    <input type="hidden" name="draft" value="1">
+    <input type="hidden" name="base" value="{{.Draft.Base}}">
+    <input type="hidden" name="head" value="{{.Draft.Head}}">
+    <input type="hidden" name="next" value="{{.Next}}">
+    <input type="hidden" name="comments" value="" data-review-comments>
     <div class="review-fields">
       <label>Decision
         <select name="state">
-          <option value="commented">Commented</option>
-          <option value="changes_requested">Request changes</option>
-          {{if .CanApprove}}<option value="approved">Approved</option>{{end}}
+          <option value="commented"{{if eq .Draft.State "commented"}} selected{{end}}>Commented</option>
+          <option value="changes_requested"{{if eq .Draft.State "changes_requested"}} selected{{end}}>Request changes</option>
+          {{if .CanApprove}}<option value="approved"{{if eq .Draft.State "approved"}} selected{{end}}>Approved</option>{{end}}
         </select>
       </label>
-      <label class="review-summary-label">Summary
-        <textarea name="summary" rows="3" placeholder="Summarize the review. Markdown is welcome."></textarea>
-      </label>
-    </div>
-    <div class="form-actions">
-      <button type="submit" class="warn">{{icon "check"}}<span>Submit review</span></button>
+      <div class="review-summary-label">
+        {{template "markdown_editor" (mdEditor .Name "review-summary" "summary" .Draft.Summary "Summarize the review. Markdown is welcome." "Summary" "Summary" "" false false false false)}}
+      </div>
     </div>
   </form>
-</details>
-</noscript>
+  <div class="review-staged" data-review-staged>
+      {{if .Draft.Comments}}
+      {{range .Draft.Comments}}
+      <article class="staged-review-comment" data-staged-comment="{{.ID}}">
+        <div class="staged-review-head">
+          <code>{{.Path}}:{{.Line}}{{if ne .Side "new"}} ({{.Side}} side){{end}}</code>
+          <form method="post" action="/{{$.Name}}/changes/{{$.Request.ID}}/draft/comments/{{.ID}}/delete" data-confirm="Remove this staged review comment?">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="next" value="{{$.Next}}">
+            <button type="submit" class="link">Remove</button>
+          </form>
+        </div>
+        <div class="comment-body md">{{.BodyHTML}}</div>
+        {{if .Attachments}}
+        {{$comment := .}}
+        <ul class="attachments">
+          {{range .Attachments}}
+          <li class="attachment{{if .Image}} attachment-image{{end}}">
+            <a class="attachment-link" href="{{.URL}}">{{if .Image}}<img class="attachment-thumb" src="{{.URL}}" alt="" loading="lazy" decoding="async">{{else}}<span class="attachment-icon">{{icon "file"}}</span>{{end}}<span class="attachment-meta"><span class="attachment-name">{{.Name}}</span><span class="attachment-size muted">{{bytes .Size}}</span></span></a>
+            <form method="post" action="/{{$.Name}}/changes/{{$.Request.ID}}/draft/comments/{{$comment.ID}}/attachments/delete" class="staged-attachment-remove">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <input type="hidden" name="next" value="{{$.Next}}">
+              <input type="hidden" name="name" value="{{.Name}}">
+              <button type="submit" class="link" aria-label="Remove {{.Name}}" title="Remove {{.Name}}">Remove</button>
+            </form>
+          </li>
+          {{end}}
+        </ul>
+        {{end}}
+        <details class="staged-review-edit">
+          <summary>Edit comment</summary>
+          <form method="post" action="/{{$.Name}}/changes/{{$.Request.ID}}/draft/comments/{{.ID}}" enctype="multipart/form-data">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="next" value="{{$.Next}}">
+            {{template "markdown_editor" (mdEditor $.Name (printf "draft-comment-%s" .ID) "body" .Body "Edit this review comment. Markdown is welcome." "Comment" "Edit review comment" .AttachmentBase true true false true)}}
+            <div class="form-actions">
+              <button type="submit" class="secondary">{{icon "check"}}Save comment</button>
+            </div>
+          </form>
+        </details>
+      </article>
+      {{end}}
+      {{else}}
+      <p class="muted">No inline review comments staged. Add them from the Changes tab.</p>
+      {{end}}
+  </div>
+  <div class="form-actions">
+    <button type="submit" form="review-draft-form" class="secondary" data-review-save>{{icon "check"}}<span>Save draft</span></button>
+    <button type="submit" form="review-draft-form" class="warn" formaction="/{{.Name}}/changes/{{.Request.ID}}/review" data-review-submit>{{icon "git-pull-request"}}<span>Submit review</span></button>
+    {{if .Draft.Exists}}
+    <button type="submit" form="review-draft-form" class="link" formaction="/{{.Name}}/changes/{{.Request.ID}}/draft/discard" formmethod="post" formnovalidate data-review-discard>Discard draft</button>
+    {{end}}
+  </div>
+</section>
 {{end}}

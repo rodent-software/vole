@@ -264,6 +264,10 @@ func (w *Web) RequestAttachment(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *Web) serveAttachment(rw http.ResponseWriter, r *http.Request, m *repo.Meta, list []metadata.Attachment, name string) {
+	w.serveAttachmentCached(rw, r, m, list, name, w.downloadCacheControl(m))
+}
+
+func (w *Web) serveAttachmentCached(rw http.ResponseWriter, r *http.Request, m *repo.Meta, list []metadata.Attachment, name, cacheControl string) {
 	var att *metadata.Attachment
 	for i := range list {
 		if list[i].Name == name {
@@ -293,7 +297,7 @@ func (w *Web) serveAttachment(rw http.ResponseWriter, r *http.Request, m *repo.M
 	} else {
 		rw.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", releaseSafe(path.Base(name))))
 	}
-	rw.Header().Set("Cache-Control", w.downloadCacheControl(m))
+	rw.Header().Set("Cache-Control", cacheControl)
 	http.ServeContent(rw, r, releaseSafe(path.Base(name)), time.Time{}, f)
 }
 

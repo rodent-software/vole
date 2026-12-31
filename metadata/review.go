@@ -63,6 +63,10 @@ type RequestReviewBatch struct {
 	// review or approve a target that moved underneath it.
 	ExpectedBase string
 	ExpectedHead string
+	// DropDraft removes the submitting actor's review draft in the same commit
+	// as the submitted review, so a successful submission never leaves a draft
+	// behind pointing at comments that are now published.
+	DropDraft bool
 }
 
 // RequestReviewResult reports what the batch actually wrote.
@@ -706,6 +710,9 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 		}
 		if !anyNew && !threadChanged {
 			return ErrNoChange
+		}
+		if batch.DropDraft {
+			deleteReviewDraftFiles(files, requestID, actor)
 		}
 		if _, err := loadFrom(files, requestID); err != nil {
 			return err

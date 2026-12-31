@@ -5008,6 +5008,49 @@ textarea:focus-visible {
 /* The submit review form is a modal opened from the change's top actions. It
    follows the credential dialog's shape: fixed header, scrolling body, and the
    form fills the width so the summary and staged comments stay readable. */
+/* The review draft is one visible staging area under the change header on
+   every tab. The count badge and stale-head warning must be readable without
+   opening anything, and the staged list carries its own attachments and edit
+   controls. */
+.review-draft {
+  margin: 0 0 var(--space-4);
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--shape-lg);
+  background: var(--bg-panel);
+}
+.review-draft-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.review-draft-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: var(--text-lg);
+}
+.review-draft-stale {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--bad);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--bad) 8%, transparent);
+}
+.review-draft-stale p { margin: 0 0 8px; }
+.review-draft-stale .form-actions { margin: 0; }
+.review-draft .review-staged { margin-bottom: 12px; }
+.review-draft .staged-review-edit { margin-top: 8px; }
+.review-draft .staged-review-edit summary { cursor: pointer; font-size: var(--text-sm); }
+.review-draft .staged-attachment-remove { margin-left: auto; }
+.review-draft .attachments li { align-items: center; }
+.inline-comment-hint { margin: 6px 0 0; }
+@media (max-width: 560px) {
+  .review-draft { padding: 12px; }
+}
 .review-dialog {
   width: min(36rem, calc(100vw - 24px));
   max-height: min(88vh, 44rem);
