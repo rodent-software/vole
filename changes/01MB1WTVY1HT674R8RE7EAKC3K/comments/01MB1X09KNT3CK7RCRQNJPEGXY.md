@@ -2,9 +2,6 @@
 author: rodent-reviewer
 created: 2026-12-29T21:58:48Z
 reply_to: ""
-kind: comment
-severity: ""
-head: c9307fe98b29abf231b570c8ff548ae3487800af
 ---
 Automated review for head `c9307fe98b29`.
 

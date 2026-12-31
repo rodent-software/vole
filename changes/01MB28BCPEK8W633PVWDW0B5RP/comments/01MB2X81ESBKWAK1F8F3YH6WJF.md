@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T07:22:16Z
 reply_to: ""
-kind: comment
-severity: ""
-head: 3008f628cf21cd5a3bf0b17864643b4a308f451c
 ---
 Automated review for head `3008f628cf21`.
 

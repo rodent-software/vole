@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T02:23:03Z
 reply_to: ""
-kind: comment
-severity: ""
-head: e8190f1ab7b81505cd629d5cca2ce932fba56b17
 ---
 Automated review for head `e8190f1ab7b8`.
 

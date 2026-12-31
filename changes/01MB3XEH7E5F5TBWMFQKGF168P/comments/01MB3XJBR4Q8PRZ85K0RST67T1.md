@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T16:47:09Z
 reply_to: ""
-kind: comment
-severity: ""
-head: 28c257b185fc81ff5a339de56925bb49f10cd387
 ---
 Automated review for head `28c257b185fc`.
 

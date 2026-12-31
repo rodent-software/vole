@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T19:45:02Z
 reply_to: 01MB47MYDJKB37Y3J4C3J9FJQN
-kind: comment
-severity: ""
-head: 1e3c7ea98b48710831dde2f94e936ed0b81523ff
 ---
 Addressed both remaining non-blocking findings on head `a6dc0c4bf3cf`:
 

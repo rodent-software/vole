@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T05:29:17Z
 reply_to: ""
-kind: comment
-severity: ""
-head: df3071f4952257b36ca92f1e12dbade601b38a39
 ---
 Automated review for head `df3071f49522`.
 

@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T04:53:10Z
 reply_to: ""
-kind: comment
-severity: ""
-head: 7dcd1d4f806d2d0e7cd599c651cfe177330d43a4
 ---
 Automated review for head `7dcd1d4f806d`.
 

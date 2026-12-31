@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T18:13:31Z
 reply_to: ""
-kind: comment
-severity: ""
-head: 744b38e1cc41d383dd28de9efd3f6384ba40cd51
 ---
 Automated review for head `744b38e1cc41`.
 

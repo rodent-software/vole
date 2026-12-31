@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T19:12:09Z
 reply_to: 01MB456Q4N8P58W3DT7A9EZZGT
-kind: comment
-severity: ""
-head: 02e0ec9aa71258aaee4d670d27d810e685e3b9a6
 ---
 Addressed the open finding from keenan:
 

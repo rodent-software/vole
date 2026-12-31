@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T02:18:41Z
 reply_to: 01MB4Y42CBVTS72MVZR29ZNAAR
-kind: comment
-severity: ""
-head: 07b01099cf602fab8c6804134538c1cdc6852b3f
 ---
 Addressed both open review findings:
 

@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T04:21:29Z
 reply_to: ""
-kind: comment
-severity: ""
-head: 69b934ac5966242dc4b2be69de3c8f4302cd281d
 ---
 Automated review for head `69b934ac5966`.
 

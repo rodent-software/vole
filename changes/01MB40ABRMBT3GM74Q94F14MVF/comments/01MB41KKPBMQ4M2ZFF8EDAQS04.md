@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T17:57:44Z
 reply_to: ""
-kind: comment
-severity: ""
-head: e32c24e97111f2978cf1098ba2fa65ee671082bd
 ---
 Automated review for head `e32c24e97111`.
 

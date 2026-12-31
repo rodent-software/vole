@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T03:00:45Z
 reply_to: ""
-kind: comment
-severity: ""
-head: 70ef88c427ca1723e3be764282b8f2d63d9e8bef
 ---
 Automated review for head `70ef88c427ca`.
 

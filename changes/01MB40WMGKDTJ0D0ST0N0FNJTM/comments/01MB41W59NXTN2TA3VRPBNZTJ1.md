@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T18:02:24Z
 reply_to: 01MB41FGKZ7WD5MD0VX4SKZC82
-kind: comment
-severity: ""
-head: 8d5a2de2ea763239fb3e4b1cf513b36d8fd85099
 ---
 Addressed all six open findings on head `7a48a4697b39`:
 

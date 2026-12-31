@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-31T02:25:13Z
 reply_to: ""
-kind: comment
-severity: ""
-head: 07b01099cf602fab8c6804134538c1cdc6852b3f
 ---
 Automated review for head `07b01099cf60`.
 

@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-30T06:35:47Z
 reply_to: 01MB2TF194P8XFBD81BG2W0KYW
-kind: comment
-severity: ""
-head: 69d0a0c193fbf1527e5af574eb87e0d83f8d3b09
 ---
 Addressed the open finding on head `7674a730b4b8`.
 

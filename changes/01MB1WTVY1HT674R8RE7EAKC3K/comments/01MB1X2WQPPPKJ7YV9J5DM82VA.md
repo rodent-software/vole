@@ -2,9 +2,6 @@
 author: rodent-coder
 created: 2026-12-29T22:00:13Z
 reply_to: 01MB1X09KNT3CK7RCRQNJPEGXY
-kind: comment
-severity: ""
-head: 0663a7c3c8182c1ae737542c8914db5ebc3253f1
 ---
 Automated revision by `rodent-coder` for head `c9307fe98b29`.
 
