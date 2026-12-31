@@ -176,9 +176,13 @@ do not interpolate issue or comment text into a shell command.
 A change-request event checks out the base branch, not the unapproved head.
 Issue, comment, and schedule events use the default branch. A workflow-run event
 runs at the producer's exact commit and ref, so a `from: run` input can only
-consume the matching artifact set. A manual run uses its selected `--ref`. A
-newer event for the same change, issue, or comment cancels the queued runs of the
-event it replaced; a handler that has already started finishes. See
+consume the matching artifact set. A manual run uses its selected `--ref`. By
+default, a newer event for the same change, issue, review, or comment retires
+older queued runs of the same workflow and trigger; a handler that has already
+started finishes. That default is an implicit `policy: latest` concurrency group;
+declare `concurrency` with `policy: queue` when every queued event occurrence must
+run, including every submitted review. See
+[Serialize or supersede runs](#serialize-or-supersede-runs) and
 [Event data available to steps](#event-data-available-to-steps)
 for the payload fields.
 
@@ -655,8 +659,10 @@ resolve.
 
 ## Serialize or supersede runs
 
-A `concurrency` block keeps matching runs from overlapping. It works at workflow
-level or on one job, where the job-level block overrides the workflow default:
+A `concurrency` block keeps matching runs from overlapping and decides which
+queued or running runs supersede each other. It works at workflow level or on one
+job, where the job-level block overrides the workflow block and the implicit
+defaults below:
 
 ```yaml
 concurrency:
@@ -715,6 +721,29 @@ and shown on the run page.
   never overlap in the group. Without it, the older running job finishes normally
   and the successor waits.
 
+An explicit block is the complete concurrency statement for the runs it covers:
+it replaces the implicit default, and an omitted `policy` still means `queue`.
+`policy: queue` retains every distinct queued occurrence and serializes them in
+the resolved group. `policy: latest` retires older queued occurrences in the
+group, and `cancel-in-progress: true` additionally asks an interruptible running
+job in the group to stop. Exact occurrence deduplication is separate from this
+policy: queueing the same occurrence again creates no second run and cancels
+nothing.
+
+A workflow with no `concurrency` block gets an implicit default by trigger:
+
+- Event runs with a subject (`issue`, `change-request`, `change-request-review`,
+  and `comment`) use the group `[subject, trigger, workflow]` with
+  `policy: latest` and `cancel-in-progress: false`. A newer event retires older
+  queued runs for the same workflow, trigger, and subject; a running handler
+  finishes. Another subject, trigger, or workflow is untouched.
+- Push runs use the group `[ref, trigger, workflow]` with `policy: latest` and
+  `cancel-in-progress: true`. A newer tip cancels older queued runs and asks an
+  interruptible running job to stop.
+- Schedule, manual dispatch, and `workflow-run` runs have no subject and no
+  implicit group, so they never supersede each other unless the workflow declares
+  `concurrency` explicitly.
+
 Jobs are interruptible by default. Set `interruptible: false` for a migration or
 deployment that must finish once started. A run retired by concurrency
 supersession keeps its place in the run history: its page and `vole run show`
@@ -722,9 +751,11 @@ name the replacing run. Queued dependents of a superseded run are cancelled with
 it.
 
 A workflow-level group locks workflow occurrences: jobs within one occurrence may
-run in parallel and never cancel each other. A job-level group applies to the
-individual jobs that declare it; two jobs naming the same job-level group
-serialize unless their `needs` relationship already orders them.
+run in parallel and never cancel each other. The actions queued by one repository
+event are also one batch and never supersede each other under `policy: latest`. A
+job-level group applies to the individual jobs that declare it; two jobs naming
+the same job-level group serialize unless their `needs` relationship already
+orders them.
 
 A local `vole workflow run` executes one job and ignores `concurrency`; the group
 is a server-side lease policy.
@@ -945,9 +976,9 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `on.workflow-run.jobs` | list of strings | no | any | Producer job IDs. |
 | `on.schedule` | list of mappings | no | none | Cron schedules, in UTC. |
 | `on.workflow-dispatch` | mapping or empty | no | none | A manual run, optionally with typed inputs. |
-| `concurrency` | mapping | no | none | Default concurrency group for every job in the workflow. |
+| `concurrency` | mapping | no | implicit per trigger | Default concurrency group for every job in the workflow. An explicit block overrides the implicit event and push defaults described in [Serialize or supersede runs](#serialize-or-supersede-runs). |
 | `concurrency.group` | string or list of strings | yes | — | Typed selectors or `literal:<name>` that identify the group. |
-| `concurrency.policy` | `queue` or `latest` | no | `queue` | Serialize matching runs, or let the newest run supersede older queued work. |
+| `concurrency.policy` | `queue` or `latest` | no | `queue` | Serialize and retain every queued occurrence, or let the newest run retire older queued work in the group. |
 | `concurrency.cancel-in-progress` | boolean | no | `false` | With `policy: latest`, ask an interruptible running job to stop. |
 | `jobs` | mapping | yes | — | One or more jobs, keyed by job ID. |
 
@@ -1403,7 +1434,8 @@ These variables are set by the runner and cannot be replaced by a workflow's
 #### `concurrency`
 
 Sets a default concurrency group for every job. A job-level `concurrency` block
-replaces it for that job. See
+replaces it for that job, and an explicit block replaces the implicit event or
+push default. See
 [Serialize or supersede runs](#serialize-or-supersede-runs) for selectors and
 cancellation semantics. `cancel-in-progress: true` is only valid with
 `policy: latest`.
@@ -2118,7 +2150,8 @@ collide with the checkout, a symlink, or another input.
 #### Job `concurrency` and `interruptible`
 
 `concurrency` takes the same `group`, `policy`, and `cancel-in-progress` fields as
-the workflow-level block and replaces the workflow default for this job.
+the workflow-level block and replaces the workflow block and implicit default for
+this job. `policy: queue` keeps every queued occurrence in the job's group.
 `interruptible: false` keeps a running job from being stopped by another run's
 `latest` policy; the successor waits for it to finish. Queued jobs can still be
 superseded before they start.

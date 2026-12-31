@@ -384,9 +384,12 @@ credential to change another account's issue or approve its own request.
 
 The run may finish before the CI result it triggered. The change request records
 both the work and the run the branch started; reviewers and the next event see
-the full state. A newer event for the same issue or comment cancels queued runs
-for the event it replaced, and a newer push cancels queued runs for the replaced
-commit and asks a running job to stop at its next heartbeat.
+the full state. By default, a newer event for the same issue or comment retires
+older queued runs of the same workflow and trigger, and a newer push cancels
+queued runs for the replaced commit and asks a running job to stop at its next
+heartbeat. Explicit `concurrency` blocks override those defaults. Use
+`policy: queue` on a workflow that must keep every queued event occurrence, such
+as one run per submitted review.
 
 For single-flight work across trigger types, declare an explicit concurrency
 group. A workflow that listens only to `issue`, `comment`, and `change-request`
@@ -418,8 +421,8 @@ agent runs cannot overlap in the group. Leave `cancel-in-progress` off for agent
 workflows: an agent push or comment in progress can be canceled before it
 finishes its writes, and later events can otherwise supersede the review run
 that was meant to resolve its review threads. Use `policy: queue` instead when every
-run must execute in order, and `interruptible: false` on release or deployment
-jobs that must finish once started.
+queued occurrence must execute in order, including each submitted review, and
+`interruptible: false` on release or deployment jobs that must finish once started.
 
 ### Review and CI
 

@@ -664,15 +664,14 @@ func (s *Server) defaultBranchCommit(m *repo.Meta) (ref, branch, commit string, 
 }
 
 // queueEvent queues the runs for one repository event. Every action in the batch
-// shares the event's subject and sees the whole batch, so the actions of one event do
-// not supersede each other while an older event for the same subject is retired.
+// shares the event's subject and the same event batch, so the actions of one event do
+// not supersede each other while an older event for the same subject is retired by
+// the workflow's concurrency policy.
 func (s *Server) queueEvent(m *repo.Meta, trigger, subject, ref, branch, tag, commit string, acl *access.ACL, payload eventPayload, metaCommit string, actions []string) {
-	batch := make([]string, len(actions))
-	for i, action := range actions {
-		batch[i] = metaCommit + ":" + trigger + ":" + action + ":" + subject
-	}
-	for i, action := range actions {
-		s.queuePayload(m, trigger, action, ref, branch, tag, commit, acl, payload, batch[i], subject, batch)
+	batch := metaCommit + ":" + trigger + ":" + subject
+	for _, action := range actions {
+		occurrence := metaCommit + ":" + trigger + ":" + action + ":" + subject
+		s.queuePayload(m, trigger, action, ref, branch, tag, commit, acl, payload, occurrence, subject, batch)
 	}
 }
 
@@ -706,10 +705,10 @@ func (s *Server) queueConflictEvent(m *repo.Meta, acl *access.ACL, req *metadata
 	}
 	occurrence := conflictOccurrence(req.ID, baseTip, head)
 	s.queuePayload(m, "change_request", "conflicted", baseRef, req.Base, "", baseTip, acl,
-		payload, occurrence, req.ID, []string{occurrence})
+		payload, occurrence, req.ID, occurrence)
 }
 
-func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, commit string, acl *access.ACL, payload eventPayload, occurrence, subject string, batch []string) {
+func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, commit string, acl *access.ACL, payload eventPayload, occurrence, subject, eventBatch string) {
 	payload.Event = trigger
 	payload.Action = action
 	body, err := json.Marshal(payload)
@@ -736,7 +735,7 @@ func (s *Server) queuePayload(m *repo.Meta, trigger, action, ref, branch, tag, c
 		ref: ref, branch: branch, tag: tag, commit: commit,
 		trigger: trigger, action: action, event: event,
 		payload: string(body), occurrence: occurrence, subject: subject,
-		entity: entity, commentID: commentID, batch: batch,
+		entity: entity, commentID: commentID, eventBatch: eventBatch,
 	})
 	if n > 0 {
 		s.Log.Info("ci: queued an event run", "repo", m.Name, "trigger", trigger, "action", action, "runs", n)
