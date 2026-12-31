@@ -39,44 +39,37 @@ const (
 // deliberately data: the only place user text reaches a step is this file, not an
 // interpolated command.
 type eventPayload struct {
-	Event        string            `json:"event"`
-	Action       string            `json:"action"`
-	Repository   string            `json:"repository"`
-	Ref          string            `json:"ref,omitempty"`
-	Branch       string            `json:"branch,omitempty"`
-	Commit       string            `json:"commit,omitempty"`
-	Sender       string            `json:"sender,omitempty"`
-	BaseSHA      string            `json:"base_sha,omitempty"`
-	HeadSHA      string            `json:"head_sha,omitempty"`
-	ChangedFiles []string          `json:"changed_files,omitempty"`
-	Conflicts    []string          `json:"conflicts,omitempty"`
-	Issue        *payloadIssue     `json:"issue,omitempty"`
-	Change       *payloadRequest   `json:"change_request,omitempty"`
-	Comment      *payloadComment   `json:"comment,omitempty"`
-	CommentOn    string            `json:"comment_on,omitempty"`
-	Inputs       map[string]string `json:"inputs,omitempty"`
-	Schedule     string            `json:"schedule,omitempty"`
-	RunID        string            `json:"run_id,omitempty"`
-	Workflow     string            `json:"workflow,omitempty"`
-	WorkflowName string            `json:"workflow_name,omitempty"`
-	Job          string            `json:"job,omitempty"`
-	RunStatus    string            `json:"run_status,omitempty"`
-	// URL and RunURL both name the producer's run page; URL mirrors the entity
-	// payloads while RunURL keeps the run-scoped names together. RunLogURL mirrors
-	// LogURL for the same reason.
-	URL             string       `json:"url,omitempty"`
-	RunURL          string       `json:"run_url,omitempty"`
-	LogURL          string       `json:"log_url,omitempty"`
-	RunLogURL       string       `json:"run_log_url,omitempty"`
-	RunAttempt      int          `json:"run_attempt,omitempty"`
-	Attempt         int          `json:"attempt,omitempty"`
-	RunExitCode     int          `json:"run_exit_code,omitempty"`
-	ExitCode        int          `json:"exit_code,omitempty"`
-	Failure         string       `json:"failure,omitempty"`
-	FailureMessage  string       `json:"failure_message,omitempty"`
-	FailedStep      *payloadStep `json:"failed_step,omitempty"`
-	CandidateRef    string       `json:"candidate_ref,omitempty"`
-	CandidateCommit string       `json:"candidate_commit,omitempty"`
+	Event           string            `json:"event"`
+	Action          string            `json:"action"`
+	Repository      string            `json:"repository"`
+	Ref             string            `json:"ref,omitempty"`
+	Branch          string            `json:"branch,omitempty"`
+	Commit          string            `json:"commit,omitempty"`
+	Sender          string            `json:"sender,omitempty"`
+	BaseSHA         string            `json:"base_sha,omitempty"`
+	HeadSHA         string            `json:"head_sha,omitempty"`
+	ChangedFiles    []string          `json:"changed_files,omitempty"`
+	Conflicts       []string          `json:"conflicts,omitempty"`
+	Issue           *payloadIssue     `json:"issue,omitempty"`
+	Change          *payloadRequest   `json:"change_request,omitempty"`
+	Comment         *payloadComment   `json:"comment,omitempty"`
+	CommentOn       string            `json:"comment_on,omitempty"`
+	Inputs          map[string]string `json:"inputs,omitempty"`
+	Schedule        string            `json:"schedule,omitempty"`
+	RunID           string            `json:"run_id,omitempty"`
+	Workflow        string            `json:"workflow,omitempty"`
+	WorkflowName    string            `json:"workflow_name,omitempty"`
+	Job             string            `json:"job,omitempty"`
+	RunStatus       string            `json:"run_status,omitempty"`
+	RunURL          string            `json:"run_url,omitempty"`
+	LogURL          string            `json:"log_url,omitempty"`
+	RunAttempt      int               `json:"run_attempt,omitempty"`
+	RunExitCode     int               `json:"run_exit_code,omitempty"`
+	Failure         string            `json:"failure,omitempty"`
+	FailureMessage  string            `json:"failure_message,omitempty"`
+	FailedStep      *payloadStep      `json:"failed_step,omitempty"`
+	CandidateRef    string            `json:"candidate_ref,omitempty"`
+	CandidateCommit string            `json:"candidate_commit,omitempty"`
 }
 
 // payloadStep describes the workflow step that decided a failed run, so a
@@ -993,9 +986,8 @@ func (s *Server) dispatchRunTriggers(runID, status string) {
 		Ref: run.Ref, Branch: run.Branch, Commit: run.SHA,
 		RunID: run.ID, Workflow: run.Workflow, WorkflowName: run.WorkflowName,
 		Job: run.Job, RunStatus: status,
-		URL: runURL, RunURL: runURL, LogURL: logURL, RunLogURL: logURL,
-		RunAttempt: run.Attempts, Attempt: run.Attempts,
-		RunExitCode: run.ExitCode, ExitCode: run.ExitCode,
+		RunURL: runURL, LogURL: logURL,
+		RunAttempt: run.Attempts, RunExitCode: run.ExitCode,
 		Failure: failure, FailureMessage: failureMessage, FailedStep: failedStep,
 	}
 	if combined {

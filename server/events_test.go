@@ -561,4 +561,106 @@ jobs:
 		payload.FailedStep.ExitCode != 7 {
 		t.Fatalf("repair payload does not carry the failed run metadata:\n%s", repair.EventPayload)
 	}
+	// Only the documented run-scoped keys are part of the payload.
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(repair.EventPayload), &keys); err != nil {
+		t.Fatalf("repair payload: %v\n%s", err, repair.EventPayload)
+	}
+	for _, alias := range []string{"url", "run_log_url", "attempt", "exit_code"} {
+		if _, ok := keys[alias]; ok {
+			t.Fatalf("repair payload carries undocumented alias %q:\n%s", alias, repair.EventPayload)
+		}
+	}
+}
+
+// A producer that fails before its first step carries the runner's setup failure
+// reason and no failed_step, so a consumer can tell a machine problem from a commit.
+func TestSetupFailedWorkflowRunCarriesFailureWithoutStep(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.addWriter(t)
+	f.publish(f.repo)
+
+	work := workRepo(t, map[string]string{
+		".vole/workflows/build.yaml": `version: 1
+name: build
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - name: never runs
+        run: echo should-not-run
+`,
+		".vole/workflows/repair.yaml": `version: 1
+name: repair
+on:
+  workflow-run:
+    workflows: [build]
+    jobs: [test]
+    types: [failed]
+jobs:
+  repair:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo repair
+`,
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	build := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Workflow == ".vole/workflows/build.yaml" && r.Job == "test"
+	})
+	// The sandbox cannot start, so the producer fails before its first step.
+	cmd := f.runnerCmd(t, "--once", "--dir", t.TempDir())
+	cmd.Env = append(f.ciEnv(), "FAKE_PACA_CREATE_EXIT=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runner: %v\n%s", err, out)
+	}
+	done, err := f.srv.Runs.Get(build.ID)
+	if err != nil || done == nil || done.Status != runs.StatusError ||
+		done.Failure != runs.FailureSetup || done.FailureMessage == "" {
+		t.Fatalf("setup-failed producer = %+v, %v", done, err)
+	}
+	rec, err := f.srv.Runs.Attempt(build.ID, done.Attempts)
+	if err != nil || rec == nil || rec.Failure != runs.FailureSetup || len(rec.Steps) != 0 {
+		t.Fatalf("setup-failed attempt = %+v, %v", rec, err)
+	}
+
+	repair := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "workflow_run" && r.Job == "repair"
+	})
+	var payload struct {
+		Event          string `json:"event"`
+		Action         string `json:"action"`
+		RunID          string `json:"run_id"`
+		RunURL         string `json:"run_url"`
+		LogURL         string `json:"log_url"`
+		RunAttempt     int    `json:"run_attempt"`
+		RunExitCode    int    `json:"run_exit_code"`
+		Failure        string `json:"failure"`
+		FailureMessage string `json:"failure_message"`
+	}
+	if err := json.Unmarshal([]byte(repair.EventPayload), &payload); err != nil {
+		t.Fatalf("repair payload: %v\n%s", err, repair.EventPayload)
+	}
+	wantURL := "/" + f.repo + "/runs/" + build.ID
+	if payload.Event != "workflow_run" || payload.Action != "failed" || payload.RunID != build.ID ||
+		payload.RunURL != wantURL || payload.LogURL != wantURL+"/log?attempt=1" ||
+		payload.RunAttempt != 1 || payload.RunExitCode != 1 ||
+		payload.Failure != runs.FailureSetup || payload.FailureMessage != done.FailureMessage {
+		t.Fatalf("repair payload does not carry the setup failure metadata:\n%s", repair.EventPayload)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(repair.EventPayload), &keys); err != nil {
+		t.Fatalf("repair payload: %v\n%s", err, repair.EventPayload)
+	}
+	if _, ok := keys["failed_step"]; ok {
+		t.Fatalf("a setup failure payload names a failed_step:\n%s", repair.EventPayload)
+	}
 }
