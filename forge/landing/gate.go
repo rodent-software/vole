@@ -186,7 +186,7 @@ func (g Gate) Approve(branch, newTip, oldTip string) (*metadata.Merge, string, e
 // openFindingsRefusal reports the requested changes that still block a landing.
 // Ordinary comments do not block.
 func openFindingsRefusal(req *metadata.Request) string {
-	open := req.OpenFindings()
+	open := req.OpenReviewThreads()
 	if len(open) == 0 {
 		return ""
 	}

@@ -134,8 +134,6 @@ func (s *Server) runAdmin(args []string, actor string, in io.Reader) (any, admin
 		return s.adminRepo(action, rest, actor)
 	case "acl":
 		return s.adminACL(action, rest, actor)
-	case "migrate":
-		return s.adminMigrate(action, rest, actor)
 	}
 	return nil, nil, &adminUsageError{msg: fmt.Sprintf("unknown admin resource %q", resource)}
 }
@@ -659,13 +657,13 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 			return nil, nil, &adminUsageError{msg: fmt.Sprintf("checks takes enable or disable, not %q", mode)}
 		}
 
-	case "require-findings":
+	case "require-review-threads":
 		if len(args) != 2 {
-			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl require-findings enable|disable <repo>"}
+			return nil, nil, &adminUsageError{msg: "usage: vole-admin acl require-review-threads enable|disable <repo>"}
 		}
 		mode, repoName = args[0], args[1]
 		if mode != "enable" && mode != "disable" {
-			return nil, nil, &adminUsageError{msg: fmt.Sprintf("require-findings takes enable or disable, not %q", mode)}
+			return nil, nil, &adminUsageError{msg: fmt.Sprintf("require-review-threads takes enable or disable, not %q", mode)}
 		}
 
 	case "require-issues":
@@ -714,7 +712,7 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 		}
 
 	default:
-		return nil, nil, &adminUsageError{msg: "usage: vole-admin acl <show|set-role|set-default-role|set-approvals|checks|require-findings|require-issues|protect|path> <repo> ..."}
+		return nil, nil, &adminUsageError{msg: "usage: vole-admin acl <show|set-role|set-default-role|set-approvals|checks|require-review-threads|require-issues|protect|path> <repo> ..."}
 	}
 
 	m, err := s.cfg.Instance.Repos.Open(repoName)
@@ -770,7 +768,7 @@ func (s *Server) adminACL(action string, args []string, actor string) (any, admi
 		a.ChecksRequired = &v
 		return finish()
 
-	case "require-findings":
+	case "require-review-threads":
 		v := mode == "enable"
 		a.RequireResolvedFindings = &v
 		return finish()

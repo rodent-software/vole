@@ -462,13 +462,13 @@ func TestAdminRepoAndACLCommands(t *testing.T) {
 	if !strings.Contains(out, "checks: required") {
 		t.Fatalf("acl checks enable = %q", out)
 	}
-	out = f.mustRun(t, "", "acl", "require-findings", "disable", "pub")
+	out = f.mustRun(t, "", "acl", "require-review-threads", "disable", "pub")
 	if !strings.Contains(out, "open threads do not block merging") {
-		t.Fatalf("acl require-findings disable = %q", out)
+		t.Fatalf("acl require-review-threads disable = %q", out)
 	}
-	out = f.mustRun(t, "", "acl", "require-findings", "enable", "pub")
+	out = f.mustRun(t, "", "acl", "require-review-threads", "enable", "pub")
 	if !strings.Contains(out, "required to be resolved before merging") {
-		t.Fatalf("acl require-findings enable = %q", out)
+		t.Fatalf("acl require-review-threads enable = %q", out)
 	}
 	out = f.mustRun(t, "", "acl", "require-issues", "enable", "pub")
 	if !strings.Contains(out, "linked issues: required for new change requests") {
@@ -519,8 +519,8 @@ func TestAdminRepoAndACLCommands(t *testing.T) {
 		{"acl", "set-approvals", "pub", "-1"},
 		{"acl", "checks", "pub"},
 		{"acl", "checks", "bogus", "pub"},
-		{"acl", "require-findings", "pub"},
-		{"acl", "require-findings", "bogus", "pub"},
+		{"acl", "require-review-threads", "pub"},
+		{"acl", "require-review-threads", "bogus", "pub"},
 		{"acl", "require-issues", "pub"},
 		{"acl", "require-issues", "bogus", "pub"},
 		{"acl", "protect"},

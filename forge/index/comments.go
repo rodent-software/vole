@@ -54,7 +54,7 @@ func replaceComments(tx execer, repoID, kind, parent, title string, comments []m
 			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			repoID, kind, parent, c.ID, c.Author, unixOrZero(c.Created), c.Body,
 			c.ReplyTo, deleted, path, side, line, blob,
-			c.Kind, c.Severity, c.Head); err != nil {
+			"", "", c.Head); err != nil {
 			return err
 		}
 		// The title is the parent's, so a result row can say what the comment is

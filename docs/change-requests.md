@@ -445,31 +445,32 @@ edits, comments, and approvals.
 
 ### Review comments
 
-A comment has a kind: `comment` is ordinary discussion, while `finding` is a
-request for changes recorded as a review thread. Every request comment records
-the `head` it was written against. A line comment on either kind also records
-its path, line, old or new side, and source blob. In the web interface the
-comment editor offers **Post comment** and **Request changes**; requests for
-changes appear as open threads until resolved. It shows both kinds in
-Conversation and Files, keeps plain comments out of open/resolved counts, and
-marks a comment as an older revision or outdated anchor when the request head or
-file moved on.
+Discussion comments are ordinary conversation and have no line anchor or
+resolution state. Review work is submitted as a review with a state, summary,
+and inline review comments; each review is pinned to the head it reviewed.
 
-Requests for changes have a resolution record in `threads/<root-comment-ulid>.md`
-with the state (`open` or `resolved`), account, head, and time. Any account that
-may discuss may resolve or reopen one; plain comments refuse resolution. Every
-open request for changes blocks a merge under the repository gate. Legacy
-`severity` fields on older comments are ignored: a finding always blocks.
-Requests for changes remain resolvable after a request is merged or closed so
-old review debt can be cleaned up against the frozen head.
-Conversation comments use `#c-<ulid>` anchors; line comments in Files use
-`#inline-c-<ulid>`. A conversation excerpt reads the exact blob named by the
-comment, so later edits do not change the reviewed context.
+In the web interface, the Files tab stages inline review comments and the review
+form submits the summary, decision, and staged comments in one action.
+Conversation shows each submitted review as one card with its inline threads
+grouped underneath; the Files tab renders the same comments beneath their diff
+lines. A comment is marked as an older revision or outdated anchor when the
+request head or file moved on.
 
-Comments support replies, one-level display nesting, editing, and deletion. Only
-the author can edit or delete a comment; an admin override is audited. Deletion
-leaves a tombstone for replies and does not erase Git history; deleting a request
-for changes also removes its resolution record.
+Each top-level review comment has a resolution record in
+`threads/<root-comment-ulid>.md` with the state (`open` or `resolved`), account,
+head, and time. Any account that may discuss may resolve or reopen a review
+thread. Every open review thread blocks a merge under the repository gate.
+
+Review threads remain resolvable after a request is merged or closed so old
+review debt can be cleaned up against the frozen head. Review comments use
+`#c-<ulid>` anchors in Conversation and `#inline-c-<ulid>` in Files. A
+conversation excerpt reads the exact blob named by the comment, so later edits
+do not change the reviewed context.
+
+Comments and review threads support replies, one-level display nesting, editing,
+and deletion. Only the author can edit or delete a comment; an admin override is
+audited. Deletion leaves a tombstone for replies and does not erase Git history;
+deleting a review comment also removes its resolution record and attachments.
 
 ### Protected branches
 
@@ -478,9 +479,8 @@ ending in one `*`, such as `refs/heads/release/*`. Invalid patterns are rejected
 rather than stored without effect.
 
 `set-approvals` controls the number of valid approvals; `0` means admin-only.
-`checks enable` additionally requires passing trusted CI results. `require-findings
-disable` turns off the default merge gate that refuses a landing while any
-request for changes is open; `require-findings enable` restores it. Admins can push
+`checks enable` additionally requires passing trusted CI results. `require-review-threads disable` turns off the default merge gate that refuses a
+landing while any review thread is open; `require-review-threads enable` restores it. Admins can push
 protected branches directly. Merges through review and privileged overrides are
 recorded in `data/audit.log`.
 

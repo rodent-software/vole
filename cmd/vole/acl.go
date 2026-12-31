@@ -27,8 +27,8 @@ var aclGroup = &group{
 		{Name: "checks disable", Synopsis: "admin acl checks disable <repo>", Flags: []string{"config"}},
 		{Name: "require-issues enable", Synopsis: "admin acl require-issues enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes a linked issue mandatory when a new change request is opened."}},
 		{Name: "require-issues disable", Synopsis: "admin acl require-issues disable <repo>", Flags: []string{"config"}},
-		{Name: "require-findings enable", Synopsis: "admin acl require-findings enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes resolving every requested change mandatory before a change request can be merged."}},
-		{Name: "require-findings disable", Synopsis: "admin acl require-findings disable <repo>", Flags: []string{"config"}},
+		{Name: "require-review-threads enable", Synopsis: "admin acl require-review-threads enable <repo>", Flags: []string{"config"}, Notes: []string{"Makes resolving every review thread mandatory before a change request can be merged."}},
+		{Name: "require-review-threads disable", Synopsis: "admin acl require-review-threads disable <repo>", Flags: []string{"config"}},
 		{Name: "protect list", Synopsis: "admin acl protect list <repo>", Flags: []string{"config"}},
 		{Name: "protect add", Synopsis: "admin acl protect add <repo> <ref-pattern>...", Flags: []string{"config"}},
 		{Name: "protect remove", Synopsis: "admin acl protect remove <repo> <ref-pattern>...", Flags: []string{"config"}},
@@ -88,7 +88,7 @@ func cmdACL(args []string) error {
 	}
 	switch sub {
 	case "show", "set-role", "set-default-role", "set-approvals",
-		"checks", "require-issues", "require-findings", "protect", "path":
+		"checks", "require-issues", "require-review-threads", "protect", "path":
 	default:
 		fmt.Fprint(os.Stderr, renderHelpText(aclGroup))
 		return usagef("unknown acl subcommand %q", sub)
@@ -164,13 +164,13 @@ func cmdACL(args []string) error {
 			return usagef("require-issues takes enable or disable, not %q", action)
 		}
 
-	case "require-findings":
+	case "require-review-threads":
 		if len(f.rest) != 2 {
-			return usageErr{msg: "usage: vole admin acl require-findings enable|disable <repo>"}
+			return usageErr{msg: "usage: vole admin acl require-review-threads enable|disable <repo>"}
 		}
 		action, repo = f.rest[0], f.rest[1]
 		if action != "enable" && action != "disable" {
-			return usagef("require-findings takes enable or disable, not %q", action)
+			return usagef("require-review-threads takes enable or disable, not %q", action)
 		}
 
 	case "protect":
@@ -324,7 +324,7 @@ func cmdACL(args []string) error {
 		}
 		return nil
 
-	case "require-findings":
+	case "require-review-threads":
 		v := action == "enable"
 		a.RequireResolvedFindings = &v
 		if err := save(); err != nil {

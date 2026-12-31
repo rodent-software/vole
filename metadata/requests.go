@@ -274,7 +274,6 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 		reviewID string
 	}
 	var pending []pendingAttachment
-	var requestComments []pendingComment
 	var reviewComments []pendingComment
 	explicitReviews := map[string]map[string]bool{}
 
@@ -333,12 +332,12 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 			continue
 		}
 		if m := requestCommentRE.FindStringSubmatch(path); m != nil {
-			c, prob := parseLegacyRequestComment(m[2], contents[path], path)
+			c, prob := ParseComment(m[2], contents[path], path)
 			if prob != "" {
 				problems = append(problems, prob)
 				continue
 			}
-			requestComments = append(requestComments, pendingComment{reqID: m[1], comment: c, path: path, legacy: true})
+			ensure(m[1]).Comments = append(ensure(m[1]).Comments, c)
 			continue
 		}
 		if info, ok := ParseRequestAttachmentPath(path); ok {
@@ -352,101 +351,6 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 		}
 		problems = append(problems, fmt.Sprintf(
 			"%s: not part of the change format (expected %s/<ulid>/%s, approvals/<account>.md, comments/<ulid>.md, threads/<ulid>.md, reviews/<ulid>.md, reviews/<ulid>/comments/<ulid>.md or attachments/<path>)", path, ChangesDir, changeName))
-	}
-
-	// Legacy finding comments and their replies become synthetic reviews while the
-	// data is still in the old layout. Grouping is by author and reviewed head,
-	// and the review id is the earliest root comment id so the same group stays
-	// stable when the tree is migrated.
-	legacyByID := map[string]map[string]Comment{}
-	for _, pc := range requestComments {
-		if legacyByID[pc.reqID] == nil {
-			legacyByID[pc.reqID] = map[string]Comment{}
-		}
-		legacyByID[pc.reqID][pc.comment.ID] = pc.comment
-	}
-	isLegacyReviewRoot := func(c Comment) bool {
-		return c.IsFinding() || c.Anchor != nil
-	}
-	legacyReview := map[string]bool{} // requestID + ":" + commentID
-	for _, pc := range requestComments {
-		c := pc.comment
-		if c.ReplyTo != "" {
-			continue
-		}
-		if isLegacyReviewRoot(c) {
-			legacyReview[pc.reqID+":"+c.ID] = true
-		}
-	}
-	rootOfLegacy := func(reqID string, c Comment) bool {
-		byID := legacyByID[reqID]
-		seen := map[string]bool{}
-		for cur := c; cur.ID != ""; {
-			if seen[cur.ID] {
-				return false
-			}
-			seen[cur.ID] = true
-			if legacyReview[reqID+":"+cur.ID] {
-				return true
-			}
-			if cur.ReplyTo == "" {
-				return false
-			}
-			parent, ok := byID[cur.ReplyTo]
-			if !ok {
-				return false
-			}
-			cur = parent
-		}
-		return false
-	}
-
-	type legacyGroup struct {
-		reqID    string
-		key      string
-		reviewID string
-		comments []Comment
-	}
-	groups := map[string]*legacyGroup{}
-	for _, pc := range requestComments {
-		if rootOfLegacy(pc.reqID, pc.comment) {
-			// Find the review-like ancestor that roots this thread.
-			root := pc.comment
-			for root.ReplyTo != "" {
-				parent, ok := legacyByID[pc.reqID][root.ReplyTo]
-				if !ok {
-					break
-				}
-				root = parent
-			}
-			key := pc.reqID + "\x00" + root.Author + "\x00" + root.Head
-			g := groups[key]
-			if g == nil {
-				g = &legacyGroup{reqID: pc.reqID, key: key}
-				groups[key] = g
-			}
-			g.comments = append(g.comments, pc.comment)
-			continue
-		}
-		ensure(pc.reqID).Comments = append(ensure(pc.reqID).Comments, pc.comment)
-	}
-	for _, g := range groups {
-		var roots []Comment
-		for _, c := range g.comments {
-			if c.ReplyTo == "" {
-				roots = append(roots, c)
-			}
-		}
-		sort.Slice(roots, func(i, j int) bool { return commentBefore(roots[i], roots[j]) })
-		if len(roots) == 0 {
-			continue
-		}
-		reviewID := roots[0].ID
-		root := roots[0]
-		review := Review{ID: reviewID, Author: root.Author, Created: root.Created,
-			State: ReviewStateCommented, Head: root.Head, Comments: g.comments}
-		req := ensure(g.reqID)
-		req.Reviews = append(req.Reviews, review)
 	}
 
 	// New review comments need their review record. Existing review records were

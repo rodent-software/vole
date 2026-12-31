@@ -205,8 +205,8 @@ vole admin acl checks enable <repo>
 vole admin acl checks disable <repo>
 vole admin acl require-issues enable <repo>
 vole admin acl require-issues disable <repo>
-vole admin acl require-findings enable <repo>
-vole admin acl require-findings disable <repo>
+vole admin acl require-review-threads enable <repo>
+vole admin acl require-review-threads disable <repo>
 vole admin acl protect list <repo>
 vole admin acl protect add <repo> <ref-pattern>...
 vole admin acl protect remove <repo> <ref-pattern>...
@@ -239,7 +239,7 @@ accounts as approvers for that rule.
 
 `require-issues enable` — Makes a linked issue mandatory when a new change request is opened.
 
-`require-findings enable` — Makes resolving every requested change mandatory before a change request can be merged.
+`require-review-threads enable` — Makes resolving every review thread mandatory before a change request can be merged.
 
 | Option | Used by | Meaning |
 |---|---|---|

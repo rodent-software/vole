@@ -277,8 +277,8 @@ The setting is per repository and enabled by default. Instance admins can turn
 it off when a team wants to land with open requests for changes:
 
 ```sh
-vole admin acl require-findings disable demo
-vole admin acl require-findings enable demo
+vole admin acl require-review-threads disable demo
+vole admin acl require-review-threads enable demo
 ```
 
 The equivalent checkbox is under **Settings → Access** ("Require requested

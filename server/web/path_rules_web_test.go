@@ -184,7 +184,7 @@ func TestChangeListShowsPathRuleBlock(t *testing.T) {
 
 // A change held by open review findings must not read as Ready to merge in the
 // list, matching the detail page and the merge gate.
-func TestChangeListShowsOpenFindingsBlock(t *testing.T) {
+func TestChangeListShowsOpenReviewThreadsBlock(t *testing.T) {
 	t.Parallel()
 	f := adminWebFixture(t)
 	m, err := f.web.Repos.Open("demo")

@@ -191,7 +191,7 @@ func commentList(rows []CommentRow) []metadata.Comment {
 		comment := metadata.Comment{
 			ID: c.ID, Author: c.Author, Created: c.Created, Body: c.Body,
 			ReplyTo: c.ReplyTo, Deleted: c.Deleted,
-			Kind: c.CommentKind, Severity: c.Severity, Head: c.Head,
+			Head: c.Head,
 		}
 		if c.Path != "" {
 			comment.Anchor = &metadata.Anchor{Path: c.Path, Side: c.Side, Line: c.Line, Blob: c.Blob}

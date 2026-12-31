@@ -37,14 +37,10 @@ type commentTopic struct {
 	edit       func(commentID, body, author string) error
 	attach     func(commentID string, arts []metadata.Attachment, author string) error
 	remove     func(commentID, author string) error
-	// anchorFor resolves a line anchor; nil on a surface that keeps none (an issue
-	// has no diff to point into).
-	anchorFor func(path string, line int, side string) (*metadata.Anchor, error)
 	// head is the change-request head new comments are stamped with; empty on an
-	// issue. supportsFindings enables the comment/finding distinction.
-	head             string
-	supportsFindings bool
-	resolve          func(commentID, state, author string) error
+	// issue.
+	head    string
+	resolve func(commentID, state, author string) error
 	// validate re-checks the metadata branch after a write. Problems are logged,
 	// never shown to the browser. It is nil on a surface whose writer already
 	// validated everything it wrote.
@@ -294,28 +290,6 @@ func (w *Web) setThreadState(rw http.ResponseWriter, r *http.Request, state stri
 
 // topicLoader is how a handler names which surface's comments it writes.
 type topicLoader func(rw http.ResponseWriter, r *http.Request, m *repo.Meta) (*commentTopic, bool)
-
-// postedCommentKind reads the action chosen in a review composer. A hidden
-// field and the clicked submit button can both carry the same name, so a request
-// for changes in any position wins; an unknown value is returned for validation.
-func postedCommentKind(r *http.Request) string {
-	kind := ""
-	for _, value := range r.PostForm["kind"] {
-		value = strings.TrimSpace(value)
-		switch value {
-		case "":
-		case metadata.CommentKindComment:
-			if kind == "" {
-				kind = value
-			}
-		case metadata.CommentKindFinding:
-			kind = value
-		default:
-			return value
-		}
-	}
-	return kind
-}
 
 // addComment is one implementation of "add a comment": what a comment is, where a
 // reply and an anchor point, and what the response looks like afterwards.

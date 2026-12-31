@@ -185,7 +185,7 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 		{"acl", "set-role", "remote-demo", "bob", "runner"},
 		{"acl", "set-approvals", "remote-demo", "2"},
 		{"acl", "checks", "disable", "remote-demo"},
-		{"acl", "require-findings", "disable", "remote-demo"},
+		{"acl", "require-review-threads", "disable", "remote-demo"},
 		{"acl", "protect", "add", "remote-demo", "refs/heads/main"},
 	} {
 		if out, errOut, err = f.adminSSH(f.keyPath, nil, args...); err != nil {
@@ -213,7 +213,7 @@ func TestRemoteAdminManagesAccountsAndRepos(t *testing.T) {
 		t.Fatal("checks disable left checks required")
 	}
 	if a.RequiresResolvedFindings() {
-		t.Fatal("require-findings disable left the gate enabled")
+		t.Fatal("require-review-threads disable left the gate enabled")
 	}
 	if got := strings.Join(a.Protected, ","); got != "refs/heads/main" {
 		t.Fatalf("protected = %q", got)

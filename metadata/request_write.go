@@ -672,19 +672,6 @@ func validateComment(c *Comment) error {
 	if strings.TrimSpace(c.Author) == "" {
 		return fmt.Errorf("requests: a comment needs an author")
 	}
-	switch c.Kind {
-	case "", CommentKindComment, CommentKindFinding:
-	default:
-		return fmt.Errorf("requests: comment kind must be %q or %q", CommentKindComment, CommentKindFinding)
-	}
-	switch c.Severity {
-	case "", "blocking", "non-blocking":
-	default:
-		return fmt.Errorf("requests: finding severity must be %q or %q", "blocking", "non-blocking")
-	}
-	if c.Severity != "" && !c.IsFinding() {
-		return fmt.Errorf("requests: severity only belongs on a finding")
-	}
 	if c.Head != "" && !shaRE.MatchString(c.Head) {
 		return fmt.Errorf("requests: comment head must be a full commit id")
 	}
@@ -703,6 +690,9 @@ func AddRequestComment(g *git.Repo, requestID string, c *Comment, actor string) 
 	}
 	if c.Created.IsZero() {
 		c.Created = time.Now().UTC()
+	}
+	if c.Anchor != nil || c.Head != "" {
+		return fmt.Errorf("requests: line-anchored comments belong in a review")
 	}
 	if err := validateComment(c); err != nil {
 		return err

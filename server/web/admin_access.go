@@ -97,7 +97,7 @@ func (w *Web) SaveRepositoryAccess(rw http.ResponseWriter, r *http.Request) {
 	}
 	checks := r.PostFormValue("checks") != ""
 	linkedIssue := r.PostFormValue("require_linked_issue") != ""
-	requireFindings := r.PostFormValue("require_resolved_findings") != ""
+	requireFindings := r.PostFormValue("require_review_threads") != ""
 	protected := splitLines(r.PostFormValue("protected"))
 	// The same rule the CLI applies: a pattern that can never match would show
 	// the branch as protected in Settings and leave it open in the hook.

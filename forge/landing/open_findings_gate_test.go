@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/metadata"
 )
@@ -28,7 +27,7 @@ func addOpenFinding(t *testing.T, f *fixture, id, head string) string {
 	return res.Comments[0].ID
 }
 
-func TestOpenFindingsBlockLandingUnlessDisabledOrResolved(t *testing.T) {
+func TestOpenReviewThreadsBlockLandingUnlessDisabledOrResolved(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	base := f.commit("", "readme.md", "v1\n", "base")
@@ -82,45 +81,6 @@ func TestOpenFindingsBlockLandingUnlessDisabledOrResolved(t *testing.T) {
 	}
 	if plan, err := Prepare(gate, id, "reviewer", time.Now().UTC()); err != nil || !plan.Ready {
 		t.Fatalf("resolved finding plan = %+v, %v", plan, err)
-	}
-}
-
-func TestLegacyNonBlockingSeverityStillBlocksLanding(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	base := f.commit("", "readme.md", "v1\n", "base")
-	if err := f.g.UpdateRef("refs/heads/main", base); err != nil {
-		t.Fatal(err)
-	}
-	head := f.commit(base, "readme.md", "v2\n", "change")
-	if err := f.g.UpdateRef("refs/heads/topic", head); err != nil {
-		t.Fatal(err)
-	}
-	f.protectMain(1)
-	id := f.review("keenan", head, "reviewer")
-	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
-	cid := "01M5YKPJG0XVGARVK60C7BQJBZ"
-	path := metadata.ChangesDir + "/" + id + "/comments/" + cid + ".md"
-	raw := "---\nauthor: reviewer\ncreated: " + now.Format(time.RFC3339) + "\nkind: finding\nseverity: non-blocking\nhead: " + head + "\n---\nPlease change this.\n"
-	if _, err := git.CommitFiles(f.g, metadata.Ref, func(files map[string][]byte) error {
-		files[path] = []byte(raw)
-		return nil
-	}, "legacy finding", "reviewer"); err != nil {
-		t.Fatal(err)
-	}
-	gate := f.gate("reviewer", access.Maintain)
-	if _, err := gate.Check("main", head, base); err == nil || !strings.Contains(err.Error(), "unresolved review thread") {
-		t.Fatalf("legacy non-blocking finding Check = %v", err)
-	}
-	if plan, err := Prepare(gate, id, "reviewer", time.Now().UTC()); err != nil || plan.Ready || !strings.Contains(plan.Blocked, "unresolved review thread") {
-		t.Fatalf("legacy non-blocking finding plan = %+v, %v", plan, err)
-	}
-	req, err := metadata.GetRequest(f.g, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(req.OpenReviewThreads()) != 1 {
-		t.Fatalf("open findings=%v", req.OpenReviewThreads())
 	}
 }
 

@@ -28,7 +28,7 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	if !strings.Contains(body, `id="access"`) {
 		t.Fatalf("settings page has no access section:\n%s", body)
 	}
-	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "Require requested changes", "wilbur"} {
+	for _, want := range []string{"Default role", "Approvals required", "Require a linked issue", "Require review threads", "wilbur"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("access section does not show %q:\n%s", want, body)
 		}
@@ -106,7 +106,7 @@ func TestRepositoryAccessSettings(t *testing.T) {
 	// A second save exercises checks on, zero approvals, and removing an entry
 	// by setting the role back to none.
 	form.Set("checks", "on")
-	form.Set("require_resolved_findings", "on")
+	form.Set("require_review_threads", "on")
 	form.Set("approvals", "0")
 	form.Set("role:"+f.writerID, "none")
 	resp, _ = f.browserPost(t, "/"+f.repo+"/settings/access", cookie, form)

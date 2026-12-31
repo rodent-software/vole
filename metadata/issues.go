@@ -101,38 +101,11 @@ type Comment struct {
 	// part of the comment's file so that a comment and its subject travel together
 	// and one reader covers both.
 	Anchor *Anchor
-	// Kind separates ordinary discussion from a request for changes. Empty is the
-	// legacy form: anchored comments predate kinds and were requests for changes,
-	// while unanchored comments were discussion. New writers set it explicitly.
-	Kind string
-	// Severity is retained only so legacy metadata still parses. Findings always
-	// block landing now, and new writers omit the field.
-	Severity string
 	// Head is the change-request head the comment was written against. It is what
 	// lets the review page say which revision a thread belongs to even when the
 	// file it names has not changed.
 	Head string
 }
-
-const (
-	CommentKindComment = "comment"
-	CommentKindFinding = "finding"
-)
-
-// EffectiveKind resolves the legacy empty kind: anchored comments were review
-// findings before kinds existed, unanchored ones were discussion.
-func (c Comment) EffectiveKind() string {
-	if c.Kind != "" {
-		return c.Kind
-	}
-	if c.Anchor != nil {
-		return CommentKindFinding
-	}
-	return CommentKindComment
-}
-
-// IsFinding reports whether the comment requests changes that must be resolved.
-func (c Comment) IsFinding() bool { return c.EffectiveKind() == CommentKindFinding }
 
 // commentBefore orders comments by creation time, using the id as a stable
 // tie-breaker when two comments share a timestamp.
@@ -419,17 +392,10 @@ func ParseComment(id, raw, path string) (Comment, string) {
 		return c, fmt.Sprintf("%s: %v (a comment is frontmatter with author and created)", path, err)
 	}
 	var m struct {
-		Author   string `yaml:"author"`
-		Created  string `yaml:"created"`
-		ReplyTo  string `yaml:"reply_to"`
-		Deleted  bool   `yaml:"deleted"`
-		Kind     string `yaml:"kind"`
-		Severity string `yaml:"severity"`
-		Head     string `yaml:"head"`
-		Path     string `yaml:"path"`
-		Side     string `yaml:"side"`
-		Line     int    `yaml:"line"`
-		Blob     string `yaml:"blob"`
+		Author  string `yaml:"author"`
+		Created string `yaml:"created"`
+		ReplyTo string `yaml:"reply_to"`
+		Deleted bool   `yaml:"deleted"`
 	}
 	if err := Decode(head, &m); err != nil {
 		return c, fmt.Sprintf("%s: cannot parse frontmatter: %v", path, err)
@@ -457,28 +423,6 @@ func ParseComment(id, raw, path string) (Comment, string) {
 	}
 	if c.Deleted && strings.TrimSpace(c.Body) != "" {
 		return c, fmt.Sprintf("%s: a deleted comment keeps no body", path)
-	}
-	if prob := applyAnchor(&c, m.Path, m.Side, m.Line, m.Blob, path); prob != "" {
-		return c, prob
-	}
-	c.Kind = strings.TrimSpace(m.Kind)
-	switch c.Kind {
-	case "", CommentKindComment, CommentKindFinding:
-	default:
-		return c, fmt.Sprintf("%s: kind must be %q or %q, got %q", path, CommentKindComment, CommentKindFinding, c.Kind)
-	}
-	c.Severity = strings.TrimSpace(m.Severity)
-	switch c.Severity {
-	case "", "blocking", "non-blocking":
-	default:
-		return c, fmt.Sprintf("%s: severity must be %q or %q, got %q", path, "blocking", "non-blocking", c.Severity)
-	}
-	if c.Severity != "" && !c.IsFinding() {
-		return c, fmt.Sprintf("%s: severity only belongs on a finding", path)
-	}
-	c.Head = strings.TrimSpace(m.Head)
-	if c.Head != "" && !shaRE.MatchString(c.Head) {
-		return c, fmt.Sprintf("%s: head must be the full 40-character commit id reviewed", path)
 	}
 	return c, ""
 }

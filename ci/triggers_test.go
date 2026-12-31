@@ -199,17 +199,13 @@ func TestEventFilters(t *testing.T) {
 	}
 }
 
-func TestCommentKindFilter(t *testing.T) {
+func TestCommentKindsFilterWasRemoved(t *testing.T) {
 	t.Parallel()
-	wf, problems := Parse(".vole/workflows/kinds.yaml", `version: 1
+	_, problems := Parse(".vole/workflows/kinds.yaml", `version: 1
 on:
   comment:
     types: [created]
-    mentioned: [coding-agent]
-    replied-to: [coding-agent]
     kinds: [finding]
-    author:
-      name: [keenan]
 jobs:
   build:
     image-file: verify
@@ -217,44 +213,8 @@ jobs:
     steps:
       - run: echo hi
 `)
-	if len(problems) > 0 {
-		t.Fatalf("valid kinds filter rejected: %v", problems)
-	}
-	if len(wf.Comments.Kinds) != 1 || wf.Comments.Kinds[0] != "finding" {
-		t.Fatalf("kinds = %v", wf.Comments.Kinds)
-	}
-	finding := EventContext{Kind: "comment", Action: "created", Sender: "keenan", CommentKind: "finding"}
-	if !wf.AppliesToEvent(finding) {
-		t.Fatal("a finding comment did not match kinds: [finding]")
-	}
-	comment := EventContext{Kind: "comment", Action: "created", Sender: "keenan", CommentKind: "comment"}
-	if wf.AppliesToEvent(comment) {
-		t.Fatal("a plain comment matched kinds: [finding]")
-	}
-	wrongAuthor := EventContext{Kind: "comment", Action: "created", Sender: "wilbur", CommentKind: "finding"}
-	if wf.AppliesToEvent(wrongAuthor) {
-		t.Fatal("the author filter did not reject another sender")
-	}
-	if !wf.AppliesToEvent(EventContext{Kind: "comment", Action: "created", Sender: "keenan",
-		Mentions: []string{"coding-agent"}}) {
-		t.Fatal("a mention still did not match alongside kinds")
-	}
-	scalar, problems := Parse(".vole/workflows/kind.yaml", `version: 1
-on:
-  comment:
-    kinds: finding
-jobs:
-  build:
-    image-file: verify
-    guest: linux-amd64
-    steps:
-      - run: echo hi
-`)
-	if len(problems) > 0 {
-		t.Fatalf("scalar kind rejected: %v", problems)
-	}
-	if len(scalar.Comments.Kinds) != 1 || scalar.Comments.Kinds[0] != "finding" {
-		t.Fatalf("scalar kinds = %v", scalar.Comments.Kinds)
+	if len(problems) == 0 || !strings.Contains(strings.Join(problems, " "), "not a known key") {
+		t.Fatalf("kinds filter was not rejected: %v", problems)
 	}
 }
 
@@ -352,9 +312,6 @@ func TestInvalidTriggersRejected(t *testing.T) {
 		{"assignment filter on a comment", "  comment:\n    assigned-to: [coding-agent]\n", "not available on this trigger"},
 		{"empty filter", "  comment:\n    mentioned: []\n", "needs at least one account"},
 		{"bad account", "  comment:\n    mentioned: [not.an.account]\n", "not an account name"},
-		{"empty kinds", "  comment:\n    kinds: []\n", "needs at least one comment kind"},
-		{"bad kind", "  comment:\n    kinds: [question]\n", "not a comment kind"},
-		{"kinds on issue", "  issue:\n    kinds: [finding]\n", "not available on this trigger"},
 		{"unknown filter", "  comment:\n    starred-by: [coding-agent]\n", "not a known key"},
 		{"filters is no longer a key", "  comment:\n    filters:\n      mentioned: [coding-agent]\n", "not a known key"},
 		{"none is not a role filter", "  comment:\n    author:\n      role: none\n", "use reader, contributor, runner, maintainer or admin"},

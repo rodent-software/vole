@@ -157,13 +157,6 @@ func (r *Request) OpenReviewThreads() []string {
 	return open
 }
 
-// OpenFindings is kept as an alias while the old gate calls are updated.
-func (r *Request) OpenFindings() []string { return r.OpenReviewThreads() }
-
-func parseLegacyRequestComment(id, raw, path string) (Comment, string) {
-	return ParseComment(id, raw, path)
-}
-
 func parseReviewRecord(reviewID, raw, path string) (Review, string) {
 	r := Review{ID: reviewID, State: ReviewStateCommented}
 	head, body, err := Split([]byte(raw))
@@ -224,13 +217,56 @@ func renderReviewRecord(r Review) ([]byte, error) {
 // ParseReviewComment parses a review comment, including its optional line anchor
 // and the head it was written against.
 func ParseReviewComment(id, raw, path string) (Comment, string) {
-	c, prob := ParseComment(id, raw, path)
-	if prob != "" {
+	c := Comment{ID: id}
+	head, body, err := Split([]byte(raw))
+	if err != nil {
+		return c, fmt.Sprintf("%s: %v (a review comment is frontmatter with author and created)", path, err)
+	}
+	var m struct {
+		Author  string `yaml:"author"`
+		Created string `yaml:"created"`
+		ReplyTo string `yaml:"reply_to"`
+		Deleted bool   `yaml:"deleted"`
+		Head    string `yaml:"head"`
+		Path    string `yaml:"path"`
+		Side    string `yaml:"side"`
+		Line    int    `yaml:"line"`
+		Blob    string `yaml:"blob"`
+	}
+	if err := Decode(head, &m); err != nil {
+		return c, fmt.Sprintf("%s: cannot parse frontmatter: %v", path, err)
+	}
+	if err := Text(head, "author", m.Author); err != nil {
+		return c, fmt.Sprintf("%s: author: %v", path, err)
+	}
+	c.Author = strings.TrimSpace(m.Author)
+	if c.Author == "" {
+		return c, fmt.Sprintf("%s: author is required", path)
+	}
+	t, err := time.Parse(time.RFC3339, m.Created)
+	if err != nil {
+		return c, fmt.Sprintf("%s: created is required and must be RFC3339: %v", path, err)
+	}
+	c.Created = t.UTC()
+	c.ReplyTo = strings.TrimSpace(m.ReplyTo)
+	if c.ReplyTo != "" && !voleid.Valid(c.ReplyTo) {
+		return c, fmt.Sprintf("%s: reply_to must be the id of the comment being answered", path)
+	}
+	c.Deleted = m.Deleted
+	c.Body = strings.TrimLeft(body, "\n")
+	if problems := bodyProblems(path, c.Body); len(problems) > 0 {
+		return c, problems[0]
+	}
+	if c.Deleted && strings.TrimSpace(c.Body) != "" {
+		return c, fmt.Sprintf("%s: a deleted comment keeps no body", path)
+	}
+	if prob := applyAnchor(&c, m.Path, m.Side, m.Line, m.Blob, path); prob != "" {
 		return c, prob
 	}
-	// Review comments are threads by path, not by a legacy kind field.
-	c.Kind = ""
-	c.Severity = ""
+	c.Head = strings.TrimSpace(m.Head)
+	if c.Head != "" && !shaRE.MatchString(c.Head) {
+		return c, fmt.Sprintf("%s: head must be the full 40-character commit id reviewed", path)
+	}
 	return c, ""
 }
 
@@ -331,8 +367,6 @@ func prepareReviewComment(in *Comment, role, actor string, now time.Time, newID 
 	if !voleid.Valid(c.ID) {
 		return nil, fmt.Errorf("requests: comment id %q is not a ULID", c.ID)
 	}
-	c.Kind = ""
-	c.Severity = ""
 	switch role {
 	case "comment":
 		if strings.TrimSpace(c.ReplyTo) != "" {
@@ -607,8 +641,6 @@ func AddReviewReply(g *git.Repo, requestID, parentID string, c *Comment, actor s
 	}
 	c.ReplyTo = parentID
 	c.Anchor = nil
-	c.Kind = ""
-	c.Severity = ""
 	if err := validateComment(c); err != nil {
 		return err
 	}

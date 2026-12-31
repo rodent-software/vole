@@ -363,7 +363,7 @@ func TestRepoEditChangesSettings(t *testing.T) {
 	}
 }
 
-func TestACLRequireFindingsSetting(t *testing.T) {
+func TestACLRequireReviewThreadsSetting(t *testing.T) {
 	cfg := newInstance(t, "alice")
 	captureStdout(t, func() error {
 		return cmdRepo([]string{"create", "demo", "--config", cfg})
@@ -375,7 +375,7 @@ func TestACLRequireFindingsSetting(t *testing.T) {
 		t.Fatalf("default ACL show = %q", out)
 	}
 	out = captureStdout(t, func() error {
-		return cmdACL([]string{"require-findings", "disable", "demo", "--config", cfg})
+		return cmdACL([]string{"require-review-threads", "disable", "demo", "--config", cfg})
 	})
 	if !strings.Contains(out, "open threads no longer block merging") {
 		t.Fatalf("disable output = %q", out)
@@ -387,12 +387,12 @@ func TestACLRequireFindingsSetting(t *testing.T) {
 		t.Fatalf("disabled ACL show = %q", out)
 	}
 	out = captureStdout(t, func() error {
-		return cmdACL([]string{"require-findings", "enable", "demo", "--config", cfg})
+		return cmdACL([]string{"require-review-threads", "enable", "demo", "--config", cfg})
 	})
 	if !strings.Contains(out, "required to be resolved before merging") {
 		t.Fatalf("enable output = %q", out)
 	}
-	if err := cmdACL([]string{"require-findings", "demo", "--config", cfg}); err == nil {
-		t.Fatal("require-findings without enable/disable succeeded")
+	if err := cmdACL([]string{"require-review-threads", "demo", "--config", cfg}); err == nil {
+		t.Fatal("require-review-threads without enable/disable succeeded")
 	}
 }

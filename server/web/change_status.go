@@ -216,7 +216,7 @@ func (w *Web) openFindingsBlock(m *repo.Meta, row requestRow) bool {
 	if err != nil || !found || req.Head != row.Head || req.Base != row.Base {
 		return false
 	}
-	return len(req.OpenFindings()) > 0
+	return len(req.OpenReviewThreads()) > 0
 }
 
 // pathPolicyBlocks asks the path rules whether a change that already satisfies
