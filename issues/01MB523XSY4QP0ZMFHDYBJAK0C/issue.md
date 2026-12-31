@@ -1,6 +1,6 @@
 ---
 title: "Batch review comment writes into one metadata commit and push"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T03:25:53Z
 assignees:
