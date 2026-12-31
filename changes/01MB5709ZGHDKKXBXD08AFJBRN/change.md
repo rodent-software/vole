@@ -3,7 +3,7 @@ title: "Improve web forge mobile layout"
 state: open
 author: rodent-coder
 base: main
-head: 8478b007895223685e55e946eace03741489303c
+head: dd0151363d48cb69a2ca665de511b7657071c9b2
 head_ref: agent/rodent-coder/issue-01MB56AAAEFG44GACZQQ0JRA5Z
 closes:
   - 01MB56AAAEFG44GACZQQ0JRA5Z
