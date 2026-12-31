@@ -55,7 +55,7 @@ func (w *Web) RequestCommits(rw http.ResponseWriter, r *http.Request) {
 	commits = commits[from:to]
 
 	view := requestCommitsView{
-		requestSidebarView: w.requestSidebar(r, m, req, "commits", "").withLanding(w.landingFrom(m, req, change)),
+		requestSidebarView: w.requestSidebar(r, m, req, "commits", "").withLanding(w.landingFrom(change)),
 		Tab:                "commits",
 		Commits:            commits,
 		Pager:              pg,

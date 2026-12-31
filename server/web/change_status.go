@@ -312,8 +312,8 @@ func (w *Web) heldContributorHeads(m *repo.Meta) map[string]string {
 }
 
 // changeConflictBase returns the base branch when this change no longer merges
-// into it, and "" when it does or when the question cannot be answered. It is
-// the same check the change page's Review section uses, asked for one row.
+// into it, and "" when it does or when the question cannot be answered. The
+// change list and the detail panel both use it as their one conflict check.
 func (w *Web) changeConflictBase(m *repo.Meta, row requestRow) string {
 	if row.Base == "" || row.Head == "" {
 		return ""

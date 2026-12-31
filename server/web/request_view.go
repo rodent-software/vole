@@ -69,18 +69,14 @@ type requestCI struct {
 	CanAllow bool
 }
 
-// requestLandingView holds the landing facts the Review and Changes sections use:
-// whether the branch still merges, which issues it closes, and how much it
-// changes. The sidebar embeds it because Review carries the merge check; a write
-// that renders only the sidebar can leave it zero, and the next full or polling
-// render fills it in.
+// requestLandingView holds the change size the sidebar's Changes section uses.
+// A write that renders only the sidebar can leave it zero, and the next full or
+// polling render fills it in.
 type requestLandingView struct {
 	FileCount     int
 	Added         int
 	Removed       int
 	AlreadyMerged bool
-	Conflicts     []string
-	MergeChecked  bool
 }
 
 // requestIssue is one issue linked to a change request. It carries the same facts
@@ -716,34 +712,21 @@ func (w *Web) RequestLive(rw http.ResponseWriter, r *http.Request) {
 	w.render(rw, "request_live", view, 0)
 }
 
-// requestLanding asks the two questions a reviewer has before approving: does the
-// branch still merge, and how much does it change? A diff says what changed; it
-// cannot say whether the branch still merges. merge-tree answers that in memory,
-// so the reviewer sees "this needs a rebase" before anybody approves — and the
-// answer is only claimed when the question could actually be asked (base branch
-// present, head reachable), because a page that says "clean" when it did not
-// check is worse than one that says nothing.
+// requestLanding summarises how much the branch changes. Whether it still merges
+// is the consolidated status's question, asked once by requestStatus rather than
+// repeated here.
 func (w *Web) requestLanding(m *repo.Meta, req *metadata.Request) requestLandingView {
-	return w.landingFrom(m, req, w.reviewDiff(m, req))
+	return w.landingFrom(w.reviewDiff(m, req))
 }
 
 // landingFrom is requestLanding for a caller that already has the inventory: the
 // full page needs the same file list for its tab count, so it must not read it
 // twice.
-func (w *Web) landingFrom(m *repo.Meta, req *metadata.Request, change reviewChange) requestLandingView {
+func (w *Web) landingFrom(change reviewChange) requestLandingView {
 	added, removed := diffSummary(change.Files)
-	var conflicts []string
-	mergeChecked := false
-	if req.Open() && req.Head != "" {
-		if tip, err := m.Git().RevParse("refs/heads/" + req.Base); err == nil && tip != "" {
-			if paths, err := m.Git().MergeConflicts(tip, req.Head); err == nil {
-				conflicts, mergeChecked = paths, true
-			}
-		}
-	}
 	return requestLandingView{
 		FileCount: len(change.Files), Added: added, Removed: removed,
-		AlreadyMerged: change.Merged, Conflicts: conflicts, MergeChecked: mergeChecked,
+		AlreadyMerged: change.Merged,
 	}
 }
 
@@ -764,7 +747,7 @@ func (w *Web) renderRequestPage(rw http.ResponseWriter, r *http.Request, errMsg 
 
 	comments := w.requestComments(m, req)
 	sidebar := w.requestSidebar(r, m, req, "", errMsg).
-		withLanding(w.landingFrom(m, req, w.reviewDiff(m, req)))
+		withLanding(w.landingFrom(w.reviewDiff(m, req)))
 	sidebar.Details.Inline = true
 	if r.URL.Query().Get("merging") == "1" {
 		sidebar.Notice = "Merging when the combined result passes. Use Cancel merge to stop waiting."

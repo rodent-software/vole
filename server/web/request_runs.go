@@ -48,7 +48,7 @@ func (w *Web) RequestRuns(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.render(rw, "request_runs", requestRunsView{
 		requestSidebarView: w.requestSidebar(r, m, req, "runs", "").
-			withLanding(w.landingFrom(m, req, w.reviewDiff(m, req))),
+			withLanding(w.landingFrom(w.reviewDiff(m, req))),
 		Tab:  "runs",
 		Runs: results,
 	}, 0)
