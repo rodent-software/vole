@@ -132,6 +132,58 @@ that file changes, and show which earlier revision a thread belongs to. Requests
 for changes carry open/resolved state; plain comments have no resolution state.
 Deleted comments leave tombstones; their old text remains in Git history.
 
+### Post a whole review in one write
+
+Posting findings one command at a time repeats the fetch, identity lookup, commit,
+and push for every comment. `vole change review` (or `vole change comment --batch`)
+accepts a JSON or YAML payload and applies it in one metadata commit and one push:
+
+```sh
+vole change review 2 -F review.json
+```
+
+```json
+{
+  "summary": "Reviewed the retry path; two issues below.",
+  "comments": [
+    {
+      "body": "This drops the empty-index check.",
+      "kind": "finding",
+      "path": "search.go",
+      "line": 42,
+      "side": "new"
+    },
+    {
+      "body": "This error message is useful; consider keeping it.",
+      "path": "search.go",
+      "line": 57
+    }
+  ],
+  "replies": [
+    {
+      "reply_to": "<existing-comment-id>",
+      "body": "Added a regression test.",
+      "resolve": true
+    }
+  ],
+  "resolves": ["<existing-finding-id>"]
+}
+```
+
+`summary` is the plain summary comment. Each top-level comment in `comments`
+(default `kind: comment`) or `findings` (default `kind: finding`) takes the same
+anchor fields as `change comment`: `path`, `line`, and optional `side`. Replies
+name `reply_to` and may set `resolve: true` to resolve that finding thread in the
+same batch; top-level `resolves` resolves existing finding ids (or `threads` with
+`state: open|resolved` reopens/resolves them). Any item may carry `attachments`
+(already-uploaded `{name, oid, size}` pointers) or `attach` (local file paths).
+
+Everything is validated against the metadata tree before the commit is made, so a
+bad item rejects the whole batch without a partial update. The default output is
+JSON naming `change_request`, `summary_id`, `comment_ids`, `reply_ids`, `ids`,
+the created `comments` and `replies` with their anchors, and `resolved` thread
+ids. `--format text` prints the created ids one per line.
+
 ## 4. Address review
 
 Commit on the same branch and push again:

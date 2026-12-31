@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"os"
 
 	"rodent.software/vole/client"
 	"rodent.software/vole/internal/format"
@@ -13,6 +15,13 @@ import (
 // later, in the metadata commit that adds the issue, comment, or change; the
 // object therefore always exists before anything on the vole branch names it.
 func uploadAttachments(c *client.Branch, paths []string) ([]metadata.Attachment, error) {
+	return uploadAttachmentsTo(c, paths, os.Stdout)
+}
+
+// uploadAttachmentsTo is uploadAttachments with a destination for the progress
+// lines. A batch write keeps stdout for its machine-readable result and sends
+// upload progress to stderr instead.
+func uploadAttachmentsTo(c *client.Branch, paths []string, progress io.Writer) ([]metadata.Attachment, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
@@ -35,7 +44,7 @@ func uploadAttachments(c *client.Branch, paths []string) ([]metadata.Attachment,
 		if err != nil {
 			return nil, fmt.Errorf("upload %s: %w", file.source, err)
 		}
-		fmt.Printf("uploaded %s  %s  %s\n", file.target, format.Bytes(pointer.Size), format.OID(pointer.OID))
+		fmt.Fprintf(progress, "uploaded %s  %s  %s\n", file.target, format.Bytes(pointer.Size), format.OID(pointer.OID))
 		arts = append(arts, metadata.Attachment{Name: file.target, OID: pointer.OID, Size: pointer.Size})
 	}
 	return arts, nil

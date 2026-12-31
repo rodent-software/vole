@@ -3,6 +3,8 @@ package server_test
 import (
 	"encoding/json"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -213,6 +215,54 @@ jobs:
 	})
 	if !strings.Contains(run.EventPayload, `"kind":"finding"`) {
 		t.Fatalf("comment payload does not carry the finding kind:\n%s", run.EventPayload)
+	}
+}
+
+func TestBatchReviewFindingsEachEmitCommentEvent(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.publish(f.repo)
+	main := workRepo(t, workflowFile(`version: 1
+on:
+  comment:
+    types: [created]
+    kinds: [finding]
+jobs:
+  respond:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: cat "$VOLE_EVENT_PATH"
+`))
+	if _, errs, err := f.git(main, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	feature, _ := f.cloneWithChange(t, map[string]string{"feature.txt": "a change\n"}, "feature")
+	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("push feature: %s", errs)
+	}
+	out, errs, err := f.cli(feature, "change", "new", "--title", "A feature", "--base", "main", "--head", "feature", "-m", "body")
+	if err != nil {
+		t.Fatalf("change new: %v\n%s", err, errs)
+	}
+	changeID := strings.Fields(out)[0]
+	payload := `{"summary":"Summary","comments":[` +
+		`{"body":"First finding","kind":"finding","path":"feature.txt","line":1},` +
+		`{"body":"Second finding","kind":"finding","path":"feature.txt","line":1}]}`
+	file := filepath.Join(t.TempDir(), "review.json")
+	if err := os.WriteFile(file, []byte(payload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, errs, err := f.cli(feature, "change", "review", changeID, "-F", file); err != nil {
+		t.Fatalf("change review: %v\n%s", err, errs)
+	}
+	for _, body := range []string{"First finding", "Second finding"} {
+		run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
+			return r.Trigger == "comment" && r.TriggerAction == "created" && strings.Contains(r.EventPayload, body)
+		})
+		if !strings.Contains(run.EventPayload, `"kind":"finding"`) {
+			t.Fatalf("comment payload for %q does not carry the finding kind:\n%s", body, run.EventPayload)
+		}
 	}
 }
 
