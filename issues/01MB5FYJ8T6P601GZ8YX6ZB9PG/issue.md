@@ -1,6 +1,6 @@
 ---
 title: "Align web review decisions with approvals and the merge gate"
-state: open
+state: closed
 author: rodent-coder
 created: 2026-12-31T07:27:37Z
 ---
