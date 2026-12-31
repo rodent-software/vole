@@ -19,19 +19,26 @@
 
 {{define "run_live_body"}}
 <div id="run-live-body"{{if .Refresh}} hx-get="{{.LiveURL}}?version={{.LiveVersion}}&amp;logs={{.LogsVersion}}&amp;attempt={{.LogAttempt}}" hx-trigger="every 3s, vole-refresh from:body" hx-target="this" hx-swap="outerHTML" hx-sync="this:replace" data-live-version="{{.LiveVersion}}" data-live-logs-version="{{.LogsVersion}}"{{end}}>
-<div class="page-head">
+<div class="page-head run-head">
   <div class="page-head-main">
-    <h1>Run · {{.Run.JobTitle}}</h1>
-    <p class="page-sub">
+    {{/* The job title is the subject of the page; "Run" is the surrounding
+         repository context, not part of the title. The status sits beside it so
+         the one thing a live page changes is the first thing a reader sees. */}}
+    <div class="run-head-title">
+      <h1>{{.Run.JobTitle}}</h1>
       <span class="status {{.Run.Status}}">{{runstatus .Run.Status}}</span>
-      {{if .Run.TriggerTitle}}· {{.Run.TriggerTitle}}{{end}}
-      {{if ne .Run.JobTitle .Run.WorkflowTitle}}· {{.Run.WorkflowTitle}}{{end}}
-      · {{if .Run.Tag}}tag {{.Run.Tag}}{{else}}{{.Run.Branch}}{{end}}
-      at <a class="sha" href="/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a>
-      · attempt {{.Run.Attempts}}
+    </div>
+    {{if .Run.JobDescription}}
+    <p class="page-sub run-head-desc">{{.Run.JobDescription}}</p>
+    {{else if .Run.WorkflowDescription}}
+    <p class="page-sub run-head-desc">{{.Run.WorkflowDescription}}</p>
+    {{end}}
+    <p class="run-head-meta">
+      {{if .Run.TriggerTitle}}<span>{{.Run.TriggerTitle}}</span>{{end}}
+      {{if and .Run.WorkflowTitle (ne .Run.JobTitle .Run.WorkflowTitle)}}<span>workflow <a href="/{{.Name}}/blob/{{.Run.SHA}}/{{pathurl .Run.Workflow}}">{{.Run.WorkflowTitle}}</a></span>{{end}}
+      <span>{{if .Run.Tag}}tag {{.Run.Tag}}{{else}}{{.Run.Branch}}{{end}} at <a class="sha" href="/{{.Name}}/commit/{{.Run.SHA}}">{{short .Run.SHA}}</a></span>
+      {{if gt .Run.Attempts 1}}<span>attempt {{.Run.Attempts}}</span>{{end}}
     </p>
-    {{if .Run.JobDescription}}<p class="page-sub">{{.Run.JobDescription}}</p>{{end}}
-    {{if and .Run.WorkflowDescription (ne .Run.WorkflowDescription .Run.JobDescription)}}<p class="page-sub">{{.Run.WorkflowDescription}}</p>{{end}}
   </div>
   {{if or .CanCancel .CanRerun}}
   <div class="page-head-actions">
@@ -113,6 +120,7 @@
           <dt class="run-detail-label">{{icon "file-code"}}Workflow</dt>
           <dd class="run-detail-value">
             <strong><a href="/{{.Name}}/blob/{{.Run.SHA}}/{{pathurl .Run.Workflow}}">{{.Run.WorkflowTitle}}</a></strong>
+            {{if and .Run.WorkflowDescription .Run.JobDescription (ne .Run.WorkflowDescription .Run.JobDescription)}}<span class="status-note">{{.Run.WorkflowDescription}}</span>{{end}}
             {{if .Run.Bot}}<span class="status-note">acted as <strong>{{.Run.Bot}}</strong></span>{{end}}
             {{if gt .Run.RetryMaxAttempts 0}}<span class="status-note">retries: up to {{.Run.RetryMaxAttempts}} attempts{{if .Run.RetryBackoff}}, backoff {{duration .Run.RetryBackoff}}{{end}}</span>{{end}}
             {{if .Run.ConcurrencyGroup}}<span class="status-note">concurrency <code>{{.Run.ConcurrencyGroup}}</code> ({{if .Run.ConcurrencyScope}}{{.Run.ConcurrencyScope}} {{end}}{{.Run.ConcurrencyPolicy}}{{if .Run.ConcurrencyCancelInProgress}}, cancel in progress{{end}}{{if .Run.NonInterruptible}}, non-interruptible{{end}})</span>{{end}}

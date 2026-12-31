@@ -47,7 +47,7 @@ jobs:
 	if code != 200 {
 		t.Fatalf("pushed run page = %d", code)
 	}
-	for _, want := range []string{"Run · Unit tests", "Verify main", "Build and test every push.", "Runs the test suite."} {
+	for _, want := range []string{"Unit tests", "Verify main", "Build and test every push.", "Runs the test suite."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("run page does not show %q:\n%s", want, body)
 		}

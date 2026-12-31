@@ -2441,6 +2441,36 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 
 /* ---------- run detail ---------- */
 
+/* A run's header leads with the job and its state, then the job's one-line
+   description and a compact, wrappable line of context. The workflow title is
+   only repeated when it differs from the job, and the attempt only when there
+   has been more than one. */
+.run-head-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.page-head .run-head-title h1 { margin: 0; }
+.run-head-title .status { margin-top: 2px; }
+.page-head .run-head-desc { margin-top: 6px; }
+.run-head-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 8px 0 0;
+  color: var(--fg-muted);
+  font-size: var(--text-ui);
+  line-height: 1.45;
+}
+.run-head-meta > span + span::before {
+  content: "·";
+  margin: 0 7px;
+  color: var(--fg-faint);
+}
+.run-head-meta a { color: inherit; }
+.run-head-meta a:hover { color: var(--accent); }
+
 /* A run's summary keeps the clocks and platform at a glance. The source and
    execution provenance are collapsed by default as labelled rows, so the page
    opens on the high-level facts and long hashes stay out of the way until asked
