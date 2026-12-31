@@ -97,6 +97,23 @@ func TestMobileConfigTableWraps(t *testing.T) {
 	}
 }
 
+// The changes list puts branch names in their own full-width rows on phones;
+// side by side, an auto-sized branch cell collapses the other one.
+func TestMobileChangeListStacksBranches(t *testing.T) {
+	t.Parallel()
+	css, err := fs.ReadFile(staticFS, "static/vole.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(css)
+	for _, selector := range []string{".change-list td:nth-child(3)", ".change-list td:nth-child(4)"} {
+		body := cssBlock(t, source, selector)
+		if !strings.Contains(body, "grid-column: 1 / -1") {
+			t.Errorf("%s does not span the card width: %s", selector, strings.TrimSpace(body))
+		}
+	}
+}
+
 func TestCodeViewsScrollHorizontally(t *testing.T) {
 	t.Parallel()
 	css, err := fs.ReadFile(staticFS, "static/vole.css")
