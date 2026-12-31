@@ -2406,6 +2406,10 @@ const since = (unix, now) => {
   const refreshPanel = async () => {
     const panel = document.querySelector('[data-review-draft]');
     if (!panel || !panel.dataset.reviewPanelUrl) return;
+    const oldForm = panel.querySelector('form[data-review-form]');
+    // Flush pending summary/decision edits and wait for their autosaves before
+    // asking the server for the refreshed panel.
+    await settleReviewSaves(oldForm);
     const url = new URL(panel.dataset.reviewPanelUrl, window.location.origin);
     url.searchParams.set('next', window.location.pathname + window.location.search);
     try {
@@ -2417,7 +2421,39 @@ const since = (unix, now) => {
       holder.innerHTML = html;
       const next = holder.firstElementChild;
       if (!next) return;
+      if (!panel.isConnected) return;
+      // Finish any edits made while the request was in flight; the timers and
+      // save maps are keyed by the old form element that is about to go away.
+      await settleReviewSaves(oldForm);
+      if (!panel.isConnected) return;
+      const summary = oldForm && oldForm.querySelector('[name="summary"]');
+      const state = oldForm && oldForm.querySelector('[name="state"]');
+      const summaryValue = summary ? summary.value : null;
+      const stateValue = state ? state.value : null;
       panel.replaceWith(next);
+      // Preserve the form's current values across the swap in case a save
+      // failed or the user typed while the refresh was in flight.
+      const newForm = next.querySelector('form[data-review-form]');
+      if (newForm) {
+        const newSummary = newForm.querySelector('[name="summary"]');
+        const newState = newForm.querySelector('[name="state"]');
+        if (newSummary && summaryValue !== null) newSummary.value = summaryValue;
+        if (newState && stateValue !== null) newState.value = stateValue;
+      }
+      // The header action's staged count lives outside the swapped panel.
+      const countEl = next.querySelector('[data-review-count]');
+      if (countEl) {
+        const count = parseInt(countEl.textContent.trim(), 10) || 0;
+        document.querySelectorAll('[data-review-count]').forEach((badge) => {
+          if (next.contains(badge)) return;
+          badge.textContent = String(count);
+          badge.hidden = count === 0;
+        });
+      }
+      if (oldForm) {
+        timers.delete(oldForm);
+        runningSaves.delete(oldForm);
+      }
       document.body.dispatchEvent(new Event('htmx:afterSwap', { bubbles: true }));
     } catch (_) {}
   };
@@ -2469,6 +2505,23 @@ const since = (unix, now) => {
     };
     promise.then(done, done);
     return promise;
+  };
+
+  const settleReviewSaves = async (form) => {
+    if (!form) return;
+    for (;;) {
+      const pending = timers.get(form);
+      if (pending) {
+        clearTimeout(pending);
+        timers.delete(form);
+        if (form.dataset.reviewSubmitting !== '1') {
+          rememberSave(form, saveDraft(form));
+        }
+      }
+      const saves = runningSaves.get(form);
+      if (!saves || !saves.size) return;
+      await Promise.allSettled(Array.from(saves));
+    }
   };
 
   const scheduleSave = (form, immediate = false) => {
