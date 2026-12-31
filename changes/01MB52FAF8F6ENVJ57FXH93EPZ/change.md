@@ -3,7 +3,7 @@ title: "Batch review comment writes into one metadata commit"
 state: open
 author: rodent-coder
 base: main
-head: edcdf98e59f8fc0fac25e7e38a9f4126e28b1ea2
+head: d2c247c4694afda187029a935053f683bda00de9
 head_ref: agent/rodent-coder/issue-01MB523XSY4QP0ZMFHDYBJAK0C
 closes:
   - 01MB523XSY4QP0ZMFHDYBJAK0C
