@@ -3421,6 +3421,10 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
   margin: 0;
   font-size: var(--text-md);
 }
+.target-summary code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .label-row { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 
 .approval-list {
@@ -3443,8 +3447,11 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
 .approval-list .muted { font-size: var(--text-xs); }
 
 @media (max-width: 900px) {
-  .thread { grid-template-columns: 1fr; }
-  .thread-side { display: block; }
+  /* The single column must be minmax(0, 1fr): a `1fr` track takes its minimum
+     from unbreakable sidebar content (long branch names), which widens the
+     whole thread and pushes the comment cards past the viewport edge. */
+  .thread { grid-template-columns: minmax(0, 1fr); }
+  .thread-side { display: block; min-width: 0; }
   .thread-side #request-aside { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 24px; }
   .thread-side #request-sidebar { display: contents; }
   .thread-side section:first-child { padding-top: 12px; }
@@ -4247,12 +4254,20 @@ button.link, .link { min-height: 0; }
 @media (max-width: 720px) {
   .comment-head { padding: 7px 12px; }
   .comment-body { padding: 10px 12px; }
-  .attachments { padding: 0 12px 10px; }
+  /* One attachment per row: the image link fills the card instead of shrinking
+     to its filename width, which left a tiny cropped thumbnail on phones. */
+  .attachments {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 12px 10px;
+  }
+  .attachment { width: 100%; }
   .comment-reply { padding: 0 12px 12px; }
   .comment-replies { padding-left: 8px; }
   .thread-replies { margin: 8px 0 0 12px; }
   .comment-menu-toggle { width: 36px; height: 36px; }
-  .attachment-image .attachment-link { width: 100%; }
+  .attachment-image .attachment-link { width: 100%; max-width: 100%; }
+  .attachment-thumb { max-height: 12rem; }
   .comment-snippet { margin: 0 12px var(--space-3); }
   .anchor-note { padding: 8px 12px; }
 }

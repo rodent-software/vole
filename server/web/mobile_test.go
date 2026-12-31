@@ -114,6 +114,37 @@ func TestMobileChangeListStacksBranches(t *testing.T) {
 	}
 }
 
+// Comment cards must stay inside the phone viewport and their image
+// attachments must not shrink to the filename width.
+func TestMobileCommentCards(t *testing.T) {
+	t.Parallel()
+	css, err := fs.ReadFile(staticFS, "static/vole.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(css)
+	checks := []struct {
+		selector string
+		want     []string
+	}{
+		{".thread", []string{"grid-template-columns: minmax(0, 1fr)"}},
+		{".thread-side", []string{"min-width: 0"}},
+		{".target-summary code", []string{"overflow-wrap: anywhere"}},
+		{".attachments", []string{"display: grid", "grid-template-columns: minmax(0, 1fr)"}},
+		{".attachment", []string{"width: 100%"}},
+		{".attachment-image .attachment-link", []string{"width: 100%", "max-width: 100%"}},
+		{".attachment-thumb", []string{"max-height: 12rem"}},
+	}
+	for _, check := range checks {
+		body := cssLastBlock(t, source, check.selector)
+		for _, want := range check.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("last %s rule lacks %q: %s", check.selector, want, strings.TrimSpace(body))
+			}
+		}
+	}
+}
+
 func TestCodeViewsScrollHorizontally(t *testing.T) {
 	t.Parallel()
 	css, err := fs.ReadFile(staticFS, "static/vole.css")
