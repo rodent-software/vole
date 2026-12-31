@@ -496,18 +496,19 @@ and inline review comments; each review is pinned to the head it reviewed.
 
 In the web interface, review work is kept in a server-side draft for the account
 on the request, so it survives reloads, tab changes, and another browser session.
-The visible **Review draft** panel is available on Conversation, Files, Commits,
-and Runs, and shows the staged comment count, the saved summary and decision,
-and attachment previews. Staging an inline comment or uploading an attachment
-on the Files tab adds it to the draft even without JavaScript; **Save draft**
-persists the summary and decision, and **Submit review** writes the whole draft
-as one review. If the head moves while a draft is open, the page warns that the
-draft targets an older head and offers an explicit move to the current head or
-discard before submission. A submitted review removes the draft in the same
-metadata commit. Conversation shows each submitted review as one card with its
-inline threads grouped underneath; the Files tab renders the same comments
-beneath their diff lines. A comment is marked as an older revision or outdated
-anchor when the request head or file moved on.
+The **Submit review** form is a modal opened from the change's top actions on
+Conversation, Files, Commits, and Runs. It shows the staged comment count, the
+saved summary and decision, and attachment previews. Staging an inline comment
+or uploading an attachment on the Files tab adds it to the draft even without
+JavaScript; **Save draft** persists the summary and decision, and **Submit
+review** writes the whole draft as one review. If the head moves while a draft
+is open, the modal warns that the draft targets an older head and offers an
+explicit move to the current head or discard before submission. A submitted
+review removes the draft in the same metadata commit. Conversation shows each
+submitted review as one card with its inline threads grouped underneath; the
+Files tab renders the same comments beneath their diff lines. A comment is
+marked as an older revision or outdated anchor when the request head or file
+moved on.
 
 Each top-level review comment is a review thread and has a resolution record in
 `threads/<root-comment-ulid>.md` with the state (`open` or `resolved`), account,

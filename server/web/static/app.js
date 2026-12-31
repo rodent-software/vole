@@ -2538,6 +2538,7 @@ const since = (unix, now) => {
   const refreshPanel = async () => {
     const panel = document.querySelector('[data-review-draft]');
     if (!panel || !panel.dataset.reviewPanelUrl) return;
+    const wasOpen = Boolean(panel.open);
     const oldForm = panel.querySelector('form[data-review-form]');
     // Flush pending summary/decision edits and wait for their autosaves before
     // asking the server for the refreshed panel.
@@ -2563,6 +2564,12 @@ const since = (unix, now) => {
       const summaryValue = summary ? summary.value : null;
       const stateValue = state ? state.value : null;
       panel.replaceWith(next);
+      // The dialog is a native modal: replacing its node closes it, so restore
+      // the open state when a swap happens while the composer is on screen.
+      if (wasOpen && next.matches && next.matches('dialog')) {
+        if (typeof next.showModal === 'function') next.showModal();
+        else next.setAttribute('open', '');
+      }
       // Preserve the form's current values across the swap in case a save
       // failed or the user typed while the refresh was in flight.
       const newForm = next.querySelector('form[data-review-form]');
@@ -2713,6 +2720,31 @@ const since = (unix, now) => {
         });
       } catch (_) {}
     });
+  });
+
+  document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const opener = target.closest('[data-review-dialog-open]');
+    if (opener) {
+      event.preventDefault();
+      const dialog = document.querySelector('[data-review-dialog]');
+      if (!dialog || dialog.open) return;
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+      const first = dialog.querySelector('select[name="state"], [name="summary"]');
+      if (first) first.focus();
+      return;
+    }
+    const close = target.closest('[data-review-dialog-close]');
+    if (close) {
+      event.preventDefault();
+      const dialog = close.closest('dialog');
+      if (dialog && dialog.open) dialog.close();
+      return;
+    }
+    const dialog = target.closest('dialog[data-review-dialog]');
+    if (dialog && target === dialog && dialog.open) dialog.close();
   });
 
   document.addEventListener('submit', async (event) => {

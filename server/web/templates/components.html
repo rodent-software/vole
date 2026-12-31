@@ -391,13 +391,20 @@
 {{end}}
 
 {{define "review_submit"}}
-{{/* One visible review staging area, rendered on every change tab. It works
-     without JavaScript: Save draft posts the summary/decision, Submit review
-     posts the whole draft, and inline comments are staged on the server from the
-     Files tab. app.js only enhances it with autosave and in-place refreshes. */}}
-<section id="review-draft" class="review-draft" aria-label="Review draft"
-         data-review-draft
-         data-review-panel-url="/{{.Name}}/changes/{{.Request.ID}}/draft"{{if .Draft.Stale}} data-review-stale="true"{{end}}>
+{{/* The review submission form is a modal opened from the Submit review button
+     in the change's top actions. Save draft posts the summary/decision, Submit
+     review posts the whole draft, and inline comments are staged on the server
+     from the Files tab. app.js enhances it with the modal, autosave, and
+     in-place refreshes. */}}
+<dialog id="review-dialog" class="review-dialog" data-review-draft data-review-dialog
+        data-review-panel-url="/{{.Name}}/changes/{{.Request.ID}}/draft"{{if .Draft.Stale}} data-review-stale="true"{{end}}
+        aria-labelledby="review-dialog-title">
+  <div class="review-dialog-head">
+    <h2 id="review-dialog-title">{{icon "git-pull-request"}}Submit review</h2>
+    <button type="button" class="ghost compact review-dialog-close" data-review-dialog-close aria-label="Close dialog">{{icon "x"}}</button>
+  </div>
+  <div class="review-dialog-body">
+  <section id="review-draft" class="review-draft" aria-label="Review draft">
   <div class="review-draft-head">
     <h2>{{icon "git-pull-request"}}Review draft
       <span class="chip-count" data-review-count>{{.Draft.Count}}</span>
@@ -499,5 +506,7 @@
     <button type="submit" form="review-draft-form" class="link" formaction="/{{.Name}}/changes/{{.Request.ID}}/draft/discard" formmethod="post" formnovalidate data-review-discard>Discard draft</button>
     {{end}}
   </div>
-</section>
+  </section>
+  </div>
+</dialog>
 {{end}}

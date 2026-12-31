@@ -62,8 +62,9 @@ func TestReviewDraftPersistsStagesAttachmentsAndSubmits(t *testing.T) {
 	}
 	commentID := draft.Comments[0].ID
 
-	// Conversation, Files, and Commits all render the same visible panel with the
-	// saved summary, decision, staged count, comment, and attachment preview.
+	// Conversation, Files, and Commits all render the same Submit review modal
+	// and top action with the saved summary, decision, staged count, comment, and
+	// attachment preview.
 	pages := []struct {
 		name string
 		call func(rw http.ResponseWriter, r *http.Request)
@@ -80,7 +81,10 @@ func TestReviewDraftPersistsStagesAttachmentsAndSubmits(t *testing.T) {
 		}
 		body := rw.Body.String()
 		for _, want := range []string{
-			`id="review-draft"`, `data-review-draft`, `data-review-count>1</span>`,
+			`id="review-dialog"`, `class="review-dialog"`, `data-review-dialog`,
+			`data-review-dialog-open`, `aria-controls="review-dialog"`,
+			`data-review-dialog-close`, `id="review-draft"`, `data-review-draft`,
+			`data-review-count>1</span>`,
 			"Keep **this** summary.", `value="changes_requested" selected`,
 			"Please cover this line.", "preview.png",
 			"/demo/changes/" + req.ID + "/draft/comments/" + commentID + "/attachments/preview.png",
