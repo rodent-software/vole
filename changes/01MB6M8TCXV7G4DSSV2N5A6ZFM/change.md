@@ -3,7 +3,7 @@ title: "Add review progress and navigation controls to the Files tab"
 state: open
 author: rodent-coder
 base: main
-head: 65d19b8dd55bb39647496a54fef89acaf80c7c44
+head: 4c03e77cd78066f1f34c9ca030c7157bbb039dfd
 head_ref: agent/rodent-coder/issue-01MB5FZK83KKNV0CEXSR51MFHQ
 closes:
   - 01MB5FZK83KKNV0CEXSR51MFHQ
