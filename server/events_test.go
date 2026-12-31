@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"rodent.software/vole/ci/runs"
+	"rodent.software/vole/forge/config"
 )
 
 func TestIssueAndCommentTriggersQueueRuns(t *testing.T) {
@@ -482,5 +483,82 @@ jobs:
 		if r.Trigger == "workflow_dispatch" && r.Workflow == ".vole/workflows/b.yaml" {
 			t.Fatalf("dispatching a.yaml also queued b.yaml: %+v", r)
 		}
+	}
+}
+
+// A failed workflow-run handoff names the producer run, its log, and the step that
+// decided the failure, so a repair workflow does not need to guess where to look.
+func TestFailedWorkflowRunCarriesLogAndFailureMetadata(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.addWriter(t)
+	f.publish(f.repo)
+
+	work := workRepo(t, map[string]string{
+		".vole/workflows/build.yaml": `version: 1
+name: build
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - name: fail here
+        run: exit 7
+`,
+		".vole/workflows/repair.yaml": `version: 1
+name: repair
+on:
+  workflow-run:
+    workflows: [build]
+    jobs: [test]
+    types: [failed]
+jobs:
+  repair:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo repair
+`,
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	build := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Workflow == ".vole/workflows/build.yaml" && r.Job == "test"
+	})
+	runUntil(t, f, func() bool {
+		got, err := f.srv.Runs.Get(build.ID)
+		return err == nil && got != nil && got.Status == runs.StatusFailed
+	})
+	repair := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "workflow_run" && r.Job == "repair"
+	})
+	var payload struct {
+		Event       string `json:"event"`
+		Action      string `json:"action"`
+		RunID       string `json:"run_id"`
+		RunURL      string `json:"run_url"`
+		LogURL      string `json:"log_url"`
+		RunAttempt  int    `json:"run_attempt"`
+		RunExitCode int    `json:"run_exit_code"`
+		FailedStep  *struct {
+			Number   int    `json:"number"`
+			Name     string `json:"name"`
+			ExitCode int    `json:"exit_code"`
+		} `json:"failed_step"`
+	}
+	if err := json.Unmarshal([]byte(repair.EventPayload), &payload); err != nil {
+		t.Fatalf("repair payload: %v\n%s", err, repair.EventPayload)
+	}
+	wantURL := "/" + f.repo + "/runs/" + build.ID
+	if payload.Event != "workflow_run" || payload.Action != "failed" || payload.RunID != build.ID ||
+		payload.RunURL != wantURL || payload.LogURL != wantURL+"/log?attempt=1" ||
+		payload.RunAttempt != 1 || payload.RunExitCode != 7 || payload.FailedStep == nil ||
+		payload.FailedStep.Number != 1 || payload.FailedStep.Name != "fail here" ||
+		payload.FailedStep.ExitCode != 7 {
+		t.Fatalf("repair payload does not carry the failed run metadata:\n%s", repair.EventPayload)
 	}
 }

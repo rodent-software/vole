@@ -1230,7 +1230,13 @@ on:
 `failed`, and `canceled`. A consumer with an input from `run` needs a
 `succeeded` producer or setup fails because there is no artifact to pin. The
 trigger payload includes `run_id`, `workflow`, `workflow_name`, `job`, and
-`run_status` alongside the usual repository/ref/commit fields.
+`run_status` alongside the usual repository/ref/commit fields, plus `run_url`
+and `log_url` for the producer's page and log, `run_attempt`, `run_exit_code`,
+`failure` and `failure_message` for a setup failure, and `failed_step` (with
+`number`, `name`, and `exit_code`) when a workflow step failed. A consumer job
+with `acts-as:` can download the producer's full log with
+`vole run logs "$(jq -r .run_id "$VOLE_EVENT_PATH")"`; its credential is scoped
+to that triggering run.
 
 Combined-result runs on a candidate ref also fire workflow-run triggers, with the
 same `types`, `workflows`, and `jobs` filters. A failed or canceled combined
@@ -1352,7 +1358,11 @@ also carries `conflicts`, the paths that do not merge cleanly. A comment on a
 change request carries those same three review fields. The entity is under
 `issue`, `change_request`, or `comment`; a manual run puts its resolved values
 under `inputs`. A workflow-run event adds `run_id`, `workflow`, `workflow_name`,
-`job`, and `run_status`. When that producer is a combined result, `candidate_ref`,
+`job`, `run_status`, `run_url`, `log_url`, `run_attempt`, `run_exit_code`,
+`failure`, `failure_message`, and `failed_step` (`number`, `name`, `exit_code`).
+`log_url` names the producer's log page; a consumer that acts as a bot can fetch
+the same bytes with `vole run logs <run_id>`. When that producer is a combined
+result, `candidate_ref`,
 `candidate_commit`, `base_sha` (base tip), `head_sha` (reviewed head), and a
 `change_request` object identify the change the candidate tested. An issue or
 change request carries `mentions` in its
@@ -1868,8 +1878,9 @@ Two things change, and only two:
 - the job can push to the instance without a long-lived key in a repository secret.
   The key is valid for this run, and a job whose account is retired or whose key has
   expired writes nothing. It can push and fetch Git refs and LFS objects for the
-  job's repository; it cannot reach another repository or use the server's other SSH
-  verbs.
+  job's repository, and for an `on.workflow-run` consumer it can read the log of the
+  one run that triggered it; it cannot reach another repository or use the server's
+  other SSH verbs.
 
 The credential is a file, not a variable, and the runner points git at it, so a step
 does not need to know it exists:

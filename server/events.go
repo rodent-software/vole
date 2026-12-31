@@ -39,30 +39,52 @@ const (
 // deliberately data: the only place user text reaches a step is this file, not an
 // interpolated command.
 type eventPayload struct {
-	Event           string            `json:"event"`
-	Action          string            `json:"action"`
-	Repository      string            `json:"repository"`
-	Ref             string            `json:"ref,omitempty"`
-	Branch          string            `json:"branch,omitempty"`
-	Commit          string            `json:"commit,omitempty"`
-	Sender          string            `json:"sender,omitempty"`
-	BaseSHA         string            `json:"base_sha,omitempty"`
-	HeadSHA         string            `json:"head_sha,omitempty"`
-	ChangedFiles    []string          `json:"changed_files,omitempty"`
-	Conflicts       []string          `json:"conflicts,omitempty"`
-	Issue           *payloadIssue     `json:"issue,omitempty"`
-	Change          *payloadRequest   `json:"change_request,omitempty"`
-	Comment         *payloadComment   `json:"comment,omitempty"`
-	CommentOn       string            `json:"comment_on,omitempty"`
-	Inputs          map[string]string `json:"inputs,omitempty"`
-	Schedule        string            `json:"schedule,omitempty"`
-	RunID           string            `json:"run_id,omitempty"`
-	Workflow        string            `json:"workflow,omitempty"`
-	WorkflowName    string            `json:"workflow_name,omitempty"`
-	Job             string            `json:"job,omitempty"`
-	RunStatus       string            `json:"run_status,omitempty"`
-	CandidateRef    string            `json:"candidate_ref,omitempty"`
-	CandidateCommit string            `json:"candidate_commit,omitempty"`
+	Event        string            `json:"event"`
+	Action       string            `json:"action"`
+	Repository   string            `json:"repository"`
+	Ref          string            `json:"ref,omitempty"`
+	Branch       string            `json:"branch,omitempty"`
+	Commit       string            `json:"commit,omitempty"`
+	Sender       string            `json:"sender,omitempty"`
+	BaseSHA      string            `json:"base_sha,omitempty"`
+	HeadSHA      string            `json:"head_sha,omitempty"`
+	ChangedFiles []string          `json:"changed_files,omitempty"`
+	Conflicts    []string          `json:"conflicts,omitempty"`
+	Issue        *payloadIssue     `json:"issue,omitempty"`
+	Change       *payloadRequest   `json:"change_request,omitempty"`
+	Comment      *payloadComment   `json:"comment,omitempty"`
+	CommentOn    string            `json:"comment_on,omitempty"`
+	Inputs       map[string]string `json:"inputs,omitempty"`
+	Schedule     string            `json:"schedule,omitempty"`
+	RunID        string            `json:"run_id,omitempty"`
+	Workflow     string            `json:"workflow,omitempty"`
+	WorkflowName string            `json:"workflow_name,omitempty"`
+	Job          string            `json:"job,omitempty"`
+	RunStatus    string            `json:"run_status,omitempty"`
+	// URL and RunURL both name the producer's run page; URL mirrors the entity
+	// payloads while RunURL keeps the run-scoped names together. RunLogURL mirrors
+	// LogURL for the same reason.
+	URL             string       `json:"url,omitempty"`
+	RunURL          string       `json:"run_url,omitempty"`
+	LogURL          string       `json:"log_url,omitempty"`
+	RunLogURL       string       `json:"run_log_url,omitempty"`
+	RunAttempt      int          `json:"run_attempt,omitempty"`
+	Attempt         int          `json:"attempt,omitempty"`
+	RunExitCode     int          `json:"run_exit_code,omitempty"`
+	ExitCode        int          `json:"exit_code,omitempty"`
+	Failure         string       `json:"failure,omitempty"`
+	FailureMessage  string       `json:"failure_message,omitempty"`
+	FailedStep      *payloadStep `json:"failed_step,omitempty"`
+	CandidateRef    string       `json:"candidate_ref,omitempty"`
+	CandidateCommit string       `json:"candidate_commit,omitempty"`
+}
+
+// payloadStep describes the workflow step that decided a failed run, so a
+// consumer does not have to open the log just to learn which step failed.
+type payloadStep struct {
+	Number   int    `json:"number"`
+	Name     string `json:"name"`
+	ExitCode int    `json:"exit_code"`
 }
 
 type payloadIssue struct {
@@ -936,11 +958,45 @@ func (s *Server) dispatchRunTriggers(runID, status string) {
 		s.Log.Warn("ci: workflows at a finished run's commit do not validate", "repo", run.Repo, "run", run.ID)
 		return
 	}
+	runURL := "/" + run.Repo + "/runs/" + run.ID
+	logURL := runURL + "/log"
+	if run.Attempts > 0 {
+		logURL += fmt.Sprintf("?attempt=%d", run.Attempts)
+	}
+	failure, failureMessage := run.Failure, run.FailureMessage
+	var failedStep *payloadStep
+	if run.Attempts > 0 {
+		rec, recErr := s.Runs.Attempt(run.ID, run.Attempts)
+		if recErr != nil {
+			s.Log.Warn("ci: cannot read a finished run's attempt for workflow-run triggers",
+				"run", run.ID, "attempt", run.Attempts, "err", recErr)
+		}
+		if rec != nil {
+			if rec.Failure != "" {
+				failure = rec.Failure
+			}
+			if rec.FailureMessage != "" {
+				failureMessage = rec.FailureMessage
+			}
+			if action == "failed" {
+				for i, step := range rec.Steps {
+					if step.Exit != 0 {
+						failedStep = &payloadStep{Number: i + 1, Name: step.Name, ExitCode: step.Exit}
+						break
+					}
+				}
+			}
+		}
+	}
 	payload := eventPayload{
 		Event: "workflow_run", Action: action, Repository: run.Repo,
 		Ref: run.Ref, Branch: run.Branch, Commit: run.SHA,
 		RunID: run.ID, Workflow: run.Workflow, WorkflowName: run.WorkflowName,
 		Job: run.Job, RunStatus: status,
+		URL: runURL, RunURL: runURL, LogURL: logURL, RunLogURL: logURL,
+		RunAttempt: run.Attempts, Attempt: run.Attempts,
+		RunExitCode: run.ExitCode, ExitCode: run.ExitCode,
+		Failure: failure, FailureMessage: failureMessage, FailedStep: failedStep,
 	}
 	if combined {
 		baseTip, head, change := combinedResultContext(m, run)

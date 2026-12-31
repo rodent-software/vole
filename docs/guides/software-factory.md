@@ -91,10 +91,11 @@ A workflow job with `acts-as: coding-agent` receives a fresh key generated for
 that run, delivered inside the VM and deleted when the run ends. The job inherits
 the bot's role and can push and fetch Git refs and LFS objects for the job's
 repository, ask `vole whoami`, and use the `vole issue` and `vole change`
-commands that write through Git. It cannot lease work, manage accounts, read
-secret values directly, reach another repository, or run server-querying verbs
-such as `vole run list`, `vole change show`, `vole workflow dispatch`, or
-`vole secret`.
+commands that write through Git. A workflow-run consumer can also read the log
+of the single run that triggered it with `vole run logs <run-id>`. It cannot
+lease work, manage accounts, read secret values directly, reach another
+repository, or run other server-querying verbs such as `vole run list`,
+`vole change show`, `vole workflow dispatch`, or `vole secret`.
 
 !!! warning "The agent's role is its blast radius"
     Issue and comment text is untrusted data. A worker that reads an issue and
@@ -452,9 +453,12 @@ on:
 The consumer runs at the candidate merge commit and its event payload carries
 `change_request.id`, `change_request.base`, the reviewed `head_sha` and
 `change_request.head_ref`, `candidate_ref`/`candidate_commit`, and the producer
-`run_id`. The worker uses the producer run id to inspect the failing log and decide
-whether the fix belongs on the contributor branch; if so, it fetches `head_sha`,
-commits on `change_request.head_ref`, and pushes. A contributor branch's new tip
+`run_id`, `run_url`, `log_url`, `run_exit_code`, and `failed_step` metadata. The
+worker uses the producer run id to inspect the failing log with
+`vole run logs "$(jq -r .run_id "$VOLE_EVENT_PATH")"` (the run credential may read
+that one triggering log) and decide whether the fix belongs on the contributor
+branch; if so, it fetches `head_sha`, commits on `change_request.head_ref`, and
+pushes. A contributor branch's new tip
 still waits for **Allow CI**, and approvals of the old head stop counting. A
 successful combined result fires only a trigger whose `types` explicitly lists
 `succeeded`; a run started by `on.workflow-run` on a candidate ref does not fire

@@ -597,7 +597,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		s.cfg.Log.Warn("ssh: cannot read a run credential", "fingerprint", fp, "err", credErr)
 	}
 	if cred != nil && !runCredentialAllows(argv) {
-		refuse("a job credential may only push, fetch, and ask who it is")
+		refuse("a job credential may only push, fetch, read its triggering run's log, and ask who it is")
 		return
 	}
 	// The CI runner is the one non-git verb. It reuses the same key identity rather
@@ -653,7 +653,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	}
 	if len(argv) >= 1 && argv[0] == "vole-run-log" {
 		s.acceptSession(ch, user)
-		ch.Exit(s.serveRunLog(ch, argv, user))
+		ch.Exit(s.serveRunLog(ch, argv, user, cred))
 		return
 	}
 	// Canceling and rerunning a run are writes to the repository's CI queue, not to a
@@ -1045,6 +1045,9 @@ func runCredentialAllows(argv []string) bool {
 	case len(argv) == 2 && (argv[0] == "git-upload-pack" || argv[0] == "git-receive-pack"):
 		return true
 	case len(argv) == 3 && argv[0] == "git-lfs-transfer":
+		return true
+	case len(argv) == 5 && argv[0] == "vole-run-log":
+		// Scoped by serveRunLog to the log of the run that triggered this job.
 		return true
 	default:
 		return false

@@ -579,7 +579,8 @@ maintainer-approved CI.
 A runner uses the bot's ordinary SSH key to authenticate the runner process. By
 contrast, `acts-as:` gives a job a new credential scoped to that repository and
 run. The per-run credential cannot perform instance administration, read secret
-values directly, or lease work. It expires when the run ends.
+values directly, or lease work; for an `on.workflow-run` consumer it may read the
+log of the one run that triggered the job. It expires when the run ends.
 
 Retiring a bot revokes its ordinary key and stops it leasing work. Its historical
 issues, changes, and run records retain the bot name.

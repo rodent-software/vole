@@ -10,6 +10,7 @@ func TestRunCredentialAllowedVerbs(t *testing.T) {
 		{"git-upload-pack", "demo.git"},
 		{"git-receive-pack", "demo.git"},
 		{"git-lfs-transfer", "demo.git", "upload"},
+		{"vole-run-log", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG", "0", "0"},
 	} {
 		if !runCredentialAllows(argv) {
 			t.Errorf("runCredentialAllows(%v) = false, want true", argv)
@@ -24,6 +25,9 @@ func TestRunCredentialAllowedVerbs(t *testing.T) {
 		{"git-lfs-transfer", "demo.git"},
 		{"git-lfs-transfer", "demo.git", "upload", "extra"},
 		{"vole-admin", "list"},
+		{"vole-run-log", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG", "0"},
+		{"vole-run-log", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG", "0", "0", "extra"},
+		{"vole-run-show", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG"},
 		{"vole-runner"},
 		{"vole-library-consumers", "demo.git"},
 		{"vole-library-pin-update", "demo.git"},

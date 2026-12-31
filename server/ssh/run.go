@@ -400,7 +400,7 @@ func (s *Server) serveRunShow(ch Session, argv []string, user string) int {
 // bytes the runner wrote. The output is the data, so every refusal goes to the
 // session's stderr; a caller that redirects stdout gets a log or an empty file, never
 // an error message at the top of it.
-func (s *Server) serveRunLog(ch Session, argv []string, user string) int {
+func (s *Server) serveRunLog(ch Session, argv []string, user string, cred *runs.RunCredential) int {
 	out := ch.Stderr()
 	if len(argv) != 5 {
 		fmt.Fprint(out, "vole: usage: vole-run-log <repository> <run-id> <attempt|0> <step|0>\n")
@@ -429,6 +429,24 @@ func (s *Server) serveRunLog(ch Session, argv []string, user string) int {
 	if s.cfg.Logs == nil {
 		fmt.Fprint(out, "vole: this instance has no log directory\n")
 		return 1
+	}
+	if cred != nil {
+		if cred.Repo != name {
+			fmt.Fprintf(out, "vole: this job's credential is for %q, not %q\n", cred.Repo, name)
+			return 1
+		}
+		// A job credential may read one log: the run that triggered its job. The
+		// producer is pinned on the job when it is queued, so this is a single
+		// scoped read rather than access to the repository's run history.
+		consumer, err := s.cfg.Runs.Get(cred.RunID)
+		if err != nil {
+			fmt.Fprintf(out, "vole: cannot read this job's run: %v\n", err)
+			return 1
+		}
+		if consumer == nil || consumer.TriggerRunID == "" || consumer.TriggerRunID != runID {
+			fmt.Fprint(out, "vole: a job credential may only read the log of its triggering run\n")
+			return 1
+		}
 	}
 	m, err := s.cfg.Repos.Open(name)
 	if err != nil {
