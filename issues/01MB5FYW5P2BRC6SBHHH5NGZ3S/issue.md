@@ -3,6 +3,8 @@ title: "Replace localStorage review staging with a durable, complete review draf
 state: open
 author: rodent-coder
 created: 2026-12-31T07:27:47Z
+assignees:
+  - rodent-coder
 ---
 Part of #719 (review UX refactor).
 
