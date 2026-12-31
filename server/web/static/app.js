@@ -2414,7 +2414,8 @@ const since = (unix, now) => {
       else localStorage.setItem(key, JSON.stringify(items));
     } catch (_) {}
   };
-  const render = () => {
+  const stagedLabel = (count) => count + ' inline review comment' + (count === 1 ? '' : 's') + ' staged';
+  const render = (announce = false) => {
     const forms = Array.from(document.querySelectorAll('[data-review-form]'));
     if (!forms.length) return;
     const key = forms[0].dataset.reviewKey || '';
@@ -2434,7 +2435,7 @@ const since = (unix, now) => {
       }
       const heading = document.createElement('p');
       heading.className = 'muted';
-      heading.textContent = items.length + ' inline review comment' + (items.length === 1 ? '' : 's') + ' staged';
+      heading.textContent = stagedLabel(items.length);
       box.appendChild(heading);
       items.forEach((item, index) => {
         const row = document.createElement('div');
@@ -2457,6 +2458,21 @@ const since = (unix, now) => {
         box.appendChild(row);
       });
     }
+    // The dialog is closed while most comments are staged on the Files tab, so
+    // show the pending count on the action and announce the change there too.
+    document.querySelectorAll('[data-review-count]').forEach((badge) => {
+      badge.textContent = items.length ? String(items.length) : '';
+      badge.hidden = items.length === 0;
+    });
+    document.querySelectorAll('[data-review-dialog-open]').forEach((button) => {
+      if (items.length) button.setAttribute('aria-label', 'Submit review (' + stagedLabel(items.length) + ')');
+      else button.removeAttribute('aria-label');
+    });
+    if (announce) {
+      document.querySelectorAll('[data-review-status]').forEach((status) => {
+        status.textContent = items.length ? stagedLabel(items.length) + ' for review.' : 'No inline review comments staged.';
+      });
+    }
   };
   document.addEventListener('submit', (event) => {
     const inline = event.target.closest && event.target.closest('form[data-review-inline]');
@@ -2475,9 +2491,7 @@ const since = (unix, now) => {
       writeDraft(key, items);
       const row = inline.closest('tr.inline-comment');
       if (row) row.remove();
-      render();
-      const composer = document.querySelector('[data-review-composer]');
-      if (composer) composer.open = true;
+      render(true);
       return;
     }
     const review = event.target.closest && event.target.closest('form[data-review-form]');
@@ -2490,6 +2504,25 @@ const since = (unix, now) => {
     }
   });
   document.addEventListener('click', (event) => {
+    const opener = event.target.closest && event.target.closest('[data-review-dialog-open]');
+    if (opener) {
+      const dialog = document.querySelector('[data-review-dialog]');
+      if (!dialog) return;
+      event.preventDefault();
+      render();
+      if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
+      else dialog.setAttribute('open', '');
+      const field = dialog.querySelector('textarea[name="summary"], select[name="state"]');
+      if (field) field.focus();
+      return;
+    }
+    const dialog = event.target.closest && event.target.closest('[data-review-dialog]');
+    if (dialog && (event.target.closest('[data-review-dialog-close]') || event.target === dialog)) {
+      event.preventDefault();
+      if (typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+      return;
+    }
     const remove = event.target.closest && event.target.closest('[data-review-remove]');
     if (!remove) return;
     event.preventDefault();
@@ -2499,8 +2532,8 @@ const since = (unix, now) => {
     const items = readDraft(key);
     items.splice(parseInt(remove.dataset.reviewRemove, 10), 1);
     writeDraft(key, items);
-    render();
+    render(true);
   });
-  document.addEventListener('htmx:afterSwap', render);
+  document.addEventListener('htmx:afterSwap', () => render());
   render();
 })();

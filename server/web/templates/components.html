@@ -339,13 +339,46 @@
 {{end}}
 
 {{define "review_submit"}}
-<details class="review-composer" data-review-composer>
+{{/* The dialog needs JavaScript to open. Keep a plain <details> composer for
+     no-script readers so submitting a summary or decision still works. */}}
+<dialog class="review-dialog" id="submit-review" data-review-dialog aria-labelledby="review-submit-title">
+  <div class="review-dialog-head">
+    <h2 id="review-submit-title">{{icon "git-pull-request"}}Submit review</h2>
+    <button type="button" class="ghost compact review-dialog-close" data-review-dialog-close aria-label="Close dialog">{{icon "x"}}</button>
+  </div>
+  <div class="review-dialog-body">
+    <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/review" class="form-block review-submit-form" data-review-form data-review-key="vole-review:{{.Name}}:{{.Request.ID}}:{{.AccountName}}:{{.Request.Head}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="base" value="{{.Request.Base}}">
+      <input type="hidden" name="head" value="{{.Request.Head}}">
+      <input type="hidden" name="comments" value="" data-review-comments>
+      <div class="review-fields">
+        <label>Decision
+          <select name="state">
+            <option value="commented">Commented</option>
+            <option value="changes_requested">Request changes</option>
+            {{if .CanApprove}}<option value="approved">Approved</option>{{end}}
+          </select>
+        </label>
+        <label class="review-summary-label">Summary
+          <textarea name="summary" rows="4" placeholder="Summarize the review. Markdown is welcome."></textarea>
+        </label>
+      </div>
+      <div class="review-staged" data-review-staged><p class="muted">No inline review comments staged. Add them from the Changes tab.</p></div>
+      <div class="form-actions">
+        <button type="button" class="secondary" data-review-dialog-close>Cancel</button>
+        <button type="submit" class="warn">{{icon "check"}}<span>Submit review</span></button>
+      </div>
+    </form>
+  </div>
+</dialog>
+<noscript>
+<details class="review-composer">
   <summary>{{icon "git-pull-request"}}Submit review</summary>
-  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/review" class="form-block review-submit-form" data-review-form data-review-key="vole-review:{{.Name}}:{{.Request.ID}}:{{.AccountName}}:{{.Request.Head}}">
+  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/review" class="form-block review-submit-form">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="base" value="{{.Request.Base}}">
     <input type="hidden" name="head" value="{{.Request.Head}}">
-    <input type="hidden" name="comments" value="" data-review-comments>
     <div class="review-fields">
       <label>Decision
         <select name="state">
@@ -358,10 +391,10 @@
         <textarea name="summary" rows="3" placeholder="Summarize the review. Markdown is welcome."></textarea>
       </label>
     </div>
-    <div class="review-staged" data-review-staged><p class="muted">No inline review comments staged. Add them from the Changes tab.</p></div>
     <div class="form-actions">
       <button type="submit" class="warn">{{icon "check"}}<span>Submit review</span></button>
     </div>
   </form>
 </details>
+</noscript>
 {{end}}

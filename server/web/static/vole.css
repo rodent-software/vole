@@ -4981,3 +4981,54 @@ textarea:focus-visible {
 .diff h3 .conflict { flex: 0 0 auto; font-size: var(--text-sm); font-weight: 500; }
 .outdated-comments li { margin: 2px 0; }
 .inline-note-links { margin-top: 5px; font-size: var(--text-sm); }
+
+/* The submit review form is a modal opened from the change's top actions. It
+   follows the credential dialog's shape: fixed header, scrolling body, and the
+   form fills the width so the summary and staged comments stay readable. */
+.review-dialog {
+  width: min(36rem, calc(100vw - 24px));
+  max-height: min(88vh, 44rem);
+  max-height: min(88dvh, 44rem);
+  margin: max(16px, 6vh) auto auto;
+  padding: 0;
+  color: var(--fg);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--shape-lg);
+  box-shadow: var(--bevel-plate), var(--shadow-lg);
+  overflow: hidden;
+}
+.review-dialog[open] { display: flex; flex-direction: column; }
+.review-dialog::backdrop { background: var(--scrim); }
+.review-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px var(--space-4);
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+}
+.review-dialog-head h2 { flex: 1; min-width: 0; margin: 0; color: var(--fg); font-size: var(--text-lg); }
+.review-dialog-close { width: 30px; height: 30px; min-height: 0; padding: 0; flex: 0 0 auto; box-shadow: none; }
+.review-dialog-close:hover { box-shadow: none; }
+.review-dialog-close .icon { width: 16px; height: 16px; }
+.review-dialog-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4); }
+.review-dialog .review-submit-form { margin: 0; }
+.review-fields { display: grid; gap: 2px; }
+.review-fields label { margin: 0 0 8px; }
+.review-fields select, .review-fields textarea { width: 100%; max-width: none; }
+.review-staged {
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+.review-staged > p:first-child { margin-top: 0; }
+.review-staged > p:last-child { margin-bottom: 0; }
+.staged-review-comment { margin: 8px 0 0; font-size: var(--text-sm); }
+.staged-review-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.staged-review-comment > :last-child { margin: 0; color: var(--fg-muted); }
+@media (max-width: 560px) {
+  .review-dialog { margin-top: 12px; max-height: calc(100dvh - 24px); }
+}
