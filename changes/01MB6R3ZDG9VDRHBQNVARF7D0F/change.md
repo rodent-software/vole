@@ -18,10 +18,11 @@ Implements #722.
 - Outdated threads show their original reviewed snippet and anchor context on the Files tab instead of only links, with a clear note that they are no longer attached to a current line.
 - Conversation and Files use the same metadata writes, so state stays consistent after actions.
 - Preserved `#inline-c-<id>` for current inline threads and `#c-<id>` anchors; outdated snippet links target the outdated card anchor.
+- Plain form writes from outdated threads redirect to `#outdated-c-<rootID>`.
+- Deleting a root review comment from the Files tab returns an empty removal fragment matching the next full reload.
 
 ## Tests
 
-- Added Files thread rendering, reply/resolve/reopen/edit/delete HTMX swap, Conversation consistency, outdated thread snippet, and anonymous permission tests.
+- Added Files thread rendering, reply/resolve/reopen/edit/delete HTMX swap, Conversation consistency, outdated thread snippet, outdated plain-form redirect, root delete removal, and anonymous permission tests.
 - `go test ./server/web`
 - `go vet ./server/web`
-- Targeted integration tests for anchored review comments and threading
