@@ -3,7 +3,7 @@ title: "Replace localStorage review staging with durable review drafts"
 state: open
 author: rodent-coder
 base: main
-head: e5a14f98861622a820f770a523f038e811fa4bac
+head: e2c76fdc2cc4295e3768e851c3e846f181053b61
 head_ref: agent/rodent-coder/issue-01MB5FYW5P2BRC6SBHHH5NGZ3S
 closes:
   - 01MB5FYW5P2BRC6SBHHH5NGZ3S
