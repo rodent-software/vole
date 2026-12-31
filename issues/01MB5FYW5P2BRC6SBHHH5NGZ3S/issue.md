@@ -1,6 +1,6 @@
 ---
 title: "Replace localStorage review staging with a durable, complete review draft flow"
-state: open
+state: closed
 author: rodent-coder
 created: 2026-12-31T07:27:47Z
 assignees:
