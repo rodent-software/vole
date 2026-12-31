@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -64,7 +65,7 @@ func (s *reviewSummaryInput) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	var c reviewCommentInput
-	if err := json.Unmarshal(trim, &c); err != nil {
+	if err := decodeStrictJSON(trim, &c); err != nil {
 		return err
 	}
 	s.Set = true
@@ -119,27 +120,48 @@ type reviewDoc struct {
 	Threads       []reviewThreadInput  `json:"threads"`
 }
 
+// decodeStrictJSON rejects unknown fields so a typo in a batch payload cannot
+// silently drop review content while the rest of the batch is written.
+func decodeStrictJSON(data []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("unexpected trailing JSON value")
+		}
+		return err
+	}
+	return nil
+}
+
 func decodeReviewDoc(data []byte) (*reviewDoc, error) {
-	var doc reviewDoc
-	if err := json.Unmarshal(data, &doc); err == nil {
-		return &doc, nil
-	} else {
-		// Accept YAML too: the metadata branch and workflow files are YAML, and a
-		// caller writing a review payload by hand should not need a converter.
-		var v any
-		if yerr := yaml.Unmarshal(data, &v); yerr != nil {
+	if json.Valid(data) {
+		var doc reviewDoc
+		if err := decodeStrictJSON(data, &doc); err != nil {
 			return nil, fmt.Errorf("cannot parse review input: %w", err)
-		}
-		norm := normalizeYAML(v)
-		b, merr := json.Marshal(norm)
-		if merr != nil {
-			return nil, fmt.Errorf("cannot parse review input: %w", err)
-		}
-		if jerr := json.Unmarshal(b, &doc); jerr != nil {
-			return nil, fmt.Errorf("cannot parse review input: %w", jerr)
 		}
 		return &doc, nil
 	}
+	// Accept YAML too: the metadata branch and workflow files are YAML, and a
+	// caller writing a review payload by hand should not need a converter.
+	var v any
+	if yerr := yaml.Unmarshal(data, &v); yerr != nil {
+		return nil, fmt.Errorf("cannot parse review input: %w", yerr)
+	}
+	norm := normalizeYAML(v)
+	b, merr := json.Marshal(norm)
+	if merr != nil {
+		return nil, fmt.Errorf("cannot parse review input: %w", merr)
+	}
+	var doc reviewDoc
+	if jerr := decodeStrictJSON(b, &doc); jerr != nil {
+		return nil, fmt.Errorf("cannot parse review input: %w", jerr)
+	}
+	return &doc, nil
 }
 
 func normalizeYAML(v any) any {
@@ -203,7 +225,7 @@ func parseReviewAttachments(raw json.RawMessage) ([]metadata.Attachment, []strin
 			}
 		case '{':
 			var a reviewAttachmentInput
-			if err := json.Unmarshal(item, &a); err != nil {
+			if err := decodeStrictJSON(item, &a); err != nil {
 				return nil, nil, err
 			}
 			name := a.Name
@@ -365,6 +387,13 @@ func buildReviewComment(c *client.Branch, r *metadata.Request, author string, no
 }
 
 func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef string, data []byte, noPush bool, formatName string) error {
+	// Validate output format before uploading attachments or writing anything:
+	// failing after the push would leave the review posted behind an error.
+	switch formatName {
+	case "", "json", "text", "ids":
+	default:
+		return usagef("--format must be json or text")
+	}
 	r, err := metadata.FindRequest(c.Repo, requestRef)
 	if err != nil {
 		return err
@@ -374,16 +403,24 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 		return err
 	}
 	now := time.Now()
+	// Give every comment in the batch its own millisecond so generated ULIDs sort
+	// in payload order even though persisted timestamps have second precision.
+	seq := 0
+	nextTime := func() time.Time {
+		t := now.Add(time.Duration(seq) * time.Millisecond)
+		seq++
+		return t
+	}
 	batch := metadata.RequestReviewBatch{}
 
 	if doc.Summary.Set {
-		cm, _, err := buildReviewComment(c, r, author, now, doc.Summary.Comment, "summary", metadata.CommentKindComment)
+		cm, _, err := buildReviewComment(c, r, author, nextTime(), doc.Summary.Comment, "summary", metadata.CommentKindComment)
 		if err != nil {
 			return err
 		}
 		batch.Summary = cm
 	} else if body := firstNonEmpty(doc.Body, doc.Message, doc.Text); strings.TrimSpace(body) != "" {
-		cm, _, err := buildReviewComment(c, r, author, now, reviewCommentInput{Body: body}, "summary", metadata.CommentKindComment)
+		cm, _, err := buildReviewComment(c, r, author, nextTime(), reviewCommentInput{Body: body}, "summary", metadata.CommentKindComment)
 		if err != nil {
 			return err
 		}
@@ -393,7 +430,7 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 	addTopLevel := func(in reviewCommentInput, defaultKind string) error {
 		replyTo := firstNonEmpty(in.ReplyTo, in.ReplyToCamel, in.Thread)
 		if replyTo != "" {
-			cm, resolutions, err := buildReviewComment(c, r, author, now, in, "reply", defaultKind)
+			cm, resolutions, err := buildReviewComment(c, r, author, nextTime(), in, "reply", defaultKind)
 			if err != nil {
 				return err
 			}
@@ -401,7 +438,7 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 			batch.Resolves = append(batch.Resolves, resolutions...)
 			return nil
 		}
-		cm, _, err := buildReviewComment(c, r, author, now, in, "comment", defaultKind)
+		cm, _, err := buildReviewComment(c, r, author, nextTime(), in, "comment", defaultKind)
 		if err != nil {
 			return err
 		}
@@ -420,7 +457,7 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 	}
 	for _, list := range [][]reviewCommentInput{doc.Replies, doc.ThreadReplies} {
 		for _, in := range list {
-			cm, resolutions, err := buildReviewComment(c, r, author, now, in, "reply", metadata.CommentKindComment)
+			cm, resolutions, err := buildReviewComment(c, r, author, nextTime(), in, "reply", metadata.CommentKindComment)
 			if err != nil {
 				return err
 			}
@@ -537,8 +574,6 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 		for _, id := range out.IDs {
 			fmt.Println(id)
 		}
-	default:
-		return usagef("--format must be json or text")
 	}
 	verb := "posted review on"
 	if !result.Changed {

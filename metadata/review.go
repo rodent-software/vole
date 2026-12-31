@@ -60,14 +60,31 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 
 	// Prepare fresh copies before entering CommitFiles so every retry inside the
 	// compare-and-swap uses the same comments and ids, and a validation failure
-	// is reported before any tree work.
-	summary, err := prepareReviewComment(batch.Summary, "summary", actor, now)
+	// is reported before any tree work. Generated timestamps advance by one
+	// millisecond per item and generated ids are monotonic, so comments created
+	// together keep their payload order instead of sorting by random ULID entropy.
+	seq := 0
+	nextTime := func() time.Time {
+		t := now.Add(time.Duration(seq) * time.Millisecond)
+		seq++
+		return t
+	}
+	var lastIDTime time.Time
+	newID := func(t time.Time) (string, error) {
+		t = t.UTC()
+		if !lastIDTime.IsZero() && !t.After(lastIDTime) {
+			t = lastIDTime.Add(time.Millisecond)
+		}
+		lastIDTime = t
+		return voleid.New(t)
+	}
+	summary, err := prepareReviewComment(batch.Summary, "summary", actor, nextTime(), newID)
 	if err != nil {
 		return nil, err
 	}
 	comments := make([]*Comment, 0, len(batch.Comments))
 	for _, in := range batch.Comments {
-		c, err := prepareReviewComment(in, "comment", actor, now)
+		c, err := prepareReviewComment(in, "comment", actor, nextTime(), newID)
 		if err != nil {
 			return nil, err
 		}
@@ -75,7 +92,7 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 	}
 	replies := make([]*Comment, 0, len(batch.Replies))
 	for _, in := range batch.Replies {
-		c, err := prepareReviewComment(in, "reply", actor, now)
+		c, err := prepareReviewComment(in, "reply", actor, nextTime(), newID)
 		if err != nil {
 			return nil, err
 		}
@@ -126,8 +143,12 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 
 		add := func(c *Comment) error {
 			// A review comment records the request head it was written against,
-			// just as `vole change comment` does.
-			c.Head = r.Head
+			// just as `vole change comment` does. Keep a head the caller already
+			// supplied: its anchor was computed against that head, which may differ
+			// from a newer head seen on a compare-and-swap retry.
+			if c.Head == "" {
+				c.Head = r.Head
+			}
 			if c.Kind == "" {
 				c.Kind = CommentKindComment
 			}
@@ -168,7 +189,9 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 		}
 
 		if summary != nil {
-			summary.Head = r.Head
+			if summary.Head == "" {
+				summary.Head = r.Head
+			}
 			summary.ReplyTo = ""
 			summary.Anchor = nil
 			summary.Kind = CommentKindComment
@@ -276,7 +299,7 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 	return result, nil
 }
 
-func prepareReviewComment(in *Comment, role, actor string, now time.Time) (*Comment, error) {
+func prepareReviewComment(in *Comment, role, actor string, now time.Time, newID func(time.Time) (string, error)) (*Comment, error) {
 	if in == nil {
 		return nil, nil
 	}
@@ -288,7 +311,7 @@ func prepareReviewComment(in *Comment, role, actor string, now time.Time) (*Comm
 		c.Created = now.UTC()
 	}
 	if strings.TrimSpace(c.ID) == "" {
-		id, err := voleid.New(c.Created)
+		id, err := newID(c.Created)
 		if err != nil {
 			return nil, err
 		}

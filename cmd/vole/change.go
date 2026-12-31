@@ -260,6 +260,11 @@ func cmdChange(args []string) error {
 			if len(f.rest) != 1 {
 				return usagef("usage: vole change comment <id> --batch (-m <json> | -F <file|->)")
 			}
+			for _, name := range []string{"path", "line", "side", "reply-to", "kind", "attach"} {
+				if f.given(name) {
+					return usagef("--%s cannot be combined with --batch; put anchors, replies, kinds, and attachments in the payload", name)
+				}
+			}
 			data, err := readBody(f)
 			if err != nil {
 				return err

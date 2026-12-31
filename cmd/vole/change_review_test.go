@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"rodent.software/vole/core/git"
+	"rodent.software/vole/metadata"
 )
 
 func TestChangeReviewBatchWritesOneCommitAndReportsIDs(t *testing.T) {
@@ -93,6 +96,105 @@ func TestChangeReviewBatchWritesOneCommitAndReportsIDs(t *testing.T) {
 	}
 	if states[result.CommentIDs[0]] != "open" {
 		t.Fatalf("new finding state = %q", states[result.CommentIDs[0]])
+	}
+}
+
+func cliRequestID(t *testing.T) string {
+	t.Helper()
+	out, _ := mustCLI(t, func() error { return cmdChange([]string{"list", "--format", "json"}) })
+	var listed struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &listed); err != nil {
+		t.Fatalf("list json: %v\n%s", err, out)
+	}
+	return listed.ID
+}
+
+func TestChangeReviewValidatesFormatBeforeWriting(t *testing.T) {
+	repo := newCLIRepo(t)
+	_, _ = mustCLI(t, func() error {
+		return cmdChange([]string{"new", "--title", "Add feature", "--base", "main", "--head", "feature", "-m", "body", "--no-push"})
+	})
+	requestID := cliRequestID(t)
+	before := strings.TrimSpace(gitCLI(t, repo.dir, "rev-parse", "refs/heads/vole"))
+	wantCLIError(t, func() error {
+		return cmdChange([]string{"review", requestID, "-m", `{"summary":"must not land"}`, "--format", "jsn", "--no-push"})
+	})
+	after := strings.TrimSpace(gitCLI(t, repo.dir, "rev-parse", "refs/heads/vole"))
+	if after != before {
+		t.Fatalf("invalid format moved ref: %s -> %s", before, after)
+	}
+}
+
+func TestChangeCommentBatchRejectsSingleCommentFlags(t *testing.T) {
+	repo := newCLIRepo(t)
+	_, _ = mustCLI(t, func() error {
+		return cmdChange([]string{"new", "--title", "Add feature", "--base", "main", "--head", "feature", "-m", "body", "--no-push"})
+	})
+	requestID := cliRequestID(t)
+	before := strings.TrimSpace(gitCLI(t, repo.dir, "rev-parse", "refs/heads/vole"))
+	for _, extra := range [][]string{
+		{"--kind", "finding"},
+		{"--path", "feature.txt", "--line", "1"},
+		{"--side", "old"},
+		{"--reply-to", requestID},
+		{"--attach", filepath.Join(t.TempDir(), "missing.png")},
+	} {
+		args := append([]string{"comment", requestID, "--batch", "-m", `{"summary":"must not land"}`, "--no-push"}, extra...)
+		wantCLIError(t, func() error { return cmdChange(args) })
+	}
+	after := strings.TrimSpace(gitCLI(t, repo.dir, "rev-parse", "refs/heads/vole"))
+	if after != before {
+		t.Fatalf("rejected batch moved ref: %s -> %s", before, after)
+	}
+}
+
+func TestChangeReviewRejectsUnknownPayloadFields(t *testing.T) {
+	repo := newCLIRepo(t)
+	_, _ = mustCLI(t, func() error {
+		return cmdChange([]string{"new", "--title", "Add feature", "--base", "main", "--head", "feature", "-m", "body", "--no-push"})
+	})
+	requestID := cliRequestID(t)
+	before := strings.TrimSpace(gitCLI(t, repo.dir, "rev-parse", "refs/heads/vole"))
+	for _, payload := range []string{
+		`{"summary":"x","commnts":[]}`,
+		`{"replies":[{"body":"x","reply_to":"01M5JR2JK29KKMAA1T9MDNTR99","resolved":true}]}`,
+		"summary: x\nextra: true\n",
+	} {
+		args := []string{"review", requestID, "-m", payload, "--no-push"}
+		wantCLIError(t, func() error { return cmdChange(args) })
+	}
+	after := strings.TrimSpace(gitCLI(t, repo.dir, "rev-parse", "refs/heads/vole"))
+	if after != before {
+		t.Fatalf("rejected payload moved ref: %s -> %s", before, after)
+	}
+}
+
+func TestChangeReviewPreservesPayloadOrder(t *testing.T) {
+	repo := newCLIRepo(t)
+	_, _ = mustCLI(t, func() error {
+		return cmdChange([]string{"new", "--title", "Add feature", "--base", "main", "--head", "feature", "-m", "body", "--no-push"})
+	})
+	requestID := cliRequestID(t)
+	payload := `{"summary":"Summary","comments":[{"body":"first"},{"body":"second"},{"body":"third"}]}`
+	out, _ := mustCLI(t, func() error {
+		return cmdChange([]string{"review", requestID, "-m", payload, "--no-push"})
+	})
+	var result reviewOutput
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatalf("review output: %v\n%s", err, out)
+	}
+	stored, err := metadata.GetRequest(git.Open(filepath.Join(repo.dir, ".git")), requestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range stored.Comments {
+		got = append(got, c.ID)
+	}
+	if strings.Join(got, ",") != strings.Join(result.IDs, ",") {
+		t.Fatalf("stored order = %v, want %v", got, result.IDs)
 	}
 }
 

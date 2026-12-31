@@ -194,6 +194,73 @@ func TestWriteRequestReviewRejectsWholeBatchWithoutCommit(t *testing.T) {
 	}
 }
 
+func TestWriteRequestReviewDraftsKeepPayloadOrder(t *testing.T) {
+	g := newRequestRepo(t)
+	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	req, err := NewRequest("Ordered batch", "body\n", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Summary:  &Comment{Body: "summary"},
+		Comments: []*Comment{{Body: "first"}, {Body: "second"}, {Body: "third"}},
+	}, "rodent-reviewer", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := GetRequest(g, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range stored.Comments {
+		got = append(got, strings.TrimSpace(c.Body))
+	}
+	want := []string{"summary", "first", "second", "third"}
+	if len(got) != len(want) {
+		t.Fatalf("stored comments = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("stored order = %v, want %v (ids %v vs result %+v)", got, want, got, res)
+		}
+	}
+}
+
+func TestWriteRequestReviewKeepsSuppliedHead(t *testing.T) {
+	g := newRequestRepo(t)
+	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	req, err := NewRequest("Head batch", "body\n", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Summary:  &Comment{Body: "summary", Head: sideSHA},
+		Comments: []*Comment{{Body: "finding", Kind: CommentKindFinding, Head: sideSHA}},
+	}, "rodent-reviewer", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Summary.Head != sideSHA || res.Comments[0].Head != sideSHA {
+		t.Fatalf("supplied heads were overwritten: summary=%q comment=%q", res.Summary.Head, res.Comments[0].Head)
+	}
+	stored, err := GetRequest(g, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range stored.Comments {
+		if c.Head != sideSHA {
+			t.Fatalf("stored head = %q, want %q", c.Head, sideSHA)
+		}
+	}
+}
+
 func TestWriteRequestReviewDraftFillsDefaults(t *testing.T) {
 	g := newRequestRepo(t)
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
