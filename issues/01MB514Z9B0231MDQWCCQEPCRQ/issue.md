@@ -1,6 +1,6 @@
 ---
 title: "Consolidate change request status"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T03:08:59Z
 labels:
