@@ -150,6 +150,43 @@ func buildReviewTreeMarked(files []diffFile, active string, marks map[string]rev
 	return root.Children
 }
 
+// orderReviewFiles returns files in the same depth-first order the changed-file
+// tree renders them: directories before files at each level, case-insensitive
+// names, matching sortTree. Previous/Next and the position counter use this so
+// they agree with the rows reviewers see.
+func orderReviewFiles(files []diffFile, tree []*treeNode) []diffFile {
+	byPath := make(map[string][]diffFile, len(files))
+	for _, f := range files {
+		path := diffFilePath(f)
+		byPath[path] = append(byPath[path], f)
+	}
+	ordered := make([]diffFile, 0, len(files))
+	var walk func([]*treeNode)
+	walk = func(nodes []*treeNode) {
+		for _, n := range nodes {
+			if n.Type == "tree" {
+				walk(n.Children)
+				continue
+			}
+			if rows := byPath[n.Path]; len(rows) > 0 {
+				ordered = append(ordered, rows...)
+				delete(byPath, n.Path)
+			}
+		}
+	}
+	walk(tree)
+	// A file with no path is not in the tree; keep it in navigation anyway rather
+	// than silently shrinking the total.
+	for _, f := range files {
+		path := diffFilePath(f)
+		if rows := byPath[path]; len(rows) > 0 {
+			ordered = append(ordered, rows...)
+			delete(byPath, path)
+		}
+	}
+	return ordered
+}
+
 // reviewFileDiff reads the patch of the one file the pane shows, and only that
 // file's. Reading every file's hunks to display one is what made a broad change
 // expensive, and cutting the result to fit is what hid the files that came after
@@ -222,8 +259,9 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	change := w.reviewDiff(m, req)
-	files := change.Files
 	comments := w.requestReviewComments(m, req)
+	marks := reviewFileMarkers(change.Files, comments)
+	files := orderReviewFiles(change.Files, buildReviewTreeMarked(change.Files, "", marks))
 
 	selected := r.PathValue("path")
 	if selected == "" && len(files) > 0 {
@@ -308,7 +346,7 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 		requestSidebarView: w.requestSidebar(r, m, req, "changes", ""),
 		Tab:                "files",
 		FileCount:          len(files),
-		Tree:               buildReviewTreeMarked(files, active, reviewFileMarkers(files, comments)),
+		Tree:               buildReviewTreeMarked(files, active, marks),
 		Main:               main,
 	}, 0)
 }

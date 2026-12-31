@@ -191,3 +191,64 @@ func TestRequestFilesReviewProgressMarkersNavigationAndDeepLink(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestFilesNavigationFollowsTreeOrder(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := seedCommit(t, f, m)
+	if err := m.Git().UpdateRef("refs/heads/feature", base); err != nil {
+		t.Fatal(err)
+	}
+	head, err := git.CommitFiles(m.Git(), "refs/heads/feature", func(files map[string][]byte) error {
+		files["README.md"] = []byte("# Demo\n\nUpdated readme.\n")
+		files["docs/a.md"] = []byte("# Docs\n")
+		return nil
+	}, "update root and add docs", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := seedRequest(t, f, m, head)
+	filesURL := "/demo/changes/" + req.ID + "/files"
+	get := func(path string) string {
+		t.Helper()
+		rw := f.do(t, "alice", f.web.RequestFiles, "GET", filesURL+"/"+path, nil,
+			map[string]string{"name": "demo", "id": req.ID, "path": path})
+		if rw.Code != http.StatusOK {
+			t.Fatalf("RequestFiles %q = %d: %s", path, rw.Code, rw.Body)
+		}
+		return rw.Body.String()
+	}
+
+	// A directory sorts above a root file in the tree, so /files opens docs/a.md
+	// first and Previous/Next follow the tree rows, not git's inventory order.
+	page := get("")
+	docs := strings.Index(page, `data-path="docs/a.md"`)
+	readme := strings.Index(page, `data-path="README.md"`)
+	if docs < 0 || readme < 0 || docs > readme {
+		t.Fatalf("tree order is not docs/a.md before README.md (docs=%d readme=%d)", docs, readme)
+	}
+	for _, want := range []string{
+		`data-review-position="1" data-review-total="2"`,
+		`title="No previous file"`,
+		`href="` + filesURL + `/README.md"`,
+		`data-review-next`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("root files page missing %q:\n%s", want, page)
+		}
+	}
+	page = get("README.md")
+	for _, want := range []string{
+		`data-review-position="2" data-review-total="2"`,
+		`href="` + filesURL + `/docs/a.md"`,
+		`title="No next file"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("README files page missing %q:\n%s", want, page)
+		}
+	}
+}
