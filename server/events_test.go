@@ -253,8 +253,8 @@ jobs:
 	if err := os.WriteFile(file, []byte(payload), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, errs, err := f.cli(feature, "change", "review", changeID, "-F", file); err != nil {
-		t.Fatalf("change review: %v\n%s", err, errs)
+	if _, errs, err := f.cli(feature, "change", "comment", changeID, "--batch", "-F", file); err != nil {
+		t.Fatalf("change comment --batch: %v\n%s", err, errs)
 	}
 	for _, body := range []string{"First finding", "Second finding"} {
 		run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {

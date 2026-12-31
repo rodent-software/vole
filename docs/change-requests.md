@@ -135,11 +135,11 @@ Deleted comments leave tombstones; their old text remains in Git history.
 ### Post a whole review in one write
 
 Posting findings one command at a time repeats the fetch, identity lookup, commit,
-and push for every comment. `vole change review` (or `vole change comment --batch`)
-accepts a JSON or YAML payload and applies it in one metadata commit and one push:
+and push for every comment. `vole change comment --batch` accepts a JSON or YAML
+payload and applies it in one metadata commit and one push:
 
 ```sh
-vole change review 2 -F review.json
+vole change comment 2 --batch -F review.json
 ```
 
 ```json

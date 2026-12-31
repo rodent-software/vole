@@ -486,7 +486,6 @@ vole change new --title <title> --base <branch> [--head <rev>] [--closes <issue>
 vole change list [--state <state>] [--format <fmt>]
 vole change show <id>
 vole change comment <id> [-m <text> | -F <file>] [--kind comment|finding] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]... [--batch] [--format json|text]
-vole change review <id> (-m <json> | -F <file|->) [--format json|text]
 vole change resolve <id> <comment-id>
 vole change unresolve <id> <comment-id>
 vole change threads <id> [--format <fmt>]
@@ -515,9 +514,7 @@ delete; an admin may repair somebody else's, audited.
 
 `show` — Prints the combined result and whether the landing is ready.
 
-`comment` — With `--batch`, the body is a JSON or YAML review payload applied in one metadata commit: `summary`, `comments` (with `body`, `kind`, `path`, `line`, `side`), `replies` (with `reply_to`, optional `resolve`), and `resolves`. See `change review`.
-
-`review` — Writes a whole review in one metadata commit and one push: an optional `summary` comment, top-level `comments`/`findings` with `body`, `kind`, `path`, `line` and `side`, `replies` with `reply_to` and an optional `resolve` flag, and top-level `resolves` thread ids. The input is JSON (YAML is accepted too); `-F -` reads standard input. `--format json` (the default) reports every created comment id and the resolved threads; `--format text` prints one created id per line. A rejected item rejects the whole batch before anything is pushed.
+`comment` — With `--batch`, the body is a JSON or YAML review payload applied in one metadata commit: an optional `summary` comment, top-level `comments`/`findings` with `body`, `kind`, `path`, `line` and `side`, `replies` with `reply_to` and an optional `resolve` flag, and top-level `resolves` thread ids. `-F -` reads standard input. `--format json` (the default) reports every created comment id and the resolved threads; `--format text` prints one created id per line. A rejected item rejects the whole batch before anything is pushed.
 
 `resolve` — Resolves a requested change at the current head; comments have no resolution state.
 
@@ -537,8 +534,8 @@ delete; an admin may repair somebody else's, audited.
 | `-b, --base <branch>` | new, update | the branch the change lands on |
 | `-H, --head <rev>` | new, update | the branch that follows the request, or a commit or tag to pin it to |
 | `--closes <issue>` | new, update | an issue the request closes; repeatable, and comma lists are accepted |
-| `-m, --message <text>` | new, comment, review, edit-comment, update | the text; an alternative to -F |
-| `-F, --file <file\|->` | new, comment, review, edit-comment, update | read the text from a file; - reads standard input |
+| `-m, --message <text>` | new, comment, edit-comment, update | the text; an alternative to -F |
+| `-F, --file <file\|->` | new, comment, edit-comment, update | read the text from a file; - reads standard input |
 | `--as <account>` | approve | the account an approval is made for |
 | `--path <file>` | comment | the file a review comment is on |
 | `--line <n>` | comment | the line the comment is on; needs --path |
@@ -547,8 +544,8 @@ delete; an admin may repair somebody else's, audited.
 | `--kind <kind>` | comment | comment or finding (request changes; default comment) |
 | `--state <state>` | list | open, closed, or all (default open) |
 | `--remote <name>` | all | the remote naming the instance (default origin) |
-| `--format <fmt>` | list, comment, review, threads | a template, or json |
-| `--no-push` | new, comment, review, resolve, unresolve, edit-comment, rm-comment, update, approve, close, reopen | commit locally without pushing |
+| `--format <fmt>` | list, comment, threads | a template, or json |
+| `--no-push` | new, comment, resolve, unresolve, edit-comment, rm-comment, update, approve, close, reopen | commit locally without pushing |
 | `--batch` | comment | treat the body as a JSON/YAML review batch |
 | `--no-closes` | update | clear the issues the request closes |
 | `--attach <file>` | new, comment, edit-comment, update | a file to attach; repeatable |

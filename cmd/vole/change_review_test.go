@@ -50,7 +50,7 @@ func TestChangeReviewBatchWritesOneCommitAndReportsIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, errOut := mustCLI(t, func() error {
-		return cmdChange([]string{"review", requestID, "-F", file, "--no-push"})
+		return cmdChange([]string{"comment", requestID, "--batch", "-F", file, "--no-push"})
 	})
 	if !strings.Contains(errOut, "posted review") {
 		t.Fatalf("stderr = %q", errOut)
@@ -119,7 +119,7 @@ func TestChangeReviewValidatesFormatBeforeWriting(t *testing.T) {
 	requestID := cliRequestID(t)
 	before := strings.TrimSpace(gitCLI(t, repo.dir, "rev-parse", "refs/heads/vole"))
 	wantCLIError(t, func() error {
-		return cmdChange([]string{"review", requestID, "-m", `{"summary":"must not land"}`, "--format", "jsn", "--no-push"})
+		return cmdChange([]string{"comment", requestID, "--batch", "-m", `{"summary":"must not land"}`, "--format", "jsn", "--no-push"})
 	})
 	after := strings.TrimSpace(gitCLI(t, repo.dir, "rev-parse", "refs/heads/vole"))
 	if after != before {
@@ -162,7 +162,7 @@ func TestChangeReviewRejectsUnknownPayloadFields(t *testing.T) {
 		`{"replies":[{"body":"x","reply_to":"01M5JR2JK29KKMAA1T9MDNTR99","resolved":true}]}`,
 		"summary: x\nextra: true\n",
 	} {
-		args := []string{"review", requestID, "-m", payload, "--no-push"}
+		args := []string{"comment", requestID, "--batch", "-m", payload, "--no-push"}
 		wantCLIError(t, func() error { return cmdChange(args) })
 	}
 	after := strings.TrimSpace(gitCLI(t, repo.dir, "rev-parse", "refs/heads/vole"))
@@ -179,7 +179,7 @@ func TestChangeReviewPreservesPayloadOrder(t *testing.T) {
 	requestID := cliRequestID(t)
 	payload := `{"summary":"Summary","comments":[{"body":"first"},{"body":"second"},{"body":"third"}]}`
 	out, _ := mustCLI(t, func() error {
-		return cmdChange([]string{"review", requestID, "-m", payload, "--no-push"})
+		return cmdChange([]string{"comment", requestID, "--batch", "-m", payload, "--no-push"})
 	})
 	var result reviewOutput
 	if err := json.Unmarshal([]byte(out), &result); err != nil {
@@ -225,14 +225,14 @@ func TestChangeReviewBatchRejectedLeavesNoPartialCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCLIError(t, func() error {
-		return cmdChange([]string{"review", requestID, "-F", file, "--no-push"})
+		return cmdChange([]string{"comment", requestID, "--batch", "-F", file, "--no-push"})
 	})
 	after := strings.TrimSpace(gitCLI(t, repo.dir, "rev-parse", "refs/heads/vole"))
 	if after != before {
 		t.Fatalf("rejected batch moved ref: %s -> %s", before, after)
 	}
 
-	// The batch alias on `change comment` applies the same payload and supports text output.
+	// A batch on `change comment` supports text output.
 	good := `{"comments":[{"body":"One more","path":"feature.txt","line":1}]}`
 	out, _ = mustCLI(t, func() error {
 		return cmdChange([]string{"comment", requestID, "--batch", "-m", good, "--format", "text", "--no-push"})
