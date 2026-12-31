@@ -11,7 +11,8 @@ import (
 // any job in the group is running, so the successor cannot overlap the old work.
 // Jobs in the same workflow occurrence (the same cohort) are never superseded by
 // each other: one push's jobs share a group when the workflow declares it at the
-// workflow level.
+// workflow level. Runs from the same repository event (the same EventBatch) are
+// likewise one event's actions, not newer work superseding an older occurrence.
 func applyConcurrencyTx(tx *sql.Tx, r Run, now time.Time) error {
 	if r.ConcurrencyGroup == "" || r.ConcurrencyPolicy != "latest" {
 		return nil
@@ -23,9 +24,10 @@ func applyConcurrencyTx(tx *sql.Tx, r Run, now time.Time) error {
 	rows, err := tx.Query(`SELECT id, job, workflow, ref, sha, occurrence FROM runs
 		WHERE repo = ? AND concurrency_group = ? AND status = ?
 		  AND NOT (workflow = ? AND ref = ? AND sha = ? AND occurrence = ?)
+		  AND NOT (event_batch <> '' AND event_batch = ?)
 		ORDER BY created, id`,
 		r.Repo, r.ConcurrencyGroup, StatusQueued,
-		r.Workflow, r.Ref, r.SHA, r.Occurrence)
+		r.Workflow, r.Ref, r.SHA, r.Occurrence, r.EventBatch)
 	if err != nil {
 		return err
 	}
@@ -63,9 +65,10 @@ func applyConcurrencyTx(tx *sql.Tx, r Run, now time.Time) error {
 	if _, err := tx.Exec(`UPDATE runs SET cancel_requested = 1, cancel_actor = ?, superseded_by = ?
 		WHERE repo = ? AND concurrency_group = ? AND status = ? AND non_interruptible = 0
 		  AND cancel_requested = 0
-		  AND NOT (workflow = ? AND ref = ? AND sha = ? AND occurrence = ?)`,
+		  AND NOT (workflow = ? AND ref = ? AND sha = ? AND occurrence = ?)
+		  AND NOT (event_batch <> '' AND event_batch = ?)`,
 		actor, r.ID, r.Repo, r.ConcurrencyGroup, StatusRunning,
-		r.Workflow, r.Ref, r.SHA, r.Occurrence); err != nil {
+		r.Workflow, r.Ref, r.SHA, r.Occurrence, r.EventBatch); err != nil {
 		return err
 	}
 	return nil

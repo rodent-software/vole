@@ -172,10 +172,15 @@ type Run struct {
 	Occurrence    string
 	// Subject is the entity whose event queued the run: a change-request ID, an
 	// issue ID, or an entity and comment pair. It is empty for a push, schedule, or
-	// manual dispatch. A newer event for the same subject supersedes the queued runs
-	// of the older one, so the subject is stored rather than parsed out of Occurrence.
+	// manual dispatch. It feeds concurrency selectors; cancellation is decided by
+	// the run's concurrency policy rather than by the subject alone.
 	Subject string
-	Steps   []Step
+	// EventBatch identifies the action runs queued by one repository event. Runs in
+	// the same batch never supersede each other under policy latest, while a newer
+	// event for the same subject gets a new batch. It is empty for push, schedule,
+	// manual dispatch, and workflow-run runs.
+	EventBatch string
+	Steps      []Step
 	// StepsSHA is the digest of the pinned steps, recorded when the run is queued.
 	// It is what a runner's attestation covers, so "what ran" is the steps and not
 	// merely the workflow file they were read from.
@@ -358,7 +363,7 @@ func (r *Run) SecretBindings() []SecretBinding {
 
 // runColumns is the column list scanRun reads, in order. HasLog is an EXISTS rather
 // than a stored column so a list of runs stays one query as logs come and go.
-const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
+const runColumns = `id, repo, ref, branch, sha, workflow, workflow_sha, workflow_name, workflow_description, job, job_name, job_description, trigger_kind, event_action, event_payload, occurrence, subject, event_batch, steps, steps_sha,
 	artifacts, release_artifacts, pages_path, coverage_path, coverage_format, tag, tag_annotated, secrets, secret_sources, status, attempts, lease_owner, lease_until, created, started, finished, exit_code, os, arch, image, image_file, image_definition, image_sha, image_repo, image_path, image_ref, image_requested_ref, library_repo, library_path, library_ref, library_requested_ref, library_workflow_sha, library_workflow_digest, library_digest, library_files, platform, architecture, runtime, network, policy, policy_file, policy_definition, policy_sha, timeout, bot, env, cancel_requested, cancel_actor, failure, failure_message,
 	artifact_decls, needs, inputs, trigger_run_id,
 	concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
@@ -563,7 +568,7 @@ func Open(path string) (*Store, error) {
 // with the roster, the access rules, and the rest of the instance, so the
 // version is a row keyed by component rather than PRAGMA user_version, which
 // describes the whole file.
-const queueSchemaVersion = 15
+const queueSchemaVersion = 16
 
 // migrate creates or upgrades the queue schema once per database.
 //
@@ -666,6 +671,7 @@ func (s *Store) migrate() error {
 			`ALTER TABLE runs ADD COLUMN event_payload TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN occurrence TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runs ADD COLUMN subject TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE runs ADD COLUMN event_batch TEXT NOT NULL DEFAULT ''`,
 			`ALTER TABLE runner_sessions ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE runner_sessions ADD COLUMN guests TEXT NOT NULL DEFAULT '[]'`,
 			`ALTER TABLE runner_sessions ADD COLUMN network TEXT NOT NULL DEFAULT ''`,
@@ -706,10 +712,9 @@ func (s *Store) migrate() error {
 			!strings.Contains(err.Error(), "no such column") {
 			return err
 		}
-		// The queue retires an older event's queued runs by subject, so the lookup
-		// that finds them should not scan every run for the repository.
-		if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS runs_subject
-			ON runs(repo, trigger_kind, subject, status)`); err != nil {
+		// Older queues canceled event runs by subject before concurrency policy
+		// became authoritative; that lookup is gone, so retire its index.
+		if _, err := tx.Exec(`DROP INDEX IF EXISTS runs_subject`); err != nil {
 			return err
 		}
 		// Lease checks for another running job in the same concurrency group, and a
@@ -794,6 +799,7 @@ CREATE TABLE IF NOT EXISTS runs (
   event_payload TEXT NOT NULL DEFAULT '',
   occurrence   TEXT NOT NULL DEFAULT '',
   subject      TEXT NOT NULL DEFAULT '',
+  event_batch  TEXT NOT NULL DEFAULT '',
   steps        TEXT NOT NULL,
   status       TEXT NOT NULL,
   attempts     INTEGER NOT NULL DEFAULT 0,
@@ -1300,7 +1306,7 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 		res, err := tx.Exec(`INSERT OR IGNORE INTO runs
 			(id, repo, ref, branch, tag, tag_annotated, sha, workflow, workflow_sha,
 			 workflow_name, workflow_description, job, job_name, job_description,
-			 trigger_kind, event_action, event_payload, occurrence, subject, steps, steps_sha,
+			 trigger_kind, event_action, event_payload, occurrence, subject, event_batch, steps, steps_sha,
 			 image, image_file, image_definition, image_sha, image_repo, image_path, image_ref, image_requested_ref,
 			 library_repo, library_path, library_ref, library_requested_ref, library_workflow_sha, library_workflow_digest, library_digest, library_files, platform, architecture,
 			 artifacts, artifact_decls, release_artifacts, pages_path, coverage_path, coverage_format,
@@ -1308,10 +1314,10 @@ func (s *Store) Enqueue(r Run, labels []string) (bool, error) {
 			 timeout, bot, status, created, needs, inputs, trigger_run_id,
 			 concurrency_group, concurrency_policy, concurrency_scope, concurrency_cancel, superseded_by, non_interruptible,
 			 retry_max_attempts, retry_backoff, next_attempt_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.ID, r.Repo, r.Ref, r.Branch, r.Tag, boolInt(r.TagAnnotated), r.SHA, r.Workflow,
 			r.WorkflowSHA, r.WorkflowName, r.WorkflowDescription, r.Job, r.JobName, r.JobDescription,
-			r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject,
+			r.Trigger, r.TriggerAction, r.EventPayload, r.Occurrence, r.Subject, r.EventBatch,
 			string(steps), r.StepsSHA,
 			r.Image, r.ImageFile, r.ImageDefinition, r.ImageSHA, r.ImageRepo, r.ImagePath, r.ImageRef, r.ImageRequestedRef,
 			r.LibraryRepo, r.LibraryPath, r.LibraryRef, r.LibraryRequestedRef, r.LibraryWorkflowSHA, r.LibraryWorkflowDigest, r.LibraryDigest, string(libraryFiles), r.Platform, r.Architecture,
@@ -1473,81 +1479,6 @@ func (s *Store) Labels(id string) ([]string, error) {
 		out = append(out, label)
 	}
 	return out, rows.Err()
-}
-
-// CancelSuperseded retires the runs of a ref that a newer tip replaced. A queued run
-// is canceled outright; a running one is asked to stop, because the commit it is
-// building is no longer what the ref names, and its runner learns on the next
-// heartbeat. Only push runs are touched: an event run is a new occurrence, not a
-// replacement. The caller decides when a push supersedes anything at all.
-func (s *Store) CancelSuperseded(repo, ref, keep string, now time.Time) (int, error) {
-	var queued, stopping int64
-	err := s.writeTx(func(tx *sql.Tx) error {
-		res, err := tx.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0
-			WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?
-			  AND trigger_kind IN ('', 'push')`,
-			StatusCanceled, now.Unix(), repo, ref, keep, StatusQueued)
-		if err != nil {
-			return err
-		}
-		queued, err = res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		// The lease stays with the runner, which still owns the process and will report
-		// the partial attempt. RecordAttempt keeps the result canceled rather than failed.
-		res, err = tx.Exec(`UPDATE runs SET cancel_requested = 1
-			WHERE repo = ? AND ref = ? AND sha <> ? AND status = ?
-			  AND trigger_kind IN ('', 'push')`,
-			repo, ref, keep, StatusRunning)
-		if err != nil {
-			return err
-		}
-		stopping, err = res.RowsAffected()
-		return err
-	})
-	if err != nil {
-		return 0, err
-	}
-	n := int(queued + stopping)
-	if n > 0 {
-		s.notify()
-	}
-	return n, nil
-}
-
-// CancelSupersededEvents retires the queued runs of an older event for the same
-// subject: a change request, an issue, or one comment. Only waiting rows are touched;
-// a handler that is already running finishes, because it is already acting on the
-// event it received. keep names the occurrences the caller is queueing now, so the
-// actions of one event (edited and assigned, say) do not cancel each other. The
-// subject is a globally unique entity id, so the query needs no ref: a base branch
-// that moved must not keep the older queued set alive.
-func (s *Store) CancelSupersededEvents(repo, trigger, subject string, keep []string, now time.Time) (int, error) {
-	if repo == "" || trigger == "" || subject == "" || len(keep) == 0 {
-		return 0, nil
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(keep)), ",")
-	args := make([]any, 0, 6+len(keep))
-	args = append(args, StatusCanceled, now.Unix(), repo, trigger, subject, StatusQueued)
-	for _, occurrence := range keep {
-		args = append(args, occurrence)
-	}
-	res, err := s.db.Exec(`UPDATE runs SET status = ?, finished = ?, lease_owner = '', lease_until = 0,
-		next_attempt_at = 0
-		WHERE repo = ? AND trigger_kind = ? AND subject = ? AND status = ?
-		  AND occurrence NOT IN (`+placeholders+`)`, args...)
-	if err != nil {
-		return 0, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-	if n > 0 {
-		s.notify()
-	}
-	return int(n), nil
 }
 
 // Session is one connected runner as the queue sees it: who it authenticated as,
@@ -3324,7 +3255,7 @@ func scanRun(row scannable) (*Run, error) {
 	var env, secrets, secretSources, libraryFiles string
 	if err := row.Scan(&r.ID, &r.Repo, &r.Ref, &r.Branch, &r.SHA, &r.Workflow, &r.WorkflowSHA,
 		&r.WorkflowName, &r.WorkflowDescription, &r.Job, &r.JobName, &r.JobDescription,
-		&r.Trigger, &r.TriggerAction, &r.EventPayload, &r.Occurrence, &r.Subject,
+		&r.Trigger, &r.TriggerAction, &r.EventPayload, &r.Occurrence, &r.Subject, &r.EventBatch,
 		&steps, &r.StepsSHA, &artifacts, &releaseArtifacts, &r.PagesPath,
 		&r.CoveragePath, &r.CoverageFormat, &r.Tag, &tagAnnotated,
 		&secrets, &secretSources, &r.Status, &r.Attempts, &r.LeaseOwner, &leaseUntil,

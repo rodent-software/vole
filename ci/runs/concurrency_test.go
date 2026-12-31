@@ -290,3 +290,42 @@ func TestWorkflowConcurrencyAllowsJobsInTheSameOccurrenceToRunTogether(t *testin
 		t.Fatalf("lease next occurrence = %+v, %v", got, err)
 	}
 }
+
+func TestConcurrencyLatestDoesNotSupersedeAnotherActionOfTheSameEvent(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	now := time.Now().UTC()
+	first := run(mustID(t), "demo", now)
+	first.Occurrence = "m1:issue:edited:01ISSUE"
+	first.EventBatch = "m1:issue:01ISSUE"
+	first.ConcurrencyGroup, first.ConcurrencyPolicy = "subject=01ISSUE;trigger=issue;workflow=.vole/workflows/ci.yaml", "latest"
+	second := run(mustID(t), "demo", now.Add(time.Millisecond))
+	second.Occurrence = "m1:issue:assigned:01ISSUE"
+	second.EventBatch = first.EventBatch
+	second.ConcurrencyGroup, second.ConcurrencyPolicy = first.ConcurrencyGroup, "latest"
+	for _, r := range []Run{first, second} {
+		if _, err := s.Enqueue(r, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range []Run{first, second} {
+		got, err := s.Get(r.ID)
+		if err != nil || got.Status != StatusQueued || got.SupersededBy != "" {
+			t.Fatalf("action %s = %+v, %v; want queued and not superseded", r.Occurrence, got, err)
+		}
+	}
+
+	later := run(mustID(t), "demo", now.Add(time.Second))
+	later.Occurrence = "m2:issue:edited:01ISSUE"
+	later.EventBatch = "m2:issue:01ISSUE"
+	later.ConcurrencyGroup, later.ConcurrencyPolicy = first.ConcurrencyGroup, "latest"
+	if _, err := s.Enqueue(later, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []Run{first, second} {
+		got, err := s.Get(r.ID)
+		if err != nil || got.Status != StatusCanceled || got.SupersededBy != later.ID {
+			t.Fatalf("older action %s = %+v, %v; want canceled by %s", r.Occurrence, got, err, later.ID)
+		}
+	}
+}

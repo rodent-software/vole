@@ -139,7 +139,7 @@ func (s *Server) enqueue(ev runs.Event) queueOutcome {
 	}
 	return s.queueWithOutcome(m, ev.Repo, queueSpec{
 		ref: ev.Ref, branch: branch, tag: tag, commit: commit, annotated: annotated,
-		deployPages: true, push: true, cancelSuperseded: true,
+		deployPages: true, push: true,
 		trigger: "push", action: "pushed", changed: changed,
 	})
 }
@@ -173,17 +173,16 @@ type queueSpec struct {
 	payload    string
 	occurrence string
 	// subject is the entity whose event queued these runs: a change request, an
-	// issue, or one comment. Empty for a push, schedule, or manual dispatch. batch
-	// lists every occurrence this event queues, so its own actions do not supersede
-	// each other while an older event for the same subject is retired. entity and
-	// commentID break a comment subject into the entity it belongs to and the comment
-	// id, which are the values concurrency selectors resolve against.
-	subject          string
-	entity           string
-	commentID        string
-	batch            []string
-	changed          []string
-	cancelSuperseded bool
+	// issue, or one comment. Empty for a push, schedule, or manual dispatch. entity
+	// and commentID break a comment subject into the entity it belongs to and the
+	// comment id, which are the values concurrency selectors resolve against.
+	// eventBatch identifies the actions queued by one event so they never supersede
+	// each other under policy latest.
+	subject    string
+	entity     string
+	commentID  string
+	eventBatch string
+	changed    []string
 	// triggerRun is the producer run for a workflow_run trigger. It is pinned on
 	// the consumer so a `from: run` input resolves to the successful triggering run.
 	triggerRun string
@@ -329,6 +328,9 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 			if concurrency == nil {
 				concurrency = wf.Concurrency
 			}
+			if concurrency == nil {
+				concurrency = implicitConcurrency(spec)
+			}
 			concurrencyGroup, concurrencyPolicy, concurrencyScope := "", "", ""
 			concurrencyCancel := false
 			if concurrency != nil {
@@ -371,6 +373,7 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 				EventPayload:                payload,
 				Occurrence:                  spec.occurrence,
 				Subject:                     spec.subject,
+				EventBatch:                  spec.eventBatch,
 				Job:                         job.ID,
 				JobName:                     job.Name,
 				JobDescription:              job.Description,
@@ -430,32 +433,9 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 	if len(owing) == 0 {
 		return out
 	}
-	// An event supersedes by subject rather than by ref: a newer change, issue, or
-	// comment event retires the queued runs of the event it replaced, while another
-	// change request's queue on the same base branch is untouched. Only queued rows are
-	// canceled; a handler that has started finishes.
-	if spec.subject != "" {
-		if n, err := s.Runs.CancelSupersededEvents(repoName, spec.trigger, spec.subject, spec.batch, time.Now().UTC()); err != nil {
-			s.Log.Warn("ci: cannot cancel superseded event runs", "repo", repoName,
-				"trigger", spec.trigger, "subject", spec.subject, "err", err)
-		} else if n > 0 {
-			s.Log.Info("ci: canceled superseded event runs", "repo", repoName,
-				"trigger", spec.trigger, "subject", spec.subject, "runs", n)
-		}
-	}
-	// A newer tip supersedes the runs of the older one: pushing twice in a minute must
-	// not build the first commit twice. A queued job is canceled; a running one is
-	// asked to stop, because the commit it is building is no longer what the ref means.
-	// The cancellation is logged because a run that stopped for a reason nobody can
-	// find is the same as a run that vanished. A candidate ref names one commit, so
-	// this is a no-op for combined results.
-	if spec.cancelSuperseded {
-		if n, err := s.Runs.CancelSuperseded(repoName, spec.ref, spec.commit, time.Now().UTC()); err != nil {
-			s.Log.Warn("ci: cannot cancel superseded runs", "repo", repoName, "ref", spec.ref, "err", err)
-		} else if n > 0 {
-			s.Log.Info("ci: canceled superseded runs", "repo", repoName, "ref", spec.ref, "runs", n)
-		}
-	}
+	// Supersession is applied by the run's concurrency policy in Enqueue, not by
+	// the server: explicit workflow/job concurrency blocks choose queue or latest,
+	// and the per-trigger implicit defaults keep ordinary event and push replacement.
 	queued := 0
 	for _, owed := range owing {
 		run := owed.run
@@ -471,6 +451,30 @@ func (s *Server) queueWithOutcome(m *repo.Meta, repoName string, spec queueSpec)
 	}
 	out.queued = queued
 	return out
+}
+
+// implicitConcurrency is the concurrency policy for a run whose workflow and job
+// declared none. Event runs with a subject coalesce queued older events for the
+// same workflow, trigger, and subject; a push replaces queued and running work on
+// the same ref and workflow, which is what makes a branch tip authoritative. Other
+// triggers without a subject have no implicit group and therefore never supersede
+// each other. An explicit workflow or job concurrency block replaces this default
+// completely.
+func implicitConcurrency(spec queueSpec) *ci.Concurrency {
+	if spec.subject != "" {
+		return &ci.Concurrency{
+			Group:  []string{"subject", "trigger", "workflow"},
+			Policy: ci.ConcurrencyLatest,
+		}
+	}
+	if spec.trigger == "push" {
+		return &ci.Concurrency{
+			Group:            []string{"ref", "trigger", "workflow"},
+			Policy:           ci.ConcurrencyLatest,
+			CancelInProgress: true,
+		}
+	}
+	return nil
 }
 
 func definitionInputPayload(repoName string, spec queueSpec, inputs map[string]string, base string) (string, error) {
