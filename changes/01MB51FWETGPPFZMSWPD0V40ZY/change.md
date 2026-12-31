@@ -3,7 +3,7 @@ title: "Consolidate change request status in the details panel"
 state: open
 author: rodent-coder
 base: main
-head: c8977fe4fb7c620820ad62be6e5a6dfdbd0d32ec
+head: 9522a1aa054d36b67aef132d7bc97011585d716a
 head_ref: agent/rodent-coder/issue-01MB514Z9B0231MDQWCCQEPCRQ
 closes:
   - 01MB514Z9B0231MDQWCCQEPCRQ
