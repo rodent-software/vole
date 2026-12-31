@@ -409,10 +409,10 @@ func TestChangeCommandsLocalFlow(t *testing.T) {
 	mustCLI(t, func() error { return cmdChange([]string{"reopen", requestID, "--no-push"}) })
 	wantCLIError(t, func() error { return cmdChange([]string{"close", "missing", "--no-push"}) })
 	wantCLIError(t, func() error { return cmdChange([]string{"reopen", "missing", "--no-push"}) })
-	// Merge and approve need the instance; with no remote they fail.
+	// Merge needs the instance; with no remote it fails. The old standalone
+	// approve command is gone; approvals are submitted as reviews.
 	wantCLIError(t, func() error { return cmdChange([]string{"merge", requestID}) })
 	wantCLIError(t, func() error { return cmdChange([]string{"approve", requestID, "--no-push"}) })
-	wantCLIError(t, func() error { return cmdChange([]string{"approve", requestID, "--as", "bob", "--no-push"}) })
 	wantCLIError(t, func() error { return cmdChange([]string{"attach", requestID, filepath.Join(t.TempDir(), "missing")}) })
 	_ = repo
 }

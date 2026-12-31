@@ -225,7 +225,7 @@ func TestChangeListShowsOpenReviewThreadsBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
-		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
+		Review:   &metadata.Review{State: metadata.ReviewStateCommented, Head: head},
 		Comments: []*metadata.Comment{finding},
 	}, "root", time.Now().UTC()); err != nil {
 		t.Fatal(err)
@@ -238,7 +238,37 @@ func TestChangeListShowsOpenReviewThreadsBlock(t *testing.T) {
 		t.Fatalf("change list = %d: %s", rw.Code, rw.Body)
 	}
 	if !strings.Contains(rw.Body.String(), "Waiting for review") ||
-		!strings.Contains(rw.Body.String(), "Changes requested must be resolved") {
-		t.Fatalf("change list does not mark the findings gate block:\n%s", rw.Body)
+		!strings.Contains(rw.Body.String(), "Unresolved review threads must be resolved") {
+		t.Fatalf("change list does not mark the review-thread gate block:\n%s", rw.Body)
+	}
+
+	// A changes_requested review blocks independently of the review-thread setting.
+	if _, err := m.UpdateACL("test", func(a *access.ACL) error {
+		no := false
+		a.RequireResolvedFindings = &no
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.SetRequestThreadState(m.Git(), req.ID, finding.ID, metadata.ThreadResolved, "root", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review: &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
+	}, "root", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.web.Index.IndexRepo(m); err != nil {
+		t.Fatal(err)
+	}
+	rw = f.do(t, "alice", f.web.Requests, "GET", "/demo/changes", nil, map[string]string{"name": "demo"})
+	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "Changes requested") ||
+		!strings.Contains(rw.Body.String(), "A reviewer requested changes on this head") {
+		t.Fatalf("change list does not mark the changes-requested block (%d):\n%s", rw.Code, rw.Body)
+	}
+	rw = f.do(t, "root", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "Changes requested") ||
+		!strings.Contains(rw.Body.String(), "A reviewer requested changes on this head") {
+		t.Fatalf("change page does not show the changes-requested block (%d):\n%s", rw.Code, rw.Body)
 	}
 }

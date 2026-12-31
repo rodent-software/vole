@@ -247,8 +247,17 @@ func Prepare(g Gate, id, actor string, now time.Time) (*Plan, error) {
 	// can show "testing the combined result" instead of treating a queued run as a
 	// refusal.
 	needsApproval := g.RequiresApprovals(branch) && !g.Admin()
-	if needsApproval && g.ACL != nil && g.ACL.RequiresResolvedFindings() {
-		plan.Blocked = openFindingsRefusal(req)
+	if needsApproval && g.ACL != nil {
+		var blocks []string
+		if refusal := changesRequestedRefusal(req); refusal != "" {
+			blocks = append(blocks, refusal)
+		}
+		if g.ACL.RequiresResolvedFindings() {
+			if refusal := openFindingsRefusal(req); refusal != "" {
+				blocks = append(blocks, refusal)
+			}
+		}
+		plan.Blocked = strings.Join(blocks, "; ")
 	}
 	if needsApproval {
 		pathRules, err := g.PathRequirements(req, plan.NewTip, oldTip)

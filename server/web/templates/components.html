@@ -151,7 +151,7 @@
     {{$u := user .Author}}
     <span class="comment-author">{{template "userlink" $u}}</span>
     <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
-    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-finding{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved"{{end}}{{else}} title="Changes requested — must be resolved before merging"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Changes requested{{end}}</span>{{end}}
+    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved review thread"{{end}}{{else}} title="Unresolved review thread"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
     {{if and .OlderRevision .HeadShort}}<span class="sr-only">older revision {{.HeadShort}} (written against head {{.HeadShort}})</span>{{end}}
     {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="sr-only">head {{.HeadShort}}</span>{{end}}
     {{if and .Anchor (not .Snippet)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
@@ -343,13 +343,15 @@
   <summary>{{icon "git-pull-request"}}Submit review</summary>
   <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/review" class="form-block review-submit-form" data-review-form data-review-key="vole-review:{{.Name}}:{{.Request.ID}}:{{.AccountName}}:{{.Request.Head}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="base" value="{{.Request.Base}}">
+    <input type="hidden" name="head" value="{{.Request.Head}}">
     <input type="hidden" name="comments" value="" data-review-comments>
     <div class="review-fields">
       <label>Decision
         <select name="state">
           <option value="commented">Commented</option>
           <option value="changes_requested">Request changes</option>
-          <option value="approved">Approved</option>
+          {{if .CanApprove}}<option value="approved">Approved</option>{{end}}
         </select>
       </label>
       <label class="review-summary-label">Summary

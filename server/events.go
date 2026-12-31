@@ -581,9 +581,11 @@ func (s *Server) changeRequestEvent(m *repo.Meta, old string, c git.Commit, acl 
 		required = acl.RequiredApprovals()
 	}
 	if newReq.State == "open" && required > 0 && acl != nil {
-		nowReady := newReq.CurrentApprovalsBy(acl.EligibleApprover) >= required
+		nowReady := newReq.CurrentApprovalsBy(acl.EligibleApprover) >= required &&
+			len(newReq.ActiveChangesRequested()) == 0
 		wasReady := oldReq != nil && oldReq.State == "open" &&
-			oldReq.CurrentApprovalsBy(acl.EligibleApprover) >= required
+			oldReq.CurrentApprovalsBy(acl.EligibleApprover) >= required &&
+			len(oldReq.ActiveChangesRequested()) == 0
 		if nowReady && !wasReady {
 			actions = append(actions, "ready")
 		}

@@ -214,8 +214,6 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/changes/{id}/live", changePath(true, w.RequestLive))
 	mux.HandleFunc("GET /{name}/changes/{id}/issues/search", changePath(true, w.SearchRequestIssues))
 	mux.HandleFunc("GET /{name}/changes/{id}/comment-form", changePath(true, w.RequestCommentForm))
-	mux.HandleFunc("POST /{name}/changes/{id}/approve", changePath(false, w.ApproveRequest))
-	mux.HandleFunc("POST /{name}/changes/{id}/unapprove", changePath(false, w.UnapproveRequest))
 	mux.HandleFunc("POST /{name}/changes/{id}/merge", changePath(false, w.MergeRequest))
 	mux.HandleFunc("POST /{name}/changes/{id}/merge/cancel", changePath(false, w.CancelMerge))
 	mux.HandleFunc("POST /{name}/changes/{id}/comments", changePath(false, w.AddRequestComment))

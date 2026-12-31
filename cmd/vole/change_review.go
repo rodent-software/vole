@@ -352,7 +352,11 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 		seq++
 		return t
 	}
-	batch := metadata.RequestReviewBatch{Review: &metadata.Review{State: state, Body: summary}}
+	batch := metadata.RequestReviewBatch{
+		Review:       &metadata.Review{State: state, Body: summary},
+		ExpectedBase: r.Base,
+		ExpectedHead: r.Head,
+	}
 	for _, in := range doc.Comments {
 		if firstNonEmpty(in.ReplyTo, in.ReplyToCamel, in.Thread) != "" {
 			return usagef("put replies in the replies list, not comments")

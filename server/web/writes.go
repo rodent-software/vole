@@ -1,7 +1,7 @@
 package web
 
 // The browser's issue and change-request writes: filing, triaging, commenting,
-// approving, and closing. Each one is built by the same metadata writer the CLI
+// reviewing, and closing. Each one is built by the same metadata writer the CLI
 // uses, so the file format and its validation cannot drift. The pre-receive hook
 // still governs pushes; these handlers check the same ACL capability before they
 // call a writer (capabilities.go).
@@ -167,117 +167,6 @@ func (w *Web) SetIssueAssignees(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(rw, r, "/"+m.Name+"/issues/"+id, http.StatusSeeOther)
-}
-
-func (w *Web) ApproveRequest(rw http.ResponseWriter, r *http.Request) {
-	ctx, ok := w.beginWrite(rw, r, maxFormBody)
-	if !ok {
-		return
-	}
-	m := ctx.Repo
-	if !ctx.canApproveChange() {
-		w.refuse(rw, r, "you do not have permission to approve here")
-		return
-	}
-	id := r.PathValue("id")
-	req, err := w.requestAt(memoOf(r), m, id)
-	if err != nil {
-		w.notFound(rw, r)
-		return
-	}
-	if !req.Open() {
-		http.Error(rw, "this change is not open", http.StatusBadRequest)
-		return
-	}
-	if req.Author == ctx.Name {
-		http.Error(rw, "you cannot approve your own change", http.StatusForbidden)
-		return
-	}
-	sidebar := func(msg string) (string, any) {
-		return "request_live_write", w.requestLiveWrite(r, m, req, msg)
-	}
-	// The form carries the base and head the page displayed. If a push moved the
-	// followed branch, or the request was retargeted, the writer refuses rather than
-	// approving a target the approver never saw.
-	expectedBase := strings.TrimSpace(r.PostFormValue("base"))
-	expectedHead := strings.TrimSpace(r.PostFormValue("head"))
-	if expectedBase == "" || expectedHead == "" {
-		w.fail(rw, r, http.StatusBadRequest,
-			"reload the request before approving: the form did not name the base and head you reviewed", sidebar)
-		return
-	}
-	if _, err := metadata.ApproveRequest(m.Git(), id, ctx.Name, expectedBase, expectedHead, time.Now().UTC(), ctx.Name); err != nil {
-		w.fail(rw, r, http.StatusBadRequest, "cannot approve: "+err.Error(), sidebar)
-		return
-	}
-	w.audit("web.request.approve", ctx.Name, m.Name, id+" "+req.Head)
-	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
-		w.Logger("web: approval left the request tree invalid: %v", problems)
-	}
-	if htmxRequest(r) {
-		updated, err := w.requestAt(memoOf(r), m, id)
-		if err != nil {
-			w.render(rw, "request_live_write", w.requestLiveWrite(r, m, req, err.Error()), 0)
-			return
-		}
-		w.render(rw, "request_live_write", w.requestLiveWrite(r, m, updated, ""), 0)
-		return
-	}
-	http.Redirect(rw, r, "/"+m.Name+"/changes/"+id, http.StatusSeeOther)
-}
-
-// UnapproveRequest withdraws the session account's approval, turning the Approve
-// control back into its undo. The form names the base and head the page showed so
-// a stale click cannot withdraw a newer approval of a target the reader did not
-// see.
-func (w *Web) UnapproveRequest(rw http.ResponseWriter, r *http.Request) {
-	ctx, ok := w.beginWrite(rw, r, maxFormBody)
-	if !ok {
-		return
-	}
-	m := ctx.Repo
-	if !ctx.canApproveChange() {
-		w.refuse(rw, r, "you do not have permission to unapprove here")
-		return
-	}
-	id := r.PathValue("id")
-	req, err := w.requestAt(memoOf(r), m, id)
-	if err != nil {
-		w.notFound(rw, r)
-		return
-	}
-	if !req.Open() {
-		http.Error(rw, "this change is not open", http.StatusBadRequest)
-		return
-	}
-	sidebar := func(msg string) (string, any) {
-		return "request_live_write", w.requestLiveWrite(r, m, req, msg)
-	}
-	expectedBase := strings.TrimSpace(r.PostFormValue("base"))
-	expectedHead := strings.TrimSpace(r.PostFormValue("head"))
-	if expectedBase == "" || expectedHead == "" {
-		w.fail(rw, r, http.StatusBadRequest,
-			"reload the request before withdrawing the approval: the form did not name the base and head you reviewed", sidebar)
-		return
-	}
-	if _, err := metadata.UnapproveRequest(m.Git(), id, ctx.Name, expectedBase, expectedHead, ctx.Name); err != nil {
-		w.fail(rw, r, http.StatusBadRequest, "cannot unapprove: "+err.Error(), sidebar)
-		return
-	}
-	w.audit("web.request.unapprove", ctx.Name, m.Name, id+" "+req.Head)
-	if problems := metadata.ValidateRequests(m.Git(), metadata.Ref); len(problems) > 0 {
-		w.Logger("web: unapproval left the request tree invalid: %v", problems)
-	}
-	if htmxRequest(r) {
-		updated, err := w.requestAt(memoOf(r), m, id)
-		if err != nil {
-			w.render(rw, "request_live_write", w.requestLiveWrite(r, m, req, err.Error()), 0)
-			return
-		}
-		w.render(rw, "request_live_write", w.requestLiveWrite(r, m, updated, ""), 0)
-		return
-	}
-	http.Redirect(rw, r, "/"+m.Name+"/changes/"+id, http.StatusSeeOther)
 }
 
 // CreateChangeRequest is the browser counterpart of `vole change new`. The head

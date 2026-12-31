@@ -14,7 +14,7 @@ import (
 
 var changeGroup = &group{
 	Name:    "change",
-	Summary: "open, review, approve, and land change requests",
+	Summary: "open, review, and land change requests",
 	Flags: []flagSpec{
 		{long: "title", short: "t", arg: "<title>", desc: "the request title"},
 		{long: "base", short: "b", arg: "<branch>", desc: "the branch the change lands on"},
@@ -22,7 +22,6 @@ var changeGroup = &group{
 		{long: "closes", arg: "<issue>", desc: "an issue the request closes; repeatable, and comma lists are accepted"},
 		{long: "message", short: "m", arg: "<text>", desc: "the text; an alternative to -F"},
 		{long: "file", short: "F", arg: "<file|->", desc: "read the text from a file; - reads standard input"},
-		{long: "as", arg: "<account>", desc: "the account an approval is made for"},
 		{long: "reply-to", arg: "<comment-id>", desc: "the discussion comment this one replies to"},
 		{long: "state", arg: "<state>", desc: "open, closed, or all for list; commented, changes_requested, approved, or dismissed for review"},
 		{long: "remote", arg: "<name>", desc: "the remote naming the instance (default origin)"},
@@ -38,14 +37,13 @@ var changeGroup = &group{
 		{Name: "list", Synopsis: "change list [--state <state>] [--format <fmt>]", Flags: []string{"state", "format", "remote"}, Notes: []string{"`--format json` prints one JSON object per request; any other value is used as a template."}},
 		{Name: "show", Synopsis: "change show <id>", Flags: []string{"remote"}, Notes: []string{"Prints the combined result and whether the landing is ready."}},
 		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>] [--attach <file>]...", Flags: []string{"message", "file", "reply-to", "attach", "remote", "no-push"}, Notes: []string{"Posts immediate discussion comments. Review comments belong in a submitted review: use `vole change review`."}},
-		{Name: "review", Synopsis: "change review <id> [--state <state>] [-m <text> | -F <file|payload>] [--batch] [--format json|text] | change review reply <id> <comment-id> [-m <text> | -F <file|->] [--resolve]", Flags: []string{"state", "message", "file", "batch", "resolve", "attach", "format", "remote", "no-push"}, Notes: []string{"Submits one review atomically: state, summary, inline review comments, replies, and thread resolutions. JSON payloads are accepted directly with -F; use --batch for YAML or non-JSON input. `change review reply` answers an existing review thread."}},
+		{Name: "review", Synopsis: "change review <id> [--state <state>] [-m <text> | -F <file|payload>] [--batch] [--format json|text] | change review reply <id> <comment-id> [-m <text> | -F <file|->] [--resolve]", Flags: []string{"state", "message", "file", "batch", "resolve", "attach", "format", "remote", "no-push"}, Notes: []string{"Submits one review atomically: state, summary, inline review comments, replies, and thread resolutions. State `approved` records an approval from an eligible non-author; `changes_requested` or `dismissed` withdraws the reviewer's current approval. JSON payloads are accepted directly with -F; use --batch for YAML or non-JSON input. `change review reply` answers an existing review thread."}},
 		{Name: "resolve", Synopsis: "change resolve <id> <comment-id>", Flags: []string{"remote", "no-push"}, Notes: []string{"Resolves a review thread at the current head."}},
 		{Name: "unresolve", Synopsis: "change unresolve <id> <comment-id>", Flags: []string{"remote", "no-push"}, Notes: []string{"Reopens a resolved review thread."}},
 		{Name: "threads", Synopsis: "change threads <id> [--format <fmt>]", Flags: []string{"format", "remote"}, Notes: []string{"`--format json` prints review threads with review id, anchors, heads, replies, and resolution state."}},
 		{Name: "edit-comment", Synopsis: "change edit-comment <id> <comment-id> [-m <text> | -F <file>] [--attach <file>]...", Flags: []string{"message", "file", "attach", "remote", "no-push"}},
 		{Name: "rm-comment", Synopsis: "change rm-comment <id> <comment-id>", Flags: []string{"remote", "no-push"}},
 		{Name: "update", Synopsis: "change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes] [--attach <file>]...", Flags: []string{"title", "message", "file", "base", "head", "closes", "no-closes", "attach", "remote", "no-push"}, Notes: []string{"`--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request."}},
-		{Name: "approve", Synopsis: "change approve <id> [--as <account>]", Flags: []string{"as", "remote", "no-push"}, Notes: []string{"An approval is only accepted from the account it names, and never by the author's own account."}},
 		{Name: "merge", Synopsis: "change merge <id>", Flags: []string{"remote"}, Notes: []string{"Lands the request. When the combined result is still building it says the request will merge when the result passes, which is the same merge-when-ready a click on the page arms."}},
 		{Name: "close", Synopsis: "change close <id>", Flags: []string{"remote", "no-push"}},
 		{Name: "reopen", Synopsis: "change reopen <id>", Flags: []string{"remote", "no-push"}},
@@ -619,42 +617,6 @@ func cmdChange(args []string) error {
 		}
 		fmt.Println(out)
 		return nil
-
-	case "approve":
-		if len(f.rest) != 1 {
-			return usagef("usage: vole change approve <id> [--as <account>]")
-		}
-		principal := client.SanitizeAuthor(f.one("as"))
-		if principal == "" {
-			principal = author
-		}
-		// `approve --as` names another account, so it must be on the roster. The
-		// roster is one SSH verb away, on the same key; only approve pays for it.
-		ros, rosterErr := client.LoadRoster(c.Repo.Dir, c.Remote)
-		if rosterErr != nil {
-			return rosterErr
-		}
-		if !ros.Has(principal) {
-			return fmt.Errorf("no active account %q in the instance roster (see `vole admin account list` on the server)", principal)
-		}
-		r, err := metadata.FindRequest(c.Repo, f.rest[0])
-		if err != nil {
-			return err
-		}
-		var out *metadata.Request
-		reapply := func() error {
-			var uerr error
-			// r.Base and r.Head are the target this command read and displayed.
-			// If a push moved the followed branch or the request was retargeted,
-			// the writer refuses instead of approving a target nobody looked at.
-			out, uerr = metadata.ApproveRequest(c.Repo, r.ID, principal, r.Base, r.Head, time.Now(), principal)
-			return uerr
-		}
-		if err := reapply(); err != nil {
-			return err
-		}
-		fmt.Fprintf(os.Stderr, "approved %s at head %s as %s\n", out.ID, format.ID(out.Head), principal)
-		return c.CommitAndPush(noPush, reapply)
 
 	case "close", "reopen":
 		if len(f.rest) != 1 {

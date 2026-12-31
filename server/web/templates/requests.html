@@ -358,6 +358,8 @@
       <input type="hidden" name="path" value="{{.Target.Path}}">
       <input type="hidden" name="line" value="{{.Target.Line}}">
       <input type="hidden" name="side" value="{{.Target.Side}}">
+      <input type="hidden" name="base" value="{{.Request.Base}}">
+      <input type="hidden" name="head" value="{{.Request.Head}}">
       <input type="hidden" name="state" value="commented">
       <div class="inline-comment-card">
         <div class="inline-comment-head">
@@ -418,7 +420,7 @@
 {{end}}
 
 {{define "request_actions"}}
-{{if or .CanApprove .CanUnapprove .CanClose .CanMerge .MergeArmed .ContributorCI .Live}}
+{{if or .CanUnapprove .CanClose .CanMerge .MergeArmed .ContributorCI .Live}}
 <div id="request-actions" class="page-head-actions"{{if .Live}} hx-swap-oob="outerHTML"{{end}}>
   {{with .ContributorCI}}{{if .CanAllow}}
   <form method="post" action="/{{$.Name}}/ci/allow">
@@ -429,18 +431,12 @@
   </form>
   {{end}}{{end}}
   {{if .CanUnapprove}}
-  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/unapprove" hx-post="/{{.Name}}/changes/{{.Request.ID}}/unapprove" hx-swap="none" hx-disabled-elt="find button[type='submit']">
+  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/review">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="state" value="dismissed">
     <input type="hidden" name="base" value="{{.Request.Base}}">
     <input type="hidden" name="head" value="{{.Request.Head}}">
-    <button class="secondary" type="submit">{{icon "rotate-ccw"}}Unapprove</button>
-  </form>
-  {{else if .CanApprove}}
-  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/approve" hx-post="/{{.Name}}/changes/{{.Request.ID}}/approve" hx-swap="none" hx-disabled-elt="find button[type='submit']">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <input type="hidden" name="base" value="{{.Request.Base}}">
-    <input type="hidden" name="head" value="{{.Request.Head}}">
-    <button class="success" type="submit">{{icon "check"}}Approve</button>
+    <button class="secondary" type="submit">{{icon "rotate-ccw"}}Withdraw approval</button>
   </form>
   {{end}}
   {{if .MergeArmed}}

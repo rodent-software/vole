@@ -240,17 +240,17 @@ func TestRequestPagesDetailsCommentsAndApproval(t *testing.T) {
 		t.Fatalf("DeleteRequestComment = %d: %s", rw.Code, rw.Body)
 	}
 
-	// Approval by another account; own approval and stale form are refused.
-	if rw := f.do(t, "alice", f.web.ApproveRequest, "POST", "/demo/changes/"+req.ID+"/approve", url.Values{"base": {"main"}, "head": {head}}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusForbidden {
+	// Approval through a review by another account; own approval and stale forms are refused.
+	if rw := f.do(t, "alice", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{"state": {"approved"}, "summary": {"Looks good"}, "base": {"main"}, "head": {head}}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusForbidden {
 		t.Fatalf("self approval = %d", rw.Code)
 	}
-	if rw := f.do(t, "root", f.web.ApproveRequest, "POST", "/demo/changes/"+req.ID+"/approve", url.Values{"base": {"main"}}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusBadRequest {
+	if rw := f.do(t, "root", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{"state": {"approved"}, "summary": {"Looks good"}, "base": {"main"}}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusBadRequest {
 		t.Fatalf("approval without head = %d", rw.Code)
 	}
-	if rw := f.do(t, "root", f.web.ApproveRequest, "POST", "/demo/changes/"+req.ID+"/approve", url.Values{"base": {"main"}, "head": {"stale"}}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusBadRequest {
+	if rw := f.do(t, "root", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{"state": {"approved"}, "summary": {"Looks good"}, "base": {"main"}, "head": {"stale"}}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusBadRequest {
 		t.Fatalf("stale approval = %d", rw.Code)
 	}
-	if rw := f.do(t, "root", f.web.ApproveRequest, "POST", "/demo/changes/"+req.ID+"/approve", url.Values{"base": {"main"}, "head": {head}}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusSeeOther {
+	if rw := f.do(t, "root", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{"state": {"approved"}, "summary": {"Looks good"}, "base": {"main"}, "head": {head}}, map[string]string{"name": "demo", "id": req.ID}); rw.Code != http.StatusSeeOther {
 		t.Fatalf("approval = %d: %s", rw.Code, rw.Body)
 	}
 	// Body update with attachments absent exercises the HTTP path.

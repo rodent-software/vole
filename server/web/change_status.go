@@ -177,7 +177,7 @@ func (w *Web) decorateChangeStatuses(m *repo.Meta, rows []requestRow) {
 			}
 		}
 		row.Status = changeStatusFor(row.State, row.Base, row.Current, row.Required, checks, ciHeld, conflictBase)
-		if row.Status.Key == "ready" {
+		if row.State == "open" && (row.Status.Key == "ready" || row.Status.Key == "review") {
 			if acl, err := m.ACL(); err == nil && acl != nil {
 				row.Status = w.refineChangeStatus(m, acl, row.Status, *row)
 			}
@@ -189,23 +189,39 @@ func (w *Web) decorateChangeStatuses(m *repo.Meta, rows []requestRow) {
 // into a wait for review. The list and the detail panel both call it so they
 // cannot promise a merge the other refuses.
 func (w *Web) refineChangeStatus(m *repo.Meta, acl *access.ACL, status changeStatus, row requestRow) changeStatus {
-	if status.Key != "ready" {
+	if status.Key != "ready" && status.Key != "review" {
 		return status
 	}
 	switch {
-	case len(acl.PathRules) > 0 && w.pathPolicyBlocks(m, acl, row):
+	case status.Key == "ready" && len(acl.PathRules) > 0 && w.pathPolicyBlocks(m, acl, row):
 		return changeStatus{
 			Key: "review", Label: "Waiting for path review", Icon: "circle-dot",
 			Note: "Path merge rules require additional approvals for files this change touches.",
 		}
-	case acl.RequiresResolvedFindings() && acl.IsProtected("refs/heads/"+row.Base) &&
+	case acl.IsProtected("refs/heads/"+row.Base) && w.changesRequestedBlock(m, row):
+		return changeStatus{
+			Key: "review", Label: "Changes requested", Icon: "circle-dot",
+			Note: "A reviewer requested changes on this head. Address them and submit a new review.",
+		}
+	case status.Key == "ready" && acl.RequiresResolvedFindings() && acl.IsProtected("refs/heads/"+row.Base) &&
 		w.openFindingsBlock(m, row):
 		return changeStatus{
 			Key: "review", Label: "Waiting for review", Icon: "circle-dot",
-			Note: "Changes requested must be resolved before merging.",
+			Note: "Unresolved review threads must be resolved before merging.",
 		}
 	}
 	return status
+}
+
+// changesRequestedBlock asks whether a reviewer's latest decision on the current
+// target requests changes. The merge gate enforces this independently of the
+// review-thread setting.
+func (w *Web) changesRequestedBlock(m *repo.Meta, row requestRow) bool {
+	req, found, err := metadata.LoadRequestAt(m.Git(), metadata.Ref, row.ID)
+	if err != nil || !found || req.Head != row.Head || req.Base != row.Base {
+		return false
+	}
+	return len(req.ActiveChangesRequested()) > 0
 }
 
 // openFindingsBlock asks whether a ready-looking row is still held by open
