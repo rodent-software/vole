@@ -2392,3 +2392,115 @@ const since = (unix, now) => {
     upgrade(event.target);
   });
 })();
+
+// Review submission staging. Inline review comments are kept in a browser-local
+// draft for the current review head and submitted together with the summary and
+// decision from any review form on the page. Without JS, the same inline form
+// posts directly as a one-comment commented review.
+(() => {
+  const readDraft = (key) => {
+    if (!key) return [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  };
+  const writeDraft = (key, items) => {
+    if (!key) return;
+    try {
+      if (items.length === 0) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(items));
+    } catch (_) {}
+  };
+  const render = () => {
+    const forms = Array.from(document.querySelectorAll('[data-review-form]'));
+    if (!forms.length) return;
+    const key = forms[0].dataset.reviewKey || '';
+    const items = readDraft(key);
+    for (const form of forms) {
+      const box = form.querySelector('[data-review-staged]');
+      const hidden = form.querySelector('[data-review-comments]');
+      if (hidden) hidden.value = JSON.stringify(items);
+      if (!box) continue;
+      box.replaceChildren();
+      if (!items.length) {
+        const p = document.createElement('p');
+        p.className = 'muted';
+        p.textContent = 'No inline review comments staged. Add them from the Changes tab.';
+        box.appendChild(p);
+        continue;
+      }
+      const heading = document.createElement('p');
+      heading.className = 'muted';
+      heading.textContent = items.length + ' inline review comment' + (items.length === 1 ? '' : 's') + ' staged';
+      box.appendChild(heading);
+      items.forEach((item, index) => {
+        const row = document.createElement('div');
+        row.className = 'staged-review-comment';
+        const head = document.createElement('div');
+        head.className = 'staged-review-head';
+        const loc = document.createElement('code');
+        loc.textContent = (item.path || '') + (item.line ? ':' + item.line : '') + (item.side && item.side !== 'new' ? ' (' + item.side + ')' : '');
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'link';
+        remove.dataset.reviewRemove = String(index);
+        remove.textContent = 'Remove';
+        head.appendChild(loc);
+        head.appendChild(remove);
+        const body = document.createElement('div');
+        body.textContent = item.body || '';
+        row.appendChild(head);
+        row.appendChild(body);
+        box.appendChild(row);
+      });
+    }
+  };
+  document.addEventListener('submit', (event) => {
+    const inline = event.target.closest && event.target.closest('form[data-review-inline]');
+    if (inline) {
+      event.preventDefault();
+      const key = inline.dataset.reviewKey || '';
+      const body = (inline.querySelector('[name="body"]')?.value || '').trim();
+      if (!body) return;
+      const items = readDraft(key);
+      items.push({
+        body,
+        path: inline.querySelector('[name="path"]')?.value || '',
+        line: parseInt(inline.querySelector('[name="line"]')?.value || '0', 10) || 0,
+        side: inline.querySelector('[name="side"]')?.value || 'new',
+      });
+      writeDraft(key, items);
+      const row = inline.closest('tr.inline-comment');
+      if (row) row.remove();
+      render();
+      const composer = document.querySelector('[data-review-composer]');
+      if (composer) composer.open = true;
+      return;
+    }
+    const review = event.target.closest && event.target.closest('form[data-review-form]');
+    if (review) {
+      const key = review.dataset.reviewKey || '';
+      const hidden = review.querySelector('[data-review-comments]');
+      const items = readDraft(key);
+      if (hidden) hidden.value = JSON.stringify(items);
+      writeDraft(key, []);
+    }
+  });
+  document.addEventListener('click', (event) => {
+    const remove = event.target.closest && event.target.closest('[data-review-remove]');
+    if (!remove) return;
+    event.preventDefault();
+    const form = remove.closest('[data-review-form]');
+    if (!form) return;
+    const key = form.dataset.reviewKey || '';
+    const items = readDraft(key);
+    items.splice(parseInt(remove.dataset.reviewRemove, 10), 1);
+    writeDraft(key, items);
+    render();
+  });
+  document.addEventListener('htmx:afterSwap', render);
+  render();
+})();

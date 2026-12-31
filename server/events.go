@@ -52,6 +52,7 @@ type eventPayload struct {
 	Conflicts       []string          `json:"conflicts,omitempty"`
 	Issue           *payloadIssue     `json:"issue,omitempty"`
 	Change          *payloadRequest   `json:"change_request,omitempty"`
+	Review          *payloadReview    `json:"review,omitempty"`
 	Comment         *payloadComment   `json:"comment,omitempty"`
 	CommentOn       string            `json:"comment_on,omitempty"`
 	Inputs          map[string]string `json:"inputs,omitempty"`
@@ -107,6 +108,19 @@ type payloadRequest struct {
 	Body          string   `json:"body,omitempty"`
 	BodyTruncated bool     `json:"body_truncated,omitempty"`
 	URL           string   `json:"url"`
+}
+
+type payloadReview struct {
+	ID         string   `json:"id"`
+	Author     string   `json:"author"`
+	State      string   `json:"state"`
+	Head       string   `json:"head"`
+	Created    string   `json:"created,omitempty"`
+	Summary    string   `json:"summary,omitempty"`
+	Truncated  bool     `json:"summary_truncated,omitempty"`
+	CommentIDs []string `json:"comment_ids,omitempty"`
+	ReplyIDs   []string `json:"reply_ids,omitempty"`
+	URL        string   `json:"url"`
 }
 
 type payloadComment struct {
@@ -236,6 +250,9 @@ func (s *Server) processMetadataRange(repoName, old, next string) {
 }
 
 func (s *Server) processMetadataCommit(m *repo.Meta, c git.Commit) {
+	if strings.Contains(c.Subject, "[vole-review-migration]") {
+		return
+	}
 	parents, err := m.Git().CommitParents(c.SHA)
 	if err != nil {
 		s.Log.Warn("ci: cannot read metadata commit parents", "repo", m.Name, "commit", c.SHA, "err", err)
@@ -296,6 +313,12 @@ func metadataPathIDs(path string) (entityID, commentID, kind string, ok bool) {
 		if id.Valid(parts[1]) {
 			return parts[1], "", "approval", true
 		}
+	case len(parts) == 4 && parts[0] == metadata.ChangesDir && parts[2] == "reviews" &&
+		strings.HasSuffix(parts[3], ".md"):
+		rid := strings.TrimSuffix(parts[3], ".md")
+		if id.Valid(parts[1]) && id.Valid(rid) {
+			return parts[1], rid, "request_review", true
+		}
 	}
 	return "", "", "", false
 }
@@ -308,6 +331,8 @@ func (s *Server) processMetadataPath(m *repo.Meta, old string, c git.Commit, acl
 		s.commentEvent(m, old, c, acl, entityID, commentID, false)
 	case "request_comment":
 		s.commentEvent(m, old, c, acl, entityID, commentID, true)
+	case "request_review":
+		s.reviewEvent(m, old, c, acl, entityID, commentID)
 	case "request", "approval":
 		s.changeRequestEvent(m, old, c, acl, entityID, kind == "request")
 	}
@@ -568,6 +593,59 @@ func (s *Server) changeRequestEvent(m *repo.Meta, old string, c git.Commit, acl 
 		c.SHA, actions)
 }
 
+func (s *Server) reviewEvent(m *repo.Meta, old string, c git.Commit, acl *access.ACL, requestID, reviewID string) {
+	if old != "" {
+		if oldReq, _, _ := metadata.LoadRequestAt(m.Git(), old, requestID); oldReq != nil && oldReq.Review(reviewID) != nil {
+			return
+		}
+	}
+	newReq, exists, err := metadata.LoadRequestAt(m.Git(), c.SHA, requestID)
+	if err != nil || !exists || newReq == nil {
+		return
+	}
+	review := newReq.Review(reviewID)
+	if review == nil {
+		return
+	}
+	baseRef := "refs/heads/" + newReq.Base
+	base, err := m.Git().RevParse(baseRef)
+	if err != nil || base == "" {
+		s.Log.Warn("ci: cannot resolve a change's base for a review event", "repo", m.Name, "request", requestID, "base", newReq.Base, "err", err)
+		return
+	}
+	changed, err := changedPaths(m.Git(), base, review.Head)
+	if err != nil {
+		s.Log.Warn("ci: cannot read a change's files for a review event", "repo", m.Name, "request", requestID, "err", err)
+		return
+	}
+	body, clipped := clipBody(newReq.Description)
+	url := "/" + m.Name + "/changes/" + newReq.ID
+	summary, summaryClipped := clipBody(review.Body)
+	var commentIDs, replyIDs []string
+	for _, cm := range review.Comments {
+		if cm.ReplyTo == "" {
+			commentIDs = append(commentIDs, cm.ID)
+		} else {
+			replyIDs = append(replyIDs, cm.ID)
+		}
+	}
+	payload := eventPayload{
+		Event: "change_request_review", Action: "submitted", Repository: m.Name,
+		Ref: baseRef, Branch: newReq.Base, Commit: base, Sender: review.Author,
+		BaseSHA: base, HeadSHA: review.Head, ChangedFiles: changed,
+		Change: &payloadRequest{ID: newReq.ID, Title: newReq.Title, State: newReq.State,
+			Author: newReq.Author, Base: newReq.Base, Head: newReq.Head, HeadRef: newReq.HeadRef,
+			Mentions: metadata.Mentions(newReq.Description), Body: body, BodyTruncated: clipped,
+			URL: url},
+		Review: &payloadReview{ID: review.ID, Author: review.Author, State: review.State,
+			Head: review.Head, Created: review.Created.UTC().Format(time.RFC3339),
+			Summary: summary, Truncated: summaryClipped,
+			CommentIDs: commentIDs, ReplyIDs: replyIDs, URL: url + "#review-" + review.ID},
+	}
+	s.queueEvent(m, "change_request_review", requestID, baseRef, newReq.Base, "", base, acl, payload,
+		c.SHA, []string{"submitted"})
+}
+
 func (s *Server) defaultBranchCommit(m *repo.Meta) (ref, branch, commit string, err error) {
 	branch = strings.TrimSpace(m.DefaultBranch)
 	if branch == "" {
@@ -686,6 +764,9 @@ func eventContext(trigger, action string, payload eventPayload, acl *access.ACL)
 		event.AssigneesAdded = payload.Issue.AssigneesAdded
 	case payload.Change != nil:
 		event.Mentions = payload.Change.Mentions
+	}
+	if payload.Review != nil {
+		event.ReviewState = payload.Review.State
 	}
 	return event
 }

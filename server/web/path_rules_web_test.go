@@ -220,13 +220,14 @@ func TestChangeListShowsOpenFindingsBlock(t *testing.T) {
 	if _, err := metadata.ApproveRequest(m.Git(), req.ID, "root", req.Base, req.Head, time.Now().UTC(), "root"); err != nil {
 		t.Fatal(err)
 	}
-	finding, err := metadata.NewRequestComment("Fix this.", "root", time.Now().UTC())
+	finding, err := metadata.NewReviewComment("Fix this.", "root", time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
-	finding.Kind = metadata.CommentKindFinding
-	finding.Head = head
-	if err := metadata.AddRequestComment(m.Git(), req.ID, finding, "root"); err != nil {
+	if _, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
+		Comments: []*metadata.Comment{finding},
+	}, "root", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.web.Index.IndexRepo(m); err != nil {

@@ -362,6 +362,7 @@ type threadView struct {
 
 	CommentCount int
 	Comments     []commentView
+	Reviews      []reviewView
 	CanDiscuss   bool
 	// AllowFinding lets the composer post either a plain comment or a request
 	// for changes.

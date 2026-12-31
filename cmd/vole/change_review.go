@@ -15,14 +15,10 @@ import (
 	"rodent.software/vole/metadata"
 )
 
-// reviewCommentInput is one comment in a batch review payload. Fields mirror the
-// individual `change comment` options so a caller can build the same content in
-// one write; the aliases keep JSON/YAML payloads from other tools convenient.
 type reviewCommentInput struct {
 	Body         string             `json:"body"`
 	Message      string             `json:"message"`
 	Text         string             `json:"text"`
-	Kind         string             `json:"kind"`
 	Path         string             `json:"path"`
 	File         string             `json:"file"`
 	Line         int                `json:"line"`
@@ -41,36 +37,6 @@ type reviewAnchorInput struct {
 	File string `json:"file"`
 	Line int    `json:"line"`
 	Side string `json:"side"`
-}
-
-// reviewSummaryInput accepts either a plain string or a comment object, so the
-// common `"summary": "..."` and an attachment-bearing summary both work.
-type reviewSummaryInput struct {
-	Set     bool
-	Comment reviewCommentInput
-}
-
-func (s *reviewSummaryInput) UnmarshalJSON(data []byte) error {
-	trim := bytes.TrimSpace(data)
-	if len(trim) == 0 || bytes.Equal(trim, []byte("null")) {
-		return nil
-	}
-	if trim[0] == '"' {
-		var body string
-		if err := json.Unmarshal(trim, &body); err != nil {
-			return err
-		}
-		s.Set = true
-		s.Comment.Body = body
-		return nil
-	}
-	var c reviewCommentInput
-	if err := decodeStrictJSON(trim, &c); err != nil {
-		return err
-	}
-	s.Set = true
-	s.Comment = c
-	return nil
 }
 
 type reviewStringList []string
@@ -107,21 +73,18 @@ type reviewThreadInput struct {
 }
 
 type reviewDoc struct {
-	Summary       reviewSummaryInput   `json:"summary"`
-	Body          string               `json:"body"`
-	Message       string               `json:"message"`
-	Text          string               `json:"text"`
-	Comments      []reviewCommentInput `json:"comments"`
-	Findings      []reviewCommentInput `json:"findings"`
-	Replies       []reviewCommentInput `json:"replies"`
-	ThreadReplies []reviewCommentInput `json:"thread_replies"`
-	Resolves      reviewStringList     `json:"resolves"`
-	Resolve       reviewStringList     `json:"resolve"`
-	Threads       []reviewThreadInput  `json:"threads"`
+	State    string               `json:"state"`
+	Summary  string               `json:"summary"`
+	Body     string               `json:"body"`
+	Message  string               `json:"message"`
+	Text     string               `json:"text"`
+	Comments []reviewCommentInput `json:"comments"`
+	Replies  []reviewCommentInput `json:"replies"`
+	Resolves reviewStringList     `json:"resolves"`
+	Resolve  reviewStringList     `json:"resolve"`
+	Threads  []reviewThreadInput  `json:"threads"`
 }
 
-// decodeStrictJSON rejects unknown fields so a typo in a batch payload cannot
-// silently drop review content while the rest of the batch is written.
 func decodeStrictJSON(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -138,22 +101,19 @@ func decodeStrictJSON(data []byte, v any) error {
 	return nil
 }
 
-func decodeReviewDoc(data []byte) (*reviewDoc, error) {
-	if json.Valid(data) {
+func decodeReviewDoc(data []byte, forceYAML bool) (*reviewDoc, error) {
+	if !forceYAML && json.Valid(data) {
 		var doc reviewDoc
 		if err := decodeStrictJSON(data, &doc); err != nil {
 			return nil, fmt.Errorf("cannot parse review input: %w", err)
 		}
 		return &doc, nil
 	}
-	// Accept YAML too: the metadata branch and workflow files are YAML, and a
-	// caller writing a review payload by hand should not need a converter.
 	var v any
 	if yerr := yaml.Unmarshal(data, &v); yerr != nil {
 		return nil, fmt.Errorf("cannot parse review input: %w", yerr)
 	}
-	norm := normalizeYAML(v)
-	b, merr := json.Marshal(norm)
+	b, merr := json.Marshal(normalizeYAML(v))
 	if merr != nil {
 		return nil, fmt.Errorf("cannot parse review input: %w", merr)
 	}
@@ -249,18 +209,15 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func buildReviewComment(c *client.Branch, r *metadata.Request, author string, now time.Time,
-	in reviewCommentInput, role, defaultKind string) (*metadata.Comment, []metadata.ReviewThreadResolution, error) {
+func buildReviewComment(c *client.Branch, r *metadata.Request, author string, now time.Time, in reviewCommentInput) (*metadata.Comment, error) {
 	body := firstNonEmpty(in.Body, in.Message, in.Text)
 	if strings.TrimSpace(body) == "" {
-		return nil, nil, usagef("a comment needs a body")
+		return nil, usagef("a review comment needs a body")
 	}
-	cm, err := metadata.NewRequestComment(body, author, now)
+	cm, err := metadata.NewReviewComment(body, author, now)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var resolutions []metadata.ReviewThreadResolution
-
 	path := firstNonEmpty(in.Path, in.File)
 	line := in.Line
 	side := strings.TrimSpace(in.Side)
@@ -275,120 +232,75 @@ func buildReviewComment(c *client.Branch, r *metadata.Request, author string, no
 			side = strings.TrimSpace(in.Anchor.Side)
 		}
 	}
-	replyTo := strings.TrimSpace(firstNonEmpty(in.ReplyTo, in.ReplyToCamel, in.Thread))
-	kind := strings.TrimSpace(in.Kind)
-
-	switch role {
-	case "summary":
-		if kind != "" && kind != metadata.CommentKindComment {
-			return nil, nil, usagef("the review summary is a comment, not a finding")
+	if path != "" {
+		if line < 1 {
+			return nil, usagef("--path needs --line <n> (the line the comment is about)")
 		}
-		if path != "" || line != 0 || side != "" {
-			return nil, nil, usagef("a review summary cannot be anchored")
+		if side == "" {
+			side = "new"
 		}
-		if replyTo != "" || in.Resolve {
-			return nil, nil, usagef("a review summary cannot be a reply or resolve a thread")
+		if side != "new" && side != "old" {
+			return nil, usagef("--side must be new (the head's file) or old (what it changed from)")
 		}
-		cm.Kind = metadata.CommentKindComment
-	case "reply":
-		if replyTo == "" {
-			return nil, nil, usagef("a reply needs reply_to naming the comment it answers")
+		anchor, aerr := client.AnchorFor(c, r, path, line, side)
+		if aerr != nil {
+			return nil, aerr
 		}
-		if path != "" || line != 0 || side != "" {
-			return nil, nil, usagef("a reply cannot carry an anchor: a reply belongs to its parent thread")
-		}
-		if kind != "" && kind != metadata.CommentKindComment {
-			return nil, nil, usagef("kind only belongs on a new top-level comment; replies belong to their parent thread")
-		}
-		if in.Resolve {
-			// Reply and resolve the finding it answers, in the same commit.
-			full, rerr := client.ResolveRequestCommentID(c, r.ID, replyTo)
-			if rerr != nil {
-				return nil, nil, rerr
-			}
-			resolutions = append(resolutions, metadata.ReviewThreadResolution{
-				CommentID: full, State: metadata.ThreadResolved,
-			})
-			replyTo = full
-		} else if replyTo != "" {
-			full, rerr := client.ResolveRequestCommentID(c, r.ID, replyTo)
-			if rerr != nil {
-				return nil, nil, rerr
-			}
-			replyTo = full
-		}
-		cm.ReplyTo = replyTo
-		cm.Kind = metadata.CommentKindComment
-	default:
-		if kind == "" {
-			kind = defaultKind
-		}
-		if kind == "" {
-			kind = metadata.CommentKindComment
-		}
-		if kind != metadata.CommentKindComment && kind != metadata.CommentKindFinding {
-			return nil, nil, usagef("--kind must be comment or finding")
-		}
-		if replyTo != "" {
-			if kind != metadata.CommentKindComment {
-				return nil, nil, usagef("kind only belongs on a new top-level comment; replies belong to their parent thread")
-			}
-			if path != "" || line != 0 || side != "" {
-				return nil, nil, usagef("a reply cannot carry an anchor: a reply belongs to its parent thread")
-			}
-			full, rerr := client.ResolveRequestCommentID(c, r.ID, replyTo)
-			if rerr != nil {
-				return nil, nil, rerr
-			}
-			cm.ReplyTo = full
-			if in.Resolve {
-				resolutions = append(resolutions, metadata.ReviewThreadResolution{
-					CommentID: full, State: metadata.ThreadResolved,
-				})
-			}
-		} else if path != "" {
-			if line < 1 {
-				return nil, nil, usagef("--path needs --line <n> (the line the comment is about)")
-			}
-			if side == "" {
-				side = "new"
-			}
-			if side != "new" && side != "old" {
-				return nil, nil, usagef("--side must be new (the head's file) or old (what it changed from)")
-			}
-			anchor, aerr := client.AnchorFor(c, r, path, line, side)
-			if aerr != nil {
-				return nil, nil, aerr
-			}
-			cm.Anchor = anchor
-		} else if line != 0 || side != "" {
-			return nil, nil, usagef("--line and --side only mean something with --path")
-		}
-		cm.Kind = kind
+		cm.Anchor = anchor
+	} else if line != 0 || side != "" {
+		return nil, usagef("--line and --side only mean something with --path")
 	}
-
-	// Attachments: either already-uploaded pointers or local files to upload over
-	// the same transfer path `change comment --attach` uses.
 	arts, uploadPaths, err := parseReviewAttachments(in.Attachments)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	uploadPaths = append(uploadPaths, in.Attach...)
 	if len(uploadPaths) > 0 {
 		uploaded, err := uploadAttachmentsTo(c, uploadPaths, os.Stderr)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		arts = append(arts, uploaded...)
 	}
 	cm.Attachments = arts
 	cm.Head = r.Head
-	return cm, resolutions, nil
+	return cm, nil
 }
 
-func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef string, data []byte, noPush bool, formatName string) error {
-	// Validate output format before uploading attachments or writing anything:
-	// failing after the push would leave the review posted behind an error.
+type reviewCommentJSON struct {
+	ID      string `json:"id"`
+	ReplyTo string `json:"reply_to,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Side    string `json:"side,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Blob    string `json:"blob,omitempty"`
+}
+
+type reviewOutput struct {
+	ChangeRequest string              `json:"change_request"`
+	ReviewID      string              `json:"review_id,omitempty"`
+	ReviewState   string              `json:"review_state,omitempty"`
+	Head          string              `json:"head,omitempty"`
+	CommentIDs    []string            `json:"comment_ids"`
+	ReplyIDs      []string            `json:"reply_ids,omitempty"`
+	IDs           []string            `json:"ids"`
+	Comments      []reviewCommentJSON `json:"comments"`
+	Replies       []reviewCommentJSON `json:"replies"`
+	Resolved      []string            `json:"resolved,omitempty"`
+}
+
+func commentJSON(c *metadata.Comment) reviewCommentJSON {
+	item := reviewCommentJSON{ID: c.ID, ReplyTo: c.ReplyTo}
+	if c.Anchor != nil {
+		item.Path = c.Anchor.Path
+		item.Side = c.Anchor.Side
+		item.Line = c.Anchor.Line
+		item.Blob = c.Anchor.Blob
+	}
+	return item
+}
+
+func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef string, data []byte, reviewState string, batchMode, noPush bool, formatName string) error {
 	switch formatName {
 	case "", "json", "text", "ids":
 	default:
@@ -398,74 +310,95 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 	if err != nil {
 		return err
 	}
-	doc, err := decodeReviewDoc(data)
-	if err != nil {
-		return err
+	trimmed := bytes.TrimSpace(data)
+	doc := &reviewDoc{}
+	structured := batchMode || (len(trimmed) > 0 && trimmed[0] == '{' && json.Valid(trimmed))
+	if structured {
+		doc, err = decodeReviewDoc(data, batchMode)
+		if err != nil {
+			return err
+		}
+	} else if len(trimmed) > 0 {
+		doc.Summary = string(data)
+	}
+	state := strings.TrimSpace(reviewState)
+	if doc.State != "" {
+		if state != "" && state != doc.State {
+			return usagef("conflicting review states %q and %q", state, doc.State)
+		}
+		state = doc.State
+	}
+	if state == "" {
+		if structured {
+			state = metadata.ReviewStateCommented
+		} else {
+			state = metadata.ReviewStateCommented
+		}
+	}
+	if !metadata.ValidReviewState(state) {
+		return usagef("--state must be commented, changes_requested, approved, or dismissed")
+	}
+	summary := firstNonEmpty(doc.Summary, doc.Body, doc.Message, doc.Text)
+	if !structured && len(trimmed) > 0 {
+		summary = string(data)
+	}
+	if !structured && (len(doc.Comments) > 0 || len(doc.Replies) > 0 || len(doc.Resolves) > 0 || len(doc.Threads) > 0) {
+		return usagef("structured review comments need JSON or YAML input")
 	}
 	now := time.Now()
-	// Give every comment in the batch its own millisecond so generated ULIDs sort
-	// in payload order even though persisted timestamps have second precision.
 	seq := 0
 	nextTime := func() time.Time {
 		t := now.Add(time.Duration(seq) * time.Millisecond)
 		seq++
 		return t
 	}
-	batch := metadata.RequestReviewBatch{}
-
-	if doc.Summary.Set {
-		cm, _, err := buildReviewComment(c, r, author, nextTime(), doc.Summary.Comment, "summary", metadata.CommentKindComment)
-		if err != nil {
-			return err
+	batch := metadata.RequestReviewBatch{Review: &metadata.Review{State: state, Body: summary}}
+	for _, in := range doc.Comments {
+		if firstNonEmpty(in.ReplyTo, in.ReplyToCamel, in.Thread) != "" {
+			return usagef("put replies in the replies list, not comments")
 		}
-		batch.Summary = cm
-	} else if body := firstNonEmpty(doc.Body, doc.Message, doc.Text); strings.TrimSpace(body) != "" {
-		cm, _, err := buildReviewComment(c, r, author, nextTime(), reviewCommentInput{Body: body}, "summary", metadata.CommentKindComment)
-		if err != nil {
-			return err
-		}
-		batch.Summary = cm
-	}
-
-	addTopLevel := func(in reviewCommentInput, defaultKind string) error {
-		replyTo := firstNonEmpty(in.ReplyTo, in.ReplyToCamel, in.Thread)
-		if replyTo != "" {
-			cm, resolutions, err := buildReviewComment(c, r, author, nextTime(), in, "reply", defaultKind)
-			if err != nil {
-				return err
-			}
-			batch.Replies = append(batch.Replies, cm)
-			batch.Resolves = append(batch.Resolves, resolutions...)
-			return nil
-		}
-		cm, _, err := buildReviewComment(c, r, author, nextTime(), in, "comment", defaultKind)
+		cm, err := buildReviewComment(c, r, author, nextTime(), in)
 		if err != nil {
 			return err
 		}
 		batch.Comments = append(batch.Comments, cm)
-		return nil
 	}
-	for _, in := range doc.Comments {
-		if err := addTopLevel(in, metadata.CommentKindComment); err != nil {
+	for _, in := range doc.Replies {
+		replyTo := strings.TrimSpace(firstNonEmpty(in.ReplyTo, in.ReplyToCamel, in.Thread))
+		if replyTo == "" {
+			return usagef("a reply needs reply_to naming the review comment it answers")
+		}
+		full, err := client.ResolveRequestCommentID(c, r.ID, replyTo)
+		if err != nil {
 			return err
 		}
-	}
-	for _, in := range doc.Findings {
-		if err := addTopLevel(in, metadata.CommentKindFinding); err != nil {
+		body := firstNonEmpty(in.Body, in.Message, in.Text)
+		if strings.TrimSpace(body) == "" {
+			return usagef("a reply needs a body")
+		}
+		cm, err := metadata.NewReviewComment(body, author, nextTime())
+		if err != nil {
 			return err
 		}
-	}
-	for _, list := range [][]reviewCommentInput{doc.Replies, doc.ThreadReplies} {
-		for _, in := range list {
-			cm, resolutions, err := buildReviewComment(c, r, author, nextTime(), in, "reply", metadata.CommentKindComment)
+		cm.ReplyTo = full
+		arts, uploadPaths, err := parseReviewAttachments(in.Attachments)
+		if err != nil {
+			return err
+		}
+		uploadPaths = append(uploadPaths, in.Attach...)
+		if len(uploadPaths) > 0 {
+			uploaded, err := uploadAttachmentsTo(c, uploadPaths, os.Stderr)
 			if err != nil {
 				return err
 			}
-			batch.Replies = append(batch.Replies, cm)
-			batch.Resolves = append(batch.Resolves, resolutions...)
+			arts = append(arts, uploaded...)
+		}
+		cm.Attachments = arts
+		batch.Replies = append(batch.Replies, cm)
+		if in.Resolve {
+			batch.Resolves = append(batch.Resolves, metadata.ReviewThreadResolution{CommentID: full, State: metadata.ThreadResolved})
 		}
 	}
-
 	addResolve := func(given, state string) error {
 		given = strings.TrimSpace(given)
 		if given == "" {
@@ -493,23 +426,19 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 	}
 	for _, th := range doc.Threads {
 		id := firstNonEmpty(th.ID, th.Comment, th.CommentID)
-		state := th.State
+		thState := th.State
 		if th.Resolve != nil {
 			if *th.Resolve {
-				if state == "" {
-					state = metadata.ThreadResolved
+				if thState == "" {
+					thState = metadata.ThreadResolved
 				}
-			} else if state == "" {
-				state = metadata.ThreadOpen
+			} else if thState == "" {
+				thState = metadata.ThreadOpen
 			}
 		}
-		if err := addResolve(id, state); err != nil {
+		if err := addResolve(id, thState); err != nil {
 			return err
 		}
-	}
-
-	if batch.Summary == nil && len(batch.Comments) == 0 && len(batch.Replies) == 0 && len(batch.Resolves) == 0 {
-		return usagef("a review needs a summary, a comment, a reply, or a thread to resolve")
 	}
 
 	var result *metadata.RequestReviewResult
@@ -529,40 +458,29 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 			return err
 		}
 	}
-	// If a push race re-applied the batch, result is the latest application.
 	if result == nil {
 		result = &metadata.RequestReviewResult{}
 	}
-
 	out := reviewOutput{ChangeRequest: r.ID}
-	if result.Summary != nil {
-		out.SummaryID = result.Summary.ID
+	if result.Review != nil {
+		out.ReviewID = result.Review.ID
+		out.ReviewState = result.Review.State
+		out.Head = result.Review.Head
 	}
-	out.Comments = make([]reviewCommentJSON, 0, len(result.Comments))
 	for _, cm := range result.Comments {
 		out.Comments = append(out.Comments, commentJSON(cm))
 		out.CommentIDs = append(out.CommentIDs, cm.ID)
 	}
-	out.Replies = make([]reviewCommentJSON, 0, len(result.Replies))
 	for _, cm := range result.Replies {
-		item := commentJSON(cm)
-		item.ReplyTo = cm.ReplyTo
-		out.Replies = append(out.Replies, item)
+		out.Replies = append(out.Replies, commentJSON(cm))
 		out.ReplyIDs = append(out.ReplyIDs, cm.ID)
 	}
 	out.Resolved = append(out.Resolved, result.Resolved...)
-	if result.Summary != nil {
-		out.IDs = append(out.IDs, result.Summary.ID)
+	if out.ReviewID != "" {
+		out.IDs = append(out.IDs, out.ReviewID)
 	}
-	for _, cm := range result.Comments {
-		out.IDs = append(out.IDs, cm.ID)
-	}
-	for _, cm := range result.Replies {
-		out.IDs = append(out.IDs, cm.ID)
-	}
-
-	// A caller that wants the old bare-id convention can ask for text; JSON is the
-	// default because a batch carries several ids and their roles.
+	out.IDs = append(out.IDs, out.CommentIDs...)
+	out.IDs = append(out.IDs, out.ReplyIDs...)
 	switch formatName {
 	case "", "json":
 		enc := json.NewEncoder(os.Stdout)
@@ -575,7 +493,7 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 			fmt.Println(id)
 		}
 	}
-	verb := "posted review on"
+	verb := "submitted review on"
 	if !result.Changed {
 		verb = "no changes for review on"
 	}
@@ -589,34 +507,49 @@ func runChangeReview(c *client.Branch, who *client.Actor, author, requestRef str
 	return nil
 }
 
-type reviewCommentJSON struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind,omitempty"`
-	ReplyTo string `json:"reply_to,omitempty"`
-	Path    string `json:"path,omitempty"`
-	Side    string `json:"side,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	Blob    string `json:"blob,omitempty"`
-}
-
-type reviewOutput struct {
-	ChangeRequest string              `json:"change_request"`
-	SummaryID     string              `json:"summary_id,omitempty"`
-	CommentIDs    []string            `json:"comment_ids"`
-	ReplyIDs      []string            `json:"reply_ids,omitempty"`
-	IDs           []string            `json:"ids"`
-	Comments      []reviewCommentJSON `json:"comments"`
-	Replies       []reviewCommentJSON `json:"replies"`
-	Resolved      []string            `json:"resolved,omitempty"`
-}
-
-func commentJSON(c *metadata.Comment) reviewCommentJSON {
-	item := reviewCommentJSON{ID: c.ID, Kind: c.Kind, ReplyTo: c.ReplyTo}
-	if c.Anchor != nil {
-		item.Path = c.Anchor.Path
-		item.Side = c.Anchor.Side
-		item.Line = c.Anchor.Line
-		item.Blob = c.Anchor.Blob
+func runChangeReviewReply(c *client.Branch, who *client.Actor, author, requestRef, commentRef, body string, attach []string, resolve bool, noPush bool) error {
+	r, err := metadata.FindRequest(c.Repo, requestRef)
+	if err != nil {
+		return err
 	}
-	return item
+	parent, err := client.ResolveRequestCommentID(c, r.ID, commentRef)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	cm, err := metadata.NewReviewComment(body, author, now)
+	if err != nil {
+		return err
+	}
+	cm.ReplyTo = parent
+	if len(attach) > 0 {
+		uploaded, err := uploadAttachmentsTo(c, attach, os.Stderr)
+		if err != nil {
+			return err
+		}
+		cm.Attachments = uploaded
+	}
+	batch := metadata.RequestReviewBatch{Replies: []*metadata.Comment{cm}}
+	if resolve {
+		batch.Resolves = []metadata.ReviewThreadResolution{{CommentID: parent, State: metadata.ThreadResolved}}
+	}
+	var result *metadata.RequestReviewResult
+	reapply := func() error {
+		res, err := metadata.WriteRequestReview(c.Repo, r.ID, batch, author, now)
+		if err != nil {
+			return err
+		}
+		result = res
+		return nil
+	}
+	if err := reapply(); err != nil {
+		return err
+	}
+	if result.Changed {
+		if err := c.CommitAndPush(noPush, reapply); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(os.Stderr, "replied on review thread "+parent+" of "+r.ID)
+	return nil
 }

@@ -196,6 +196,20 @@ func (w *Web) requestLiveWrite(r *http.Request, m *repo.Meta, req *metadata.Requ
 }
 
 // requestPageView is the full change page: the sidebar plus the conversation.
+type reviewView struct {
+	ID         string
+	Author     string
+	Created    time.Time
+	State      string
+	StateLabel string
+	Head       string
+	HeadShort  string
+	Body       template.HTML
+	Threads    []commentView
+	Open       int
+	Resolved   int
+}
+
 type requestPageView struct {
 	requestSidebarView
 	Tab            string
@@ -584,20 +598,63 @@ func (w *Web) requestThread(r *http.Request, m *repo.Meta, req *metadata.Request
 // the page needs the same list to mark the diff lines they are anchored to.
 func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Request, target *commentTarget, errMsg string, views []commentView) threadView {
 	v := w.thread(r, m, threadView{
-		Name:         m.Name,
-		Section:      "request-discussion",
-		Composer:     "request-comment-form",
-		PostURL:      "/" + m.Name + "/changes/" + req.ID + "/comments",
-		PushURL:      "/" + m.Name + "/changes/" + req.ID,
-		BackURL:      "/" + m.Name + "/changes/" + req.ID,
-		Title:        "Comments",
-		EmptyText:    "No comments yet.",
-		Topic:        req.ID,
-		AllowFinding: true,
-		Target:       target,
-		ThreadError:  errMsg,
+		Name:        m.Name,
+		Section:     "request-discussion",
+		Composer:    "request-comment-form",
+		PostURL:     "/" + m.Name + "/changes/" + req.ID + "/comments",
+		PushURL:     "/" + m.Name + "/changes/" + req.ID,
+		BackURL:     "/" + m.Name + "/changes/" + req.ID,
+		Title:       "Comments",
+		EmptyText:   "No comments yet.",
+		Topic:       req.ID,
+		Target:      target,
+		ThreadError: errMsg,
 	}, views)
+	v.Reviews = w.requestReviews(r, m, req)
 	return w.decorateReviewThread(r, m, req, v)
+}
+
+// requestReviews groups each submitted review's comments into one card and
+// marks their reply/resolve actions with the same writer URLs as comments.
+func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Request) []reviewView {
+	if len(req.Reviews) == 0 {
+		return nil
+	}
+	acl, _ := m.ACL()
+	canDiscuss := w.canDiscuss(r, acl)
+	base := "/" + m.Name + "/changes/" + req.ID + "/comments"
+	out := make([]reviewView, 0, len(req.Reviews))
+	for ri := range req.Reviews {
+		rv := &req.Reviews[ri]
+		label := strings.ReplaceAll(rv.State, "_", " ")
+		view := reviewView{ID: rv.ID, Author: rv.Author, Created: rv.Created, State: rv.State,
+			StateLabel: label, Head: rv.Head, HeadShort: shortCommit(rv.Head),
+			Body: w.renderMarkdownWithAttachments(m.Name, rv.Body, requestAttachmentBase(m.Name, req.ID))}
+		all := w.requestReviewComments(m, req)
+		var mine []commentView
+		for _, c := range all {
+			for _, rc := range rv.Comments {
+				if rc.ID == c.ID {
+					mine = append(mine, c)
+					break
+				}
+			}
+		}
+		threaded := threadComments(mine)
+		w.markCommentActions(r, m, discussion{base: base, target: "#request-discussion"}, threaded, canDiscuss)
+		for _, t := range threaded {
+			if t.Finding {
+				if t.Resolved {
+					view.Resolved++
+				} else {
+					view.Open++
+				}
+			}
+		}
+		view.Threads = threaded
+		out = append(out, view)
+	}
+	return out
 }
 
 // decorateReviewThread adds the review filters to a change-request discussion.
@@ -607,14 +664,9 @@ func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Req
 func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.Request, v threadView) threadView {
 	v.Review = true
 	open, resolved := 0, 0
-	for _, c := range v.Comments {
-		if c.Finding {
-			if c.Resolved {
-				resolved++
-			} else {
-				open++
-			}
-		}
+	for _, rv := range v.Reviews {
+		open += rv.Open
+		resolved += rv.Resolved
 	}
 	filter := strings.TrimSpace(r.URL.Query().Get("threads"))
 	switch filter {
@@ -625,7 +677,7 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 	v.Filter = filter
 	base := "/" + m.Name + "/changes/" + req.ID
 	counts := map[string]int{
-		"all":      len(v.Comments),
+		"all":      v.CommentCount + len(v.Reviews),
 		"open":     open,
 		"resolved": resolved,
 	}
@@ -642,26 +694,25 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 			Key: item.key, Label: item.label, URL: u, Active: filter == item.key, Count: counts[item.key],
 		})
 	}
-	filtered := make([]commentView, 0, len(v.Comments))
-	for _, c := range v.Comments {
-		if c.ReplyTo != "" {
-			continue
+	if filter == "all" {
+		return v
+	}
+	filteredReviews := make([]reviewView, 0, len(v.Reviews))
+	for _, rv := range v.Reviews {
+		var keep []commentView
+		for _, c := range rv.Threads {
+			if filter == "open" && c.Finding && !c.Resolved {
+				keep = append(keep, c)
+			} else if filter == "resolved" && c.Finding && c.Resolved {
+				keep = append(keep, c)
+			}
 		}
-		match := true
-		switch filter {
-		case "open":
-			match = c.Finding && !c.Resolved
-		case "resolved":
-			match = c.Finding && c.Resolved
-		}
-		if match {
-			filtered = append(filtered, c)
+		if len(keep) > 0 {
+			rv.Threads = keep
+			filteredReviews = append(filteredReviews, rv)
 		}
 	}
-	sort.SliceStable(filtered, func(i, j int) bool {
-		return reviewThreadRank(filtered[i]) < reviewThreadRank(filtered[j])
-	})
-	v.Comments = filtered
+	v.Reviews = filteredReviews
 	return v
 }
 

@@ -691,7 +691,7 @@ expressions:
 | `workflow` | Workflow path, such as `.vole/workflows/deploy.yaml`. |
 | `job` | Job ID. |
 | `trigger` | Trigger kind, such as `push`, `issue`, or `workflow_run`. |
-| `entity` | Issue or change-request ID for `issue`, `change-request`, and `comment` events. |
+| `entity` | Issue or change-request ID for `issue`, `change-request`, `change-request-review`, and `comment` events. |
 | `issue` | Issue ID; only for an `issue` trigger. |
 | `change-request` | Change-request ID; only for a `change-request` trigger. |
 | `comment` | Comment ID; only for a `comment` trigger. |
@@ -925,10 +925,13 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `on.push.paths` | list of strings | no | none | Path patterns a push must touch. |
 | `on.push.paths-ignore` | list of strings | no | none | Path patterns a push must not change. |
 | `on.change-request` | mapping or empty | no | none | Change-request actions that trigger the workflow. |
+| `on.change-request-review` | mapping or empty | no | none | Submitted review actions that trigger the workflow. |
 | `on.issue` | mapping or empty | no | none | Issue actions that trigger the workflow. |
 | `on.comment` | mapping or empty | no | none | Comment actions that trigger the workflow. |
 | `on.change-request.mentioned` | string or list | no | none | Body must mention one of these accounts. |
 | `on.change-request.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
+| `on.change-request-review.states` | string or list | no | none | Review decision is one of `commented`, `changes_requested`, `approved`, or `dismissed`. |
+| `on.change-request-review.author` | mapping, string or list | no | none | Reviewer name allowlist and/or minimum role. |
 | `on.issue.mentioned` | string or list | no | none | Body must mention one of these accounts. |
 | `on.issue.assigned-to` | string or list | no | none | This event must assign one of these accounts. |
 | `on.issue.author` | mapping, string or list | no | none | Sender name allowlist and/or minimum role. |
@@ -1092,6 +1095,25 @@ on:
 The default is `[opened, updated, ready]`. An empty value means the default:
 `change-request:` and `change-request: {}` are the same.
 
+#### `on.change-request-review`
+
+Runs once when a review is submitted on a change request. The submission is one
+metadata commit containing the review record and any inline review comments written
+with it. The run is checked out at the request's base branch tip, and the payload
+names the reviewed head.
+
+```yaml
+on:
+  change-request-review:
+    types: [submitted]
+    states: [changes_requested]
+    author:
+      name: [rodent-reviewer]
+```
+
+Actions are `submitted`, which is also the default. An empty value means the
+default. Use `states` to react only to a decision, such as `changes_requested`.
+
 #### `on.issue`
 
 Runs when an issue changes, at the default branch tip.
@@ -1123,9 +1145,9 @@ empty value means the default.
 
 #### Event filters
 
-`on.change-request`, `on.issue`, and `on.comment` accept filter fields beside
-`types`. They select within the event's action list; they do not change which
-actions the trigger has to declare.
+`on.change-request`, `on.change-request-review`, `on.issue`, and `on.comment`
+accept filter fields beside `types`. They select within the event's action list;
+they do not change which actions the trigger has to declare.
 
 ```yaml
 on:
@@ -1148,8 +1170,9 @@ on:
 | `kinds` | comment | The comment's effective kind is one of these values: `comment` or `finding`. |
 | `assigned-to` | issue | This event added one of these accounts as an assignee, including assignees set when the issue was opened. |
 | `include-self` | comment | Let a comment mention its own author; `mentioned` otherwise ignores self-addresses and self-replies never match. |
-| `author.name` | change request, issue, comment | The account that caused the event is one of these. |
-| `author.role` | change request, issue, comment | The account that caused the event holds at least this repository role. |
+| `states` | change-request review | The review decision is one of `commented`, `changes_requested`, `approved`, or `dismissed`. |
+| `author.name` | change request, change-request review, issue, comment | The account that caused the event is one of these. |
+| `author.role` | change request, change-request review, issue, comment | The account that caused the event holds at least this repository role. |
 
 The account filters (`mentioned`, `replied-to`, `assigned-to`, and `author.name`)
 take one account or a list of accounts, at most 10. Names follow the account-name
@@ -1340,8 +1363,9 @@ wrappers, and old `on.workflow-call` callable workflow files. See
 
 #### Event data available to steps
 
-Every run has a `trigger_kind` (`push`, `change_request`, `issue`, `comment`,
-`workflow_run`, `schedule`, or `workflow_dispatch`) and an action. A run started
+Every run has a `trigger_kind` (`push`, `change_request`,
+`change_request_review`, `issue`, `comment`, `workflow_run`, `schedule`, or
+`workflow_dispatch`) and an action. A run started
 by a non-push trigger also gets three variables:
 
 | Variable | Value |
@@ -1354,9 +1378,11 @@ The JSON is pinned when the run is queued. It is data: read it with `jq` or a
 program, never by interpolating it into a shell command. Common fields are
 `event`, `action`, `repository`, `ref`, `branch`, `commit`, `sender`, and for a
 change request `base_sha`, `head_sha`, and `changed_files`; a `conflicted` event
-also carries `conflicts`, the paths that do not merge cleanly. A comment on a
-change request carries those same three review fields. The entity is under
-`issue`, `change_request`, or `comment`; a manual run puts its resolved values
+also carries `conflicts`, the paths that do not merge cleanly. A review event
+adds a `review` object with `id`, `author`, `state`, `head`, `created`, `summary`,
+`comment_ids`, and `reply_ids`. A comment on a change request carries those same
+three review fields. The entity is under `issue`, `change_request`, `review`, or
+`comment`; a manual run puts its resolved values
 under `inputs`. A workflow-run event adds `run_id`, `workflow`, `workflow_name`,
 `job`, `run_status`, `run_url`, `log_url`, `run_attempt`, `run_exit_code`,
 `failure`, `failure_message`, and `failed_step` (`number`, `name`, `exit_code`).

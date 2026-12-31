@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/metadata"
 )
@@ -12,16 +13,19 @@ import (
 func addOpenFinding(t *testing.T, f *fixture, id, head string) string {
 	t.Helper()
 	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
-	c, err := metadata.NewRequestComment("Fix this finding.", "reviewer", now)
+	c, err := metadata.NewReviewComment("Fix this finding.", "reviewer", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Kind = metadata.CommentKindFinding
 	c.Head = head
-	if err := metadata.AddRequestComment(f.g, id, c, "reviewer"); err != nil {
+	res, err := metadata.WriteRequestReview(f.g, id, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
+		Comments: []*metadata.Comment{c},
+	}, "reviewer", now)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return c.ID
+	return res.Comments[0].ID
 }
 
 func TestOpenFindingsBlockLandingUnlessDisabledOrResolved(t *testing.T) {
@@ -95,14 +99,13 @@ func TestLegacyNonBlockingSeverityStillBlocksLanding(t *testing.T) {
 	f.protectMain(1)
 	id := f.review("keenan", head, "reviewer")
 	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
-	c, err := metadata.NewRequestComment("Please change this.", "reviewer", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Kind = metadata.CommentKindFinding
-	c.Severity = "non-blocking"
-	c.Head = head
-	if err := metadata.AddRequestComment(f.g, id, c, "reviewer"); err != nil {
+	cid := "01M5YKPJG0XVGARVK60C7BQJBZ"
+	path := metadata.ChangesDir + "/" + id + "/comments/" + cid + ".md"
+	raw := "---\nauthor: reviewer\ncreated: " + now.Format(time.RFC3339) + "\nkind: finding\nseverity: non-blocking\nhead: " + head + "\n---\nPlease change this.\n"
+	if _, err := git.CommitFiles(f.g, metadata.Ref, func(files map[string][]byte) error {
+		files[path] = []byte(raw)
+		return nil
+	}, "legacy finding", "reviewer"); err != nil {
 		t.Fatal(err)
 	}
 	gate := f.gate("reviewer", access.Maintain)
@@ -116,8 +119,8 @@ func TestLegacyNonBlockingSeverityStillBlocksLanding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(req.OpenFindings()) != 1 {
-		t.Fatalf("open findings=%v", req.OpenFindings())
+	if len(req.OpenReviewThreads()) != 1 {
+		t.Fatalf("open findings=%v", req.OpenReviewThreads())
 	}
 }
 

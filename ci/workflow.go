@@ -147,6 +147,9 @@ var (
 var (
 	changeRequestActions        = []string{"opened", "updated", "ready", "conflicted", "closed", "merged"}
 	defaultChangeRequestActions = []string{"opened", "updated", "ready"}
+	reviewActions               = []string{"submitted"}
+	defaultReviewActions        = []string{"submitted"}
+	reviewStates                = []string{"commented", "changes_requested", "approved", "dismissed"}
 	issueActions                = []string{"opened", "edited", "assigned", "closed", "reopened"}
 	defaultIssueActions         = []string{"opened"}
 	commentActions              = []string{"created", "edited", "deleted"}
@@ -425,9 +428,12 @@ type EventTrigger struct {
 	// AssignedTo matches an issue event that adds one of these accounts as an
 	// assignee. An issue opened with the account already assigned counts.
 	AssignedTo []string
+	// States matches a submitted review's decision. It is only meaningful on
+	// change-request-review triggers.
+	States []string
 	// Author filters the account that caused the event: the comment author, the
-	// issue author, or the maintainer who assigned it. Name is an allowlist; Role
-	// is the minimum repository role, which is the ACL filter.
+	// issue author, the reviewer, or the maintainer who assigned it. Name is an
+	// allowlist; Role is the minimum repository role, which is the ACL filter.
 	Author AuthorFilter
 	// IncludeSelf lets a comment mention its own author. It is off by default so
 	// an agent's reply does not wake itself; a single-account agent that emits an
@@ -457,6 +463,7 @@ type EventContext struct {
 	Mentions       []string
 	ReplyToAuthor  string
 	CommentKind    string
+	ReviewState    string
 	AssigneesAdded []string
 	// Workflow, WorkflowName and Job describe the producer run for workflow_run.
 	Workflow     string
@@ -527,14 +534,15 @@ type Workflow struct {
 	Tags []string
 	// ChangeRequest, Issues and Comments are metadata triggers. They are nil when
 	// the workflow does not listen to that event.
-	ChangeRequest *EventTrigger
-	Issues        *EventTrigger
-	Comments      *EventTrigger
-	WorkflowsDone *WorkflowRunTrigger
-	Schedules     []Schedule
-	Dispatch      *Dispatch
-	Concurrency   *Concurrency
-	Jobs          []Job
+	ChangeRequest       *EventTrigger
+	ChangeRequestReview *EventTrigger
+	Issues              *EventTrigger
+	Comments            *EventTrigger
+	WorkflowsDone       *WorkflowRunTrigger
+	Schedules           []Schedule
+	Dispatch            *Dispatch
+	Concurrency         *Concurrency
+	Jobs                []Job
 }
 
 // AppliesToTag reports whether this workflow should run for a tag push.
@@ -579,6 +587,8 @@ func (w *Workflow) AppliesToEvent(ev EventContext) bool {
 	switch ev.Kind {
 	case "change_request":
 		trigger = w.ChangeRequest
+	case "change_request_review":
+		trigger = w.ChangeRequestReview
 	case "issue":
 		trigger = w.Issues
 	case "comment":
@@ -640,6 +650,9 @@ func workflowRefMatches(want, wfPath, name string) bool {
 // a threaded reply answers a finding and must not re-trigger its author.
 func (t *EventTrigger) matches(ev EventContext) bool {
 	if len(t.Author.Names) > 0 && !containsString(t.Author.Names, ev.Sender) {
+		return false
+	}
+	if len(t.States) > 0 && !containsString(t.States, ev.ReviewState) {
 		return false
 	}
 	if t.Author.Role != role.None && !ev.SenderRole.AtLeast(t.Author.Role) {
@@ -816,6 +829,7 @@ type rawEventTrigger struct {
 	RepliedTo   *[]string
 	AssignedTo  *[]string
 	Kinds       *[]string
+	States      *[]string
 	IncludeSelf *bool
 	Author      *rawAuthorFilter
 }
@@ -860,6 +874,12 @@ func (t *rawEventTrigger) UnmarshalYAML(node *yaml.Node) error {
 				return fmt.Errorf("kinds: %w", err)
 			}
 			t.Kinds = &list
+		case "states":
+			var list []string
+			if err := value.Decode(&list); err != nil {
+				return fmt.Errorf("states: %w", err)
+			}
+			t.States = &list
 		case "include-self":
 			var enabled bool
 			if err := value.Decode(&enabled); err != nil {
@@ -1309,14 +1329,15 @@ type rawWorkflow struct {
 	Name        string `yaml:"name"`
 	Description string `yaml:"description"`
 	On          struct {
-		Push               rawPush       `yaml:"push"`
-		ChangeRequest      yaml.Node     `yaml:"change-request"`
-		Issue              yaml.Node     `yaml:"issue"`
-		Comment            yaml.Node     `yaml:"comment"`
-		WorkflowRun        yaml.Node     `yaml:"workflow-run"`
-		Schedule           []rawSchedule `yaml:"schedule"`
-		WorkflowDispatch   yaml.Node     `yaml:"workflow-dispatch"`
-		LegacyWorkflowCall yaml.Node     `yaml:"workflow-call"`
+		Push                rawPush       `yaml:"push"`
+		ChangeRequest       yaml.Node     `yaml:"change-request"`
+		ChangeRequestReview yaml.Node     `yaml:"change-request-review"`
+		Issue               yaml.Node     `yaml:"issue"`
+		Comment             yaml.Node     `yaml:"comment"`
+		WorkflowRun         yaml.Node     `yaml:"workflow-run"`
+		Schedule            []rawSchedule `yaml:"schedule"`
+		WorkflowDispatch    yaml.Node     `yaml:"workflow-dispatch"`
+		LegacyWorkflowCall  yaml.Node     `yaml:"workflow-call"`
 	} `yaml:"on"`
 	Concurrency yaml.Node         `yaml:"concurrency"`
 	Jobs        map[string]rawJob `yaml:"jobs"`
@@ -1581,6 +1602,12 @@ func Parse(file string, content string) (*Workflow, []string) {
 	} else {
 		wf.ChangeRequest = trigger
 	}
+	if trigger, problem := parseEventNode(&rw.On.ChangeRequestReview, "on.change-request-review",
+		reviewActions, defaultReviewActions, []string{"states", "author"}); problem != "" {
+		bad("%s", problem)
+	} else {
+		wf.ChangeRequestReview = trigger
+	}
 	if trigger, problem := parseEventNode(&rw.On.Issue, "on.issue",
 		issueActions, defaultIssueActions, []string{"mentioned", "assigned-to", "author"}); problem != "" {
 		bad("%s", problem)
@@ -1640,7 +1667,7 @@ func Parse(file string, content string) (*Workflow, []string) {
 	case rw.On.Push.Set:
 		// An empty push trigger means every branch, as it always has.
 		wf.Branches = []string{"*"}
-	case wf.ChangeRequest == nil && wf.Issues == nil && wf.Comments == nil &&
+	case wf.ChangeRequest == nil && wf.ChangeRequestReview == nil && wf.Issues == nil && wf.Comments == nil &&
 		wf.WorkflowsDone == nil && len(wf.Schedules) == 0 && wf.Dispatch == nil:
 		// No trigger at all was declared, so this is an ordinary push ci.
 		wf.Branches = []string{"*"}
@@ -3253,6 +3280,16 @@ func parseEventTrigger(raw rawEventTrigger, where string, allowed, defaults, all
 		}
 		trigger.Kinds = kinds
 	}
+	if raw.States != nil {
+		if !containsString(allowedFilters, "states") {
+			return nil, fmt.Sprintf("%s.states is not available on this trigger", where)
+		}
+		states, problem := parseReviewStateFilter(where+".states", *raw.States)
+		if problem != "" {
+			return nil, problem
+		}
+		trigger.States = states
+	}
 	if raw.IncludeSelf != nil {
 		if !containsString(allowedFilters, "include-self") {
 			return nil, fmt.Sprintf("%s.include-self is not available on this trigger", where)
@@ -3830,4 +3867,24 @@ func CheckDirWithResolver(root string, resolver ImageResolver) ([]*Workflow, []s
 	}
 	wfs, problems := checkWithImagesOptions(files, images, resolver, checkOptions{policies: policies})
 	return wfs, problems, nil
+}
+
+func parseReviewStateFilter(where string, values []string) ([]string, string) {
+	if len(values) == 0 {
+		return nil, fmt.Sprintf("%s: needs at least one review state", where)
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		state := strings.TrimSpace(raw)
+		if !containsString(reviewStates, state) {
+			return nil, fmt.Sprintf("%s: %q is not a review state (%s)", where, raw, strings.Join(reviewStates, ", "))
+		}
+		if seen[state] {
+			continue
+		}
+		seen[state] = true
+		out = append(out, state)
+	}
+	return out, ""
 }

@@ -10,7 +10,6 @@ package web
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -150,10 +149,26 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 					return &req.Comments[i]
 				}
 			}
+			for ri := range req.Reviews {
+				for ci := range req.Reviews[ri].Comments {
+					if req.Reviews[ri].Comments[ci].ID == commentID {
+						return &req.Reviews[ri].Comments[ci]
+					}
+				}
+			}
 			return nil
 		},
 		newComment: metadata.NewRequestComment,
 		add: func(c *metadata.Comment, author string) error {
+			if c.ReplyTo != "" {
+				for ri := range req.Reviews {
+					for ci := range req.Reviews[ri].Comments {
+						if req.Reviews[ri].Comments[ci].ID == c.ReplyTo {
+							return metadata.AddReviewReply(m.Git(), id, c.ReplyTo, c, author)
+						}
+					}
+				}
+			}
 			return metadata.AddRequestComment(m.Git(), id, c, author)
 		},
 		edit: func(commentID, body, author string) error {
@@ -168,28 +183,16 @@ func (w *Web) requestTopic(rw http.ResponseWriter, r *http.Request, m *repo.Meta
 			_, err := metadata.DeleteRequestComment(m.Git(), id, commentID, author)
 			return err
 		},
-		anchorFor: func(path string, line int, side string) (*metadata.Anchor, error) {
-			return w.commentAnchor(m, req, path, line, side)
-		},
-		head:             req.Head,
-		supportsFindings: true,
+		head: req.Head,
 		resolve: func(commentID, state, author string) error {
 			_, err := metadata.SetRequestThreadState(m.Git(), id, commentID, state, author, time.Now().UTC())
 			return err
 		},
-		validate:    func() []string { return metadata.ValidateRequests(m.Git(), metadata.Ref) },
-		auditAdd:    "web.request.comment",
-		auditEdit:   "web.request.comment.edit",
-		auditRemove: "web.request.comment.delete",
-		afterAdd: func(c *metadata.Comment) string {
-			// An anchored comment belongs to the Files tab, so the reader returns to
-			// the note beneath its line rather than to the conversation.
-			if c.Anchor == nil {
-				return page + "#c-" + c.ID
-			}
-			path := w.reviewPathFor(m, req, c.Anchor.Path)
-			return page + "/files/" + pathURL(path) + "#inline-c-" + c.ID
-		},
+		validate:     func() []string { return metadata.ValidateRequests(m.Git(), metadata.Ref) },
+		auditAdd:     "web.request.comment",
+		auditEdit:    "web.request.comment.edit",
+		auditRemove:  "web.request.comment.delete",
+		afterAdd:     func(c *metadata.Comment) string { return page + "#c-" + c.ID },
 		afterComment: func(commentID string) string { return page + "#c-" + commentID },
 	}
 	// A rejected anchored comment re-renders the note it was written from, so the
@@ -269,8 +272,8 @@ func (w *Web) setThreadState(rw http.ResponseWriter, r *http.Request, state stri
 		w.notFound(rw, r)
 		return
 	}
-	if c.ReplyTo != "" || !c.IsFinding() {
-		w.fail(rw, r, http.StatusBadRequest, "only a top-level request for changes can be resolved or reopened", t.view)
+	if c.ReplyTo != "" {
+		w.fail(rw, r, http.StatusBadRequest, "only a top-level review comment can be resolved or reopened", t.view)
 		return
 	}
 	if t.resolve == nil {
@@ -332,29 +335,7 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 	rawBody := r.PostFormValue("body")
 	body := strings.TrimSpace(rawBody)
 	replyTo := strings.TrimSpace(r.PostFormValue("reply_to"))
-	path := strings.TrimSpace(r.PostFormValue("path"))
-	line, _ := strconv.Atoi(r.PostFormValue("line"))
-	side := strings.TrimSpace(r.PostFormValue("side"))
-	if side == "" {
-		side = "new"
-	}
-	kind := postedCommentKind(r)
 	t.draft = commentDraft{Body: rawBody, ReplyTo: replyTo}
-	if replyTo != "" && path != "" {
-		w.fail(rw, r, http.StatusBadRequest,
-			"a reply belongs to its parent thread, not a line", t.view)
-		return
-	}
-	var anchor *metadata.Anchor
-	if t.anchorFor != nil && path != "" {
-		t.target = &commentTarget{Path: path, Line: line, Side: side}
-		var err error
-		anchor, err = t.anchorFor(path, line, side)
-		if err != nil {
-			w.fail(rw, r, http.StatusBadRequest, err.Error(), t.view)
-			return
-		}
-	}
 	if body == "" {
 		w.fail(rw, r, http.StatusBadRequest, "a comment needs a body", t.view)
 		return
@@ -370,19 +351,7 @@ func (w *Web) addComment(rw http.ResponseWriter, r *http.Request, load topicLoad
 	} else {
 		c.Attachments = arts
 	}
-	c.Anchor, c.ReplyTo = anchor, replyTo
-	if t.supportsFindings {
-		c.Head = t.head
-		switch {
-		case replyTo != "" || kind == "" || kind == metadata.CommentKindComment:
-			c.Kind = metadata.CommentKindComment
-		case kind == metadata.CommentKindFinding:
-			c.Kind = metadata.CommentKindFinding
-		default:
-			w.fail(rw, r, http.StatusBadRequest, "kind must be comment or finding", t.view)
-			return
-		}
-	}
+	c.ReplyTo = replyTo
 	if err := t.add(c, ctx.Name); err != nil {
 		// Nothing was written, so the anchor the reader was shown is not where the
 		// comment went; drop it before re-rendering.

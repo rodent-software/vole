@@ -3,6 +3,7 @@ package metadata
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -10,30 +11,56 @@ import (
 	voleid "rodent.software/vole/core/id"
 )
 
-// ReviewThreadResolution changes the resolution state of one existing finding
-// thread. An empty State means ThreadResolved, which is what a review that
-// resolved a finding normally wants.
+// ReviewThreadResolution changes one review thread's resolution state. Empty
+// State means resolved.
 type ReviewThreadResolution struct {
 	CommentID string
 	State     string
 }
 
-// RequestReviewBatch is a complete review write: an optional summary comment,
-// top-level review comments/findings, replies to existing threads, and thread
+// Review states record what a reviewer concluded. A review is attached to the
+// exact head it reviewed and groups the review comments submitted with it.
+const (
+	ReviewStateCommented        = "commented"
+	ReviewStateChangesRequested = "changes_requested"
+	ReviewStateApproved         = "approved"
+	ReviewStateDismissed        = "dismissed"
+)
+
+var reviewStates = []string{
+	ReviewStateCommented,
+	ReviewStateChangesRequested,
+	ReviewStateApproved,
+	ReviewStateDismissed,
+}
+
+// Review is one submitted review on a change request. Its inline comments live
+// under reviews/<review>/comments/, each with its own thread state at
+// changes/<request>/threads/<comment>.md. The review body is the summary.
+type Review struct {
+	ID       string
+	Author   string
+	Created  time.Time
+	State    string
+	Head     string
+	Body     string
+	Comments []Comment
+}
+
+// RequestReviewBatch is a complete review submission: the review record, new
+// inline review comments, replies to existing review comments, and thread
 // resolutions. Every item is applied in one metadata commit, so a rejected item
 // cannot leave a partial review behind.
 type RequestReviewBatch struct {
-	Summary  *Comment
+	Review   *Review
 	Comments []*Comment
 	Replies  []*Comment
 	Resolves []ReviewThreadResolution
 }
 
-// RequestReviewResult reports what the batch actually wrote. Summary, Comments
-// and Replies contain the comments with their generated ids, timestamps, heads
-// and anchors filled in. Resolved lists the thread ids whose state changed.
+// RequestReviewResult reports what the batch actually wrote.
 type RequestReviewResult struct {
-	Summary  *Comment
+	Review   *Review
 	Comments []*Comment
 	Replies  []*Comment
 	Resolved []string
@@ -41,28 +68,293 @@ type RequestReviewResult struct {
 	Changed  bool
 }
 
-// WriteRequestReview applies a batch of review comments and thread resolutions
-// to one request in a single metadata commit.
-//
-// Comments may be supplied ready-made (as the CLI does, after resolving anchors
-// against the clone) or as drafts with only Body set: missing ids, timestamps,
-// authors, heads and default kinds are filled in exactly as an individual
-// comment write would fill them. The whole batch is validated against the tree
-// it is about to change and committed at once, so a bad item rejects the batch
-// without moving the branch. If the batch only asks to resolve threads that are
-// already in that state, Changed is false and no commit is made.
+// ValidReviewState reports whether state is a review decision this forge stores.
+func ValidReviewState(state string) bool {
+	for _, value := range reviewStates {
+		if value == state {
+			return true
+		}
+	}
+	return false
+}
+
+// RequestReviewIDs returns the request and review a reviews/ path names.
+func RequestReviewIDs(path string) (requestID, reviewID string, ok bool) {
+	m := requestReviewRE.FindStringSubmatch(path)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// IsRequestReviewPath reports whether path is a submitted review on a request.
+func IsRequestReviewPath(path string) bool {
+	_, _, ok := RequestReviewIDs(path)
+	return ok
+}
+
+// Review returns the review with the given id, or nil when it is not present.
+func (r *Request) Review(id string) *Review {
+	if r == nil {
+		return nil
+	}
+	for i := range r.Reviews {
+		if r.Reviews[i].ID == id {
+			return &r.Reviews[i]
+		}
+	}
+	return nil
+}
+
+func reviewCommentOf(req *Request, commentID string) (*Comment, *Review, bool) {
+	if req == nil {
+		return nil, nil, false
+	}
+	for ri := range req.Reviews {
+		rv := &req.Reviews[ri]
+		for ci := range rv.Comments {
+			if rv.Comments[ci].ID == commentID {
+				return &rv.Comments[ci], rv, true
+			}
+		}
+	}
+	return nil, nil, false
+}
+
+// AllReviewComments returns every review comment across the request's reviews,
+// in review order and each review's comment order.
+func (r *Request) AllReviewComments() []Comment {
+	if r == nil {
+		return nil
+	}
+	var out []Comment
+	for ri := range r.Reviews {
+		out = append(out, r.Reviews[ri].Comments...)
+	}
+	return out
+}
+
+// OpenReviewThreads returns the ids of top-level review comments that are still
+// open. Deleted comments and resolved threads are excluded.
+func (r *Request) OpenReviewThreads() []string {
+	if r == nil {
+		return nil
+	}
+	var open []string
+	for ri := range r.Reviews {
+		for ci := range r.Reviews[ri].Comments {
+			c := &r.Reviews[ri].Comments[ci]
+			if c.Deleted || c.ReplyTo != "" {
+				continue
+			}
+			if ts, ok := r.Threads[c.ID]; ok && ts.State == ThreadResolved {
+				continue
+			}
+			open = append(open, c.ID)
+		}
+	}
+	sort.Strings(open)
+	return open
+}
+
+// OpenFindings is kept as an alias while the old gate calls are updated.
+func (r *Request) OpenFindings() []string { return r.OpenReviewThreads() }
+
+func parseLegacyRequestComment(id, raw, path string) (Comment, string) {
+	return ParseComment(id, raw, path)
+}
+
+func parseReviewRecord(reviewID, raw, path string) (Review, string) {
+	r := Review{ID: reviewID, State: ReviewStateCommented}
+	head, body, err := Split([]byte(raw))
+	if err != nil {
+		return r, fmt.Sprintf("%s: %v", path, err)
+	}
+	var m struct {
+		Author  string `yaml:"author"`
+		Created string `yaml:"created"`
+		State   string `yaml:"state"`
+		Head    string `yaml:"head"`
+	}
+	if err := Decode(head, &m); err != nil {
+		return r, fmt.Sprintf("%s: cannot parse frontmatter: %v", path, err)
+	}
+	r.Author = strings.TrimSpace(m.Author)
+	if r.Author == "" {
+		return r, fmt.Sprintf("%s: author is required", path)
+	}
+	if !assigneeRE.MatchString(r.Author) {
+		return r, fmt.Sprintf("%s: author %q is not an account name", path, r.Author)
+	}
+	if m.Created == "" {
+		return r, fmt.Sprintf("%s: created is required", path)
+	}
+	t, err := time.Parse(time.RFC3339, m.Created)
+	if err != nil {
+		return r, fmt.Sprintf("%s: created must be RFC3339: %v", path, err)
+	}
+	r.Created = t.UTC()
+	r.State = strings.TrimSpace(m.State)
+	if r.State == "" {
+		r.State = ReviewStateCommented
+	}
+	if !ValidReviewState(r.State) {
+		return r, fmt.Sprintf("%s: state must be one of %s, got %q", path, strings.Join(reviewStates, ", "), r.State)
+	}
+	r.Head = strings.TrimSpace(m.Head)
+	if !shaRE.MatchString(r.Head) {
+		return r, fmt.Sprintf("%s: head must be the full 40-character commit id reviewed", path)
+	}
+	r.Body = strings.TrimLeft(body, "\n")
+	if problems := bodyProblems(path, r.Body); len(problems) > 0 {
+		return r, problems[0]
+	}
+	return r, ""
+}
+
+func renderReviewRecord(r Review) ([]byte, error) {
+	d := NewDoc()
+	d.Word("author", r.Author)
+	d.Word("state", r.State)
+	d.Word("head", r.Head)
+	d.Word("created", r.Created.UTC().Format(time.RFC3339))
+	return d.Bytes(strings.TrimRight(r.Body, "\n"))
+}
+
+// ParseReviewComment parses a review comment, including its optional line anchor
+// and the head it was written against.
+func ParseReviewComment(id, raw, path string) (Comment, string) {
+	c, prob := ParseComment(id, raw, path)
+	if prob != "" {
+		return c, prob
+	}
+	// Review comments are threads by path, not by a legacy kind field.
+	c.Kind = ""
+	c.Severity = ""
+	return c, ""
+}
+
+func RenderReviewComment(c *Comment) ([]byte, error) {
+	d := NewDoc()
+	d.Word("author", c.Author)
+	d.Word("created", c.Created.UTC().Format(time.RFC3339))
+	d.Word("reply_to", c.ReplyTo)
+	if c.Deleted {
+		d.Word("deleted", "true")
+	}
+	d.Word("head", c.Head)
+	if c.Anchor != nil {
+		d.Word("path", c.Anchor.Path)
+		d.Word("side", c.Anchor.Side)
+		d.Word("line", fmt.Sprintf("%d", c.Anchor.Line))
+		d.Word("blob", c.Anchor.Blob)
+	}
+	return d.Bytes(strings.TrimRight(c.Body, "\n"))
+}
+
+// NewReviewComment builds a review comment with a fresh id.
+func NewReviewComment(body, author string, now time.Time) (*Comment, error) {
+	commentID, err := voleid.New(now)
+	if err != nil {
+		return nil, err
+	}
+	c := &Comment{ID: commentID, Author: strings.TrimSpace(author), Created: now.UTC(), Body: body}
+	if err := validateComment(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func prepareReviewRecord(in *Review, actor string, now time.Time, newID func(time.Time) (string, error)) (*Review, error) {
+	if in == nil {
+		return nil, nil
+	}
+	r := *in
+	if strings.TrimSpace(r.Author) == "" {
+		r.Author = actor
+	}
+	r.Author = strings.TrimSpace(r.Author)
+	if r.Author == "" || !assigneeRE.MatchString(r.Author) {
+		return nil, fmt.Errorf("requests: %q is not an account name", r.Author)
+	}
+	if r.Created.IsZero() {
+		r.Created = now.UTC()
+	}
+	if strings.TrimSpace(r.ID) == "" {
+		id, err := newID(r.Created)
+		if err != nil {
+			return nil, err
+		}
+		r.ID = id
+	}
+	r.ID = strings.ToUpper(strings.TrimSpace(r.ID))
+	if !voleid.Valid(r.ID) {
+		return nil, fmt.Errorf("requests: review id %q is not a ULID", r.ID)
+	}
+	r.State = strings.TrimSpace(r.State)
+	if r.State == "" {
+		r.State = ReviewStateCommented
+	}
+	if !ValidReviewState(r.State) {
+		return nil, fmt.Errorf("requests: review state must be one of %s, got %q", strings.Join(reviewStates, ", "), r.State)
+	}
+	r.Head = strings.TrimSpace(r.Head)
+	if r.Head != "" && !shaRE.MatchString(r.Head) {
+		return nil, fmt.Errorf("requests: review head must be the full 40-character commit id, got %q", r.Head)
+	}
+	if problems := bodyProblems("review summary", r.Body); len(problems) > 0 {
+		return nil, fmt.Errorf("requests: %s", problems[0])
+	}
+	r.Comments = nil
+	return &r, nil
+}
+
+func prepareReviewComment(in *Comment, role, actor string, now time.Time, newID func(time.Time) (string, error)) (*Comment, error) {
+	if in == nil {
+		return nil, nil
+	}
+	c := *in
+	if strings.TrimSpace(c.Author) == "" {
+		c.Author = actor
+	}
+	if c.Created.IsZero() {
+		c.Created = now.UTC()
+	}
+	if strings.TrimSpace(c.ID) == "" {
+		id, err := newID(c.Created)
+		if err != nil {
+			return nil, err
+		}
+		c.ID = id
+	}
+	c.ID = strings.ToUpper(strings.TrimSpace(c.ID))
+	if !voleid.Valid(c.ID) {
+		return nil, fmt.Errorf("requests: comment id %q is not a ULID", c.ID)
+	}
+	c.Kind = ""
+	c.Severity = ""
+	switch role {
+	case "comment":
+		if strings.TrimSpace(c.ReplyTo) != "" {
+			return nil, fmt.Errorf("requests: a new review comment cannot be a reply")
+		}
+	case "reply":
+		if strings.TrimSpace(c.ReplyTo) == "" {
+			return nil, fmt.Errorf("requests: a reply needs a comment to reply to")
+		}
+		if c.Anchor != nil {
+			return nil, fmt.Errorf("requests: a reply cannot carry an anchor")
+		}
+	}
+	return &c, nil
+}
+
+// WriteRequestReview applies one review submission atomically.
 func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch, actor string, now time.Time) (*RequestReviewResult, error) {
 	actor = strings.TrimSpace(actor)
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	result := &RequestReviewResult{Threads: map[string]ThreadState{}}
-
-	// Prepare fresh copies before entering CommitFiles so every retry inside the
-	// compare-and-swap uses the same comments and ids, and a validation failure
-	// is reported before any tree work. Generated timestamps advance by one
-	// millisecond per item and generated ids are monotonic, so comments created
-	// together keep their payload order instead of sorting by random ULID entropy.
 	seq := 0
 	nextTime := func() time.Time {
 		t := now.Add(time.Duration(seq) * time.Millisecond)
@@ -78,7 +370,7 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 		lastIDTime = t
 		return voleid.New(t)
 	}
-	summary, err := prepareReviewComment(batch.Summary, "summary", actor, nextTime(), newID)
+	review, err := prepareReviewRecord(batch.Review, actor, nextTime(), newID)
 	if err != nil {
 		return nil, err
 	}
@@ -111,57 +403,66 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 		if state != ThreadOpen && state != ThreadResolved {
 			return nil, fmt.Errorf("requests: thread state must be %q or %q", ThreadOpen, ThreadResolved)
 		}
-		if actor == "" {
-			return nil, fmt.Errorf("requests: %q is not an account name", actor)
-		}
-		if !assigneeRE.MatchString(actor) {
-			return nil, fmt.Errorf("requests: %q is not an account name", actor)
-		}
 		resolutions = append(resolutions, ReviewThreadResolution{CommentID: id, State: state})
 	}
+	if len(comments) > 0 && review == nil {
+		return nil, fmt.Errorf("requests: review comments need a review")
+	}
+	anyNew := review != nil || len(comments) > 0 || len(replies) > 0
 
-	anyNew := summary != nil || len(comments) > 0 || len(replies) > 0
-	threadChanged := false
+	result := &RequestReviewResult{}
 	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		// A compare-and-swap retry re-runs the whole decision on a fresh tree.
-		// Start from empty results and recompute both the files and the report.
-		result.Resolved = nil
-		result.Threads = map[string]ThreadState{}
-		result.Changed = false
-		threadChanged = false
+		res := &RequestReviewResult{Threads: map[string]ThreadState{}}
 		r, err := loadFrom(files, requestID)
 		if err != nil {
 			return err
 		}
-		// Work from the request's current comments so reply validation sees both
-		// existing comments and earlier comments in this same batch.
-		existing := append([]Comment(nil), r.Comments...)
-		workingThreads := make(map[string]ThreadState, len(r.Threads)+len(resolutions))
-		for id, ts := range r.Threads {
-			workingThreads[id] = ts
+		type loc struct {
+			reviewID string
+			comment  Comment
 		}
-
-		add := func(c *Comment) error {
-			// A review comment records the request head it was written against,
-			// just as `vole change comment` does. Keep a head the caller already
-			// supplied: its anchor was computed against that head, which may differ
-			// from a newer head seen on a compare-and-swap retry.
-			if c.Head == "" {
-				c.Head = r.Head
+		locs := map[string]loc{}
+		for _, rv := range r.Reviews {
+			for _, c := range rv.Comments {
+				locs[c.ID] = loc{reviewID: rv.ID, comment: c}
 			}
-			if c.Kind == "" {
-				c.Kind = CommentKindComment
+		}
+		var rv *Review
+		if review != nil {
+			copyReview := *review
+			if copyReview.Head == "" {
+				copyReview.Head = r.Head
 			}
-			if c.ReplyTo != "" {
-				if c.Kind != CommentKindComment {
-					return fmt.Errorf("requests: kind only belongs on a new top-level comment; replies belong to their parent thread")
-				}
-				if c.Anchor != nil {
-					return fmt.Errorf("requests: a reply cannot carry an anchor: a reply belongs to its parent thread")
-				}
+			if !shaRE.MatchString(copyReview.Head) {
+				return fmt.Errorf("requests: %s has no head commit to record with the review", requestID)
+			}
+			path := RequestReviewPath(requestID, copyReview.ID)
+			if _, exists := files[path]; exists {
+				return fmt.Errorf("requests: review %s already exists", copyReview.ID)
+			}
+			raw, err := renderReviewRecord(copyReview)
+			if err != nil {
+				return err
+			}
+			files[path] = raw
+			rv = &copyReview
+			res.Review = rv
+		}
+		addComment := func(c *Comment, reviewID string, reply bool) error {
+			if strings.TrimSpace(c.Author) == "" {
+				return fmt.Errorf("requests: a review comment needs an author")
 			}
 			if err := validateComment(c); err != nil {
 				return err
+			}
+			if c.Head == "" {
+				c.Head = r.Head
+				if rv != nil {
+					c.Head = rv.Head
+				}
+			}
+			if c.Head != "" && !shaRE.MatchString(c.Head) {
+				return fmt.Errorf("requests: review comment head must be a full commit id")
 			}
 			if c.Anchor != nil {
 				var check Comment
@@ -169,183 +470,118 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 					return fmt.Errorf("requests: %s", prob)
 				}
 			}
-			if prob := checkCommentReply(existing, c); prob != "" {
-				return fmt.Errorf("requests: %s", prob)
+			if reply {
+				if c.ReplyTo == "" {
+					return fmt.Errorf("requests: a reply needs a comment to reply to")
+				}
+				parent, ok := locs[c.ReplyTo]
+				if !ok {
+					return fmt.Errorf("requests: reply_to %s is not a review comment on %s", c.ReplyTo, requestID)
+				}
+				if parent.comment.Deleted {
+					return fmt.Errorf("requests: reply_to %s is a deleted review comment", c.ReplyTo)
+				}
+			} else if c.ReplyTo != "" {
+				return fmt.Errorf("requests: a new review comment cannot carry reply_to")
 			}
-			path := RequestCommentPath(requestID, c.ID)
+			path := ReviewCommentPath(requestID, reviewID, c.ID)
 			if _, exists := files[path]; exists {
 				return fmt.Errorf("requests: comment %s already exists", c.ID)
 			}
-			raw, err := RenderComment(c)
+			raw, err := RenderReviewComment(c)
 			if err != nil {
 				return err
 			}
 			files[path] = raw
-			if err := writeAttachmentPointers(files, requestAttachmentPrefix(requestID, c.ID), "comment", c.Attachments); err != nil {
+			if err := writeAttachmentPointers(files, reviewCommentAttachmentPrefix(requestID, reviewID, c.ID), "comment", c.Attachments); err != nil {
 				return fmt.Errorf("requests: %w", err)
 			}
-			existing = append(existing, *c)
+			locs[c.ID] = loc{reviewID: reviewID, comment: *c}
 			return nil
 		}
-
-		if summary != nil {
-			if summary.Head == "" {
-				summary.Head = r.Head
+		if rv != nil {
+			for _, in := range comments {
+				c := *in
+				if c.Head == "" {
+					c.Head = rv.Head
+				}
+				if err := addComment(&c, rv.ID, false); err != nil {
+					return err
+				}
+				res.Comments = append(res.Comments, &c)
 			}
-			summary.ReplyTo = ""
-			summary.Anchor = nil
-			summary.Kind = CommentKindComment
-			if err := add(summary); err != nil {
+			// The parser derives review comments from files; keep the result's
+			// review record focused on the review itself.
+			rv.Comments = nil
+		}
+		for _, in := range replies {
+			c := *in
+			parent, ok := locs[c.ReplyTo]
+			if !ok {
+				return fmt.Errorf("requests: reply_to %s is not a review comment on %s", c.ReplyTo, requestID)
+			}
+			if c.Head == "" {
+				c.Head = parent.comment.Head
+				if c.Head == "" {
+					c.Head = r.Head
+				}
+			}
+			if err := addComment(&c, parent.reviewID, true); err != nil {
 				return err
 			}
+			res.Replies = append(res.Replies, &c)
 		}
-		for _, c := range comments {
-			if c.Kind == "" {
-				c.Kind = CommentKindComment
+		threadChanged := false
+		for _, resolution := range resolutions {
+			loc, ok := locs[resolution.CommentID]
+			if !ok {
+				return fmt.Errorf("requests: no review comment %s on %s", resolution.CommentID, requestID)
 			}
-			if err := add(c); err != nil {
-				return err
+			if loc.comment.ReplyTo != "" {
+				return fmt.Errorf("requests: only a top-level review comment can be resolved")
 			}
-		}
-		for _, c := range replies {
-			if strings.TrimSpace(c.ReplyTo) == "" {
-				return fmt.Errorf("requests: a reply needs a comment to reply to")
+			if loc.comment.Deleted {
+				return fmt.Errorf("requests: review comment %s is deleted", resolution.CommentID)
 			}
-			if c.Kind != "" && c.Kind != CommentKindComment {
-				return fmt.Errorf("requests: kind only belongs on a new top-level comment; replies belong to their parent thread")
+			if existing, ok := r.Threads[resolution.CommentID]; ok && existing.State == resolution.State {
+				continue
 			}
-			c.Kind = CommentKindComment
-			if err := add(c); err != nil {
-				return err
-			}
-		}
-
-		if len(resolutions) > 0 {
 			if r.Head == "" || !shaRE.MatchString(r.Head) {
 				return fmt.Errorf("requests: %s has no head commit to record with the resolution", requestID)
 			}
-			for _, res := range resolutions {
-				var found *Comment
-				for i := range existing {
-					if existing[i].ID == res.CommentID {
-						c := existing[i]
-						found = &c
-						break
-					}
-				}
-				if found == nil {
-					return fmt.Errorf("requests: no comment %s on %s", res.CommentID, requestID)
-				}
-				if found.ReplyTo != "" {
-					return fmt.Errorf("requests: only a top-level finding can be resolved")
-				}
-				if !found.IsFinding() {
-					return fmt.Errorf("requests: comment %s is a comment, not a finding", res.CommentID)
-				}
-				if found.Deleted {
-					return fmt.Errorf("requests: comment %s is deleted", res.CommentID)
-				}
-				if existingState, ok := workingThreads[res.CommentID]; ok && existingState.State == res.State {
-					continue
-				}
-				ts := ThreadState{Thread: res.CommentID, State: res.State, By: actor, Head: r.Head, Created: now.UTC()}
-				raw, err := renderThreadState(ts)
-				if err != nil {
-					return err
-				}
-				workingThreads[res.CommentID] = ts
-				files[RequestThreadPath(requestID, res.CommentID)] = raw
-				threadChanged = true
-				result.Threads[res.CommentID] = ts
-				foundChanged := false
-				for _, id := range result.Resolved {
-					if id == res.CommentID {
-						foundChanged = true
-						break
-					}
-				}
-				if !foundChanged {
-					result.Resolved = append(result.Resolved, res.CommentID)
-				}
+			ts := ThreadState{Thread: resolution.CommentID, State: resolution.State, By: actor, Head: r.Head, Created: now.UTC()}
+			raw, err := renderThreadState(ts)
+			if err != nil {
+				return err
 			}
+			files[RequestThreadPath(requestID, resolution.CommentID)] = raw
+			res.Threads[resolution.CommentID] = ts
+			res.Resolved = append(res.Resolved, resolution.CommentID)
+			threadChanged = true
 		}
-
 		if !anyNew && !threadChanged {
 			return ErrNoChange
 		}
-		// Check the tree the commit will publish, not just the pieces we wrote:
-		// this mirrors the validation the push boundary applies.
 		if _, err := loadFrom(files, requestID); err != nil {
 			return err
 		}
-		result.Changed = true
+		res.Changed = true
+		result = res
 		return nil
-	}, fmt.Sprintf("request: review on %s", requestID), actorOr(actor, commentBatchAuthor(summary, comments, replies)))
-
+	}, fmt.Sprintf("request: review on %s", requestID), actorOr(actor, commentBatchAuthor(review, comments, replies)))
 	if errors.Is(err, ErrNoChange) {
-		result.Changed = false
-		result.Summary = summary
-		result.Comments = comments
-		result.Replies = replies
+		result = &RequestReviewResult{Review: review, Comments: comments, Replies: replies}
 		return result, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	result.Changed = true
-	result.Summary = summary
-	result.Comments = comments
-	result.Replies = replies
 	return result, nil
 }
 
-func prepareReviewComment(in *Comment, role, actor string, now time.Time, newID func(time.Time) (string, error)) (*Comment, error) {
-	if in == nil {
-		return nil, nil
-	}
-	c := *in
-	if strings.TrimSpace(c.Author) == "" {
-		c.Author = actor
-	}
-	if c.Created.IsZero() {
-		c.Created = now.UTC()
-	}
-	if strings.TrimSpace(c.ID) == "" {
-		id, err := newID(c.Created)
-		if err != nil {
-			return nil, err
-		}
-		c.ID = id
-	}
-	c.ID = strings.ToUpper(strings.TrimSpace(c.ID))
-	if !voleid.Valid(c.ID) {
-		return nil, fmt.Errorf("requests: comment id %q is not a ULID", c.ID)
-	}
-	switch role {
-	case "summary":
-		if strings.TrimSpace(c.ReplyTo) != "" || c.Anchor != nil {
-			return nil, fmt.Errorf("requests: a review summary cannot be a reply or carry an anchor")
-		}
-		if c.Kind != "" && c.Kind != CommentKindComment {
-			return nil, fmt.Errorf("requests: the review summary is a comment, not a finding")
-		}
-		c.Kind = CommentKindComment
-	case "reply":
-		c.ReplyTo = strings.TrimSpace(c.ReplyTo)
-		if c.Anchor != nil {
-			return nil, fmt.Errorf("requests: a reply cannot carry an anchor: a reply belongs to its parent thread")
-		}
-		if c.Kind != "" && c.Kind != CommentKindComment {
-			return nil, fmt.Errorf("requests: kind only belongs on a new top-level comment; replies belong to their parent thread")
-		}
-		c.Kind = CommentKindComment
-	}
-	return &c, nil
-}
-
-func commentBatchAuthor(summary *Comment, comments, replies []*Comment) string {
-	if summary != nil && summary.Author != "" {
-		return summary.Author
+func commentBatchAuthor(review *Review, comments, replies []*Comment) string {
+	if review != nil && review.Author != "" {
+		return review.Author
 	}
 	for _, c := range comments {
 		if c.Author != "" {
@@ -358,4 +594,59 @@ func commentBatchAuthor(summary *Comment, comments, replies []*Comment) string {
 		}
 	}
 	return ""
+}
+
+// AddReviewReply appends a reply to an existing review comment, writing it
+// under that comment's review.
+func AddReviewReply(g *git.Repo, requestID, parentID string, c *Comment, actor string) error {
+	if strings.TrimSpace(c.Author) == "" {
+		c.Author = actor
+	}
+	if c.Created.IsZero() {
+		c.Created = time.Now().UTC()
+	}
+	c.ReplyTo = parentID
+	c.Anchor = nil
+	c.Kind = ""
+	c.Severity = ""
+	if err := validateComment(c); err != nil {
+		return err
+	}
+	raw, err := RenderReviewComment(c)
+	if err != nil {
+		return err
+	}
+	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
+		r, err := loadFrom(files, requestID)
+		if err != nil {
+			return err
+		}
+		parent, rv, ok := reviewCommentOf(r, parentID)
+		if !ok {
+			return fmt.Errorf("requests: reply_to %s is not a review comment on %s", parentID, requestID)
+		}
+		if parent.Deleted {
+			return fmt.Errorf("requests: reply_to %s is a deleted review comment", parentID)
+		}
+		if c.Head == "" {
+			c.Head = parent.Head
+			if c.Head == "" {
+				c.Head = r.Head
+			}
+		}
+		if prob := checkCommentReply(rv.Comments, c); prob != "" {
+			return fmt.Errorf("requests: %s", prob)
+		}
+		path := ReviewCommentPath(requestID, rv.ID, c.ID)
+		if _, exists := files[path]; exists {
+			return fmt.Errorf("requests: comment %s already exists", c.ID)
+		}
+		files[path] = raw
+		if err := writeAttachmentPointers(files, reviewCommentAttachmentPrefix(requestID, rv.ID, c.ID), "comment", c.Attachments); err != nil {
+			return fmt.Errorf("requests: %w", err)
+		}
+		_, err = loadFrom(files, requestID)
+		return err
+	}, fmt.Sprintf("request: review reply on %s", requestID), actor)
+	return err
 }

@@ -319,7 +319,7 @@ func insertRequest(tx execer, repoID string, req *metadata.Request, updated int6
 		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		repoID, req.ID, req.Title, req.State, req.Author, unixOrZero(req.Created), updated,
 		req.Base, req.Head, req.HeadRef, req.MergedBase, req.MergedHead, req.MergedBy,
-		unixOrZero(req.MergedAt), req.Description, len(req.Comments),
+		unixOrZero(req.MergedAt), req.Description, len(req.Comments)+len(req.AllReviewComments()),
 	); err != nil {
 		return err
 	}

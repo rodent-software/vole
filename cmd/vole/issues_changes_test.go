@@ -372,12 +372,12 @@ func TestChangeCommandsLocalFlow(t *testing.T) {
 	wantCLIError(t, func() error {
 		return cmdChange([]string{"rm-comment", requestID, "missing", "--no-push"})
 	})
-	// Anchored comment on the new side.
+	// Review submission on the new side.
 	out, _ = mustCLI(t, func() error {
-		return cmdChange([]string{"comment", requestID, "-m", "line note", "--path", "feature.txt", "--line", "1", "--no-push"})
+		return cmdChange([]string{"review", requestID, "-m", `{"summary":"line note","comments":[{"body":"line note","path":"feature.txt","line":1}]}`, "--no-push"})
 	})
 	if strings.TrimSpace(out) == "" {
-		t.Fatal("anchored change comment returned no id")
+		t.Fatal("review submission returned no id")
 	}
 	// Update details, target, closes; clear closes.
 	mustCLI(t, func() error {

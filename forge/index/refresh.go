@@ -146,7 +146,7 @@ func (s *Store) IndexRepo(m *repo.Meta) error {
 		if err := insertRequest(tx, m.ID, req, requestTimes[req.ID]); err != nil {
 			return err
 		}
-		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, req.Comments); err != nil {
+		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, append(append([]metadata.Comment(nil), req.Comments...), req.AllReviewComments()...)); err != nil {
 			return err
 		}
 		if err := replaceRequestThreads(tx, m.ID, req.ID, req.Threads); err != nil {
@@ -347,7 +347,7 @@ func (s *Store) indexFrom(m *repo.Meta, from, to string) error {
 		if err := insertRequest(tx, m.ID, req, requestTimes[req.ID]); err != nil {
 			return err
 		}
-		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, req.Comments); err != nil {
+		if err := replaceComments(tx, m.ID, commentKindRequest, req.ID, req.Title, append(append([]metadata.Comment(nil), req.Comments...), req.AllReviewComments()...)); err != nil {
 			return err
 		}
 		if err := replaceRequestThreads(tx, m.ID, req.ID, req.Threads); err != nil {

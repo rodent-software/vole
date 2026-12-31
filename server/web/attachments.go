@@ -94,8 +94,18 @@ func (w *Web) enrichRequestAttachments(m *repo.Meta, req *metadata.Request) {
 	for _, c := range full.Comments {
 		byID[c.ID] = c.Attachments
 	}
+	for _, rv := range full.Reviews {
+		for _, c := range rv.Comments {
+			byID[c.ID] = c.Attachments
+		}
+	}
 	for i := range req.Comments {
 		req.Comments[i].Attachments = byID[req.Comments[i].ID]
+	}
+	for ri := range req.Reviews {
+		for ci := range req.Reviews[ri].Comments {
+			req.Reviews[ri].Comments[ci].Attachments = byID[req.Reviews[ri].Comments[ci].ID]
+		}
 	}
 }
 
@@ -232,10 +242,21 @@ func (w *Web) RequestAttachment(rw http.ResponseWriter, r *http.Request) {
 	if commentID == "" {
 		list = req.Attachments
 	} else {
+		found := false
 		for _, c := range req.Comments {
 			if c.ID == commentID {
-				list = c.Attachments
+				list, found = c.Attachments, true
 				break
+			}
+		}
+		if !found {
+			for _, rv := range req.Reviews {
+				for _, c := range rv.Comments {
+					if c.ID == commentID {
+						list = c.Attachments
+						break
+					}
+				}
 			}
 		}
 	}

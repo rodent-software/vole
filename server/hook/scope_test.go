@@ -673,15 +673,19 @@ func TestAContributorMayResolveAFindingButNotSpoofTheResolver(t *testing.T) {
 	if err := metadata.CreateRequest(g, req, "alice"); err != nil {
 		t.Fatal(err)
 	}
-	finding, err := metadata.NewRequestComment("Fix this", "alice", time.Now())
+	finding, err := metadata.NewReviewComment("Fix this", "alice", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	finding.Kind = metadata.CommentKindFinding
 	finding.Head = head
-	if err := metadata.AddRequestComment(g, req.ID, finding, "alice"); err != nil {
+	res, err := metadata.WriteRequestReview(g, req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
+		Comments: []*metadata.Comment{finding},
+	}, "alice", time.Now())
+	if err != nil {
 		t.Fatal(err)
 	}
+	finding = res.Comments[0]
 	code, out := s.pushAs("coding-agent", "", func() {
 		if _, err := metadata.SetRequestThreadState(g, req.ID, finding.ID, metadata.ThreadResolved, "coding-agent", time.Now()); err != nil {
 			t.Fatal(err)

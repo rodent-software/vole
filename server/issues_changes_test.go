@@ -1149,7 +1149,6 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 	}
 	id := strings.TrimPrefix(resp.Header.Get("Location"), "/"+f.repo+"/changes/")
 
-	// The Files tab brings the changed file and its per-line comment button.
 	filesURL := "/" + f.repo + "/changes/" + id + "/files"
 	_, page := f.browserGet(t, filesURL, cookie)
 	if !strings.Contains(page, `id="review-tree"`) || !strings.Contains(page, `data-status="M"`) ||
@@ -1161,14 +1160,12 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 		t.Fatalf("diff has no line comment control:\n%s", page)
 	}
 
-	// A tree click returns only the review pane.
 	resp, piece := f.htmxGet(t, filesURL+"/readme.md", cookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(piece, "<!doctype html>") ||
 		!strings.Contains(piece, `id="review-main"`) || !strings.Contains(piece, "readme.md") {
 		t.Fatalf("review fragment = %d:\n%s", resp.StatusCode, piece)
 	}
 
-	// HTMX inserts the composer under the line, with the anchor already filled in.
 	resp, form := f.htmxGet(t, "/"+f.repo+"/changes/"+id+"/comment-form?path=readme.md&line=2&side=new", cookie)
 	if resp.StatusCode != http.StatusOK || strings.Contains(form, "<!doctype html>") ||
 		!strings.Contains(form, `class="inline-comment"`) ||
@@ -1177,68 +1174,34 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 		!strings.Contains(form, `enctype="multipart/form-data"`) ||
 		!strings.Contains(form, `data-md-editor`) ||
 		!strings.Contains(form, `name="attachments"`) ||
+		!strings.Contains(form, `data-review-inline`) ||
 		!strings.Contains(form, "data-inline-comment-cancel") {
 		t.Fatalf("inline composer = %d:\n%s", resp.StatusCode, form)
 	}
 
-	// The old full-page fallback still opens the composer with the anchor filled in.
-	_, page = f.browserGet(t, "/"+f.repo+"/changes/"+id+"?path=readme.md&line=2&side=new", cookie)
-	if !strings.Contains(page, "Commenting on") || !strings.Contains(page, `name="path" value="readme.md"`) ||
-		!strings.Contains(page, `name="line" value="2"`) {
-		t.Fatalf("anchored composer is not pre-filled:\n%s", page)
-	}
-
-	// A rejected anchored comment re-renders the discussion with the anchor still
-	// chosen, so the reader keeps the line they picked instead of being sent back to
-	// the Files tab to choose it again.
-	resp, body = f.htmxPost(t, "/"+f.repo+"/changes/"+id+"/comments", cookie, url.Values{
-		"csrf": {sess.CSRF}, "body": {""},
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/review", cookie, url.Values{
+		"csrf": {sess.CSRF}, "state": {"commented"}, "body": {"This line needs a second look."},
 		"path": {"readme.md"}, "line": {"2"}, "side": {"new"},
 	})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Commenting on") ||
-		!strings.Contains(body, `name="line" value="2"`) ||
-		!strings.Contains(body, "a comment needs a body") {
-		t.Fatalf("rejected anchored comment = %d:\n%s", resp.StatusCode, body)
-	}
-
-	// Posting it through HTMX stores the anchor and returns the discussion.
-	resp, body = f.htmxPost(t, "/"+f.repo+"/changes/"+id+"/comments", cookie, url.Values{
-		"csrf": {sess.CSRF}, "body": {"This line needs a second look."},
-		"path": {"readme.md"}, "line": {"2"}, "side": {"new"},
-	})
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="request-discussion"`) ||
-		!strings.Contains(body, "This line needs a second look.") {
-		t.Fatalf("anchored comment response = %d:\n%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("inline review post = %d:\n%s", resp.StatusCode, body)
 	}
 	req, err := metadata.GetRequest(mustRepo(t, f).Git(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(req.Comments) != 1 || req.Comments[0].Anchor == nil {
-		t.Fatalf("anchored comment was not stored: %+v", req.Comments)
+	if len(req.Reviews) != 1 || len(req.Reviews[0].Comments) != 1 || req.Reviews[0].Comments[0].Anchor == nil {
+		t.Fatalf("review comment was not stored: %+v", req.Reviews)
 	}
-	a := req.Comments[0].Anchor
+	a := req.Reviews[0].Comments[0].Anchor
 	if a.Path != "readme.md" || a.Line != 2 || a.Side != "new" || a.Blob == "" {
 		t.Fatalf("anchor = %+v", a)
 	}
-
-	// The Files full page puts the comment beneath the line it belongs to.
+	commentID := req.Reviews[0].Comments[0].ID
 	_, page = f.browserGet(t, filesURL+"/readme.md", cookie)
-	if !strings.Contains(page, `id="inline-c-`+req.Comments[0].ID+`"`) ||
+	if !strings.Contains(page, `id="inline-c-`+commentID+`"`) ||
 		!strings.Contains(page, "This line needs a second look.") {
-		t.Fatalf("anchored comment is not rendered inline:\n%s", page)
-	}
-
-	// A normal form post from the Files tab returns to that file's line note.
-	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/comments", cookie, url.Values{
-		"csrf": {sess.CSRF}, "body": {"Another line note."},
-		"path": {"readme.md"}, "line": {"2"}, "side": {"new"},
-	})
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("inline comment post = %d:\n%s", resp.StatusCode, body)
-	}
-	if loc := resp.Header.Get("Location"); !strings.HasPrefix(loc, filesURL+"/readme.md#inline-c-") {
-		t.Fatalf("inline comment redirect = %q", loc)
+		t.Fatalf("review comment is not rendered inline:\n%s", page)
 	}
 }
 

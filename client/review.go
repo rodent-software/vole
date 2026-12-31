@@ -21,12 +21,25 @@ func ResolveRequestCommentID(b *Branch, requestID, given string) (string, error)
 		return "", err
 	}
 	var matches []string
-	for _, cm := range r.Comments {
-		if cm.ID == given {
-			return cm.ID, nil
+	consider := func(id string) (string, bool) {
+		if id == given {
+			return id, true
 		}
-		if strings.HasPrefix(cm.ID, given) {
-			matches = append(matches, cm.ID)
+		if strings.HasPrefix(id, given) {
+			matches = append(matches, id)
+		}
+		return "", false
+	}
+	for _, cm := range r.Comments {
+		if found, ok := consider(cm.ID); ok {
+			return found, nil
+		}
+	}
+	for _, rv := range r.Reviews {
+		for _, cm := range rv.Comments {
+			if found, ok := consider(cm.ID); ok {
+				return found, nil
+			}
 		}
 	}
 	switch len(matches) {

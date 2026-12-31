@@ -132,7 +132,7 @@ func CreateRequest(g *git.Repo, r *Request, actor string) error {
 			return err
 		}
 		files[base+changeName] = raw
-		if err := writeAttachmentPointers(files, requestAttachmentPrefix(r.ID, ""), "request", r.Attachments); err != nil {
+		if err := writeAttachmentPointers(files, requestAttachmentPrefix(r.ID, "", ""), "request", r.Attachments); err != nil {
 			return fmt.Errorf("requests: %w", err)
 		}
 		return nil
@@ -724,7 +724,7 @@ func AddRequestComment(g *git.Repo, requestID string, c *Comment, actor string) 
 			return fmt.Errorf("requests: comment %s already exists", c.ID)
 		}
 		files[path] = raw
-		if err := writeAttachmentPointers(files, requestAttachmentPrefix(requestID, c.ID), "comment", c.Attachments); err != nil {
+		if err := writeAttachmentPointers(files, requestAttachmentPrefix(requestID, "", c.ID), "comment", c.Attachments); err != nil {
 			return fmt.Errorf("requests: %w", err)
 		}
 		return nil
@@ -738,30 +738,44 @@ func AddRequestComment(g *git.Repo, requestID string, c *Comment, actor string) 
 func EditRequestComment(g *git.Repo, requestID, commentID, body, actor string) (*Comment, error) {
 	body = strings.TrimRight(body, "\n")
 	var out *Comment
-	path := RequestCommentPath(requestID, commentID)
 	_, err := git.CommitFilesBy(g, Ref, func(files map[string][]byte) (string, error) {
 		r, err := loadFrom(files, requestID)
 		if err != nil {
 			return "", err
 		}
-		c, ok := commentOf(r.Comments, commentID)
-		if !ok {
-			return "", fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
+		if c, ok := commentOf(r.Comments, commentID); ok {
+			if c.Deleted {
+				return "", fmt.Errorf("requests: cannot edit a deleted comment")
+			}
+			c.Body = body
+			if err := validateComment(c); err != nil {
+				return "", err
+			}
+			raw, err := RenderComment(c)
+			if err != nil {
+				return "", err
+			}
+			files[RequestCommentPath(requestID, commentID)] = raw
+			out = c
+			return actorOr(actor, c.Author), nil
 		}
-		if c.Deleted {
-			return "", fmt.Errorf("requests: cannot edit a deleted comment")
+		if c, rv, ok := reviewCommentOf(r, commentID); ok {
+			if c.Deleted {
+				return "", fmt.Errorf("requests: cannot edit a deleted comment")
+			}
+			c.Body = body
+			if err := validateComment(c); err != nil {
+				return "", err
+			}
+			raw, err := RenderReviewComment(c)
+			if err != nil {
+				return "", err
+			}
+			files[ReviewCommentPath(requestID, rv.ID, commentID)] = raw
+			out = c
+			return actorOr(actor, c.Author), nil
 		}
-		c.Body = body
-		if err := validateComment(c); err != nil {
-			return "", err
-		}
-		raw, err := RenderComment(c)
-		if err != nil {
-			return "", err
-		}
-		files[path] = raw
-		out = c
-		return actorOr(actor, c.Author), nil
+		return "", fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
 	}, fmt.Sprintf("request: edit comment %s on %s", commentID, requestID))
 	if err != nil {
 		return nil, err
@@ -774,32 +788,45 @@ func EditRequestComment(g *git.Repo, requestID, commentID, body, actor string) (
 // parent they answer.
 func DeleteRequestComment(g *git.Repo, requestID, commentID, actor string) (*Comment, error) {
 	var out *Comment
-	path := RequestCommentPath(requestID, commentID)
 	_, err := git.CommitFilesBy(g, Ref, func(files map[string][]byte) (string, error) {
 		r, err := loadFrom(files, requestID)
 		if err != nil {
 			return "", err
 		}
-		c, ok := commentOf(r.Comments, commentID)
-		if !ok {
-			return "", fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
+		if c, ok := commentOf(r.Comments, commentID); ok {
+			if c.Deleted {
+				return "", fmt.Errorf("requests: comment %s is already deleted", commentID)
+			}
+			c.Deleted = true
+			c.Body = ""
+			raw, err := RenderComment(c)
+			if err != nil {
+				return "", err
+			}
+			files[RequestCommentPath(requestID, commentID)] = raw
+			deleteAttachmentPointers(files, requestAttachmentPrefix(requestID, "", commentID))
+			out = c
+			return actorOr(actor, c.Author), nil
 		}
-		if c.Deleted {
-			return "", fmt.Errorf("requests: comment %s is already deleted", commentID)
+		if c, rv, ok := reviewCommentOf(r, commentID); ok {
+			if c.Deleted {
+				return "", fmt.Errorf("requests: comment %s is already deleted", commentID)
+			}
+			c.Deleted = true
+			c.Body = ""
+			c.Anchor = nil
+			c.Attachments = nil
+			raw, err := RenderReviewComment(c)
+			if err != nil {
+				return "", err
+			}
+			files[ReviewCommentPath(requestID, rv.ID, commentID)] = raw
+			delete(files, RequestThreadPath(requestID, commentID))
+			deleteAttachmentPointers(files, reviewCommentAttachmentPrefix(requestID, rv.ID, commentID))
+			out = c
+			return actorOr(actor, c.Author), nil
 		}
-		c.Deleted = true
-		c.Body = ""
-		c.Anchor = nil
-		c.Attachments = nil
-		raw, err := RenderComment(c)
-		if err != nil {
-			return "", err
-		}
-		files[path] = raw
-		delete(files, RequestThreadPath(requestID, commentID))
-		deleteAttachmentPointers(files, requestAttachmentPrefix(requestID, commentID))
-		out = c
-		return actorOr(actor, c.Author), nil
+		return "", fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
 	}, fmt.Sprintf("request: delete comment %s on %s", commentID, requestID))
 	if err != nil {
 		return nil, err

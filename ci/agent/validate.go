@@ -74,7 +74,7 @@ func validateJob(job *runnerJob) error {
 		}
 	}
 	switch job.Trigger {
-	case "", "push", "change_request", "issue", "comment", "schedule", "workflow_dispatch", "workflow_run":
+	case "", "push", "change_request", "change_request_review", "issue", "comment", "schedule", "workflow_dispatch", "workflow_run":
 	default:
 		add("trigger %q is not an event this runner understands", job.Trigger)
 	}

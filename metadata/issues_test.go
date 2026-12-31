@@ -270,11 +270,11 @@ func TestAnchorRoundTrips(t *testing.T) {
 			Blob: "0123456789abcdef0123456789abcdef01234567",
 		},
 	}
-	raw, err := RenderComment(c)
+	raw, err := RenderReviewComment(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, prob := ParseComment(idB, string(raw), "issues/"+idA+"/comments/"+idB+".md")
+	got, prob := ParseReviewComment(idB, string(raw), "issues/"+idA+"/comments/"+idB+".md")
 	if prob != "" {
 		t.Fatalf("parse: %s\n%s", prob, raw)
 	}

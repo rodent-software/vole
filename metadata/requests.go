@@ -39,14 +39,21 @@ const (
 	changeName         = "change.md"
 	approvalDir        = "approvals"
 	commentDir         = "comments"
+	reviewDir          = "reviews"
 	maxRequestTitleLen = 200
 )
 
 var (
 	shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	// requestPathRE is the on-disk shape of a change record. The directory comes
-	// from ChangesDir so the parser and the writer cannot drift apart.
-	requestPathRE = regexp.MustCompile(`^` + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})(?:/(change\.md)|/approvals/([a-z0-9][a-z0-9_-]{1,31})\.md|/comments/([0-9A-HJKMNP-TV-Z]{26})\.md|/threads/([0-9A-HJKMNP-TV-Z]{26})\.md)$`)
+	// Path shapes inside changes/<request>/. Discussion comments, reviews,
+	// review comments, approvals, and thread state each have one owner. The
+	// directory comes from ChangesDir so the parser and writer cannot drift.
+	requestChangeRE        = regexp.MustCompile(`^` + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})/change\.md$`)
+	requestApprovalRE      = regexp.MustCompile(`^` + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})/approvals/([a-z0-9][a-z0-9_-]{1,31})\.md$`)
+	requestCommentRE       = regexp.MustCompile(`^` + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})/comments/([0-9A-HJKMNP-TV-Z]{26})\.md$`)
+	requestThreadRE        = regexp.MustCompile(`^` + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})/threads/([0-9A-HJKMNP-TV-Z]{26})\.md$`)
+	requestReviewRE        = regexp.MustCompile(`^` + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})/reviews/([0-9A-HJKMNP-TV-Z]{26})\.md$`)
+	requestReviewCommentRE = regexp.MustCompile(`^` + regexp.QuoteMeta(ChangesDir) + `/([0-9A-HJKMNP-TV-Z]{26})/reviews/([0-9A-HJKMNP-TV-Z]{26})/comments/([0-9A-HJKMNP-TV-Z]{26})\.md$`)
 )
 
 type Request struct {
@@ -85,8 +92,11 @@ type Request struct {
 	Closes    []string
 	Approvals []Approval
 	Comments  []Comment
-	// Threads is the resolution state of review findings, keyed by the root
-	// comment id. A finding with no entry is open.
+	// Reviews are submitted reviews on the request. Each review owns its inline
+	// review comments and is pinned to the head it reviewed.
+	Reviews []Review
+	// Threads is the resolution state of review comment threads, keyed by the
+	// root review-comment id. A thread with no entry is open.
 	Threads map[string]ThreadState
 }
 
@@ -223,17 +233,26 @@ func NewRequests(g *git.Repo, oldCommit, newCommit string) ([]*Request, error) {
 // file names its entity through this, so a comment or an approval updates the
 // request it belongs to and nothing else.
 func RequestIDFromPath(path string) (string, bool) {
-	m := requestPathRE.FindStringSubmatch(path)
-	if m == nil {
-		return "", false
+	for _, re := range []*regexp.Regexp{requestChangeRE, requestApprovalRE, requestCommentRE, requestThreadRE, requestReviewRE, requestReviewCommentRE} {
+		if m := re.FindStringSubmatch(path); m != nil {
+			return m[1], true
+		}
 	}
-	return m[1], true
+	return "", false
 }
 
 // Parse turns requests paths into requests, validating as it goes.
 func ParseRequests(contents map[string]string) ([]*Request, error) {
 	var problems []string
 	byID := map[string]*Request{}
+	ensure := func(id string) *Request {
+		req := byID[id]
+		if req == nil {
+			req = &Request{ID: id, State: "open"}
+			byID[id] = req
+		}
+		return req
+	}
 
 	paths := make([]string, 0, len(contents))
 	for p := range contents {
@@ -247,53 +266,39 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 		path      string
 		a         Attachment
 	}
+	type pendingComment struct {
+		reqID    string
+		comment  Comment
+		path     string
+		legacy   bool
+		reviewID string
+	}
 	var pending []pendingAttachment
+	var requestComments []pendingComment
+	var reviewComments []pendingComment
+	explicitReviews := map[string]map[string]bool{}
+
 	for _, path := range paths {
 		if !strings.HasPrefix(path, ChangesDir+"/") {
 			continue
 		}
-		m := requestPathRE.FindStringSubmatch(path)
-		if m == nil {
-			if info, ok := ParseRequestAttachmentPath(path); ok {
-				a, prob := parseAttachmentPointer(path, info.Name, contents[path])
-				if prob != "" {
-					problems = append(problems, prob)
-					continue
-				}
-				pending = append(pending, pendingAttachment{requestID: info.ID, commentID: info.CommentID, path: path, a: a})
-				continue
-			}
-			problems = append(problems, fmt.Sprintf(
-				"%s: not part of the change format (expected %s/<ulid>/%s, approvals/<account>.md, comments/<ulid>.md, threads/<ulid>.md or attachments/<path>)", path, ChangesDir, changeName))
+		if m := requestChangeRE.FindStringSubmatch(path); m != nil {
+			applyRequest(ensure(m[1]), contents[path], path, &problems)
 			continue
 		}
-		id := m[1]
-		req := byID[id]
-		if req == nil {
-			req = &Request{ID: id, State: "open"}
-			byID[id] = req
-		}
-		switch {
-		case m[2] == changeName:
-			applyRequest(req, contents[path], path, &problems)
-		case m[3] != "":
-			a, prob := parseApproval(m[3], contents[path], path)
+		if m := requestApprovalRE.FindStringSubmatch(path); m != nil {
+			req := ensure(m[1])
+			a, prob := parseApproval(m[2], contents[path], path)
 			if prob != "" {
 				problems = append(problems, prob)
 				continue
 			}
 			req.Approvals = append(req.Approvals, a)
-		case m[4] != "":
-			// A comment on a request is read by the same code as a comment on an
-			// issue: one format, one reader, one set of refusals.
-			c, prob := ParseComment(m[4], contents[path], path)
-			if prob != "" {
-				problems = append(problems, prob)
-				continue
-			}
-			req.Comments = append(req.Comments, c)
-		case m[5] != "":
-			ts, prob := parseThreadState(m[5], contents[path], path)
+			continue
+		}
+		if m := requestThreadRE.FindStringSubmatch(path); m != nil {
+			req := ensure(m[1])
+			ts, prob := parseThreadState(m[2], contents[path], path)
 			if prob != "" {
 				problems = append(problems, prob)
 				continue
@@ -301,7 +306,201 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 			if req.Threads == nil {
 				req.Threads = map[string]ThreadState{}
 			}
-			req.Threads[m[5]] = ts
+			req.Threads[m[2]] = ts
+			continue
+		}
+		if m := requestReviewRE.FindStringSubmatch(path); m != nil {
+			req := ensure(m[1])
+			review, prob := parseReviewRecord(m[2], contents[path], path)
+			if prob != "" {
+				problems = append(problems, prob)
+				continue
+			}
+			req.Reviews = append(req.Reviews, review)
+			if explicitReviews[m[1]] == nil {
+				explicitReviews[m[1]] = map[string]bool{}
+			}
+			explicitReviews[m[1]][m[2]] = true
+			continue
+		}
+		if m := requestReviewCommentRE.FindStringSubmatch(path); m != nil {
+			c, prob := ParseReviewComment(m[3], contents[path], path)
+			if prob != "" {
+				problems = append(problems, prob)
+				continue
+			}
+			reviewComments = append(reviewComments, pendingComment{reqID: m[1], comment: c, path: path, reviewID: m[2]})
+			continue
+		}
+		if m := requestCommentRE.FindStringSubmatch(path); m != nil {
+			c, prob := parseLegacyRequestComment(m[2], contents[path], path)
+			if prob != "" {
+				problems = append(problems, prob)
+				continue
+			}
+			requestComments = append(requestComments, pendingComment{reqID: m[1], comment: c, path: path, legacy: true})
+			continue
+		}
+		if info, ok := ParseRequestAttachmentPath(path); ok {
+			a, prob := parseAttachmentPointer(path, info.Name, contents[path])
+			if prob != "" {
+				problems = append(problems, prob)
+				continue
+			}
+			pending = append(pending, pendingAttachment{requestID: info.ID, commentID: info.CommentID, path: path, a: a})
+			continue
+		}
+		problems = append(problems, fmt.Sprintf(
+			"%s: not part of the change format (expected %s/<ulid>/%s, approvals/<account>.md, comments/<ulid>.md, threads/<ulid>.md, reviews/<ulid>.md, reviews/<ulid>/comments/<ulid>.md or attachments/<path>)", path, ChangesDir, changeName))
+	}
+
+	// Legacy finding comments and their replies become synthetic reviews while the
+	// data is still in the old layout. Grouping is by author and reviewed head,
+	// and the review id is the earliest root comment id so the same group stays
+	// stable when the tree is migrated.
+	legacyByID := map[string]map[string]Comment{}
+	for _, pc := range requestComments {
+		if legacyByID[pc.reqID] == nil {
+			legacyByID[pc.reqID] = map[string]Comment{}
+		}
+		legacyByID[pc.reqID][pc.comment.ID] = pc.comment
+	}
+	isLegacyReviewRoot := func(c Comment) bool {
+		return c.IsFinding() || c.Anchor != nil
+	}
+	legacyReview := map[string]bool{} // requestID + ":" + commentID
+	for _, pc := range requestComments {
+		c := pc.comment
+		if c.ReplyTo != "" {
+			continue
+		}
+		if isLegacyReviewRoot(c) {
+			legacyReview[pc.reqID+":"+c.ID] = true
+		}
+	}
+	rootOfLegacy := func(reqID string, c Comment) bool {
+		byID := legacyByID[reqID]
+		seen := map[string]bool{}
+		for cur := c; cur.ID != ""; {
+			if seen[cur.ID] {
+				return false
+			}
+			seen[cur.ID] = true
+			if legacyReview[reqID+":"+cur.ID] {
+				return true
+			}
+			if cur.ReplyTo == "" {
+				return false
+			}
+			parent, ok := byID[cur.ReplyTo]
+			if !ok {
+				return false
+			}
+			cur = parent
+		}
+		return false
+	}
+
+	type legacyGroup struct {
+		reqID    string
+		key      string
+		reviewID string
+		comments []Comment
+	}
+	groups := map[string]*legacyGroup{}
+	for _, pc := range requestComments {
+		if rootOfLegacy(pc.reqID, pc.comment) {
+			// Find the review-like ancestor that roots this thread.
+			root := pc.comment
+			for root.ReplyTo != "" {
+				parent, ok := legacyByID[pc.reqID][root.ReplyTo]
+				if !ok {
+					break
+				}
+				root = parent
+			}
+			key := pc.reqID + "\x00" + root.Author + "\x00" + root.Head
+			g := groups[key]
+			if g == nil {
+				g = &legacyGroup{reqID: pc.reqID, key: key}
+				groups[key] = g
+			}
+			g.comments = append(g.comments, pc.comment)
+			continue
+		}
+		ensure(pc.reqID).Comments = append(ensure(pc.reqID).Comments, pc.comment)
+	}
+	for _, g := range groups {
+		var roots []Comment
+		for _, c := range g.comments {
+			if c.ReplyTo == "" {
+				roots = append(roots, c)
+			}
+		}
+		sort.Slice(roots, func(i, j int) bool { return commentBefore(roots[i], roots[j]) })
+		if len(roots) == 0 {
+			continue
+		}
+		reviewID := roots[0].ID
+		root := roots[0]
+		review := Review{ID: reviewID, Author: root.Author, Created: root.Created,
+			State: ReviewStateCommented, Head: root.Head, Comments: g.comments}
+		req := ensure(g.reqID)
+		req.Reviews = append(req.Reviews, review)
+	}
+
+	// New review comments need their review record. Existing review records were
+	// parsed above; fill placeholders, then reject paths whose review does not exist.
+	for _, pc := range reviewComments {
+		req := ensure(pc.reqID)
+		var target *Review
+		for i := range req.Reviews {
+			if req.Reviews[i].ID == pc.reviewID {
+				target = &req.Reviews[i]
+				break
+			}
+		}
+		if target == nil {
+			if explicitReviews[pc.reqID] == nil {
+				explicitReviews[pc.reqID] = map[string]bool{}
+			}
+			explicitReviews[pc.reqID][pc.reviewID] = true
+			req.Reviews = append(req.Reviews, Review{ID: pc.reviewID, State: ReviewStateCommented})
+			target = &req.Reviews[len(req.Reviews)-1]
+		}
+		target.Comments = append(target.Comments, pc.comment)
+	}
+	// Reject explicit review comments that had no review record. Legacy synthetic
+	// groups have no review file but are not in explicitReviews.
+	for reqID, reviews := range explicitReviews {
+		req := byID[reqID]
+		if req == nil {
+			continue
+		}
+		for reviewID := range reviews {
+			found := false
+			for _, rv := range req.Reviews {
+				if rv.ID == reviewID && rv.Author != "" {
+					found = true
+					break
+				}
+			}
+			if !found {
+				problems = append(problems, fmt.Sprintf("%s/%s/%s/%s.md: missing review record", ChangesDir, reqID, reviewDir, reviewID))
+			}
+		}
+	}
+
+	// Attach files to their request, review comment, or discussion comment.
+	allComments := map[string]*Comment{}
+	for _, req := range byID {
+		for i := range req.Comments {
+			allComments[req.Comments[i].ID] = &req.Comments[i]
+		}
+		for ri := range req.Reviews {
+			for ci := range req.Reviews[ri].Comments {
+				allComments[req.Reviews[ri].Comments[ci].ID] = &req.Reviews[ri].Comments[ci]
+			}
 		}
 	}
 	for _, p := range pending {
@@ -314,17 +513,11 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 			req.Attachments = append(req.Attachments, p.a)
 			continue
 		}
-		found := false
-		for i := range req.Comments {
-			if req.Comments[i].ID == p.commentID {
-				req.Comments[i].Attachments = append(req.Comments[i].Attachments, p.a)
-				found = true
-				break
-			}
+		if c := allComments[p.commentID]; c != nil {
+			c.Attachments = append(c.Attachments, p.a)
+			continue
 		}
-		if !found {
-			problems = append(problems, fmt.Sprintf("%s: attachment belongs to missing comment %s", p.path, p.commentID))
-		}
+		problems = append(problems, fmt.Sprintf("%s: attachment belongs to missing comment %s", p.path, p.commentID))
 	}
 
 	out := make([]*Request, 0, len(byID))
@@ -338,8 +531,6 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 				return req.Comments[i].Attachments[a].Name < req.Comments[i].Attachments[b].Name
 			})
 		}
-		// Self-approval is not an approval. Catching it here rather than at the
-		// gate means the author learns immediately instead of after a rejection.
 		for _, a := range req.Approvals {
 			if a.Principal == req.Author {
 				problems = append(problems, fmt.Sprintf(
@@ -348,25 +539,40 @@ func ParseRequests(contents map[string]string) ([]*Request, error) {
 		}
 		sort.Slice(req.Approvals, func(i, j int) bool { return req.Approvals[i].Principal < req.Approvals[j].Principal })
 		sort.Slice(req.Comments, func(i, j int) bool { return commentBefore(req.Comments[i], req.Comments[j]) })
+		sort.Slice(req.Reviews, func(i, j int) bool {
+			if !req.Reviews[i].Created.Equal(req.Reviews[j].Created) {
+				return req.Reviews[i].Created.Before(req.Reviews[j].Created)
+			}
+			return req.Reviews[i].ID < req.Reviews[j].ID
+		})
 		problems = append(problems, commentReplyProblems(req.Comments, ChangesDir+"/"+req.ID)...)
+		for ri := range req.Reviews {
+			rv := &req.Reviews[ri]
+			sort.Slice(rv.Comments, func(i, j int) bool { return commentBefore(rv.Comments[i], rv.Comments[j]) })
+			for i := range rv.Comments {
+				sort.Slice(rv.Comments[i].Attachments, func(a, b int) bool {
+					return rv.Comments[i].Attachments[a].Name < rv.Comments[i].Attachments[b].Name
+				})
+			}
+			problems = append(problems, commentReplyProblems(rv.Comments, ChangesDir+"/"+req.ID+"/"+reviewDir+"/"+rv.ID)...)
+			if rv.Author == "" || rv.Head == "" || rv.State == "" {
+				problems = append(problems, fmt.Sprintf("%s/%s/%s/%s.md: review record is incomplete", ChangesDir, req.ID, reviewDir, rv.ID))
+			}
+		}
 		for rootID, ts := range req.Threads {
-			c, ok := commentOf(req.Comments, rootID)
+			c, _, ok := reviewCommentOf(req, rootID)
 			if !ok {
 				problems = append(problems, fmt.Sprintf(
-					"%s/%s/threads/%s.md: thread names missing comment %s", ChangesDir, req.ID, rootID, rootID))
+					"%s/%s/threads/%s.md: thread names missing review comment %s", ChangesDir, req.ID, rootID, rootID))
 				continue
 			}
 			if c.ReplyTo != "" {
 				problems = append(problems, fmt.Sprintf(
-					"%s/%s/threads/%s.md: only a top-level comment can be a thread", ChangesDir, req.ID, rootID))
-			}
-			if !c.IsFinding() {
-				problems = append(problems, fmt.Sprintf(
-					"%s/%s/threads/%s.md: only a finding can have a resolution state", ChangesDir, req.ID, rootID))
+					"%s/%s/threads/%s.md: only a top-level review comment can be a thread", ChangesDir, req.ID, rootID))
 			}
 			if c.Deleted {
 				problems = append(problems, fmt.Sprintf(
-					"%s/%s/threads/%s.md: a deleted comment cannot be resolved", ChangesDir, req.ID, rootID))
+					"%s/%s/threads/%s.md: a deleted review comment cannot be resolved", ChangesDir, req.ID, rootID))
 			}
 			_ = ts
 		}
@@ -563,25 +769,52 @@ func parseApproval(principal, raw, path string) (Approval, string) {
 	return a, ""
 }
 
-// CommentPath is where a comment on a request lives.
+// RequestCommentPath is where a discussion comment on a request lives.
 func RequestCommentPath(requestID, commentID string) string {
 	return fmt.Sprintf("%s/%s/%s/%s.md", ChangesDir, requestID, commentDir, commentID)
 }
 
-// IsCommentPath reports whether path is a comment on a request rather than its
-// body or an approval. The hook uses it to apply comment authorship.
+// ReviewCommentPath is where a review comment on a request lives.
+func ReviewCommentPath(requestID, reviewID, commentID string) string {
+	return fmt.Sprintf("%s/%s/%s/%s/%s/%s.md", ChangesDir, requestID, reviewDir, reviewID, commentDir, commentID)
+}
+
+// ReviewPath is where a submitted review on a request lives.
+func RequestReviewPath(requestID, reviewID string) string {
+	return fmt.Sprintf("%s/%s/%s/%s.md", ChangesDir, requestID, reviewDir, reviewID)
+}
+
+// RequestCommentIDs returns the request, comment, and optional review id a
+// comments/ path names. ReviewID is empty for a discussion comment.
+func RequestCommentIDs(path string) (requestID, commentID, reviewID string, ok bool) {
+	if m := requestReviewCommentRE.FindStringSubmatch(path); m != nil {
+		return m[1], m[3], m[2], true
+	}
+	if m := requestCommentRE.FindStringSubmatch(path); m != nil {
+		return m[1], m[2], "", true
+	}
+	return "", "", "", false
+}
+
+// IsRequestCommentPath reports whether path is a discussion or review comment on
+// a request. The hook uses it to apply comment authorship and scope rules.
 func IsRequestCommentPath(path string) bool {
-	m := requestPathRE.FindStringSubmatch(path)
-	return m != nil && m[4] != ""
+	_, _, _, ok := RequestCommentIDs(path)
+	return ok
+}
+
+// IsRequestReviewCommentPath reports whether path is a review comment on a request.
+func IsRequestReviewCommentPath(path string) bool {
+	return requestReviewCommentRE.FindStringSubmatch(path) != nil
 }
 
 // ApprovalPath returns the principal an approvals/ path belongs to, or "".
 func ApprovalPath(path string) string {
-	m := requestPathRE.FindStringSubmatch(path)
+	m := requestApprovalRE.FindStringSubmatch(path)
 	if m == nil {
 		return ""
 	}
-	return m[3]
+	return m[2]
 }
 
 // Validate checks the requests subtree at commit.

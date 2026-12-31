@@ -37,11 +37,11 @@ func RequestThreadPath(requestID, commentID string) string {
 
 // RequestThreadIDs returns the request and root comment a threads/ path names.
 func RequestThreadIDs(path string) (requestID, commentID string, ok bool) {
-	m := requestPathRE.FindStringSubmatch(path)
-	if m == nil || m[5] == "" {
+	m := requestThreadRE.FindStringSubmatch(path)
+	if m == nil {
 		return "", "", false
 	}
-	return m[1], m[5], true
+	return m[1], m[2], true
 }
 
 // IsRequestThreadPath reports whether path is a resolution record on a request.
@@ -102,26 +102,6 @@ func renderThreadState(ts ThreadState) ([]byte, error) {
 	return d.Bytes("")
 }
 
-// OpenFindings returns the ids of top-level change requests that are still
-// open. A finding with no thread record is open; resolved records are not.
-// Deleted comments and ordinary comments are excluded.
-func (r *Request) OpenFindings() []string {
-	if r == nil {
-		return nil
-	}
-	var open []string
-	for _, c := range r.Comments {
-		if c.Deleted || c.ReplyTo != "" || !c.IsFinding() {
-			continue
-		}
-		if ts, ok := r.Threads[c.ID]; ok && ts.State == ThreadResolved {
-			continue
-		}
-		open = append(open, c.ID)
-	}
-	return open
-}
-
 // SetRequestThreadState resolves or reopens one finding. The current request
 // head is recorded with the decision so a later head move cannot make an old
 // resolution look like it verified new code. Resolution is also allowed on a
@@ -143,15 +123,12 @@ func SetRequestThreadState(g *git.Repo, requestID, commentID, state, actor strin
 		if err != nil {
 			return err
 		}
-		c, ok := commentOf(r.Comments, commentID)
+		c, _, ok := reviewCommentOf(r, commentID)
 		if !ok {
-			return fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
+			return fmt.Errorf("requests: no review comment %s on %s", commentID, requestID)
 		}
 		if c.ReplyTo != "" {
-			return fmt.Errorf("requests: only a top-level finding can be resolved")
-		}
-		if !c.IsFinding() {
-			return fmt.Errorf("requests: comment %s is a comment, not a finding", commentID)
+			return fmt.Errorf("requests: only a top-level review comment can be resolved")
 		}
 		if c.Deleted {
 			return fmt.Errorf("requests: comment %s is deleted", commentID)

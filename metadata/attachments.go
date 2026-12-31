@@ -33,13 +33,14 @@ type Attachment struct {
 
 var (
 	issueAttachmentRE   = regexp.MustCompile(`^issues/([0-9A-HJKMNP-TV-Z]{26})(?:/comments/([0-9A-HJKMNP-TV-Z]{26}))?/attachments/(.+)$`)
-	requestAttachmentRE = regexp.MustCompile(`^changes/([0-9A-HJKMNP-TV-Z]{26})(?:/comments/([0-9A-HJKMNP-TV-Z]{26}))?/attachments/(.+)$`)
+	requestAttachmentRE = regexp.MustCompile(`^changes/([0-9A-HJKMNP-TV-Z]{26})(?:/reviews/([0-9A-HJKMNP-TV-Z]{26})/comments/([0-9A-HJKMNP-TV-Z]{26})|/comments/([0-9A-HJKMNP-TV-Z]{26}))?/attachments/(.+)$`)
 )
 
 // AttachmentPathInfo is what a metadata attachment path names.
 type AttachmentPathInfo struct {
 	ID        string // issue or change request id
 	CommentID string // empty for the issue/change itself
+	ReviewID  string // non-empty for a review-comment attachment
 	Name      string // slash-separated path under attachments/
 }
 
@@ -60,7 +61,10 @@ func ParseRequestAttachmentPath(path string) (AttachmentPathInfo, bool) {
 	if m == nil {
 		return AttachmentPathInfo{}, false
 	}
-	return AttachmentPathInfo{ID: m[1], CommentID: m[2], Name: m[3]}, true
+	if m[2] != "" {
+		return AttachmentPathInfo{ID: m[1], ReviewID: m[2], CommentID: m[3], Name: m[5]}, true
+	}
+	return AttachmentPathInfo{ID: m[1], CommentID: m[4], Name: m[5]}, true
 }
 
 // IsIssueAttachmentPath reports whether path is an attachment under issues/.
@@ -87,12 +91,17 @@ func IssueCommentAttachmentPath(issueID, commentID, name string) string {
 
 // RequestAttachmentPath is where one change-request attachment pointer lives.
 func RequestAttachmentPath(requestID, name string) string {
-	return requestAttachmentPrefix(requestID, "") + name
+	return requestAttachmentPrefix(requestID, "", "") + name
 }
 
 // RequestCommentAttachmentPath is where one request-comment attachment pointer lives.
 func RequestCommentAttachmentPath(requestID, commentID, name string) string {
-	return requestAttachmentPrefix(requestID, commentID) + name
+	return requestAttachmentPrefix(requestID, "", commentID) + name
+}
+
+// ReviewCommentAttachmentPath is where one review-comment attachment pointer lives.
+func ReviewCommentAttachmentPath(requestID, reviewID, commentID, name string) string {
+	return requestAttachmentPrefix(requestID, reviewID, commentID) + name
 }
 
 func issueAttachmentPrefix(issueID, commentID string) string {
@@ -102,11 +111,18 @@ func issueAttachmentPrefix(issueID, commentID string) string {
 	return fmt.Sprintf("%s/%s/attachments/", IssuesDir, issueID)
 }
 
-func requestAttachmentPrefix(requestID, commentID string) string {
+func requestAttachmentPrefix(requestID, reviewID, commentID string) string {
+	if reviewID != "" && commentID != "" {
+		return fmt.Sprintf("%s/%s/%s/%s/%s/%s/attachments/", ChangesDir, requestID, reviewDir, reviewID, commentDir, commentID)
+	}
 	if commentID != "" {
 		return fmt.Sprintf("%s/%s/%s/%s/attachments/", ChangesDir, requestID, commentDir, commentID)
 	}
 	return fmt.Sprintf("%s/%s/attachments/", ChangesDir, requestID)
+}
+
+func reviewCommentAttachmentPrefix(requestID, reviewID, commentID string) string {
+	return requestAttachmentPrefix(requestID, reviewID, commentID)
 }
 
 // parseAttachmentPointer validates one attachment path and its pointer body.
@@ -242,7 +258,7 @@ func WriteRequestAttachments(g *git.Repo, requestID, commentID string, arts []At
 	if err != nil {
 		return fmt.Errorf("requests: %w", err)
 	}
-	prefix := requestAttachmentPrefix(requestID, commentID)
+	prefix := requestAttachmentPrefix(requestID, "", commentID)
 	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		r, err := loadFrom(files, requestID)
 		if err != nil {
@@ -250,7 +266,11 @@ func WriteRequestAttachments(g *git.Repo, requestID, commentID string, arts []At
 		}
 		if commentID != "" {
 			if _, ok := commentOf(r.Comments, commentID); !ok {
-				return fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
+				if _, rv, ok := reviewCommentOf(r, commentID); ok {
+					prefix = reviewCommentAttachmentPrefix(requestID, rv.ID, commentID)
+				} else {
+					return fmt.Errorf("requests: no comment %s on %s", commentID, requestID)
+				}
 			}
 		}
 		if err := writeAttachmentPointers(files, prefix, "request", norm); err != nil {
@@ -284,7 +304,7 @@ func RemoveRequestAttachment(g *git.Repo, requestID, commentID, name, actor stri
 	if err := artifactpath.Valid(name); err != nil {
 		return err
 	}
-	prefix := requestAttachmentPrefix(requestID, commentID)
+	prefix := requestAttachmentPrefix(requestID, "", commentID)
 	path := prefix + name
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
 		if _, ok := files[path]; !ok {

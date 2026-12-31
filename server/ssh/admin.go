@@ -134,6 +134,8 @@ func (s *Server) runAdmin(args []string, actor string, in io.Reader) (any, admin
 		return s.adminRepo(action, rest, actor)
 	case "acl":
 		return s.adminACL(action, rest, actor)
+	case "migrate":
+		return s.adminMigrate(action, rest, actor)
 	}
 	return nil, nil, &adminUsageError{msg: fmt.Sprintf("unknown admin resource %q", resource)}
 }

@@ -249,6 +249,24 @@
     {{end}}
   </header>
   {{with .Target}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="{{$.BackURL}}#{{$.Composer}}">cancel</a></p>{{end}}
+  {{if .Reviews}}
+  <div class="review-list">
+    {{range .Reviews}}
+    <article class="comment review-card" id="review-{{.ID}}">
+      <header class="comment-head">
+        {{$u := user .Author}}
+        <span class="comment-author">{{template "userlink" $u}}</span>
+        <span class="chip chip-review">{{.StateLabel}}</span>
+        {{if .HeadShort}}<span class="muted">reviewed head <code>{{.HeadShort}}</code></span>{{end}}
+        <a class="comment-time" href="#review-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
+        {{if or .Open .Resolved}}<span class="muted">{{.Open}} open · {{.Resolved}} resolved</span>{{end}}
+      </header>
+      {{if .Body}}<div class="comment-body md">{{.Body}}</div>{{end}}
+      {{if .Threads}}<div class="review-threads">{{range .Threads}}{{template "comment_thread_root" .}}{{end}}</div>{{end}}
+    </article>
+    {{end}}
+  </div>
+  {{end}}
   {{if .Comments}}
     {{range .Comments}}{{template "comment_thread_root" .}}{{end}}
   {{else}}
@@ -260,16 +278,11 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="reply_to" value="" data-reply-input>
     {{with .Target}}<input type="hidden" name="path" value="{{.Path}}"><input type="hidden" name="line" value="{{.Line}}"><input type="hidden" name="side" value="{{.Side}}">{{end}}
-    {{if and .ThreadError (not .Draft.ReplyTo)}}<p class="error form-error" role="alert" tabindex="-1" data-form-error>{{.ThreadError}}</p>{{end}}
+    {{if .ThreadError}}<p class="error form-error" role="alert" tabindex="-1" data-form-error>{{.ThreadError}}</p>{{end}}
     {{if .AllowFinding}}<input type="hidden" name="kind" value="comment" data-comment-kind-input>{{end}}
     {{template "markdown_editor" (mdEditor .Name "comment-body" "body" .Draft.Body "Leave a comment. Markdown is welcome." "" "Comment" "" true true (not (not .Target)) false)}}
     <div class="form-actions">
-      {{if .AllowFinding}}
-      <button type="submit" name="kind" value="comment" data-comment-kind-value="comment">{{icon "message-square"}}<span>Post comment</span></button>
-      <button type="submit" name="kind" value="finding" data-comment-kind-value="finding" class="warn" title="Opens a review thread that must be resolved before merging" aria-label="Request changes — opens a review thread that must be resolved before merging">{{icon "git-pull-request"}}<span>Request changes</span></button>
-      {{else}}
       <button type="submit" name="kind" value="comment">{{icon "message-square"}}<span>Post comment</span></button>
-      {{end}}
     </div>
   </form>
   {{else if .ThreadError}}
@@ -323,4 +336,30 @@
   </li>
   {{end}}
 </ul>
+{{end}}
+
+{{define "review_submit"}}
+<details class="review-composer" data-review-composer>
+  <summary>{{icon "git-pull-request"}}Submit review</summary>
+  <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/review" class="form-block review-submit-form" data-review-form data-review-key="vole-review:{{.Name}}:{{.Request.ID}}:{{.AccountName}}:{{.Request.Head}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="comments" value="" data-review-comments>
+    <div class="review-fields">
+      <label>Decision
+        <select name="state">
+          <option value="commented">Commented</option>
+          <option value="changes_requested">Request changes</option>
+          <option value="approved">Approved</option>
+        </select>
+      </label>
+      <label class="review-summary-label">Summary
+        <textarea name="summary" rows="3" placeholder="Summarize the review. Markdown is welcome."></textarea>
+      </label>
+    </div>
+    <div class="review-staged" data-review-staged><p class="muted">No inline review comments staged. Add them from the Changes tab.</p></div>
+    <div class="form-actions">
+      <button type="submit" class="warn">{{icon "check"}}<span>Submit review</span></button>
+    </div>
+  </form>
+</details>
 {{end}}

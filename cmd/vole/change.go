@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -24,16 +23,13 @@ var changeGroup = &group{
 		{long: "message", short: "m", arg: "<text>", desc: "the text; an alternative to -F"},
 		{long: "file", short: "F", arg: "<file|->", desc: "read the text from a file; - reads standard input"},
 		{long: "as", arg: "<account>", desc: "the account an approval is made for"},
-		{long: "path", arg: "<file>", desc: "the file a review comment is on"},
-		{long: "line", arg: "<n>", desc: "the line the comment is on; needs --path"},
-		{long: "side", arg: "<side>", desc: "new or old side of the diff (default new)"},
-		{long: "reply-to", arg: "<comment-id>", desc: "the comment this one replies to"},
-		{long: "kind", arg: "<kind>", desc: "comment or finding (request changes; default comment)"},
-		{long: "state", arg: "<state>", desc: "open, closed, or all (default open)"},
+		{long: "reply-to", arg: "<comment-id>", desc: "the discussion comment this one replies to"},
+		{long: "state", arg: "<state>", desc: "open, closed, or all for list; commented, changes_requested, approved, or dismissed for review"},
 		{long: "remote", arg: "<name>", desc: "the remote naming the instance (default origin)"},
 		{long: "format", arg: "<fmt>", desc: "a template, or json"},
 		{long: "no-push", boolean: true, desc: "commit locally without pushing"},
-		{long: "batch", boolean: true, desc: "treat the body as a JSON/YAML review batch"},
+		{long: "batch", boolean: true, desc: "treat the review body as a JSON/YAML review payload"},
+		{long: "resolve", boolean: true, desc: "resolve the review thread a reply answers"},
 		{long: "no-closes", boolean: true, desc: "clear the issues the request closes"},
 		{long: "attach", arg: "<file>", desc: "a file to attach; repeatable"},
 	},
@@ -41,10 +37,11 @@ var changeGroup = &group{
 		{Name: "new", Synopsis: "change new --title <title> --base <branch> [--head <rev>] [--closes <issue>]... [-m <text> | -F <file>] [--attach <file>]...", Flags: []string{"title", "base", "head", "closes", "message", "file", "attach", "remote", "no-push"}},
 		{Name: "list", Synopsis: "change list [--state <state>] [--format <fmt>]", Flags: []string{"state", "format", "remote"}, Notes: []string{"`--format json` prints one JSON object per request; any other value is used as a template."}},
 		{Name: "show", Synopsis: "change show <id>", Flags: []string{"remote"}, Notes: []string{"Prints the combined result and whether the landing is ready."}},
-		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--kind comment|finding] [--path <file> --line <n> [--side new|old]] [--reply-to <comment-id>] [--attach <file>]... [--batch] [--format json|text]", Flags: []string{"message", "file", "path", "line", "side", "reply-to", "kind", "attach", "batch", "format", "remote", "no-push"}, Notes: []string{"With `--batch`, the body is a JSON or YAML review payload applied in one metadata commit: an optional `summary` comment, top-level `comments`/`findings` with `body`, `kind`, `path`, `line` and `side`, `replies` with `reply_to` and an optional `resolve` flag, and top-level `resolves` thread ids. `-F -` reads standard input. `--format json` (the default) reports every created comment id and the resolved threads; `--format text` prints one created id per line. A rejected item rejects the whole batch before anything is pushed."}},
-		{Name: "resolve", Synopsis: "change resolve <id> <comment-id>", Flags: []string{"remote", "no-push"}, Notes: []string{"Resolves a requested change at the current head; comments have no resolution state."}},
-		{Name: "unresolve", Synopsis: "change unresolve <id> <comment-id>", Flags: []string{"remote", "no-push"}, Notes: []string{"Reopens a resolved request for changes."}},
-		{Name: "threads", Synopsis: "change threads <id> [--format <fmt>]", Flags: []string{"format", "remote"}, Notes: []string{"`--format json` prints the review threads with anchors, heads, replies, and resolution state; comments are listed alongside requests for changes."}},
+		{Name: "comment", Synopsis: "change comment <id> [-m <text> | -F <file>] [--reply-to <comment-id>] [--attach <file>]...", Flags: []string{"message", "file", "reply-to", "attach", "remote", "no-push"}, Notes: []string{"Posts immediate discussion comments. Review comments belong in a submitted review: use `vole change review`."}},
+		{Name: "review", Synopsis: "change review <id> [--state <state>] [-m <text> | -F <file|payload>] [--batch] [--format json|text] | change review reply <id> <comment-id> [-m <text> | -F <file|->] [--resolve]", Flags: []string{"state", "message", "file", "batch", "resolve", "attach", "format", "remote", "no-push"}, Notes: []string{"Submits one review atomically: state, summary, inline review comments, replies, and thread resolutions. JSON payloads are accepted directly with -F; use --batch for YAML or non-JSON input. `change review reply` answers an existing review thread."}},
+		{Name: "resolve", Synopsis: "change resolve <id> <comment-id>", Flags: []string{"remote", "no-push"}, Notes: []string{"Resolves a review thread at the current head."}},
+		{Name: "unresolve", Synopsis: "change unresolve <id> <comment-id>", Flags: []string{"remote", "no-push"}, Notes: []string{"Reopens a resolved review thread."}},
+		{Name: "threads", Synopsis: "change threads <id> [--format <fmt>]", Flags: []string{"format", "remote"}, Notes: []string{"`--format json` prints review threads with review id, anchors, heads, replies, and resolution state."}},
 		{Name: "edit-comment", Synopsis: "change edit-comment <id> <comment-id> [-m <text> | -F <file>] [--attach <file>]...", Flags: []string{"message", "file", "attach", "remote", "no-push"}},
 		{Name: "rm-comment", Synopsis: "change rm-comment <id> <comment-id>", Flags: []string{"remote", "no-push"}},
 		{Name: "update", Synopsis: "change update <id> [--title <title>] [-m <text> | -F <file>] [--base <branch>] [--head <rev>] [--closes <issue>]... [--no-closes] [--attach <file>]...", Flags: []string{"title", "message", "file", "base", "head", "closes", "no-closes", "attach", "remote", "no-push"}, Notes: []string{"`--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request."}},
@@ -181,6 +178,43 @@ func cmdChange(args []string) error {
 		}
 		return nil
 
+	case "review":
+		if len(f.rest) == 0 {
+			return usagef("usage: vole change review <id> ...")
+		}
+		if f.rest[0] == "reply" {
+			if len(f.rest) != 3 {
+				return usagef("usage: vole change review reply <id> <comment-id> [-m <text> | -F <file>] [--resolve]")
+			}
+			r, err := metadata.FindRequest(c.Repo, f.rest[1])
+			if err != nil {
+				return err
+			}
+			body, err := readBody(f)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(body) == "" {
+				return usagef("a reply needs a body: use -m or -F")
+			}
+			return runChangeReviewReply(c, who, author, r.ID, f.rest[2], body, f.all("attach"), f.has("resolve"), noPush)
+		}
+		if len(f.rest) != 1 {
+			return usagef("usage: vole change review <id> [--state <state>] [-m <text> | -F <file>] [--batch]")
+		}
+		r, err := metadata.FindRequest(c.Repo, f.rest[0])
+		if err != nil {
+			return err
+		}
+		data, err := readBody(f)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(data) == "" && strings.TrimSpace(f.one("state")) == "" {
+			return usagef("change review needs --state or a summary/payload: use --state, -m or -F")
+		}
+		return runChangeReview(c, who, author, r.ID, []byte(data), f.one("state"), f.has("batch"), noPush, f.one("format"))
+
 	case "resolve", "unresolve":
 		if len(f.rest) != 2 {
 			return usagef("usage: vole change %s <id> <comment-id>", sub)
@@ -242,24 +276,6 @@ func cmdChange(args []string) error {
 		if err != nil {
 			return err
 		}
-		if sub == "comment" && f.has("batch") {
-			if len(f.rest) != 1 {
-				return usagef("usage: vole change comment <id> --batch (-m <json> | -F <file|->)")
-			}
-			for _, name := range []string{"path", "line", "side", "reply-to", "kind", "attach"} {
-				if f.given(name) {
-					return usagef("--%s cannot be combined with --batch; put anchors, replies, kinds, and attachments in the payload", name)
-				}
-			}
-			data, err := readBody(f)
-			if err != nil {
-				return err
-			}
-			if strings.TrimSpace(data) == "" {
-				return usagef("change comment --batch needs a payload: use -m or -F")
-			}
-			return runChangeReview(c, who, author, r.ID, []byte(data), noPush, f.one("format"))
-		}
 		body := ""
 		if sub != "rm-comment" {
 			if body, err = readBody(f); err != nil {
@@ -282,47 +298,11 @@ func cmdChange(args []string) error {
 		}
 
 		if sub == "comment" {
-			// An anchor is all of path, line and side; a half anchor is a mistake.
-			path := strings.TrimSpace(f.one("path"))
-			anchor := (*metadata.Anchor)(nil)
-			if path != "" {
-				line, convErr := strconv.Atoi(f.one("line"))
-				if convErr != nil || line < 1 {
-					return usagef("--path needs --line <n> (the line the comment is about)")
-				}
-				side := f.one("side")
-				if side == "" {
-					side = "new"
-				}
-				if side != "new" && side != "old" {
-					return usagef("--side must be new (the head's file) or old (what it changed from)")
-				}
-				anchor, err = client.AnchorFor(c, r, path, line, side)
-				if err != nil {
-					return err
-				}
-			} else if f.given("line") || f.given("side") {
-				return usagef("--line and --side only mean something with --path")
-			}
 			replyTo := strings.TrimSpace(f.one("reply-to"))
-			if replyTo != "" && path != "" {
-				return usagef("--reply-to cannot be combined with --path: a reply belongs to its parent thread")
-			}
-			kind := strings.TrimSpace(f.one("kind"))
-			if kind == "" {
-				kind = metadata.CommentKindComment
-			}
-			if kind != metadata.CommentKindComment && kind != metadata.CommentKindFinding {
-				return usagef("--kind must be comment or finding")
-			}
 			if replyTo != "" {
 				if replyTo, err = client.ResolveRequestCommentID(c, r.ID, replyTo); err != nil {
 					return err
 				}
-				if f.given("kind") {
-					return usagef("--kind only belongs on a new top-level comment; replies belong to their parent thread")
-				}
-				kind = metadata.CommentKindComment
 			}
 			cm, err := metadata.NewRequestComment(body, author, time.Now())
 			if err != nil {
@@ -335,10 +315,7 @@ func cmdChange(args []string) error {
 				}
 				cm.Attachments = arts
 			}
-			cm.Anchor = anchor
 			cm.ReplyTo = replyTo
-			cm.Kind = kind
-			cm.Head = r.Head
 			reapply := func() error { return metadata.AddRequestComment(c.Repo, r.ID, cm, author) }
 			if err := reapply(); err != nil {
 				return err

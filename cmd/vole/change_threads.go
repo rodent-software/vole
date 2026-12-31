@@ -20,7 +20,7 @@ type threadJSON struct {
 	Created       string            `json:"created"`
 	Body          string            `json:"body,omitempty"`
 	Deleted       bool              `json:"deleted,omitempty"`
-	Kind          string            `json:"kind"`
+	ReviewID      string            `json:"review_id,omitempty"`
 	Head          string            `json:"head,omitempty"`
 	OlderRevision bool              `json:"older_revision,omitempty"`
 	Anchor        *threadAnchorJSON `json:"anchor,omitempty"`
@@ -58,15 +58,16 @@ type threadsDocument struct {
 func printRequestThreads(c *client.Branch, r *metadata.Request, formatName string) error {
 	doc := threadsDocument{ChangeRequest: r.ID, Head: r.Head, HeadRef: r.HeadRef}
 	roots, replies := buildThreads(r)
-	for _, root := range roots {
+	for _, pair := range roots {
+		root, reviewID := pair.comment, pair.reviewID
 		item := threadJSON{
-			ID:      root.ID,
-			Author:  root.Author,
-			Created: root.Created.UTC().Format(time.RFC3339),
-			Body:    root.Body,
-			Deleted: root.Deleted,
-			Kind:    root.EffectiveKind(),
-			Head:    root.Head,
+			ID:       root.ID,
+			Author:   root.Author,
+			Created:  root.Created.UTC().Format(time.RFC3339),
+			Body:     root.Body,
+			Deleted:  root.Deleted,
+			ReviewID: reviewID,
+			Head:     root.Head,
 		}
 		if root.Head == "" || (r.Head != "" && root.Head != r.Head) {
 			item.OlderRevision = r.Head != ""
@@ -77,14 +78,12 @@ func printRequestThreads(c *client.Branch, r *metadata.Request, formatName strin
 				Blob: root.Anchor.Blob, Current: threadAnchorCurrent(c.Repo, r, root.Anchor, c.Remote),
 			}
 		}
-		if root.IsFinding() {
-			item.State = metadata.ThreadOpen
-			if ts, ok := r.Threads[root.ID]; ok {
-				item.State = ts.State
-				item.ResolvedBy = ts.By
-				item.ResolvedAt = ts.Created.UTC().Format(time.RFC3339)
-				item.ResolvedHead = ts.Head
-			}
+		item.State = metadata.ThreadOpen
+		if ts, ok := r.Threads[root.ID]; ok {
+			item.State = ts.State
+			item.ResolvedBy = ts.By
+			item.ResolvedAt = ts.Created.UTC().Format(time.RFC3339)
+			item.ResolvedHead = ts.Head
 		}
 		for _, reply := range replies[root.ID] {
 			item.Replies = append(item.Replies, threadReplyJSON{
@@ -98,13 +97,9 @@ func printRequestThreads(c *client.Branch, r *metadata.Request, formatName strin
 		return json.NewEncoder(os.Stdout).Encode(doc)
 	}
 	for _, t := range doc.Threads {
-		state := "comment"
-		if t.Kind == metadata.CommentKindFinding {
-			if t.State == metadata.ThreadResolved {
-				state = "resolved"
-			} else {
-				state = "changes requested"
-			}
+		state := "open"
+		if t.State == metadata.ThreadResolved {
+			state = "resolved"
 		}
 		head := ""
 		if t.Head != "" {
@@ -125,23 +120,36 @@ func printRequestThreads(c *client.Branch, r *metadata.Request, formatName strin
 	return nil
 }
 
-func buildThreads(r *metadata.Request) ([]*metadata.Comment, map[string][]*metadata.Comment) {
+type threadRootPair struct {
+	comment  *metadata.Comment
+	reviewID string
+}
+
+func buildThreads(r *metadata.Request) ([]threadRootPair, map[string][]*metadata.Comment) {
+	var all []*metadata.Comment
+	reviewOf := map[string]string{}
+	for ri := range r.Reviews {
+		for ci := range r.Reviews[ri].Comments {
+			c := &r.Reviews[ri].Comments[ci]
+			all = append(all, c)
+			reviewOf[c.ID] = r.Reviews[ri].ID
+		}
+	}
 	byID := map[string]*metadata.Comment{}
-	for i := range r.Comments {
-		byID[r.Comments[i].ID] = &r.Comments[i]
+	for _, c := range all {
+		byID[c.ID] = c
 	}
 	children := map[string][]*metadata.Comment{}
-	var roots []*metadata.Comment
-	for i := range r.Comments {
-		c := &r.Comments[i]
+	var rootComments []*metadata.Comment
+	for _, c := range all {
 		if c.ReplyTo != "" && byID[c.ReplyTo] != nil && c.ReplyTo != c.ID {
 			children[c.ReplyTo] = append(children[c.ReplyTo], c)
 		} else {
-			roots = append(roots, c)
+			rootComments = append(rootComments, c)
 		}
 	}
 	replies := map[string][]*metadata.Comment{}
-	for _, root := range roots {
+	for _, root := range rootComments {
 		seen := map[string]bool{root.ID: true}
 		var walk func(string)
 		walk = func(parent string) {
@@ -163,12 +171,16 @@ func buildThreads(r *metadata.Request) ([]*metadata.Comment, map[string][]*metad
 			return a.ID < b.ID
 		})
 	}
-	sort.SliceStable(roots, func(i, j int) bool {
-		if !roots[i].Created.Equal(roots[j].Created) {
-			return roots[i].Created.Before(roots[j].Created)
+	sort.SliceStable(rootComments, func(i, j int) bool {
+		if !rootComments[i].Created.Equal(rootComments[j].Created) {
+			return rootComments[i].Created.Before(rootComments[j].Created)
 		}
-		return roots[i].ID < roots[j].ID
+		return rootComments[i].ID < rootComments[j].ID
 	})
+	roots := make([]threadRootPair, 0, len(rootComments))
+	for _, root := range rootComments {
+		roots = append(roots, threadRootPair{comment: root, reviewID: reviewOf[root.ID]})
+	}
 	return roots, replies
 }
 

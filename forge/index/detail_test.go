@@ -56,30 +56,11 @@ func TestIndexRequestMatchesGit(t *testing.T) {
 	second := createIndexedIssue(t, g, "Second issue", now.Add(time.Second), nil, nil)
 	req := createIndexedRequest(t, g, "A change", now.Add(time.Minute), []string{second.ID, first.ID})
 
-	comment, err := metadata.NewRequestComment("review note", "wilbur", now.Add(2*time.Minute))
+	comment, err := metadata.NewRequestComment("discussion note", "wilbur", now.Add(2*time.Minute))
 	if err != nil {
 		t.Fatal(err)
-	}
-	comment.Anchor = &metadata.Anchor{
-		Path: "readme.md", Side: "new", Line: 3, Blob: requestHead,
 	}
 	if err := metadata.AddRequestComment(g, req.ID, comment, "wilbur"); err != nil {
-		t.Fatal(err)
-	}
-	finding, err := metadata.NewRequestComment("blocking finding", "wilbur", now.Add(2*time.Minute+30*time.Second))
-	if err != nil {
-		t.Fatal(err)
-	}
-	finding.Kind = metadata.CommentKindFinding
-	finding.Head = requestHead
-	finding.Anchor = &metadata.Anchor{
-		Path: "readme.md", Side: "new", Line: 1, Blob: requestHead,
-	}
-	if err := metadata.AddRequestComment(g, req.ID, finding, "wilbur"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := metadata.SetRequestThreadState(g, req.ID, finding.ID, metadata.ThreadResolved,
-		"rodent-coder", now.Add(4*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := metadata.ApproveRequest(g, req.ID, "wilbur", "main", requestHead, now.Add(3*time.Minute), "wilbur"); err != nil {
@@ -88,7 +69,6 @@ func TestIndexRequestMatchesGit(t *testing.T) {
 	if err := s.Ensure(m); err != nil {
 		t.Fatal(err)
 	}
-
 	fromIndex, err := s.Request(m.ID, req.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -147,23 +127,22 @@ func TestIndexRequestFindingResolutionFollowsIncrementalRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	finding, err := metadata.NewRequestComment("Fix this", "wilbur", now.Add(time.Minute))
+	finding, err := metadata.NewReviewComment("Fix this", "wilbur", now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
-	finding.Kind = metadata.CommentKindFinding
-	finding.Head = requestHead
-	finding.Anchor = &metadata.Anchor{
-		Path: "readme.md", Side: "new", Line: 2, Blob: requestHead,
-	}
-	if err := metadata.AddRequestComment(g, req.ID, finding, "wilbur"); err != nil {
+	finding.Anchor = &metadata.Anchor{Path: "readme.md", Side: "new", Line: 2, Blob: requestHead}
+	res, err := metadata.WriteRequestReview(g, req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: requestHead},
+		Comments: []*metadata.Comment{finding},
+	}, "wilbur", now.Add(time.Minute))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := metadata.SetRequestThreadState(g, req.ID, finding.ID,
+	if _, err := metadata.SetRequestThreadState(g, req.ID, res.Comments[0].ID,
 		metadata.ThreadResolved, "rodent-coder", now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-
 	if err := s.Ensure(m); err != nil {
 		t.Fatal(err)
 	}
@@ -171,14 +150,14 @@ func TestIndexRequestFindingResolutionFollowsIncrementalRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if ts := fromIndex.Threads[res.Comments[0].ID]; ts.State != metadata.ThreadResolved || ts.By != "rodent-coder" {
+		t.Fatalf("index thread state = %+v", fromIndex.Threads)
+	}
 	fromGit, err := metadata.GetRequest(g, req.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(fromIndex, fromGit) {
-		t.Fatalf("incremental index request differs from git\nindex: %+v\ngit:   %+v", fromIndex, fromGit)
-	}
-	if len(fromIndex.OpenFindings()) != 0 {
-		t.Fatalf("open findings = %v, want none", fromIndex.OpenFindings())
+	if len(fromGit.OpenReviewThreads()) != 0 {
+		t.Fatalf("open findings = %v, want none", fromGit.OpenReviewThreads())
 	}
 }

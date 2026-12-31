@@ -147,7 +147,7 @@ func (w *Web) RequestFiles(rw http.ResponseWriter, r *http.Request) {
 	}
 	change := w.reviewDiff(m, req)
 	files := change.Files
-	comments := w.requestComments(m, req)
+	comments := w.requestReviewComments(m, req)
 
 	selected := r.PathValue("path")
 	if selected == "" && len(files) > 0 {

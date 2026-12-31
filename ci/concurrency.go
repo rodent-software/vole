@@ -227,6 +227,9 @@ func workflowConcurrencyTriggers(wf *Workflow) []concurrencyTriggerAvailability 
 	if wf.ChangeRequest != nil {
 		triggers = append(triggers, concurrencyTriggerAvailability{"change-request", base("branch", "entity", "change-request", "subject")})
 	}
+	if wf.ChangeRequestReview != nil {
+		triggers = append(triggers, concurrencyTriggerAvailability{"change-request-review", base("branch", "entity", "subject")})
+	}
 	if wf.Issues != nil {
 		triggers = append(triggers, concurrencyTriggerAvailability{"issue", base("branch", "entity", "issue", "subject")})
 	}

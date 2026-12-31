@@ -3,8 +3,6 @@ package server_test
 import (
 	"encoding/json"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -179,15 +177,15 @@ jobs:
 	}
 }
 
-func TestFindingCommentTriggerCarriesKindAndQueuesRun(t *testing.T) {
+func TestSubmittedReviewTriggerQueuesOnceWithReviewPayload(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.publish(f.repo)
 	main := workRepo(t, workflowFile(`version: 1
 on:
-  comment:
-    types: [created]
-    kinds: [finding]
+  change-request-review:
+    types: [submitted]
+    states: [changes_requested]
 jobs:
   respond:
     image-file: verify
@@ -207,62 +205,32 @@ jobs:
 		t.Fatalf("change new: %v\n%s", err, errs)
 	}
 	changeID := strings.Fields(out)[0]
-	if _, errs, err := f.cli(feature, "change", "comment", changeID, "-m", "Please fix this.", "--kind", "finding"); err != nil {
-		t.Fatalf("change comment: %v\n%s", err, errs)
+	payload := `{"state":"changes_requested","summary":"Summary","comments":[` +
+		`{"body":"First finding","path":"feature.txt","line":1},` +
+		`{"body":"Second finding","path":"feature.txt","line":1}]}`
+	if _, errs, err := f.cli(feature, "change", "review", changeID, "-m", payload); err != nil {
+		t.Fatalf("change review: %v\n%s", err, errs)
 	}
 	run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
-		return r.Trigger == "comment" && r.TriggerAction == "created"
+		return r.Trigger == "change_request_review" && r.TriggerAction == "submitted"
 	})
-	if !strings.Contains(run.EventPayload, `"kind":"finding"`) {
-		t.Fatalf("comment payload does not carry the finding kind:\n%s", run.EventPayload)
+	var event struct {
+		HeadSHA string `json:"head_sha"`
+		Review  struct {
+			ID         string   `json:"id"`
+			State      string   `json:"state"`
+			Head       string   `json:"head"`
+			Summary    string   `json:"summary"`
+			CommentIDs []string `json:"comment_ids"`
+		} `json:"review"`
 	}
-}
-
-func TestBatchReviewFindingsEachEmitCommentEvent(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.publish(f.repo)
-	main := workRepo(t, workflowFile(`version: 1
-on:
-  comment:
-    types: [created]
-    kinds: [finding]
-jobs:
-  respond:
-    image-file: verify
-    guest: linux-amd64
-    steps:
-      - run: cat "$VOLE_EVENT_PATH"
-`))
-	if _, errs, err := f.git(main, "push", f.sshURL(f.repo), "main:refs/heads/main"); err != nil {
-		t.Fatalf("push main: %s", errs)
+	if err := json.Unmarshal([]byte(run.EventPayload), &event); err != nil {
+		t.Fatalf("payload: %v\n%s", err, run.EventPayload)
 	}
-	feature, _ := f.cloneWithChange(t, map[string]string{"feature.txt": "a change\n"}, "feature")
-	if _, errs, err := f.git(feature, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
-		t.Fatalf("push feature: %s", errs)
-	}
-	out, errs, err := f.cli(feature, "change", "new", "--title", "A feature", "--base", "main", "--head", "feature", "-m", "body")
-	if err != nil {
-		t.Fatalf("change new: %v\n%s", err, errs)
-	}
-	changeID := strings.Fields(out)[0]
-	payload := `{"summary":"Summary","comments":[` +
-		`{"body":"First finding","kind":"finding","path":"feature.txt","line":1},` +
-		`{"body":"Second finding","kind":"finding","path":"feature.txt","line":1}]}`
-	file := filepath.Join(t.TempDir(), "review.json")
-	if err := os.WriteFile(file, []byte(payload), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, errs, err := f.cli(feature, "change", "comment", changeID, "--batch", "-F", file); err != nil {
-		t.Fatalf("change comment --batch: %v\n%s", err, errs)
-	}
-	for _, body := range []string{"First finding", "Second finding"} {
-		run := f.waitForRun(t, 5*time.Second, func(r *runs.Run) bool {
-			return r.Trigger == "comment" && r.TriggerAction == "created" && strings.Contains(r.EventPayload, body)
-		})
-		if !strings.Contains(run.EventPayload, `"kind":"finding"`) {
-			t.Fatalf("comment payload for %q does not carry the finding kind:\n%s", body, run.EventPayload)
-		}
+	if event.Review.ID == "" || event.Review.State != "changes_requested" ||
+		event.Review.Head == "" || event.HeadSHA != event.Review.Head ||
+		strings.TrimSpace(event.Review.Summary) != "Summary" || len(event.Review.CommentIDs) != 2 {
+		t.Fatalf("review event payload = %+v\n%s", event, run.EventPayload)
 	}
 }
 

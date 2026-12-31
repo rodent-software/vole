@@ -353,22 +353,21 @@
 {{define "request_inline_comment"}}
 <tr class="inline-comment">
   <td colspan="4">
-    <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/comments" class="inline-comment-form" enctype="multipart/form-data">
+    <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/review" class="inline-comment-form" data-review-inline data-review-key="vole-review:{{.Name}}:{{.Request.ID}}:{{.AccountName}}:{{.Request.Head}}" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="path" value="{{.Target.Path}}">
       <input type="hidden" name="line" value="{{.Target.Line}}">
       <input type="hidden" name="side" value="{{.Target.Side}}">
-      <input type="hidden" name="kind" value="comment" data-comment-kind-input>
+      <input type="hidden" name="state" value="commented">
       <div class="inline-comment-card">
         <div class="inline-comment-head">
-          <span>Comment on <code>{{.Target.Path}}:{{.Target.Line}}</code> <span class="muted">({{.Target.Side}} side)</span></span>
+          <span>Review comment on <code>{{.Target.Path}}:{{.Target.Line}}</code> <span class="muted">({{.Target.Side}} side)</span></span>
           <button class="link" type="button" data-inline-comment-cancel>Cancel</button>
         </div>
-        {{template "markdown_editor" (mdEditor .Name "inline-comment-body" "body" "" "Leave an inline comment. Markdown is welcome." "" "Inline comment" "" true true true true)}}
+        {{template "markdown_editor" (mdEditor .Name "inline-comment-body" "body" "" "Leave a review comment. Markdown is welcome." "" "Review comment" "" true true true true)}}
       </div>
       <div class="form-actions">
-        <button type="submit" name="kind" value="comment" data-comment-kind-value="comment">{{icon "message-square"}}<span>Post comment</span></button>
-        <button type="submit" name="kind" value="finding" data-comment-kind-value="finding" class="warn" title="Opens a review thread that must be resolved before merging" aria-label="Request changes — opens a review thread that must be resolved before merging">{{icon "git-pull-request"}}<span>Request changes</span></button>
+        <button type="submit" class="warn" data-stage-review>{{icon "git-pull-request"}}<span>Add to review</span></button>
       </div>
     </form>
   </td>
@@ -521,6 +520,7 @@
   <div class="thread-main">
     <div class="conversation-feed">
       {{template "request_description" .}}
+      {{template "review_submit" .}}
 
       {{template "comment_thread" .Thread}}
     </div>

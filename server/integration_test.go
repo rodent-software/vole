@@ -2014,19 +2014,26 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 	}
 
 	// New side: the line in the head's copy of the file.
-	out, errs, err := f.cli(clone, "change", "comment", reqID, "-m", "why FEATURE?",
-		"--path", "code.txt", "--line", "2")
+	out, errs, err := f.cli(clone, "change", "review", reqID, "-m",
+		`{"summary":"why FEATURE?","comments":[{"body":"why FEATURE?","path":"code.txt","line":2,"side":"new"}]}`)
 	if err != nil {
-		t.Fatalf("anchored comment: %v\n%s", err, errs)
+		t.Fatalf("anchored review: %v\n%s", err, errs)
 	}
-	newCm := strings.TrimSpace(out)
+	var reviewOut struct {
+		ReviewID   string   `json:"review_id"`
+		CommentIDs []string `json:"comment_ids"`
+	}
+	if err := json.Unmarshal([]byte(out), &reviewOut); err != nil || len(reviewOut.CommentIDs) != 1 || reviewOut.ReviewID == "" {
+		t.Fatalf("review output = %q, %v", out, err)
+	}
+	newCm := reviewOut.CommentIDs[0]
 	serverFile := func(path string) string {
 		text, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"), "show", "refs/heads/vole:"+path)
 		return text
 	}
 	wantBlob, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"), "rev-parse", head+":code.txt")
 	wantBlob = strings.TrimSpace(wantBlob)
-	got := serverFile("changes/" + reqID + "/comments/" + newCm + ".md")
+	got := serverFile("changes/" + reqID + "/reviews/" + reviewOut.ReviewID + "/comments/" + newCm + ".md")
 	for _, want := range []string{"path: code.txt", "side: new", "line: 2", "blob: " + wantBlob} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("the anchor is missing %q:\n%s", want, got)
@@ -2047,23 +2054,26 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 	}
 
 	// Old side: a line of the file as it stood at the merge base.
-	out, errs, err = f.cli(clone, "change", "comment", reqID, "-m", "the old middle line",
-		"--path", "code.txt", "--line", "2", "--side", "old")
+	out, errs, err = f.cli(clone, "change", "review", reqID, "-m",
+		`{"summary":"old side","comments":[{"body":"the old middle line","path":"code.txt","line":2,"side":"old"}]}`)
 	if err != nil {
-		t.Fatalf("anchored comment (old side): %v\n%s", err, errs)
+		t.Fatalf("anchored review (old side): %v\n%s", err, errs)
 	}
-	oldCm := strings.TrimSpace(out)
+	if err := json.Unmarshal([]byte(out), &reviewOut); err != nil || len(reviewOut.CommentIDs) != 1 {
+		t.Fatalf("old review output = %q, %v", out, err)
+	}
+	oldCm := reviewOut.CommentIDs[0]
 	mergeBase, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"), "merge-base", "refs/heads/main", head)
 	oldBlob, _, _ := runGit(t, filepath.Join(f.cfg.ReposDir(), f.repo+".git"),
 		"rev-parse", strings.TrimSpace(mergeBase)+":code.txt")
-	if got := serverFile("changes/" + reqID + "/comments/" + oldCm + ".md"); !strings.Contains(got, "blob: "+strings.TrimSpace(oldBlob)) {
+	if got := serverFile("changes/" + reqID + "/reviews/" + reviewOut.ReviewID + "/comments/" + oldCm + ".md"); !strings.Contains(got, "blob: "+strings.TrimSpace(oldBlob)) {
 		t.Fatalf("the old side anchor does not name the merge-base blob:\n%s", got)
 	}
 
 	// A line that is not in the file is refused before anything is pushed.
 	before := f.serverIssues(t)
-	if _, errs, err := f.cli(clone, "change", "comment", reqID, "-m", "past the end",
-		"--path", "code.txt", "--line", "99"); err == nil {
+	if _, errs, err := f.cli(clone, "change", "review", reqID, "-m",
+		`{"summary":"past","comments":[{"body":"past the end","path":"code.txt","line":99}]}`); err == nil {
 		t.Fatal("a line past the end of the file was accepted")
 	} else if !strings.Contains(errs, "past the end") {
 		t.Fatalf("unhelpful refusal: %s", errs)

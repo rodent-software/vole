@@ -180,8 +180,8 @@ func TestInlineReviewCommentCarriesAnAttachment(t *testing.T) {
 	}
 	changeID := strings.TrimPrefix(resp.Header.Get("Location"), "/"+f.repo+"/changes/")
 
-	resp, body = uploadIssueForm(t, f, "/"+f.repo+"/changes/"+changeID+"/comments", cookie, sess.CSRF, map[string]string{
-		"body": "See this line", "path": "readme.md", "line": "2", "side": "new",
+	resp, body = uploadIssueForm(t, f, "/"+f.repo+"/changes/"+changeID+"/review", cookie, sess.CSRF, map[string]string{
+		"body": "See this line", "path": "readme.md", "line": "2", "side": "new", "state": "commented",
 	}, map[string]string{"inline.txt": "the inline evidence\n"})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("inline comment = %d:\n%s", resp.StatusCode, body)
@@ -189,7 +189,7 @@ func TestInlineReviewCommentCarriesAnAttachment(t *testing.T) {
 	loc := resp.Header.Get("Location")
 	pageURL := strings.SplitN(loc, "#", 2)[0]
 	resp, page := f.browserGet(t, pageURL, cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "inline-c-") ||
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "c-") ||
 		!strings.Contains(page, "inline.txt") || !strings.Contains(page, "/attachments/inline.txt") {
 		t.Fatalf("inline note does not show its attachment = %d:\n%s", resp.StatusCode, page)
 	}

@@ -180,16 +180,8 @@ func (w *Web) requestsAt(memo *requestMemo, m *repo.Meta) ([]*metadata.Request, 
 // request reads git instead: it has no memo because it may have just changed the
 // record, and it must not be answered by the version it replaced.
 func (w *Web) requestAt(memo *requestMemo, m *repo.Meta, id string) (*metadata.Request, error) {
-	if w.Index != nil && memo != nil {
-		if err := w.ensureIndex(memo, m); err != nil {
-			return nil, err
-		}
-		req, err := w.Index.Request(m.ID, id)
-		if err == nil {
-			w.enrichRequestAttachments(m, req)
-		}
-		return req, err
-	}
+	// Reviews and their nested comments are read from git: the index flattens
+	// comments for search and does not carry the review grouping the page renders.
 	head, err := w.metadataHead(memo, m)
 	if err != nil {
 		return nil, err

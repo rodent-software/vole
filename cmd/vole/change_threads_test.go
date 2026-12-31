@@ -13,21 +13,22 @@ func TestChangeReviewThreadLifecycleAndJSON(t *testing.T) {
 		return cmdChange([]string{"new", "--title", "Add feature", "--base", "main", "--head", "feature", "-m", "body", "--no-push"})
 	})
 	requestID := strings.Split(strings.TrimSpace(out), "\t")[0]
-	findingOut, _ := mustCLI(t, func() error {
-		return cmdChange([]string{"comment", requestID, "-m", "Fix line one", "--path", "feature.txt", "--line", "1", "--kind", "finding", "--no-push"})
+	reviewOut, _ := mustCLI(t, func() error {
+		return cmdChange([]string{"review", requestID, "--state", "changes_requested", "-m",
+			`{"summary":"Review","comments":[{"body":"Fix line one","path":"feature.txt","line":1}]}`, "--no-push"})
 	})
-	findingID := strings.TrimSpace(findingOut)
+	var review reviewOutput
+	if err := json.Unmarshal([]byte(reviewOut), &review); err != nil {
+		t.Fatalf("review output: %v\n%s", err, reviewOut)
+	}
+	findingID := review.CommentIDs[0]
 	commentOut, _ := mustCLI(t, func() error {
-		return cmdChange([]string{"comment", requestID, "-m", "Looks nice", "--path", "feature.txt", "--line", "1", "--no-push"})
+		return cmdChange([]string{"comment", requestID, "-m", "Looks nice", "--no-push"})
 	})
 	commentID := strings.TrimSpace(commentOut)
-	replyOut, _ := mustCLI(t, func() error {
-		return cmdChange([]string{"comment", requestID, "-m", "Fixed it", "--reply-to", findingID, "--no-push"})
+	mustCLI(t, func() error {
+		return cmdChange([]string{"review", "reply", requestID, findingID, "-m", "Fixed it", "--no-push"})
 	})
-	replyID := strings.TrimSpace(replyOut)
-	if findingID == "" || commentID == "" || replyID == "" {
-		t.Fatalf("ids = %q %q %q", findingID, commentID, replyID)
-	}
 
 	readThreads := func() threadsDocument {
 		t.Helper()
@@ -49,24 +50,18 @@ func TestChangeReviewThreadLifecycleAndJSON(t *testing.T) {
 		byID[th.ID] = th
 	}
 	finding := byID[findingID]
-	if finding.Kind != "finding" || finding.State != "open" || finding.Head != repo.featureSHA {
+	if finding.State != "open" || finding.Head != repo.featureSHA || finding.ReviewID != review.ReviewID {
 		t.Fatalf("finding = %+v", finding)
 	}
 	if finding.Anchor == nil || finding.Anchor.Path != "feature.txt" || !finding.Anchor.Current {
 		t.Fatalf("finding anchor = %+v", finding.Anchor)
 	}
-	if len(finding.Replies) != 1 || finding.Replies[0].ID != replyID || finding.Replies[0].Head != repo.featureSHA {
+	if len(finding.Replies) != 1 || finding.Replies[0].Head != repo.featureSHA {
 		t.Fatalf("finding replies = %+v", finding.Replies)
 	}
-	plain := byID[commentID]
-	if plain.Kind != "comment" || plain.State != "" || plain.Head != repo.featureSHA {
-		t.Fatalf("plain comment = %+v", plain)
+	if _, ok := byID[commentID]; ok {
+		t.Fatalf("discussion comment leaked into review threads: %+v", doc.Threads)
 	}
-	if _, ok := byID[replyID]; ok {
-		t.Fatalf("reply leaked into top-level threads: %+v", doc.Threads)
-	}
-
-	// Resolve and reopen the finding; plain comments refuse resolution.
 	mustCLI(t, func() error { return cmdChange([]string{"resolve", requestID, findingID, "--no-push"}) })
 	doc = readThreads()
 	for _, th := range doc.Threads {
@@ -84,15 +79,8 @@ func TestChangeReviewThreadLifecycleAndJSON(t *testing.T) {
 		}
 	}
 	wantCLIError(t, func() error { return cmdChange([]string{"resolve", requestID, commentID, "--no-push"}) })
-	wantCLIError(t, func() error {
-		return cmdChange([]string{"comment", requestID, "-m", "bad", "--reply-to", findingID, "--kind", "finding", "--no-push"})
-	})
-	wantCLIError(t, func() error {
-		return cmdChange([]string{"comment", requestID, "-m", "bad", "--kind", "note", "--no-push"})
-	})
-	// Human-readable threads output also works.
 	out, _ = mustCLI(t, func() error { return cmdChange([]string{"threads", requestID}) })
-	if !strings.Contains(out, findingID) || !strings.Contains(out, "changes requested") {
+	if !strings.Contains(out, findingID) || !strings.Contains(out, "open") {
 		t.Fatalf("human threads output = %q", out)
 	}
 }

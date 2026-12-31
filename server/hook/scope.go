@@ -159,7 +159,9 @@ func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []st
 			}
 			ownerPath := ""
 			if isReq {
-				if info.CommentID != "" {
+				if info.ReviewID != "" && info.CommentID != "" {
+					ownerPath = metadata.ReviewCommentPath(info.ID, info.ReviewID, info.CommentID)
+				} else if info.CommentID != "" {
 					ownerPath = metadata.RequestCommentPath(info.ID, info.CommentID)
 				} else {
 					ownerPath = metadata.ChangesDir + "/" + info.ID + "/change.md"
@@ -240,6 +242,24 @@ func writableMetadata(g *git.Repo, c change, acl *access.ACL, actor string) []st
 			if author != actor {
 				problems = append(problems, fmt.Sprintf(
 					"%s: this push writes as %s, and this comment says %s", path, actor, author))
+			}
+		case metadata.IsRequestReviewPath(path):
+			if change != "A" {
+				continue
+			}
+			if !acl.CanDiscuss(actor) {
+				problems = append(problems, fmt.Sprintf(
+					"%s: %s may not review changes in this repository", path, actor))
+				continue
+			}
+			author, ok := authorAt(g, c.new, path)
+			if !ok {
+				problems = append(problems, fmt.Sprintf("%s: cannot read whose review this is", path))
+				continue
+			}
+			if author != actor {
+				problems = append(problems, fmt.Sprintf(
+					"%s: this push writes as %s, and this review says %s", path, actor, author))
 			}
 		case isIssueFile(path):
 			id, _ := metadata.IssueIDFromPath(path)

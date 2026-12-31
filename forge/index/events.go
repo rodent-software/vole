@@ -135,7 +135,7 @@ func insertRequestEvents(tx *sql.Tx, repoID string, req *metadata.Request) (inse
 		return 0, deleted, err
 	}
 	inserted++
-	for _, c := range req.Comments {
+	for _, c := range append(append([]metadata.Comment(nil), req.Comments...), req.AllReviewComments()...) {
 		ev := base
 		ev.ID = "request:" + req.ID + ":comment:" + c.ID
 		ev.Type = "comment"

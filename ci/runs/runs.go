@@ -424,6 +424,11 @@ func (r *Run) TriggerTitle() string {
 		case "merged":
 			return "merged change"
 		}
+	case "change_request_review":
+		switch r.TriggerAction {
+		case "submitted":
+			return "submitted review"
+		}
 	case "issue":
 		switch r.TriggerAction {
 		case "opened":

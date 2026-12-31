@@ -317,9 +317,16 @@ func (w *Web) NewChangePage(rw http.ResponseWriter, r *http.Request) {
 	}, 0)
 }
 
-// requestComments renders the change's discussion, marking each anchored comment
-// with whether the line it names is still what the reviewer saw.
+// requestComments renders the discussion-only comments on a change request.
 func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []commentView {
+	comments := w.commentViews(m, "request", req.ID, req.Comments)
+	return threadComments(comments)
+}
+
+// requestReviewComments renders every review comment across all reviews with
+// anchor snippets and resolution state. The Files tab uses the flat list to
+// attach threads to diff lines; the Conversation page groups them by review.
+func (w *Web) requestReviewComments(m *repo.Meta, req *metadata.Request) []commentView {
 	head := req.Head
 	baseTip := ""
 	if req.Base != "" {
@@ -351,10 +358,10 @@ func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []commentView
 		return blob
 	}
 	snippetBlobs := map[string][]string{}
-	comments := w.commentViews(m, "request", req.ID, req.Comments)
-	for i := range comments {
-		c := &comments[i]
-		c.Finding = c.IsFinding() && c.ReplyTo == ""
+	all := w.commentViews(m, "request", req.ID, req.AllReviewComments())
+	for i := range all {
+		c := &all[i]
+		c.Finding = c.ReplyTo == ""
 		if c.Head != "" {
 			c.HeadShort = shortCommit(c.Head)
 		}
@@ -362,8 +369,6 @@ func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []commentView
 			c.OlderRevision = true
 		}
 		if c.Finding {
-			// Findings stay resolvable after a request closes or merges so stale
-			// review debt can be cleaned up against the frozen head.
 			c.Resolvable = !c.Deleted
 			if ts, ok := req.Threads[c.ID]; ok {
 				t := ts
@@ -381,5 +386,5 @@ func (w *Web) requestComments(m *repo.Meta, req *metadata.Request) []commentView
 				"/files/" + pathURL(c.Snippet.Path) + "#inline-c-" + c.ID
 		}
 	}
-	return threadComments(comments)
+	return all
 }

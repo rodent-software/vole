@@ -42,6 +42,10 @@ func cmdAdmin(args []string) error {
 	resource, subargs := rest[0], rest[1:]
 	switch resource {
 	case "account", "user", "repo", "acl":
+	case "migrate":
+		if len(subargs) == 0 {
+			return usagef("usage: vole admin migrate reviews [--repo <name>] [--dry-run]")
+		}
 	case "init", "gc", "index", "db":
 		if remote != "" {
 			return usagef("%s is not available over --remote", resource)
@@ -75,6 +79,8 @@ func cmdAdmin(args []string) error {
 			return cmdIndex(local)
 		case "db":
 			return cmdDB(local)
+		case "migrate":
+			return usagef("migrate is available over --remote")
 		}
 	}
 

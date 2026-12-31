@@ -93,96 +93,55 @@ In the browser, use **Conversation** for discussion and approvals, **Commits**
 for the branch history, **Files** for the diff and line comments, and **Runs**
 for workflow results.
 
-Add general feedback or comment on a diff line:
+Add general feedback or comment in the discussion:
 
 ```sh
 vole change comment 2 -m "Does this handle an empty repository?"
-vole change comment 2 --path <file> --line <line> \
-  -m "This drops the empty-index check."
 ```
 
-A plain comment is discussion and never counts as unresolved review debt. To
-request changes with open/resolved state, add `--kind finding`. Every request
-for changes must be resolved before landing:
+Discussion comments are not anchored and never count as review debt. Review work
+is submitted as a review, which pins the reviewed head and groups inline review
+comments in one atomic write:
 
 ```sh
-vole change comment 2 --kind finding \
-  --path <file> --line <line> -m "This drops the empty-index check."
+vole change review 2 --state changes_requested -m "Please address the line notes."
+vole change review 2 --state changes_requested -F review.json
 ```
 
-Replace `<file>` and `<line>` with a path and line number from the diff. Use
-`--side old` for a removed line. If the CLI reports that the relevant commits
-are missing, run `git fetch origin` and try again.
-
-Reply to a thread, resolve or reopen a request for changes, and inspect the
-structured thread state:
-
-```sh
-vole change comment 2 --reply-to <comment-id> -m "Added a regression test."
-vole change resolve 2 <comment-id>
-vole change unresolve 2 <comment-id>
-vole change threads 2 --format json
-vole change edit-comment 2 <comment-id> -m "Corrected review note."
-vole change rm-comment 2 <comment-id>
-```
-
-A line comment retains the source blob it reviewed and the head it was written
-against, so Vole can show its original context, mark its anchor outdated when
-that file changes, and show which earlier revision a thread belongs to. Requests
-for changes carry open/resolved state; plain comments have no resolution state.
-Deleted comments leave tombstones; their old text remains in Git history.
-
-### Post a whole review in one write
-
-Posting findings one command at a time repeats the fetch, identity lookup, commit,
-and push for every comment. `vole change comment --batch` accepts a JSON or YAML
-payload and applies it in one metadata commit and one push:
-
-```sh
-vole change comment 2 --batch -F review.json
-```
+The states are `commented` (the default), `changes_requested`, `approved`, and
+`dismissed`. To submit summary text in a file or JSON review payload:
 
 ```json
 {
-  "summary": "Reviewed the retry path; two issues below.",
+  "state": "changes_requested",
+  "summary": "Reviewed the retry path; one issue below.",
   "comments": [
     {
       "body": "This drops the empty-index check.",
-      "kind": "finding",
       "path": "search.go",
       "line": 42,
       "side": "new"
-    },
-    {
-      "body": "This error message is useful; consider keeping it.",
-      "path": "search.go",
-      "line": 57
     }
-  ],
-  "replies": [
-    {
-      "reply_to": "<existing-comment-id>",
-      "body": "Added a regression test.",
-      "resolve": true
-    }
-  ],
-  "resolves": ["<existing-finding-id>"]
+  ]
 }
 ```
 
-`summary` is the plain summary comment. Each top-level comment in `comments`
-(default `kind: comment`) or `findings` (default `kind: finding`) takes the same
-anchor fields as `change comment`: `path`, `line`, and optional `side`. Replies
-name `reply_to` and may set `resolve: true` to resolve that finding thread in the
-same batch; top-level `resolves` resolves existing finding ids (or `threads` with
-`state: open|resolved` reopens/resolves them). Any item may carry `attachments`
-(already-uploaded `{name, oid, size}` pointers) or `attach` (local file paths).
+Everything is validated against the metadata tree and applied in one metadata
+commit. A rejected item rejects the whole review without a partial update.
 
-Everything is validated against the metadata tree before the commit is made, so a
-bad item rejects the whole batch without a partial update. The default output is
-JSON naming `change_request`, `summary_id`, `comment_ids`, `reply_ids`, `ids`,
-the created `comments` and `replies` with their anchors, and `resolved` thread
-ids. `--format text` prints the created ids one per line.
+Reply to a review thread and resolve or reopen it:
+
+```sh
+vole change review reply 2 <comment-id> -m "Added a regression test."
+vole change resolve 2 <comment-id>
+vole change unresolve 2 <comment-id>
+vole change threads 2 --format json
+```
+
+A review comment retains the source blob it reviewed and the head it was written
+against, so Vole can show its original context, mark its anchor outdated when
+that file changes, and show which earlier revision a thread belongs to. Deleted
+comments leave tombstones; their old text remains in Git history.
 
 ## 4. Address review
 
