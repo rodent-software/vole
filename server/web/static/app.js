@@ -2544,8 +2544,18 @@ const since = (unix, now) => {
     // panel's review form, not just the primary review form.
     const owner = reviewForm || (panel && panel.querySelector('form[data-review-form]'));
     if (owner) {
-      // A replay submit after waiting for an autosave should proceed natively.
-      if (form.dataset.reviewSubmitting === '1') return;
+      // Only the one-shot replay after waiting for an autosave may proceed
+      // while submitting. Any other submit of the same form (double-clicking
+      // Submit review, confirming discard again while the first submit is
+      // awaiting) must not race the in-flight autosave.
+      if (form.dataset.reviewSubmitting === '1') {
+        if (form.dataset.reviewReplay === '1') {
+          delete form.dataset.reviewReplay;
+          return;
+        }
+        event.preventDefault();
+        return;
+      }
       const pending = timers.get(owner);
       if (pending) {
         clearTimeout(pending);
@@ -2566,10 +2576,12 @@ const since = (unix, now) => {
         // prompt again when replaying it after the autosave settled.
         const confirmMessage = form.getAttribute('data-confirm');
         if (confirmMessage !== null) form.removeAttribute('data-confirm');
+        form.dataset.reviewReplay = '1';
         try {
           if (submitter) form.requestSubmit(submitter);
           else form.requestSubmit();
         } finally {
+          delete form.dataset.reviewReplay;
           if (confirmMessage !== null) form.setAttribute('data-confirm', confirmMessage);
         }
         return;
