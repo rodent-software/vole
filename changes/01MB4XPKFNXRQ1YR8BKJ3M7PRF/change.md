@@ -3,7 +3,7 @@ title: "Include workflow-run failure metadata and scoped producer log access"
 state: open
 author: rodent-coder
 base: main
-head: fe5a61abf089283c9c843e097b57975d44408d0d
+head: 07b01099cf602fab8c6804134538c1cdc6852b3f
 head_ref: agent/rodent-coder/issue-01MB4X3S0FBH8W17TR23FETSK8
 closes:
   - 01MB4X3S0FBH8W17TR23FETSK8
