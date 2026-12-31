@@ -15,10 +15,11 @@ Fixes mobile layout regressions found while auditing the live forge:
 - Mobile `.code-tabbar` rules now follow the base component rules, so source file actions wrap above the code instead of overlapping line 1.
 - Mobile `.blame` sizing and `.credential-dialog` sizing are no longer overridden by later base rules.
 - The changes list gives Base and Head branch names full-width rows on phones so they cannot squeeze/overlap each other.
+- Comment cards stay within the phone viewport: the thread column uses `minmax(0, 1fr)` and long branch names in the sidebar wrap, while attachment cards render one per row with full-width image previews instead of collapsing to the filename width.
 - The admin configuration table wraps keys/values and stacks labels above values on phones.
 - The run coverage table uses mobile cards.
 - Regression tests added in `server/web/mobile_test.go`.
 
 Validation:
 - `go test ./server/web -count=1` passes.
-- `CGO_ENABLED=0 go test ./...` passes all packages except the `server` integration package, which was killed by the sandbox resource limit; `go test ./server -run '^$'` passes compilation.
+- `go vet ./server/web` passes.
