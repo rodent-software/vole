@@ -1,6 +1,6 @@
 ---
 title: "Workflow failed missing metadata"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T01:58:25Z
 labels:
