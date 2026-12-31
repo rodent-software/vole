@@ -415,3 +415,74 @@ func TestReviewDebtSummaryAndBlockedReasonRenderInBrowserAndLiveFragment(t *test
 		t.Fatalf("resolved live fragment = %d:\n%s", live.Code, live.Body)
 	}
 }
+
+func TestReviewBaseRetargetLabelsRanksAndCountsAsOlderRevision(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := seedCommit(t, f, m)
+	if err := m.Git().UpdateRef("refs/heads/next", base); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Git().UpdateRef("refs/heads/feature", base); err != nil {
+		t.Fatal(err)
+	}
+	head, err := git.CommitFiles(m.Git(), "refs/heads/feature", func(files map[string][]byte) error {
+		files["README.md"] = []byte("# Updated\n")
+		return nil
+	}, "update readme", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := seedRequest(t, f, m, head)
+	now := time.Now().UTC()
+
+	staleFinding := reviewCommentForTest(t, "Finding on the old base.", "root", now)
+	stale, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Base: "main", Head: head},
+		Comments: []*metadata.Comment{staleFinding},
+	}, "root", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.SetRequestBase(m.Git(), req.ID, "next", "root"); err != nil {
+		t.Fatal(err)
+	}
+	currentFinding := reviewCommentForTest(t, "Finding on the current base.", "root", now.Add(time.Minute))
+	current, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
+		Comments: []*metadata.Comment{currentFinding},
+	}, "root", now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page := f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil,
+		map[string]string{"name": "demo", "id": req.ID})
+	if page.Code != http.StatusOK {
+		t.Fatalf("request page = %d: %s", page.Code, page.Body)
+	}
+	body := page.Body.String()
+	for _, want := range []string{
+		`class="comment review-card older-base" id="review-` + stale.Review.ID + `"`,
+		`class="comment review-card" id="review-` + current.Review.ID + `"`,
+		"older base", "current head", "reviewed base <code>main</code>",
+		"decision does not apply to the current base",
+		"decision applies to the current head",
+		">2 open review threads</a>",
+		"1 on the current head",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("page missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Index(body, "Finding on the current base.") >= strings.Index(body, "Finding on the old base.") {
+		t.Fatalf("current-base finding did not sort before the stale-base finding:\n%s", body)
+	}
+	if strings.Index(body, `id="review-`+current.Review.ID+`"`) >= strings.Index(body, `id="review-`+stale.Review.ID+`"`) {
+		t.Fatalf("current-base review card did not sort before the stale-base card:\n%s", body)
+	}
+}

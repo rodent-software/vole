@@ -218,9 +218,12 @@ type reviewView struct {
 	Head       string
 	HeadShort  string
 	Base       string
-	// Current reports that the review names the request's current base and
-	// head, rather than an older revision. Current decisions still apply unless
-	// a later review by the same reviewer superseded them.
+	// HeadCurrent and BaseCurrent report the two halves of the target. Current
+	// requires both, so a base retarget makes an otherwise same-head review no
+	// longer apply. Current decisions still apply unless a later review by the
+	// same reviewer superseded them.
+	HeadCurrent     bool
+	BaseCurrent     bool
 	Current         bool
 	DecisionApplies bool
 	Superseded      bool
@@ -646,8 +649,18 @@ func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Req
 	return w.decorateReviewThread(r, m, req, v)
 }
 
+// reviewMatchesCurrentTarget reports whether a review or comment pinned to head
+// on base still names the request's current target. A review without a recorded
+// base predates the field and matches on head alone.
+func reviewMatchesCurrentTarget(req *metadata.Request, head, base string) bool {
+	if req == nil || head == "" || head != req.Head {
+		return false
+	}
+	return base == "" || base == req.Base
+}
+
 // reviewDebt counts the conversation's review threads: top-level findings that
-// are still open, how many of those name the current head, and how many are
+// are still open, how many of those name the current target, and how many are
 // resolved. Deleted comments and replies are not threads; the count matches
 // Request.OpenReviewThreads so the sidebar and the merge gate cannot disagree.
 func reviewDebt(req *metadata.Request) (open, openCurrent, resolved int) {
@@ -670,7 +683,7 @@ func reviewDebt(req *metadata.Request) (open, openCurrent, resolved int) {
 			if head == "" {
 				head = rv.Head
 			}
-			if head != "" && head == req.Head {
+			if reviewMatchesCurrentTarget(req, head, rv.Base) {
 				openCurrent++
 			}
 		}
@@ -678,8 +691,8 @@ func reviewDebt(req *metadata.Request) (open, openCurrent, resolved int) {
 	return open, openCurrent, resolved
 }
 
-// reviewThreadRank orders findings so unresolved threads on the current head come
-// first, then unresolved threads from older revisions, then resolved threads.
+// reviewThreadRank orders findings so unresolved threads on the current target
+// come first, then unresolved threads from older revisions, then resolved threads.
 // Sorting is stable and only touches top-level roots, so replies to a thread stay
 // in chronological order.
 func reviewThreadRank(c commentView, currentHead ...string) int {
@@ -760,11 +773,13 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 	for ri := range req.Reviews {
 		rv := &req.Reviews[ri]
 		label := strings.ReplaceAll(rv.State, "_", " ")
-		current := rv.Head == req.Head && (rv.Base == "" || rv.Base == req.Base)
+		headCurrent := rv.Head == req.Head
+		baseCurrent := rv.Base == "" || rv.Base == req.Base
+		current := headCurrent && baseCurrent
 		view := reviewView{ID: rv.ID, Author: rv.Author, Created: rv.Created, State: rv.State,
 			StateLabel: label, Head: rv.Head, HeadShort: shortCommit(rv.Head), Base: rv.Base,
-			Current: current,
-			Body:    w.renderMarkdownWithAttachments(m.Name, rv.Body, requestAttachmentBase(m.Name, req.ID))}
+			HeadCurrent: headCurrent, BaseCurrent: baseCurrent, Current: current,
+			Body: w.renderMarkdownWithAttachments(m.Name, rv.Body, requestAttachmentBase(m.Name, req.ID))}
 		if current {
 			switch rv.State {
 			case metadata.ReviewStateApproved, metadata.ReviewStateChangesRequested, metadata.ReviewStateDismissed:
@@ -781,7 +796,9 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 				if c.Head == "" {
 					c.Head = rv.Head
 					c.HeadShort = shortCommit(rv.Head)
-					c.OlderRevision = req.Head != "" && rv.Head != req.Head
+				}
+				if req.Head != "" && !reviewMatchesCurrentTarget(req, c.Head, rv.Base) {
+					c.OlderRevision = true
 				}
 				mine = append(mine, c)
 			}

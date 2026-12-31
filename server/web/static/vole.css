@@ -3130,8 +3130,8 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   min-width: 0;
 }
 .review-card { min-width: 0; }
-.review-card.older-head { border-style: dashed; }
-.review-card.older-head > .comment-head { background: color-mix(in srgb, var(--fg-muted) 4%, transparent); }
+.review-card.older-head, .review-card.older-base { border-style: dashed; }
+.review-card.older-head > .comment-head, .review-card.older-base > .comment-head { background: color-mix(in srgb, var(--fg-muted) 4%, transparent); }
 .review-decision { font-size: var(--text-sm); }
 .review-threads {
   margin: 10px var(--space-3) var(--space-3);
