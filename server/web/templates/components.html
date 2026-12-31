@@ -269,7 +269,7 @@
   {{end}}
   {{if .Comments}}
     {{range .Comments}}{{template "comment_thread_root" .}}{{end}}
-  {{else}}
+  {{else if not .Reviews}}
     <div class="empty-state"><p>{{if and .Review (ne .Filter "all")}}No threads match this filter.{{else}}{{.EmptyText}}{{end}}</p></div>
   {{end}}
 

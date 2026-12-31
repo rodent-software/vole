@@ -3006,6 +3006,28 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .comment-thread-item { margin: 0 0 14px; min-width: 0; }
 .comment-thread > .empty-state { margin: 0 0 var(--space-4); }
 
+/* A submitted review is one card: its summary sits on top and its inline review
+   threads are grouped beneath it on an inset rail. Keeping the threads inside
+   the card without a gutter made their borders overlap the review card's own. */
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+  min-width: 0;
+}
+.review-card { min-width: 0; }
+.review-threads {
+  margin: 10px var(--space-3) var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border);
+  min-width: 0;
+}
+.review-threads > .comment-thread-item { margin: 0 0 var(--space-3); }
+.review-threads > .comment-thread-item:last-child { margin-bottom: 0; }
+.review-threads .thread-replies { margin-left: 12px; }
+.review-threads article.comment { background: var(--bg-raised); }
+
 /* Scope the card to the article that renders it. Prism calls a syntax token
    "comment" too, and an unscoped .comment rule put a rounded panel behind every
    comment-coloured line in a blob or diff. */
@@ -4264,6 +4286,7 @@ button.link, .link { min-height: 0; }
   .attachment { width: 100%; }
   .comment-reply { padding: 0 12px 12px; }
   .comment-replies { padding-left: 8px; }
+  .review-threads { margin: 8px 12px 12px; padding-left: 8px; }
   .thread-replies { margin: 8px 0 0 12px; }
   .comment-menu-toggle { width: 36px; height: 36px; }
   .attachment-image .attachment-link { width: 100%; max-width: 100%; }

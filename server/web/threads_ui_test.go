@@ -116,6 +116,41 @@ func TestSubmittedReviewRendersAndResolvesThreads(t *testing.T) {
 	}
 }
 
+func TestReviewOnlyConversationHasNoEmptyState(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, head)
+
+	finding, err := metadata.NewReviewComment("Please fix this.", "alice", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateCommented, Head: head},
+		Comments: []*metadata.Comment{finding},
+	}, "alice", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+
+	rw := f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil,
+		map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
+	}
+	body := rw.Body.String()
+	if !strings.Contains(body, `class="review-threads"`) || !strings.Contains(body, "Please fix this.") {
+		t.Fatalf("request page missing nested review thread:\n%s", body)
+	}
+	if strings.Contains(body, "No comments yet.") {
+		t.Fatalf("review-only conversation rendered an empty comments state:\n%s", body)
+	}
+}
+
 func TestResolvedReviewThreadPage(t *testing.T) {
 	t.Parallel()
 	f := adminWebFixture(t)
