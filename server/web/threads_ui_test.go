@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
 	"rodent.software/vole/metadata"
 )
 
@@ -120,6 +121,190 @@ func TestSubmittedReviewRendersAndResolvesThreads(t *testing.T) {
 		map[string]string{"name": "demo", "id": req.ID, "comment": findingID})
 	if rw.Code != http.StatusSeeOther {
 		t.Fatalf("unresolve = %d: %s", rw.Code, rw.Body)
+	}
+}
+
+func TestReviewCardsAreFlatAndCollapsible(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, head)
+	now := time.Now().UTC()
+
+	openFinding := reviewCommentForTest(t, "Please tighten this.", "alice", now)
+	resolvedFinding := reviewCommentForTest(t, "Already addressed.", "alice", now.Add(time.Second))
+	res, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head, Body: "Review summary."},
+		Comments: []*metadata.Comment{openFinding, resolvedFinding},
+	}, "alice", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolvedID := reviewCommentID(t, res.Comments, "Already addressed.")
+	if _, err := metadata.SetRequestThreadState(m.Git(), req.ID, resolvedID,
+		metadata.ThreadResolved, "alice", now.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	openID := reviewCommentID(t, res.Comments, "Please tighten this.")
+	reply := reviewCommentForTest(t, "Done in the next push.", "dev", now.Add(3*time.Second))
+	if err := metadata.AddReviewReply(m.Git(), req.ID, openID, reply, "dev"); err != nil {
+		t.Fatal(err)
+	}
+
+	rw := f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil,
+		map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
+	}
+	body := rw.Body.String()
+	for _, want := range []string{
+		`<details class="comment review-card" id="review-` + res.Review.ID + `" open>`,
+		`<summary class="comment-head review-card-summary">`,
+		`<details class="comment review-finding unresolved" id="c-` + openID + `" open>`,
+		`<details class="comment review-finding resolved" id="c-` + resolvedID + `">`,
+		`<summary class="review-finding-summary">`,
+		`<span class="review-counts muted">1 open · 1 resolved</span>`,
+		`<details class="thread-replies" data-replies-for="` + openID + `">`,
+		`1 reply`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("request page missing collapsible review markup %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `article class="comment finding`) {
+		t.Fatalf("review findings still render as nested cards:\n%s", body)
+	}
+	// A resolved finding starts folded; the unresolved one stays visible.
+	if strings.Contains(body, `id="c-`+resolvedID+`" open>`) {
+		t.Fatalf("resolved finding should default collapsed:\n%s", body)
+	}
+
+	// Each comment is its own card: findings are not inside the review card,
+	// and replies are not inside their finding card.
+	doc, err := html.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewCard := htmlNodeByID(doc, "review-"+res.Review.ID)
+	if reviewCard == nil {
+		t.Fatalf("review card missing:\n%s", body)
+	}
+	if htmlHasClass(reviewCard, "review-finding") || htmlDescendantHasClass(reviewCard, "review-finding") {
+		t.Fatalf("findings are nested inside the review card:\n%s", body)
+	}
+	findingCard := htmlNodeByID(doc, "c-"+openID)
+	if findingCard == nil || !htmlHasClass(findingCard, "review-finding") {
+		t.Fatalf("finding card missing:\n%s", body)
+	}
+	if htmlHasAncestorClass(findingCard, "review-card") {
+		t.Fatalf("finding card is nested inside the review card:\n%s", body)
+	}
+	replyCard := htmlNodeByID(doc, "c-"+reply.ID)
+	if replyCard == nil || !htmlHasClass(replyCard, "comment") {
+		t.Fatalf("reply card missing:\n%s", body)
+	}
+	if htmlHasAncestorClass(replyCard, "review-card") || htmlHasAncestorClass(replyCard, "review-finding") {
+		t.Fatalf("reply card is nested inside another card:\n%s", body)
+	}
+}
+
+func htmlNodeByID(n *html.Node, id string) *html.Node {
+	if n.Type == html.ElementNode {
+		for _, attr := range n.Attr {
+			if attr.Key == "id" && attr.Val == id {
+				return n
+			}
+		}
+	}
+	for child := n.FirstChild; child != nil; child = child.NextSibling {
+		if found := htmlNodeByID(child, id); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func htmlHasClass(n *html.Node, class string) bool {
+	for _, attr := range n.Attr {
+		if attr.Key != "class" {
+			continue
+		}
+		for _, got := range strings.Fields(attr.Val) {
+			if got == class {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func htmlDescendantHasClass(n *html.Node, class string) bool {
+	for child := n.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode && htmlHasClass(child, class) {
+			return true
+		}
+		if htmlDescendantHasClass(child, class) {
+			return true
+		}
+	}
+	return false
+}
+
+func htmlHasAncestorClass(n *html.Node, class string) bool {
+	for parent := n.Parent; parent != nil; parent = parent.Parent {
+		if parent.Type == html.ElementNode && htmlHasClass(parent, class) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestDeletedReviewFindingKeepsReplies(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, head)
+	now := time.Now().UTC()
+
+	finding := reviewCommentForTest(t, "Please tighten this.", "alice", now)
+	res, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
+		Comments: []*metadata.Comment{finding},
+	}, "alice", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	findingID := reviewCommentID(t, res.Comments, "Please tighten this.")
+	reply := reviewCommentForTest(t, "Still following up.", "dev", now.Add(time.Second))
+	if err := metadata.AddReviewReply(m.Git(), req.ID, findingID, reply, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.DeleteRequestComment(m.Git(), req.ID, findingID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	rw := f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil,
+		map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
+	}
+	body := rw.Body.String()
+	for _, want := range []string{
+		`id="c-` + findingID + `"`, `Comment deleted`,
+		`<details class="thread-replies" data-replies-for="` + findingID + `">`,
+		`id="c-` + reply.ID + `"`, "Still following up.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("deleted finding page missing %q:\n%s", want, body)
+		}
 	}
 }
 

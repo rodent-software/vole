@@ -754,8 +754,8 @@ func sortReviewViews(reviews []reviewView) {
 	})
 }
 
-// requestReviews groups each submitted review's comments into one card and
-// marks their reply/resolve actions with the same writer URLs as comments.
+// requestReviews groups each submitted review's comments under its review card
+// and marks their reply/resolve actions with the same writer URLs as comments.
 func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Request) []reviewView {
 	if len(req.Reviews) == 0 {
 		return nil
