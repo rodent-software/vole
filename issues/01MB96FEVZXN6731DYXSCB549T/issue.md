@@ -1,6 +1,6 @@
 ---
 title: "Show more review comment context by default"
-state: open
+state: closed
 author: keenan
 created: 2027-01-01T17:59:03Z
 labels:
