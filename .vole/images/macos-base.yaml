@@ -38,6 +38,7 @@ build:
         /usr/bin/git --version
     - run: |
         set -eu
+        export PATH="/usr/local/bin:$PATH"
         cd /tmp
         curl -fsSL -o go.tar.gz https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz
         printf '%s  %s\n' 'fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0' go.tar.gz | shasum -a 256 -c -
