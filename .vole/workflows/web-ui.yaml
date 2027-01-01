@@ -43,6 +43,9 @@ jobs:
         path: e2e/artifacts/ui-screenshots
 
   visual:
+    # Wait for the browser job so a cold runner builds the shared web-ui image
+    # once instead of both jobs racing to build the same image digest.
+    needs: [browser]
     guest: linux-amd64
     image-file: web-ui
     runs-on: linux-kvm
