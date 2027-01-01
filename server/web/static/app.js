@@ -65,10 +65,19 @@ const copyText = (value, done) => {
 
 // fitTextarea gives a prefilled edit field the height of its content. The field
 // stays resizable: this only picks the starting height, and typing grows it again.
+// Size through the rows attribute rather than an inline style: the page CSP
+// allows style-src 'self' only, so assigning style.height is blocked.
 const fitTextarea = (area) => {
   if (!area || area.hidden || area.offsetParent === null) return;
-  area.style.height = 'auto';
-  area.style.height = `${area.scrollHeight}px`;
+  const style = window.getComputedStyle(area);
+  const lineHeight = parseFloat(style.lineHeight);
+  if (!(lineHeight > 0)) return;
+  const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+  const previous = area.rows;
+  area.rows = 1;
+  const content = Math.max(0, area.scrollHeight - padding);
+  area.rows = Math.max(1, Math.ceil(content / lineHeight));
+  if (!area.rows) area.rows = previous;
 };
 
 // Older review findings collapse with a header button instead of <details> so

@@ -1,0 +1,16 @@
+{
+  "name": "vole-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test --project=functional",
+    "test:functional": "playwright test --project=functional",
+    "test:visual": "playwright test --project=visual",
+    "test:all": "playwright test --project=functional --project=visual",
+    "update-snapshots": "playwright test --project=visual --update-snapshots",
+    "capture": "playwright test --project=capture"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.1"
+  }
+}

@@ -1,0 +1,5 @@
+node_modules/
+.tmp/
+artifacts/
+test-results/
+playwright-report/
