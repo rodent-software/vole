@@ -1,6 +1,6 @@
 ---
 title: "Refactor review threads UI"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: f5c7061a614b1a8e342edf20b52e5a2160ebb976
@@ -8,6 +8,10 @@ head_ref: agent/rodent-coder/issue-01MB97QS0KFQC0A362XNJESD9S
 closes:
   - 01MB97QS0KFQC0A362XNJESD9S
 created: 2027-01-01T18:35:37Z
+merged_base: fa696aac0f275736d913d543d223cc40a64a4b41
+merged_head: 64fda0a95cc22ececc282b2f151b70480cb9cd5a
+merged_by: keenan
+merged_at: 2027-01-01T19:30:06Z
 ---
 Refactors the review threads UI so review cards, findings, and Files inline threads are compact, consistent, and focused on relevant information.
 

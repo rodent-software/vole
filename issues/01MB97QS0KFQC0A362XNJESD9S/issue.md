@@ -1,6 +1,6 @@
 ---
 title: "Refactor reviews UI / UX"
-state: open
+state: closed
 author: keenan
 created: 2027-01-01T18:21:04Z
 labels:
