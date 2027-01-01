@@ -36,8 +36,6 @@ jobs:
     runs-on: linux-kvm
     image-file: verify
     network: bridge
-    env:
-      PIP_CACHE_DIR: /cache/pip
     steps:
       - name: format
         run: |
