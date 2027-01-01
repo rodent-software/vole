@@ -16,7 +16,7 @@ Closes #739.
 - Kept review summaries as collapsible cards and rendered review findings as their own sibling cards on a group rail, rather than rows nested inside the review card.
 - Rendered each finding as its own collapsible card with independent open state for current unresolved findings.
 - Restored individual card styling for replies: every reply is its own `article.comment` card on the thread rail, and replies are siblings of the finding card rather than nested inside it.
-- Preserved review metadata tightening, narrow-screen layouts, reply composer scoping, deleted-finding replies, fold-state persistence across HTMX swaps, and deep-link expansion.
+- Preserved review metadata tightening, narrow-screen layouts, reply composer scoping, deleted-finding replies, fold-state persistence (including collapsed `details.thread-replies` disclosures) across HTMX swaps, and deep-link expansion.
 - Added regression coverage for the non-nested card structure.
 
 ## Verification
