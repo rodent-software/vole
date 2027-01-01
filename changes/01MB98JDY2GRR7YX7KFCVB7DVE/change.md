@@ -3,7 +3,7 @@ title: "Refactor review threads UI"
 state: open
 author: rodent-coder
 base: main
-head: 3d38b995b4defb8c90466a9901e0b109d7063d4b
+head: 9c6e67cab0dca50baa196368f5764968864cd35d
 head_ref: agent/rodent-coder/issue-01MB97QS0KFQC0A362XNJESD9S
 closes:
   - 01MB97QS0KFQC0A362XNJESD9S
