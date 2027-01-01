@@ -3351,6 +3351,7 @@ article.comment.deleted { background: transparent; border-style: dashed; }
 article.comment.editing > .comment-body,
 article.comment.editing > .comment-snippet,
 article.comment.editing > .comment-reply,
+article.comment.editing > .review-threads,
 article.comment.editing > .attachments { display: none; }
 article.comment.editing > .comment-head .comment-tools,
 article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }

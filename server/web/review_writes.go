@@ -230,3 +230,53 @@ func (w *Web) SubmitRequestReview(rw http.ResponseWriter, r *http.Request) {
 	target := "/" + m.Name + "/changes/" + req.ID + "#review-" + res.Review.ID
 	http.Redirect(rw, r, target, http.StatusSeeOther)
 }
+
+// EditRequestReview rewrites one submitted review's summary in place. The
+// author or an admin may correct it; the decision and reviewed target are not
+// editable here, so a prose fix cannot move an approval. The form swaps the
+// conversation section with HTMX or returns to the review card on a plain post.
+func (w *Web) EditRequestReview(rw http.ResponseWriter, r *http.Request) {
+	ctx, ok := w.beginWrite(rw, r, w.formBodyLimit(r, maxFormBody))
+	if !ok {
+		return
+	}
+	m := ctx.Repo
+	req, err := w.requestAt(memoOf(r), m, r.PathValue("id"))
+	if err != nil {
+		w.notFound(rw, r)
+		return
+	}
+	reviewID := strings.ToUpper(strings.TrimSpace(r.PathValue("review")))
+	rv := req.Review(reviewID)
+	if rv == nil {
+		w.notFound(rw, r)
+		return
+	}
+	if !canModerateComment(ctx.ACL, ctx.Name, rv.Author) {
+		w.refuse(rw, r, "only the author or an admin may edit this review")
+		return
+	}
+	summary := r.PostFormValue("summary")
+	threadFragment := func(msg string) (string, any) {
+		v := w.requestThread(r, m, req, nil, "")
+		v.ReviewDraft = reviewEditDraft{ReviewID: rv.ID, Body: summary, Error: msg}
+		applyReviewDraft(&v)
+		return "comment_thread", v
+	}
+	if _, err := metadata.EditRequestReview(m.Git(), req.ID, rv.ID, summary, ctx.Name); err != nil {
+		w.fail(rw, r, http.StatusBadRequest, "cannot edit the review: "+err.Error(), threadFragment)
+		return
+	}
+	w.audit("web.request.review.edit", ctx.Name, m.Name, commentAuditDetail(req.ID, rv.ID, rv.Author, ctx.Name))
+	w.checkRequestsAfterEdit(m, req.ID)
+	if !htmxRequest(r) {
+		http.Redirect(rw, r, "/"+m.Name+"/changes/"+req.ID+"#review-"+rv.ID, http.StatusSeeOther)
+		return
+	}
+	updated, err := w.requestAt(nil, m, req.ID)
+	if err != nil {
+		w.Logger("web: review edit %s on %s was saved, but the discussion could not be re-read: %v", rv.ID, req.ID, err)
+		updated = req
+	}
+	w.render(rw, "comment_thread", w.requestThread(r, m, updated, nil, ""), 0)
+}
