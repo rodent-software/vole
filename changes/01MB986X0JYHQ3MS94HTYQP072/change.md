@@ -3,7 +3,7 @@ title: "Fix macOS base image Go step PATH"
 state: open
 author: keenan
 base: main
-head: 2146b01dd61565bcd3c2a3a8f76c7b2e88db5085
+head: d126473f7cec15b3ec0b9ba74bd6a43b4e662d90
 head_ref: fix-macos-image-go-path
 closes:
   - 01MB9862CESA4YR4M5GJF52JYT
