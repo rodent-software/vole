@@ -282,7 +282,8 @@
 {{/* Each review finding is its own card, and its replies are separate cards
      beside it on a quiet rail rather than nested inside another card surface.
      A current finding is always expanded, resolved or not. An older revision
-     keeps its summary, anchor, and a body excerpt visible while collapsed. */}}
+     keeps its header and a body excerpt visible while collapsed; its actions
+     stay outside the disclosure toggle so they are not nested inside a button. */}}
 {{define "review_finding"}}
 <div class="review-finding-item">
 {{if .Deleted}}
@@ -290,37 +291,27 @@
   <div class="comment-deleted">{{icon "circle-x"}}Comment deleted</div>
 </div>
 {{else}}
-{{$collapsible := .OlderRevision}}
-{{if $collapsible}}
-<details class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}} older-revision" id="c-{{.ID}}">
-  <summary class="review-finding-summary">
-{{else}}
-<section class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}}" id="c-{{.ID}}">
+{{$collapsible := and .OlderRevision (not .Inline)}}
+<section class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}}{{if $collapsible}} older-revision{{end}}" id="c-{{.ID}}"{{if $collapsible}} data-finding-fold data-open="false"{{end}}>
   <header class="review-finding-summary">
-{{end}}
     <span class="comment-author">{{template "userlink" (user .Author)}}</span>
-    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved review thread"{{end}}{{else}} title="Unresolved review thread"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
-    {{if .Snippet}}<a class="finding-anchor" href="{{.Snippet.FilesURL}}" title="View in Files"><code>{{.Snippet.Path}}:{{.Snippet.Line}}</code></a> <span class="muted finding-side">({{.Snippet.Side}} side)</span>{{if not .Current}} <span class="conflict">original line</span>{{end}}{{else if .Anchor}}<span class="muted finding-anchor">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
-    {{if .Replies}}<span class="finding-replies muted">{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</span>{{end}}
     <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
+    {{if .Finding}}<span class="chip {{if .Resolved}}chip-resolved{{else}}chip-unresolved{{end}} review-thread-status" title="{{if .Resolved}}{{if .Resolution}}Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}{{else}}Resolved review thread{{end}}{{else}}Unresolved review thread{{end}}"{{if .Resolved}} data-resolved-thread{{end}}>{{if .Resolved}}{{icon "check"}}<span>Resolved</span>{{else}}<span>Open</span>{{end}}</span>{{end}}
+    {{if and .Anchor (not .Inline)}}
+    {{if .Snippet}}<a class="finding-anchor" href="{{.Snippet.FilesURL}}" title="View in Files"><code>{{.Snippet.Path}}:{{.Snippet.Line}}</code></a>{{else}}<span class="finding-anchor" title="{{.Anchor.Path}}:{{.Anchor.Line}} ({{.Anchor.Side}} side)"><code>{{.Anchor.Path}}:{{.Anchor.Line}}</code></span>{{end}}
+    {{if ne .Anchor.Side "new"}}<span class="chip chip-side" title="Comment is on the old side of the diff">old side</span>{{end}}
+    {{if not .Current}}<span class="chip chip-older" title="The file has changed since this comment was written">outdated</span>{{end}}
+    {{end}}
+    {{template "comment_tools" .}}
+    {{if $collapsible}}<button type="button" class="finding-toggle" data-finding-toggle aria-expanded="false" aria-controls="c-{{.ID}}-body" aria-label="Show finding details"><span class="finding-chevron" aria-hidden="true">{{icon "chevron-right"}}</span></button>{{end}}
     {{if .Source}}<span class="finding-excerpt muted">{{excerpt .Source 180}}</span>{{end}}
-    {{if $collapsible}}<span class="finding-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>{{end}}
-{{if $collapsible}}
-  </summary>
-{{else}}
   </header>
-{{end}}
-  <div class="review-finding-body">
+  <div class="review-finding-body"{{if $collapsible}} id="c-{{.ID}}-body"{{end}}>
     {{if and .OlderRevision .HeadShort}}<p class="review-finding-note muted">Written against older head <code>{{.HeadShort}}</code>.</p>{{end}}
-    <div class="review-finding-toolbar">{{template "comment_tools" .}}</div>
     {{template "comment_body_block" .}}
     {{template "comment_reply_box" .}}
   </div>
-{{if $collapsible}}
-</details>
-{{else}}
 </section>
-{{end}}
 {{end}}
 {{template "thread_replies" .}}
 </div>
@@ -349,8 +340,8 @@
 {{define "diff_thread"}}
 {{$domID := .DOMID}}{{if not $domID}}{{$domID = printf "inline-c-%s" .ID}}{{end}}
 <div class="inline-thread" id="{{$domID}}" data-inline-thread="{{.ID}}" data-comment-thread data-section="{{$domID}}"{{if .Posted}} data-posted="{{.Posted}}"{{end}}>
-{{template "comment_thread_root" .}}
-{{if .DiscussionURL}}<div class="inline-note-links"><a href="{{.DiscussionURL}}">Open in discussion</a></div>{{end}}
+{{template "review_finding" .}}
+{{if .DiscussionURL}}<div class="inline-note-links"><a href="{{.DiscussionURL}}">{{icon "message-square"}}<span>Open in discussion</span></a></div>{{end}}
 </div>
 {{end}}
 
@@ -360,10 +351,12 @@
   <header class="comment-thread-head">
     <h2 class="comment-thread-title">{{icon "message-square"}}{{.Title}} <span class="muted">({{.CommentCount}})</span></h2>
     {{if .Review}}
+    {{if .Filters}}
     <nav class="chips review-filters" aria-label="Review thread filters">
-      <span class="filter-label">Review threads</span>
+      <span class="filter-label">{{icon "message-square"}}Review threads</span>
       {{range .Filters}}<a class="chip{{if .Active}} active{{end}}" href="{{.URL}}"{{if .Active}} aria-current="true"{{end}} hx-get="{{.URL}}" hx-target="#request-discussion" hx-swap="outerHTML" hx-push-url="{{.URL}}">{{.Label}} <span class="chip-count">{{.Count}}</span></a>{{end}}
     </nav>
+    {{end}}
     {{end}}
   </header>
   {{with .Target}}<p class="anchor-note muted">Commenting on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side) · <a href="{{$.BackURL}}#{{$.Composer}}">cancel</a></p>{{end}}
@@ -382,12 +375,15 @@
       {{end}}
           {{$u := user .Author}}
           <span class="comment-author">{{template "userlink" $u}}</span>
-          <span class="chip chip-review">{{.StateLabel}}</span>
-          {{if or .Open .Resolved}}<span class="review-counts muted">{{.Open}} open · {{.Resolved}} resolved</span>{{end}}
-          {{if .HeadShort}}<span class="review-meta-item">head <code>{{.HeadShort}}</code></span>{{end}}
-          {{if and .HeadCurrent (not .BaseCurrent) .Base}}<span class="review-meta-item">base <code>{{.Base}}</code></span>{{end}}
-          {{if .Current}}<span class="chip chip-current">current head</span>{{else if .HeadCurrent}}<span class="chip chip-older">older base</span>{{else}}<span class="chip chip-older">older head</span>{{end}}
           <a class="comment-time review-card-time" href="#review-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
+          <span class="chip chip-review review-state-{{.State}}" title="Review decision: {{.StateLabel}}">{{.StateLabel}}</span>
+          {{if .TargetLabel}}<span class="chip review-target{{if eq .TargetLabel "Current"}} chip-current{{else}} chip-older{{end}}" title="{{.TargetTitle}}" aria-label="{{.TargetLabel}}: {{.TargetTitle}}">{{.TargetLabel}}</span>{{end}}
+          {{if or .Open .Resolved}}
+          <span class="review-counts">
+            {{if .Open}}<span class="review-count review-count-open" title="{{.Open}} open review thread{{if ne .Open 1}}s{{end}}" aria-label="{{.Open}} open review thread{{if ne .Open 1}}s{{end}}">{{icon "message-square"}}<span>{{.Open}}</span></span>{{end}}
+            {{if .Resolved}}<span class="review-count review-count-resolved" title="{{.Resolved}} resolved review thread{{if ne .Resolved 1}}s{{end}}" aria-label="{{.Resolved}} resolved review thread{{if ne .Resolved 1}}s{{end}}">{{icon "check"}}<span>{{.Resolved}}</span></span>{{end}}
+          </span>
+          {{end}}
           {{if or .Source .CanEdit}}
           <span class="comment-menu" data-comment-menu>
             <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Review actions">&#8943;</button>
@@ -398,15 +394,7 @@
           </span>
           {{end}}
           {{if $reviewCollapsible}}<span class="review-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>{{end}}
-          {{if .Source}}<span class="review-summary-excerpt muted">{{excerpt .Source 220}}</span>{{end}}
-          {{if ne .State "commented"}}
-            {{if .Current}}
-              {{if .Superseded}}<span class="muted review-decision">superseded by a later review on the current head</span>{{else}}<span class="muted review-decision">decision applies to the current head</span>{{end}}
-            {{else if .HeadCurrent}}<span class="muted review-decision">decision does not apply to the current base</span>
-            {{else}}<span class="muted review-decision">decision does not apply to the current head</span>{{end}}
-          {{else if not .Current}}
-            {{if .HeadCurrent}}<span class="muted review-decision">commented on an older base</span>{{else}}<span class="muted review-decision">commented on an older head</span>{{end}}
-          {{end}}
+          {{if and .Source $reviewCollapsible}}<span class="review-summary-excerpt muted">{{excerpt .Source 220}}</span>{{end}}
       {{if $reviewCollapsible}}
         </summary>
       {{else}}

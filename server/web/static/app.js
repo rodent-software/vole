@@ -71,6 +71,38 @@ const fitTextarea = (area) => {
   area.style.height = `${area.scrollHeight}px`;
 };
 
+// Older review findings collapse with a header button instead of <details> so
+// the Resolve, Reply and menu controls stay outside the disclosure summary.
+const FOLD_SELECTOR = 'details.review-card, details.review-finding, details.thread-replies-more, [data-finding-fold]';
+const foldIsOpen = (fold) => {
+  if (!fold) return false;
+  if (fold.matches('details')) return fold.open;
+  return fold.getAttribute('data-open') === 'true';
+};
+const setFoldOpen = (fold, open) => {
+  if (!fold) return;
+  if (fold.matches('details')) {
+    fold.open = open;
+    return;
+  }
+  if (!fold.matches('[data-finding-fold]')) return;
+  fold.setAttribute('data-open', open ? 'true' : 'false');
+  const toggle = fold.querySelector('[data-finding-toggle]');
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    toggle.setAttribute('aria-label', open ? 'Hide finding details' : 'Show finding details');
+  }
+};
+const expandFolds = (element) => {
+  if (!element || !element.closest) return;
+  let fold = element.closest(FOLD_SELECTOR);
+  while (fold) {
+    setFoldOpen(fold, true);
+    const parent = fold.parentElement;
+    fold = parent && parent.closest ? parent.closest(FOLD_SELECTOR) : null;
+  }
+};
+
 (() => {
   const init = (scope = document) => {
     if (scope instanceof Element && scope.matches('[data-autosize]')) fitTextarea(scope);
@@ -1166,30 +1198,21 @@ const fitTextarea = (area) => {
   let openFolds = new Map();
 
   const threadRootOf = (el) => (el && el.closest ? el.closest('[data-comment-thread]') : null);
-  const foldSelector = 'details.review-card, details.review-finding, details.thread-replies-more';
-  const revealInReplies = (element) => {
-    if (!element || !element.closest) return;
-    let details = element.closest(foldSelector);
-    while (details) {
-      details.open = true;
-      const parent = details.parentElement;
-      details = parent && parent.closest ? parent.closest(foldSelector) : null;
-    }
-  };
+  const revealInReplies = expandFolds;
   const captureOpenReplies = () => {
     replyThreads = new Map(Array.from(document.querySelectorAll('details.thread-replies-more[data-replies-for]'))
       .map((details) => [details.getAttribute('data-replies-for'), details.open])
       .filter(([id]) => id));
-    openFolds = new Map(Array.from(document.querySelectorAll('details.review-card[id], details.review-finding[id]'))
-      .map((details) => [details.id, details.open]));
+    openFolds = new Map(Array.from(document.querySelectorAll('details.review-card[id], details.review-finding[id], [data-finding-fold][id]'))
+      .map((fold) => [fold.id, foldIsOpen(fold)]));
   };
   const restoreOpenReplies = (root) => {
     root.querySelectorAll('details.thread-replies-more[data-replies-for]').forEach((details) => {
       const id = details.getAttribute('data-replies-for');
       if (replyThreads.has(id)) details.open = replyThreads.get(id);
     });
-    root.querySelectorAll('details.review-card[id], details.review-finding[id]').forEach((details) => {
-      if (openFolds.has(details.id)) details.open = openFolds.get(details.id);
+    root.querySelectorAll('details.review-card[id], details.review-finding[id], [data-finding-fold][id]').forEach((fold) => {
+      if (openFolds.has(fold.id)) setFoldOpen(fold, openFolds.get(fold.id));
     });
   };
   const revealHashTarget = () => {
@@ -1289,11 +1312,27 @@ const fitTextarea = (area) => {
   };
 
   document.addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-finding-toggle]');
+    if (toggle) {
+      event.preventDefault();
+      const fold = toggle.closest('[data-finding-fold]');
+      if (fold) setFoldOpen(fold, !foldIsOpen(fold));
+      return;
+    }
+    if (!event.target.closest('.comment-tools, a, button, form, input, select, textarea, label')) {
+      const summary = event.target.closest('[data-finding-fold] > .review-finding-summary');
+      if (summary) {
+        const fold = summary.parentElement;
+        if (fold) setFoldOpen(fold, !foldIsOpen(fold));
+        return;
+      }
+    }
     const pick = event.target.closest('[data-reply-to]');
     if (pick) {
       event.preventDefault();
       const box = replyBoxFor(pick);
       if (!box) return;
+      revealInReplies(box);
       document.querySelectorAll('[data-comment-reply]').forEach((other) => {
         if (other !== box) other.hidden = true;
       });
@@ -1591,6 +1630,7 @@ const fitTextarea = (area) => {
         if (article && form) {
           article.classList.add('editing');
           form.hidden = false;
+          expandFolds(article);
           const textarea = form.querySelector('textarea');
           if (textarea) {
             textarea.dataset.originalValue = textarea.value;
@@ -1868,6 +1908,7 @@ const fitTextarea = (area) => {
       details = details.parentElement && details.parentElement.closest('details');
     }
     if (node.matches('details')) node.open = true;
+    expandFolds(node);
     requestAnimationFrame(() => node.scrollIntoView({ block: 'center' }));
   };
   const fromHash = () => {

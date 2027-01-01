@@ -5,6 +5,7 @@ package web
 // in requests.go; the Files tab is request_files.go.
 
 import (
+	"fmt"
 	"html/template"
 	"net/http"
 	"sort"
@@ -241,6 +242,11 @@ type reviewView struct {
 	Threads   []commentView
 	Open      int
 	Resolved  int
+	// TargetLabel and TargetTitle condense the review target into one badge and
+	// its tooltip. Current only reports whether the review names the current
+	// target; the badge says whether the decision still applies.
+	TargetLabel string
+	TargetTitle string
 }
 
 type requestPageView struct {
@@ -661,6 +667,26 @@ func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Req
 	return v
 }
 
+// reviewStateLabel turns a stored review state into the words a reader sees on
+// the review card. The machine value stays in State for CSS hooks and tests.
+func reviewStateLabel(state string) string {
+	switch state {
+	case metadata.ReviewStateApproved:
+		return "Approved"
+	case metadata.ReviewStateChangesRequested:
+		return "Changes requested"
+	case metadata.ReviewStateCommented:
+		return "Commented"
+	case metadata.ReviewStateDismissed:
+		return "Dismissed"
+	default:
+		if state == "" {
+			return "Review"
+		}
+		return strings.ToUpper(state[:1]) + strings.ReplaceAll(state[1:], "_", " ")
+	}
+}
+
 // reviewMatchesCurrentTarget reports whether a review or comment pinned to head
 // on base still names the request's current target. A review without a recorded
 // base predates the field and matches on head alone.
@@ -789,12 +815,11 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 	out := make([]reviewView, 0, len(req.Reviews))
 	for ri := range req.Reviews {
 		rv := &req.Reviews[ri]
-		label := strings.ReplaceAll(rv.State, "_", " ")
 		headCurrent := rv.Head == req.Head
 		baseCurrent := rv.Base == "" || rv.Base == req.Base
 		current := headCurrent && baseCurrent
 		view := reviewView{ID: rv.ID, Author: rv.Author, Created: rv.Created, State: rv.State,
-			StateLabel: label, Head: rv.Head, HeadShort: shortCommit(rv.Head), Base: rv.Base,
+			StateLabel: reviewStateLabel(rv.State), Head: rv.Head, HeadShort: shortCommit(rv.Head), Base: rv.Base,
 			HeadCurrent: headCurrent, BaseCurrent: baseCurrent, Current: current,
 			Body:   w.renderMarkdownWithAttachments(m.Name, rv.Body, requestAttachmentBase(m.Name, req.ID)),
 			Source: rv.Body, CSRF: csrf}
@@ -811,6 +836,24 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 					view.Superseded = true
 				}
 			}
+		}
+		reviewBase := rv.Base
+		if reviewBase == "" {
+			reviewBase = req.Base
+		}
+		switch {
+		case !headCurrent:
+			view.TargetLabel = "Older head"
+			view.TargetTitle = fmt.Sprintf("Reviewed head %s against base %s. This review does not apply to the current head %s.", view.HeadShort, reviewBase, shortCommit(req.Head))
+		case !baseCurrent:
+			view.TargetLabel = "Older base"
+			view.TargetTitle = fmt.Sprintf("Reviewed head %s against base %s. This review does not apply to the current base %s.", view.HeadShort, reviewBase, req.Base)
+		case view.Superseded:
+			view.TargetLabel = "Superseded"
+			view.TargetTitle = fmt.Sprintf("Superseded by a later review from %s on the current head %s and base %s.", rv.Author, shortCommit(req.Head), req.Base)
+		case rv.State != metadata.ReviewStateCommented:
+			view.TargetLabel = "Current"
+			view.TargetTitle = fmt.Sprintf("Decision applies to the current head %s and base %s.", shortCommit(req.Head), req.Base)
 		}
 		var mine []commentView
 		syntheticSummary := false
@@ -894,18 +937,20 @@ func (w *Web) decorateReviewThread(r *http.Request, m *repo.Meta, req *metadata.
 		"open":     open,
 		"resolved": resolved,
 	}
-	for _, item := range []struct{ key, label string }{
-		{"all", "All"},
-		{"open", "Open"},
-		{"resolved", "Resolved"},
-	} {
-		u := base + "#request-discussion"
-		if item.key != "all" {
-			u = base + "?threads=" + item.key + "#request-discussion"
+	if allCount > 0 {
+		for _, item := range []struct{ key, label string }{
+			{"all", "All"},
+			{"open", "Open"},
+			{"resolved", "Resolved"},
+		} {
+			u := base + "#request-discussion"
+			if item.key != "all" {
+				u = base + "?threads=" + item.key + "#request-discussion"
+			}
+			v.Filters = append(v.Filters, threadFilter{
+				Key: item.key, Label: item.label, URL: u, Active: filter == item.key, Count: counts[item.key],
+			})
 		}
-		v.Filters = append(v.Filters, threadFilter{
-			Key: item.key, Label: item.label, URL: u, Active: filter == item.key, Count: counts[item.key],
-		})
 	}
 	if filter == "all" {
 		return v

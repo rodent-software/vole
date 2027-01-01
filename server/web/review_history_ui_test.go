@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/metadata"
@@ -100,7 +101,7 @@ func TestReviewHistoryFiltersAndCountsMatchVisibleThreads(t *testing.T) {
 		`Resolved <span class="chip-count">2</span>`,
 		"Open finding on current head.", "Resolved finding on current head.",
 		"Resolved only finding.", "Discussion stays visible.",
-		"1 open · 1 resolved", "0 open · 1 resolved",
+		`title="1 open review thread"`, `title="1 resolved review thread"`,
 		`id="review-` + res.Review.ID + `"`,
 		`id="review-` + res2.Review.ID + `"`,
 	} {
@@ -119,7 +120,8 @@ func TestReviewHistoryFiltersAndCountsMatchVisibleThreads(t *testing.T) {
 		`All <span class="chip-count">3</span>`,
 		`Open <span class="chip-count">1</span>`,
 		`Resolved <span class="chip-count">2</span>`,
-		"Open finding on current head.", "Discussion stays visible.", "1 open · 0 resolved",
+		"Open finding on current head.", "Discussion stays visible.",
+		`title="1 open review thread"`,
 		`id="review-` + res.Review.ID + `"`,
 	} {
 		if !strings.Contains(openBody, want) {
@@ -142,7 +144,7 @@ func TestReviewHistoryFiltersAndCountsMatchVisibleThreads(t *testing.T) {
 	resolvedBody := resolvedPage.Body.String()
 	for _, want := range []string{
 		"Resolved finding on current head.", "Resolved only finding.", "Discussion stays visible.",
-		"0 open · 1 resolved", `id="review-` + res.Review.ID + `"`, `id="review-` + res2.Review.ID + `"`,
+		`title="1 resolved review thread"`, `id="review-` + res.Review.ID + `"`, `id="review-` + res2.Review.ID + `"`,
 	} {
 		if !strings.Contains(resolvedBody, want) {
 			t.Fatalf("resolved filter missing %q:\n%s", want, resolvedBody)
@@ -309,10 +311,10 @@ func TestReviewHistoryMarksStaleAndCurrentDecisions(t *testing.T) {
 		`<details class="comment review-card" id="review-` + firstCurrent.Review.ID + `">`,
 		`<section class="comment review-card" id="review-` + latestCurrent.Review.ID + `">`,
 		`<span class="review-summary-excerpt muted">Old head decision.</span>`,
-		"older head", "current head",
-		"decision does not apply to the current head",
-		"superseded by a later review on the current head",
-		"decision applies to the current head",
+		"Older head", "Current", "Superseded",
+		"does not apply to the current head",
+		"Superseded by a later review from root on the current head",
+		"Decision applies to the current head",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page missing %q:\n%s", want, body)
@@ -476,11 +478,12 @@ func TestReviewBaseRetargetLabelsRanksAndCountsAsOlderRevision(t *testing.T) {
 	for _, want := range []string{
 		`<details class="comment review-card older-base" id="review-` + stale.Review.ID + `">`,
 		`<section class="comment review-card" id="review-` + current.Review.ID + `">`,
-		`<details class="comment review-finding unresolved older-revision" id="c-` + staleFinding.ID + `">`,
+		`<section class="comment review-finding unresolved older-revision" id="c-` + staleFinding.ID + `" data-finding-fold data-open="false">`,
+		`<button type="button" class="finding-toggle" data-finding-toggle aria-expanded="false" aria-controls="c-` + staleFinding.ID + `-body" aria-label="Show finding details">`,
 		`<span class="finding-excerpt muted">Finding on the old base.</span>`,
-		"older base", "current head", "base <code>main</code>",
-		"decision does not apply to the current base",
-		"decision applies to the current head",
+		"Older base", "Current", "against base main",
+		"does not apply to the current base",
+		"Decision applies to the current head",
 		">2 open review threads</a>",
 		"1 on the current head",
 	} {
@@ -493,5 +496,27 @@ func TestReviewBaseRetargetLabelsRanksAndCountsAsOlderRevision(t *testing.T) {
 	}
 	if strings.Index(body, `id="review-`+current.Review.ID+`"`) >= strings.Index(body, `id="review-`+stale.Review.ID+`"`) {
 		t.Fatalf("current-base review card did not sort before the stale-base card:\n%s", body)
+	}
+
+	// The older finding collapses with a header button, so its actions stay
+	// outside any disclosure summary.
+	doc, err := html.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleCard := htmlNodeByID(doc, "c-"+staleFinding.ID)
+	if staleCard == nil {
+		t.Fatalf("stale finding card missing:\n%s", body)
+	}
+	if htmlDescendantHasTag(staleCard, "summary") {
+		t.Fatalf("collapsible finding wraps its header in a summary:\n%s", body)
+	}
+	staleHeader := htmlChildByClass(staleCard, "review-finding-summary")
+	if staleHeader == nil || !htmlDescendantHasClass(staleHeader, "comment-tools") {
+		t.Fatalf("collapsible finding header lacks its actions:\n%s", body)
+	}
+	staleBody := htmlChildByClass(staleCard, "review-finding-body")
+	if staleBody == nil || htmlDescendantHasClass(staleBody, "comment-tools") {
+		t.Fatalf("collapsible finding body carries header actions:\n%s", body)
 	}
 }
