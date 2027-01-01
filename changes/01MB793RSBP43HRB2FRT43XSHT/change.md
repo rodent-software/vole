@@ -3,7 +3,7 @@ title: "Improve review card UI and UX"
 state: open
 author: rodent-coder
 base: main
-head: b68b1bcacff096fbfc0fd0de10f5854c1ef55ee8
+head: 47f6b4fa9c56c2aedab81272f1678de924747661
 head_ref: agent/rodent-coder/issue-01MB780PVR56E4VKGYE9QMQ8GYE9QMQ8KW
 closes:
   - 01MB780PVR56E4VKGYE9QMQ8KW
