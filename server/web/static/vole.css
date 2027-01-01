@@ -4560,7 +4560,7 @@ button.link, .link { min-height: 0; }
   .review-finding-body > .comment-snippet { margin: 0 10px 12px; }
   .review-finding-body > .comment-reply { padding: 0 10px 12px; }
   .review-finding-body > .comment-edit-form { padding: 8px 10px 12px; }
-  .thread-replies { margin: 8px 0 0 12px; }
+  .thread-replies, .review-finding-item > .thread-replies { margin: 8px 0 0 12px; }
   .comment-menu-toggle { width: 36px; height: 36px; }
   .attachment-image .attachment-link { width: 100%; max-width: 100%; }
   .attachment-thumb { max-height: 12rem; }
