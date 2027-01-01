@@ -1,6 +1,6 @@
 ---
 title: "Submit review button does not work"
-state: open
+state: closed
 author: keenan
 created: 2027-01-01T18:50:23Z
 labels:
