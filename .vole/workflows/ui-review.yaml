@@ -1,0 +1,29 @@
+# Run the dedicated lemming UI/visual reviewer after the Web UI browser job
+# publishes its `ui-screenshots` artifact. The reviewer reads the producer run's
+# artifacts through its workflow-run credential and returns bounded visual
+# findings on the matching open change request without editing files or
+# approving work.
+#
+# Runs as the existing rodent-coder bot account and uses OPENROUTER_API_KEY
+# with the open-weight Qwen3-VL vision model (present in Pi's OpenRouter catalog).
+# The lemming job is pinned at the exact library commit that introduced the
+# UI-review profile.
+version: 1
+name: UI Review
+on:
+  workflow-run:
+    workflows: [web-ui]
+    jobs: [browser]
+    types: [succeeded]
+concurrency:
+  group: [workflow, literal:ui-review]
+  policy: latest
+  cancel-in-progress: false
+jobs:
+  ui-review:
+    uses: lemming/.vole/jobs/ui-review.yaml@0a5f703996b89ac4a9e5cb04746c1ea96f76045f
+    acts-as: rodent-coder
+    with:
+      model: openrouter/qwen/qwen3-vl-235b-a22b-instruct
+    secrets:
+      OPENROUTER_API_KEY: OPENROUTER_API_KEY

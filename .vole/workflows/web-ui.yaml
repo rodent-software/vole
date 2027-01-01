@@ -1,0 +1,58 @@
+# Browser and visual checks for the web interface. Both jobs run against a real
+# `vole serve` process with a seeded fixture; the browser job publishes the
+# curated UI screenshots as the named `ui-screenshots` artifact for the UI
+# reviewer, and the visual job compares rendered pages against committed
+# Playwright baselines. The jobs are independent so a visual mismatch cannot
+# stop the browser job's screenshots from being available.
+#
+# Like verify, this workflow applies to every branch, including contributor
+# branches once a maintainer allows the exact tip, and becomes a required check
+# when the repository requires checks.
+version: 1
+name: Web UI
+on:
+  push:
+    branches: ["*"]
+concurrency:
+  group: [workflow, branch]
+  policy: latest
+  cancel-in-progress: true
+jobs:
+  browser:
+    guest: linux-amd64
+    image-file: web-ui
+    runs-on: linux-kvm
+    network: bridge
+    timeout: 20m
+    steps:
+      - name: functional browser tests
+        run: |
+          set -eu
+          cd e2e
+          npm ci --no-audit --no-fund
+          npm test
+        timeout: 15m
+      - name: capture UI screenshots
+        run: |
+          set -eu
+          cd e2e
+          npm run capture
+        timeout: 10m
+    artifacts:
+      - name: ui-screenshots
+        path: e2e/artifacts/ui-screenshots
+
+  visual:
+    guest: linux-amd64
+    image-file: web-ui
+    runs-on: linux-kvm
+    network: bridge
+    timeout: 20m
+    steps:
+      - name: visual baseline comparison
+        run: |
+          set -eu
+          cd e2e
+          npm ci --no-audit --no-fund
+          npm run test:visual
+        timeout: 15m
