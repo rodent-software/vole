@@ -156,19 +156,7 @@
 {{if .}}<ul class="attachments">{{range .}}<li class="attachment{{if .Image}} attachment-image{{end}}"><a class="attachment-link" href="{{.URL}}">{{if .Image}}<img class="attachment-thumb" src="{{.URL}}" alt="" loading="lazy" decoding="async">{{else}}<span class="attachment-icon">{{icon "file"}}</span>{{end}}<span class="attachment-meta"><span class="attachment-name">{{.Name}}</span><span class="attachment-size muted">{{bytes .Size}}</span></span></a></li>{{end}}</ul>{{end}}
 {{end}}
 
-{{define "comment_card"}}
-<article class="comment{{if .Deleted}} deleted{{end}}{{if .Finding}} finding{{if .Resolved}} resolved{{end}}{{end}}" id="c-{{.ID}}">
-  {{if .Deleted}}
-  <div class="comment-deleted">{{icon "circle-x"}}Comment deleted</div>
-  {{else}}
-  <header class="comment-head">
-    {{$u := user .Author}}
-    <span class="comment-author">{{template "userlink" $u}}</span>
-    <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
-    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved review thread"{{end}}{{else}} title="Unresolved review thread"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
-    {{if and .OlderRevision .HeadShort}}<span class="sr-only">older revision {{.HeadShort}} (written against head {{.HeadShort}})</span>{{end}}
-    {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="sr-only">head {{.HeadShort}}</span>{{end}}
-    {{if and .Anchor (not .Snippet)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
+{{define "comment_tools"}}
     <div class="comment-tools">
       {{if and .Finding .CanResolve}}
       <form class="thread-state-form" method="post" action="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-post="{{if .Resolved}}{{.ReopenURL}}{{else}}{{.ResolveURL}}{{end}}" hx-target="#{{.ThreadSection}}" hx-swap="outerHTML">
@@ -196,7 +184,9 @@
         </div>
       </div>
     </div>
-  </header>
+{{end}}
+
+{{define "comment_body_block"}}
   <div class="comment-body md">{{.Body}}</div>
   {{template "attachment_list" .Attachments}}
   {{if .Snippet}}
@@ -223,6 +213,9 @@
     </div>
   </form>
   {{end}}
+{{end}}
+
+{{define "comment_reply_box"}}
   {{if .CanReply}}
   <div class="comment-reply" data-comment-reply data-reply-for="{{.ID}}"{{if not .ReplyOpen}} hidden{{end}}>
     <form class="comment-reply-form" data-comment-form method="post" action="{{.ReplyURL}}" hx-post="{{.ReplyURL}}" hx-target="#{{.ThreadSection}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
@@ -239,8 +232,63 @@
     </form>
   </div>
   {{end}}
+{{end}}
+
+{{define "comment_card"}}
+<article class="comment{{if .Deleted}} deleted{{end}}{{if .Finding}} finding{{if .Resolved}} resolved{{end}}{{end}}" id="c-{{.ID}}">
+  {{if .Deleted}}
+  <div class="comment-deleted">{{icon "circle-x"}}Comment deleted</div>
+  {{else}}
+  <header class="comment-head">
+    {{$u := user .Author}}
+    <span class="comment-author">{{template "userlink" $u}}</span>
+    <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
+    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved review thread"{{end}}{{else}} title="Unresolved review thread"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
+    {{if and .OlderRevision .HeadShort}}<span class="sr-only">older revision {{.HeadShort}} (written against head {{.HeadShort}})</span>{{end}}
+    {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="sr-only">head {{.HeadShort}}</span>{{end}}
+    {{if and .Anchor (not .Snippet)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
+    {{template "comment_tools" .}}
+  </header>
+  {{template "comment_body_block" .}}
+  {{template "comment_reply_box" .}}
   {{end}}
 </article>
+{{end}}
+
+{{/* A review finding sits inside its review card as a flat, collapsible row
+     rather than a second card. Its summary carries the state and anchor; the
+     expanded body carries the prose, snippet, replies and actions. */}}
+{{define "review_finding"}}
+{{if .Deleted}}
+<div class="comment review-finding deleted" id="c-{{.ID}}">
+  <div class="comment-deleted">{{icon "circle-x"}}Comment deleted</div>
+</div>
+{{else}}
+{{$open := and .Finding (not .Resolved) (not .OlderRevision)}}
+<details class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}}{{if .OlderRevision}} older-revision{{end}}" id="c-{{.ID}}"{{if $open}} open{{end}}>
+  <summary class="review-finding-summary">
+    <span class="finding-state" aria-hidden="true">{{if .Resolved}}{{icon "check"}}{{else}}{{icon "message-square"}}{{end}}</span>
+    <span class="comment-author">{{template "userlink" (user .Author)}}</span>
+    {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved review thread"{{end}}{{else}} title="Unresolved review thread"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
+    {{if .Snippet}}<code class="finding-anchor">{{.Snippet.Path}}:{{.Snippet.Line}}</code>{{else if .Anchor}}<span class="muted finding-anchor">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
+    {{if .Replies}}<span class="finding-replies muted">{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</span>{{end}}
+    <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
+    <span class="finding-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
+  </summary>
+  <div class="review-finding-body">
+    {{if and .OlderRevision .HeadShort}}<p class="review-finding-note muted">Written against older head <code>{{.HeadShort}}</code>.</p>{{end}}
+    <div class="review-finding-toolbar">{{template "comment_tools" .}}</div>
+    {{template "comment_body_block" .}}
+    {{if .Replies}}
+    <details class="thread-replies" data-replies-for="{{.ID}}"{{if .ThreadOpen}} open{{end}}>
+      <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
+      <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
+    </details>
+    {{end}}
+    {{template "comment_reply_box" .}}
+  </div>
+</details>
+{{end}}
 {{end}}
 
 {{/* The discussion section of an issue or a change request: heading, threaded
@@ -292,28 +340,34 @@
   {{if .Reviews}}
   <div class="review-list">
     {{range .Reviews}}
-    <article class="comment review-card{{if not .HeadCurrent}} older-head{{else if not .BaseCurrent}} older-base{{end}}" id="review-{{.ID}}">
-      <header class="comment-head">
+    {{$reviewOpen := or .Open (and .Current (not .Superseded))}}
+    <details class="comment review-card{{if not .HeadCurrent}} older-head{{else if not .BaseCurrent}} older-base{{end}}" id="review-{{.ID}}"{{if $reviewOpen}} open{{end}}>
+      <summary class="comment-head review-card-summary">
         {{$u := user .Author}}
         <span class="comment-author">{{template "userlink" $u}}</span>
         <span class="chip chip-review">{{.StateLabel}}</span>
-        {{if .HeadShort}}<span class="muted">reviewed head <code>{{.HeadShort}}</code></span>{{end}}
-        {{if and .HeadCurrent (not .BaseCurrent) .Base}}<span class="muted">reviewed base <code>{{.Base}}</code></span>{{end}}
-        {{if .Current}}<span class="chip chip-current">current head</span>{{else if .HeadCurrent}}<span class="chip chip-older">older base</span>{{else}}<span class="chip chip-older">older head</span>{{end}}
-        <a class="comment-time" href="#review-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
-        {{if or .Open .Resolved}}<span class="muted">{{.Open}} open · {{.Resolved}} resolved</span>{{end}}
-        {{if ne .State "commented"}}
-          {{if .Current}}
-            {{if .Superseded}}<span class="muted review-decision">superseded by a later review on the current head</span>{{else}}<span class="muted review-decision">decision applies to the current head</span>{{end}}
-          {{else if .HeadCurrent}}<span class="muted review-decision">decision does not apply to the current base</span>
-          {{else}}<span class="muted review-decision">decision does not apply to the current head</span>{{end}}
-        {{else if not .Current}}
-          {{if .HeadCurrent}}<span class="muted review-decision">commented on an older base</span>{{else}}<span class="muted review-decision">commented on an older head</span>{{end}}
-        {{end}}
-      </header>
-      {{if .Body}}<div class="comment-body md">{{.Body}}</div>{{end}}
-      {{if .Threads}}<div class="review-threads">{{range .Threads}}{{template "comment_thread_root" .}}{{end}}</div>{{end}}
-    </article>
+        {{if or .Open .Resolved}}<span class="review-counts muted">{{.Open}} open · {{.Resolved}} resolved</span>{{end}}
+        <span class="review-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
+      </summary>
+      <div class="review-card-body">
+        <div class="review-meta">
+          {{if .HeadShort}}<span class="review-meta-item">reviewed head <code>{{.HeadShort}}</code></span>{{end}}
+          {{if and .HeadCurrent (not .BaseCurrent) .Base}}<span class="review-meta-item">reviewed base <code>{{.Base}}</code></span>{{end}}
+          {{if .Current}}<span class="chip chip-current">current head</span>{{else if .HeadCurrent}}<span class="chip chip-older">older base</span>{{else}}<span class="chip chip-older">older head</span>{{end}}
+          <a class="comment-time review-meta-time" href="#review-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
+          {{if ne .State "commented"}}
+            {{if .Current}}
+              {{if .Superseded}}<span class="muted review-decision">superseded by a later review on the current head</span>{{else}}<span class="muted review-decision">decision applies to the current head</span>{{end}}
+            {{else if .HeadCurrent}}<span class="muted review-decision">decision does not apply to the current base</span>
+            {{else}}<span class="muted review-decision">decision does not apply to the current head</span>{{end}}
+          {{else if not .Current}}
+            {{if .HeadCurrent}}<span class="muted review-decision">commented on an older base</span>{{else}}<span class="muted review-decision">commented on an older head</span>{{end}}
+          {{end}}
+        </div>
+        {{if .Body}}<div class="comment-body md review-summary-body">{{.Body}}</div>{{end}}
+        {{if .Threads}}<div class="review-threads">{{range .Threads}}{{template "review_finding" .}}{{end}}</div>{{end}}
+      </div>
+    </details>
     {{end}}
   </div>
   {{else if and .Review (ne .Filter "all")}}

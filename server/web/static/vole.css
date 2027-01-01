@@ -3124,9 +3124,9 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .comment-thread-item { margin: 0 0 14px; min-width: 0; }
 .comment-thread > .empty-state { margin: 0 0 var(--space-4); }
 
-/* A submitted review is one card: its summary sits on top and its inline review
-   threads are grouped beneath it on an inset rail. Keeping the threads inside
-   the card without a gutter made their borders overlap the review card's own. */
+/* Reviews are flat, collapsible cards. Findings inside a review are rows on
+   that card rather than nested cards, and each finding and its replies fold
+   independently. The summary stays sparse; head/base detail lives in the body. */
 .review-list {
   display: flex;
   flex-direction: column;
@@ -3134,20 +3134,130 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   margin: 0 0 var(--space-4);
   min-width: 0;
 }
-.review-card { min-width: 0; }
+.review-card {
+  display: block;
+  min-width: 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  scroll-margin-top: 16px;
+}
+.review-card:target { border-color: var(--accent); box-shadow: 0 0 0 var(--focus-ring-width) var(--accent-soft); }
 .review-card.older-head, .review-card.older-base { border-style: dashed; }
 .review-card.older-head > .comment-head, .review-card.older-base > .comment-head { background: color-mix(in srgb, var(--fg-muted) 4%, transparent); }
-.review-decision { font-size: var(--text-sm); }
-.review-threads {
-  margin: 10px var(--space-3) var(--space-3);
-  padding-left: var(--space-3);
-  border-left: 2px solid var(--border);
-  min-width: 0;
+.review-card > .review-card-summary {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
 }
-.review-threads > .comment-thread-item { margin: 0 0 var(--space-3); }
-.review-threads > .comment-thread-item:last-child { margin-bottom: 0; }
-.review-threads .thread-replies { margin-left: 12px; }
-.review-threads article.comment { background: var(--bg-raised); }
+.review-card > .review-card-summary::-webkit-details-marker { display: none; }
+.review-card > .review-card-summary:hover { background: var(--bg-hover); }
+.review-card > .review-card-summary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+.review-card:not([open]) > .review-card-summary { border-bottom: 0; }
+.review-chevron {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--fg-faint);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+.review-chevron .icon { width: 12px; height: 12px; }
+.review-card[open] > .review-card-summary .review-chevron { transform: rotate(90deg); }
+.review-counts { font-size: var(--text-sm); white-space: nowrap; }
+.review-card-body { min-width: 0; }
+.review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.review-meta-item { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.review-meta code { color: var(--fg); font-family: var(--mono); font-size: var(--text-xs); }
+.review-decision { font-size: var(--text-sm); flex-basis: 100%; }
+.review-meta-time { margin-left: auto; }
+.review-summary-body { padding-top: 8px; }
+.review-summary-body + .review-threads { border-top: 1px solid var(--border); }
+.review-threads { margin: 0; padding: 0; min-width: 0; }
+.review-finding {
+  display: block;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  scroll-margin-top: 16px;
+}
+.review-finding:first-child { border-top: 0; }
+.review-finding:target { background: var(--accent-soft); }
+.review-finding-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 9px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--text-md);
+}
+.review-finding-summary::-webkit-details-marker { display: none; }
+.review-finding-summary:hover { background: var(--bg-hover); }
+.review-finding-summary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+.review-finding[open] > .review-finding-summary { background: var(--bg-raised); }
+.finding-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.review-finding.resolved .finding-state { background: var(--good-soft); color: var(--good); }
+.finding-state .icon { width: 12px; height: 12px; }
+.finding-anchor {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+.finding-anchor code { font-family: inherit; }
+.finding-replies { font-size: var(--text-xs); white-space: nowrap; }
+.finding-chevron {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--fg-faint);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+.finding-chevron .icon { width: 12px; height: 12px; }
+.review-finding[open] > .review-finding-summary .finding-chevron { transform: rotate(90deg); }
+.review-finding-body { min-width: 0; border-top: 1px solid var(--border); }
+.review-finding-note { margin: 0; padding: 7px 14px 0; font-size: var(--text-sm); }
+.review-finding-toolbar { display: flex; justify-content: flex-end; padding: 4px 10px 0; }
+.review-finding-toolbar .comment-tools { margin-left: 0; }
+.review-finding-body > .comment-body { padding: 8px 14px 10px; }
+.review-finding-body > .attachments { padding: 0 14px 10px; }
+.review-finding-body > .comment-snippet { margin: 0 14px 12px; }
+.review-finding-body > .comment-reply { padding: 0 14px 12px; }
+.review-finding-body > .comment-edit-form { padding: 8px 14px 12px; }
+.review-finding-body > .thread-replies { margin: 0 14px 8px 22px; }
 
 /* Scope the card to the article that renders it. Prism calls a syntax token
    "comment" too, and an unscoped .comment rule put a rounded panel behind every
@@ -3252,17 +3362,34 @@ article.comment.deleted { background: transparent; border-style: dashed; }
 .attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
 .attachment-size { font-size: var(--text-2xs); }
 
-/* Replies are displayed one level deep: a root comment leads, all its
-   descendants sit on an indented rail, and the reply composer joins the thread. */
+/* Replies are displayed one level deep on a quiet rail. They are rows rather
+   than nested cards, so the root card stays the only raised surface. */
 .comment-replies {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 0;
   margin: 0;
-  padding-left: 12px;
+  padding-left: 14px;
   border-left: 2px solid var(--border);
 }
-.comment-replies article.comment { background: var(--bg-raised); }
+.comment-replies article.comment {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.comment-replies article.comment + article.comment { border-top: 1px solid var(--border); }
+.comment-replies .comment-head { background: transparent; border-bottom: 0; border-radius: 0; padding: 8px 0 2px; }
+.comment-replies .comment-body { padding: 4px 0 10px; }
+.comment-replies .attachments { padding: 0 0 8px; }
+.comment-replies .comment-reply { padding: 0 0 10px; }
+.comment-replies .comment-snippet { margin: 0 0 10px; }
+.comment-replies .comment-edit-form { padding: 6px 0 10px; }
+@media (max-width: 720px) {
+  .comment-replies .comment-head { padding-top: 8px; }
+  .comment-replies .comment-body { padding: 4px 0 10px; }
+  .comment-replies .attachments { padding: 0 0 8px; }
+  .comment-replies .comment-reply { padding: 0 0 10px; }
+}
 .comment-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
 .comment-reply-button,
 .comment-action-button {
@@ -3354,6 +3481,13 @@ article.comment.editing > .comment-reply,
 article.comment.editing > .attachments { display: none; }
 article.comment.editing > .comment-head .comment-tools,
 article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
+.review-finding.editing > .review-finding-body > .comment-body,
+.review-finding.editing > .review-finding-body > .comment-snippet,
+.review-finding.editing > .review-finding-body > .comment-reply,
+.review-finding.editing > .review-finding-body > .attachments,
+.review-finding.editing > .review-finding-body > .thread-replies,
+.review-finding.editing > .review-finding-body > .review-finding-note { display: none; }
+.review-finding.editing > .review-finding-body > .review-finding-toolbar .comment-tools { visibility: hidden; }
 
 /* Inline reply composer: opens directly under the comment it answers with the
    same markdown editor as the page. */
@@ -4407,7 +4541,15 @@ button.link, .link { min-height: 0; }
   .attachment { width: 100%; }
   .comment-reply { padding: 0 12px 12px; }
   .comment-replies { padding-left: 8px; }
-  .review-threads { margin: 8px 12px 12px; padding-left: 8px; }
+  .review-card-summary, .review-finding-summary { padding-left: 10px; padding-right: 10px; }
+  .review-meta { padding: 8px 10px; }
+  .finding-anchor { flex-basis: 100%; order: 5; max-width: 100%; padding-left: 28px; }
+  .review-finding-body > .comment-body { padding: 8px 10px 10px; }
+  .review-finding-body > .attachments { padding: 0 10px 10px; }
+  .review-finding-body > .comment-snippet { margin: 0 10px 12px; }
+  .review-finding-body > .comment-reply { padding: 0 10px 12px; }
+  .review-finding-body > .comment-edit-form { padding: 8px 10px 12px; }
+  .review-finding-body > .thread-replies { margin: 0 10px 8px 12px; }
   .thread-replies { margin: 8px 0 0 12px; }
   .comment-menu-toggle { width: 36px; height: 36px; }
   .attachment-image .attachment-link { width: 100%; max-width: 100%; }

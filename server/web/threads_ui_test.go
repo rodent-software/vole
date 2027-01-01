@@ -116,6 +116,66 @@ func TestSubmittedReviewRendersAndResolvesThreads(t *testing.T) {
 	}
 }
 
+func TestReviewCardsAreFlatAndCollapsible(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, head)
+	now := time.Now().UTC()
+
+	openFinding := reviewCommentForTest(t, "Please tighten this.", "alice", now)
+	resolvedFinding := reviewCommentForTest(t, "Already addressed.", "alice", now.Add(time.Second))
+	res, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head, Body: "Review summary."},
+		Comments: []*metadata.Comment{openFinding, resolvedFinding},
+	}, "alice", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolvedID := reviewCommentID(t, res.Comments, "Already addressed.")
+	if _, err := metadata.SetRequestThreadState(m.Git(), req.ID, resolvedID,
+		metadata.ThreadResolved, "alice", now.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	openID := reviewCommentID(t, res.Comments, "Please tighten this.")
+	reply := reviewCommentForTest(t, "Done in the next push.", "dev", now.Add(3*time.Second))
+	if err := metadata.AddReviewReply(m.Git(), req.ID, openID, reply, "dev"); err != nil {
+		t.Fatal(err)
+	}
+
+	rw := f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil,
+		map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
+	}
+	body := rw.Body.String()
+	for _, want := range []string{
+		`<details class="comment review-card" id="review-` + res.Review.ID + `" open>`,
+		`<summary class="comment-head review-card-summary">`,
+		`<details class="comment review-finding unresolved" id="c-` + openID + `" open>`,
+		`<details class="comment review-finding resolved" id="c-` + resolvedID + `">`,
+		`<summary class="review-finding-summary">`,
+		`<span class="review-counts muted">1 open · 1 resolved</span>`,
+		`<details class="thread-replies" data-replies-for="` + openID + `">`,
+		`1 reply`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("request page missing collapsible review markup %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `article class="comment finding`) {
+		t.Fatalf("review findings still render as nested cards:\n%s", body)
+	}
+	// A resolved finding starts folded; the unresolved one stays visible.
+	if strings.Contains(body, `id="c-`+resolvedID+`" open>`) {
+		t.Fatalf("resolved finding should default collapsed:\n%s", body)
+	}
+}
+
 func TestReviewOnlyConversationHasNoEmptyState(t *testing.T) {
 	t.Parallel()
 	f := adminWebFixture(t)
