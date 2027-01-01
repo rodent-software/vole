@@ -237,9 +237,13 @@ func TestRunCommandExitCancelAndTimeout(t *testing.T) {
 	// Build a working session that answers the heartbeat with an error.
 	s = captureSession(t, make(chan runnerRequest, 4), runnerReply{Op: "heartbeat", OK: false})
 	out.Reset()
-	code, lost, canceled = s.runCommand(context.Background(), helperCommand("sleep"), "run1", 3*time.Second, nil, &out)
+	cmd := helperCommand("sleep")
+	code, lost, canceled = s.runCommand(context.Background(), cmd, "run1", 3*time.Second, nil, &out)
 	if code != 1 || !lost || canceled {
 		t.Fatalf("lost = %d %v %v out=%q", code, lost, canceled, out.String())
+	}
+	if cmd.ProcessState == nil {
+		t.Fatal("a lost lease left the command running")
 	}
 	// Large disk reserve on a real directory triggers the disk guard.
 	s = &runnerSession{diskRoot: t.TempDir(), diskReserve: 1 << 60}

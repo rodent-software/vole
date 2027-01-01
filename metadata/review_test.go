@@ -98,6 +98,87 @@ func TestWriteRequestReviewAppliesWholeBatchInOneCommit(t *testing.T) {
 	}
 }
 
+func TestChangesRequestedSummaryOnlyCreatesResolvableThread(t *testing.T) {
+	g := newRequestRepo(t)
+	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	req, err := NewRequest("Summary finding", "body\n", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review: &Review{State: ReviewStateChangesRequested, Body: "Please rework the retry path."},
+	}, "wilbur", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Comments) != 1 || !res.Comments[0].Synthetic ||
+		strings.TrimSpace(res.Comments[0].Body) != "Please rework the retry path." {
+		t.Fatalf("synthetic comment = %+v", res.Comments)
+	}
+	threadID := res.Comments[0].ID
+	stored, err := GetRequest(g, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Reviews) != 1 || len(stored.Reviews[0].Comments) != 1 ||
+		!stored.Reviews[0].Comments[0].Synthetic {
+		t.Fatalf("stored review = %+v", stored.Reviews)
+	}
+	if open := stored.OpenReviewThreads(); len(open) != 1 || open[0] != threadID {
+		t.Fatalf("open review threads = %v, want [%s]", open, threadID)
+	}
+	if _, err := SetRequestThreadState(g, req.ID, threadID, ThreadResolved, "wilbur", now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ = GetRequest(g, req.ID)
+	if open := stored.OpenReviewThreads(); len(open) != 0 {
+		t.Fatalf("open review threads after resolve = %v", open)
+	}
+
+	// Reopen the synthetic thread; a later approval from the same reviewer on the
+	// same target supersedes the decision and resolves the synthetic thread.
+	if _, err := SetRequestThreadState(g, req.ID, threadID, ThreadOpen, "wilbur", now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review: &Review{State: ReviewStateApproved, Body: "Looks good now."},
+	}, "wilbur", now.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ = GetRequest(g, req.ID)
+	if ts := stored.Threads[threadID]; ts.State != ThreadResolved {
+		t.Fatalf("synthetic thread after approval = %+v", ts)
+	}
+
+	// A changes_requested review with inline comments does not add another one.
+	res2, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review:   &Review{State: ReviewStateChangesRequested, Body: "One line below."},
+		Comments: []*Comment{{Body: "Fix this line."}},
+	}, "wilbur", now.Add(4*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res2.Comments) != 1 || res2.Comments[0].Synthetic ||
+		strings.TrimSpace(res2.Comments[0].Body) != "Fix this line." {
+		t.Fatalf("review with inline comment = %+v", res2.Comments)
+	}
+
+	// An empty summary still produces a non-empty synthetic thread.
+	res3, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review: &Review{State: ReviewStateChangesRequested},
+	}, "wilbur", now.Add(5*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res3.Comments) != 1 || strings.TrimSpace(res3.Comments[0].Body) == "" {
+		t.Fatalf("empty-summary synthetic comment = %+v", res3.Comments)
+	}
+}
+
 func TestWriteRequestReviewRejectsWholeBatchWithoutCommit(t *testing.T) {
 	g := newRequestRepo(t)
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
@@ -282,5 +363,71 @@ func TestWriteRequestReviewApprovalValidation(t *testing.T) {
 	}, "wilbur", now)
 	if err == nil || !strings.Contains(err.Error(), "current") {
 		t.Fatalf("stale approving review err = %v", err)
+	}
+}
+
+func TestEditRequestReviewReplacesSummaryWithoutMovingTheReview(t *testing.T) {
+	g := newRequestRepo(t)
+	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	req, err := NewRequest("Editable review", "body\n", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	finding, _ := NewReviewComment("Please fix", "rodent-reviewer", now)
+	res, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review:   &Review{State: ReviewStateChangesRequested, Body: "Original summary"},
+		Comments: []*Comment{finding},
+	}, "rodent-reviewer", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := res.Review
+	edited, err := EditRequestReview(g, req.ID, before.ID, " **Edited summary**\n", "rodent-reviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edited.ID != before.ID || edited.Author != before.Author || edited.State != before.State ||
+		edited.Base != before.Base || edited.Head != before.Head || !edited.Created.Equal(before.Created) {
+		t.Fatalf("edit moved review fields: before=%+v after=%+v", before, edited)
+	}
+	if edited.Body != " **Edited summary**" {
+		t.Fatalf("edited body = %q", edited.Body)
+	}
+	stored, err := GetRequest(g, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := stored.Review(before.ID)
+	if got == nil || strings.TrimSpace(got.Body) != "**Edited summary**" || got.State != ReviewStateChangesRequested || got.Head != headSHA {
+		t.Fatalf("stored review = %+v", got)
+	}
+	if len(stored.Reviews) != 1 || len(stored.Reviews[0].Comments) != 1 || strings.TrimSpace(stored.Reviews[0].Comments[0].Body) != "Please fix" {
+		t.Fatalf("edit changed review comments: %+v", stored.Reviews)
+	}
+	if len(stored.Approvals) != 0 {
+		t.Fatalf("edit changed approvals: %+v", stored.Approvals)
+	}
+
+	// The same text is a no-op that keeps the branch tip.
+	tip, _ := g.RevParse(Ref)
+	if _, err := EditRequestReview(g, req.ID, before.ID, " **Edited summary**", "rodent-reviewer"); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := g.RevParse(Ref); after != tip {
+		t.Fatalf("no-op edit moved the metadata branch: %s -> %s", tip, after)
+	}
+
+	// Too-long summaries and unknown reviews are refused without moving the branch.
+	if _, err := EditRequestReview(g, req.ID, before.ID, strings.Repeat("x", MaxBodyBytes+1), "rodent-reviewer"); err == nil || !strings.Contains(err.Error(), "review summary") {
+		t.Fatalf("too-long summary err = %v", err)
+	}
+	if _, err := EditRequestReview(g, req.ID, "01ARZ3NDEKTSV4RRFFQ69G5FAV", "Nope", "rodent-reviewer"); err == nil || !strings.Contains(err.Error(), "no review") {
+		t.Fatalf("missing review err = %v", err)
+	}
+	if after, _ := g.RevParse(Ref); after != tip {
+		t.Fatalf("refused edit moved the metadata branch: %s -> %s", tip, after)
 	}
 }

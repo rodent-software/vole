@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"testing"
+	"time"
 )
 
 // captureSession is a session with no ssh under it that records the requests it is
@@ -59,6 +60,25 @@ func TestHeartbeatBetweenStepsNamesTheRun(t *testing.T) {
 			}
 		default:
 			t.Fatal("heartbeat sent no request")
+		}
+	}
+}
+
+func TestHeartbeatIntervalCapsLongLeases(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		lease time.Duration
+		want  time.Duration
+	}{
+		{0, time.Second},
+		{3 * time.Second, time.Second},
+		{30 * time.Second, 10 * time.Second},
+		{60 * time.Second, 10 * time.Second},
+		{300 * time.Second, 10 * time.Second},
+		{time.Hour, 10 * time.Second},
+	} {
+		if got := heartbeatInterval(tc.lease); got != tc.want {
+			t.Fatalf("heartbeatInterval(%s) = %s, want %s", tc.lease, got, tc.want)
 		}
 	}
 }

@@ -427,6 +427,12 @@ on an approval count: any reviewer who may discuss the repository can request
 changes and must later approve, dismiss, or leave the target behind for the
 block to clear.
 
+A `changes_requested` review with no inline comments carries its summary as an
+unanchored review thread, so it is visible as an unresolved thread and can be
+resolved or reopened like any other review comment. A later approval or
+dismissal from the same reviewer on the same target resolves that synthetic
+thread; explicit resolutions still take precedence.
+
 ### Approvals and combined results
 
 A protected branch accepts the reviewed head directly when it can fast-forward.
@@ -525,9 +531,12 @@ conversation excerpt reads the exact blob named by the comment, so later edits
 do not change the reviewed context.
 
 Comments and review threads support replies, one-level display nesting, editing,
-and deletion. Only the author can edit or delete a comment; an admin override is
-audited. Deletion leaves a tombstone for replies and does not erase Git history;
-deleting a review comment also removes its resolution record and attachments.
+and deletion. A submitted review's summary can be edited in place from its card
+on the Conversation tab, without changing its decision or reviewed target. Only
+the author can edit or delete a comment or edit a review summary; an admin
+override is audited. Deletion leaves a tombstone for replies and does not erase
+Git history; deleting a review comment also removes its resolution record and
+attachments.
 
 ### Protected branches
 

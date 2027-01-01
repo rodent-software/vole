@@ -227,6 +227,7 @@ func (s *Server) repoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{name}/changes/{id}/draft/comments/{comment}/attachments/{path...}", changePath(true, w.RequestDraftAttachment))
 	mux.HandleFunc("POST /{name}/changes/{id}/draft/retarget", changePath(false, w.RetargetRequestReviewDraft))
 	mux.HandleFunc("POST /{name}/changes/{id}/draft/discard", changePath(false, w.DiscardRequestReviewDraft))
+	mux.HandleFunc("POST /{name}/changes/{id}/reviews/{review}/edit", changePath(false, w.EditRequestReview))
 	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/edit", changePath(false, w.EditRequestComment))
 	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/delete", changePath(false, w.DeleteRequestComment))
 	mux.HandleFunc("POST /{name}/changes/{id}/comments/{comment}/resolve", changePath(false, w.ResolveRequestThread))

@@ -13,6 +13,10 @@ func newProcessGroup(cmd *exec.Cmd) {}
 // yet — so the bound this file promises is weaker on Windows than on unix. The
 // gap is documented rather than papered over with a kill that does not reach the
 // tree.
+func terminateProcessGroup(cmd *exec.Cmd) error {
+	return killProcessGroup(cmd)
+}
+
 func killProcessGroup(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil

@@ -35,9 +35,10 @@ import (
 // of it, and those are what the tools actually read.
 const Mount = "/cache"
 
-// DefaultBytes is the cap a runner uses when none is configured: five gigabytes
-// holds a race-enabled Go cache for a project this size several times over.
-const DefaultBytes int64 = 5 << 30
+// DefaultBytes is the cap a runner uses when none is configured. Twenty
+// gigabytes keeps Go build and module caches across image changes for a project
+// this size, instead of evicting them and making the next job cold.
+const DefaultBytes int64 = 20 << 30
 
 // Namespace is the directory one job's cache lives in. The parts are ordered so
 // that the two things worth separating are separated first: a repository never

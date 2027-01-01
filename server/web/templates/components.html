@@ -343,9 +343,9 @@
   {{if .Reviews}}
   <div class="review-list">
     {{range .Reviews}}
-    {{$reviewOpen := or .Open (and .Current (not .Superseded))}}
+    {{$reviewOpen := or .Open (and .Current (not .Superseded)) .Editing}}
     <div class="review-entry">
-      <details class="comment review-card{{if not .HeadCurrent}} older-head{{else if not .BaseCurrent}} older-base{{end}}" id="review-{{.ID}}"{{if $reviewOpen}} open{{end}}>
+      <details class="comment review-card{{if not .HeadCurrent}} older-head{{else if not .BaseCurrent}} older-base{{end}}{{if .Editing}} editing{{end}}" id="review-{{.ID}}"{{if $reviewOpen}} open{{end}}>
         <summary class="comment-head review-card-summary">
           {{$u := user .Author}}
           <span class="comment-author">{{template "userlink" $u}}</span>
@@ -359,6 +359,15 @@
             {{if and .HeadCurrent (not .BaseCurrent) .Base}}<span class="review-meta-item">reviewed base <code>{{.Base}}</code></span>{{end}}
             {{if .Current}}<span class="chip chip-current">current head</span>{{else if .HeadCurrent}}<span class="chip chip-older">older base</span>{{else}}<span class="chip chip-older">older head</span>{{end}}
             <a class="comment-time review-meta-time" href="#review-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
+            {{if or .Source .CanEdit}}
+            <div class="comment-menu" data-comment-menu>
+              <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Review actions">&#8943;</button>
+              <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
+                {{if .Source}}<button type="button" role="menuitem" data-copy-query="{{urlquery .Source}}">Copy text</button>{{end}}
+                {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
+              </div>
+            </div>
+            {{end}}
             {{if ne .State "commented"}}
               {{if .Current}}
                 {{if .Superseded}}<span class="muted review-decision">superseded by a later review on the current head</span>{{else}}<span class="muted review-decision">decision applies to the current head</span>{{end}}
@@ -369,6 +378,18 @@
             {{end}}
           </div>
           {{if .Body}}<div class="comment-body md review-summary-body">{{.Body}}</div>{{end}}
+          {{if .CanEdit}}
+          <form class="comment-edit-form" data-comment-edit-form method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="#request-discussion" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']"{{if not .Editing}} hidden{{end}}>
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            {{if .EditError}}<p class="error form-error" role="alert" tabindex="-1" data-form-error>{{.EditError}}</p>{{end}}
+            {{$summary := .Source}}{{if .Editing}}{{$summary = .EditValue}}{{end}}
+            {{template "markdown_editor" (mdEditor $.Name (printf "review-edit-%s" .ID) "summary" $summary "Summarize the review. Markdown is welcome." "Summary" "Edit review summary" (printf "/%s/changes/%s/attachments" $.Name $.Topic) false false false false)}}
+            <div class="form-actions">
+              <button class="secondary" type="button" data-comment-edit-cancel>Cancel</button>
+              <button type="submit">{{icon "check"}}Save summary</button>
+            </div>
+          </form>
+          {{end}}
         </div>
       </details>
       {{if .Threads}}<div class="review-threads">{{range .Threads}}{{template "review_finding" .}}{{end}}</div>{{end}}

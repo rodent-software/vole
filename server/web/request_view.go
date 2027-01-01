@@ -228,9 +228,19 @@ type reviewView struct {
 	DecisionApplies bool
 	Superseded      bool
 	Body            template.HTML
-	Threads         []commentView
-	Open            int
-	Resolved        int
+	// Source is the raw summary, for the inline edit form and "copy text".
+	Source string
+	// CanEdit, EditURL, and CSRF let the author (or an admin) edit the summary
+	// in place after submission.
+	CanEdit   bool
+	EditURL   string
+	CSRF      string
+	Editing   bool
+	EditValue string
+	EditError string
+	Threads   []commentView
+	Open      int
+	Resolved  int
 }
 
 type requestPageView struct {
@@ -646,7 +656,9 @@ func (w *Web) requestThreadFrom(r *http.Request, m *repo.Meta, req *metadata.Req
 		ThreadError: errMsg,
 	}, views)
 	v.Reviews = w.requestReviews(r, m, req)
-	return w.decorateReviewThread(r, m, req, v)
+	v = w.decorateReviewThread(r, m, req, v)
+	applyReviewDraft(&v)
+	return v
 }
 
 // reviewMatchesCurrentTarget reports whether a review or comment pinned to head
@@ -750,6 +762,11 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 	}
 	acl, _ := m.ACL()
 	canDiscuss := w.canDiscuss(r, acl)
+	who := w.accountName(r)
+	csrf := ""
+	if pr := w.principal(r); pr != nil {
+		csrf = pr.session.CSRF
+	}
 	base := "/" + m.Name + "/changes/" + req.ID + "/comments"
 	all := w.requestReviewComments(m, req)
 	byID := make(map[string]commentView, len(all))
@@ -779,7 +796,12 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 		view := reviewView{ID: rv.ID, Author: rv.Author, Created: rv.Created, State: rv.State,
 			StateLabel: label, Head: rv.Head, HeadShort: shortCommit(rv.Head), Base: rv.Base,
 			HeadCurrent: headCurrent, BaseCurrent: baseCurrent, Current: current,
-			Body: w.renderMarkdownWithAttachments(m.Name, rv.Body, requestAttachmentBase(m.Name, req.ID))}
+			Body:   w.renderMarkdownWithAttachments(m.Name, rv.Body, requestAttachmentBase(m.Name, req.ID)),
+			Source: rv.Body, CSRF: csrf}
+		if canModerateComment(acl, who, rv.Author) {
+			view.CanEdit = true
+			view.EditURL = "/" + m.Name + "/changes/" + req.ID + "/reviews/" + rv.ID + "/edit"
+		}
 		if current {
 			switch rv.State {
 			case metadata.ReviewStateApproved, metadata.ReviewStateChangesRequested, metadata.ReviewStateDismissed:
@@ -791,7 +813,11 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 			}
 		}
 		var mine []commentView
+		syntheticSummary := false
 		for _, rc := range rv.Comments {
+			if rc.Synthetic && rc.ReplyTo == "" && strings.TrimSpace(rc.Body) == strings.TrimSpace(rv.Body) {
+				syntheticSummary = true
+			}
 			if c, ok := byID[rc.ID]; ok {
 				if c.Head == "" {
 					c.Head = rv.Head
@@ -802,6 +828,11 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 				}
 				mine = append(mine, c)
 			}
+		}
+		if syntheticSummary {
+			// The synthetic thread already renders the summary; do not repeat it
+			// directly above the thread inside the same review card.
+			view.Body = ""
 		}
 		threaded := threadComments(mine)
 		sort.SliceStable(threaded, func(i, j int) bool {
