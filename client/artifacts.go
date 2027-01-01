@@ -140,7 +140,7 @@ func ExtractArtifactTar(r io.Reader, outDir string) error {
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
@@ -155,13 +155,16 @@ func ExtractArtifactTar(r io.Reader, outDir string) error {
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return fmt.Errorf("artifact path %q escapes the output directory", hdr.Name)
 		}
+		if hdr.Typeflag == 0 {
+			hdr.Typeflag = tar.TypeReg
+		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
 			if err := ensureSafeDir(absOut, target); err != nil {
 				return err
 			}
 			continue
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			if err := ensureSafeDir(absOut, filepath.Dir(target)); err != nil {
 				return err
 			}

@@ -139,17 +139,16 @@ dev_login = "dev"
 	if err := m.Git().UpdateRef("refs/heads/feature", base); err != nil {
 		return err
 	}
-	head, err := git.CommitFiles(repoGitAt(m, "2026-01-03T04:05:06Z"), "refs/heads/feature", func(files map[string][]byte) error {
+	if _, err := git.CommitFiles(repoGitAt(m, "2026-01-03T04:05:06Z"), "refs/heads/feature", func(files map[string][]byte) error {
 		files["README.md"] = []byte("# Vole Demo\n\nA sample repository used by browser and visual tests.\n\n## Review cards\n\nReview cards group a summary and its inline findings beside the code they discuss.\n\nReview threads are actionable; ordinary comments stay discussion.\n")
 		files["server/web/static/vole.css"] = []byte(".review-card {\n  display: grid;\n  gap: 8px;\n  border-radius: 8px;\n  padding: 12px;\n}\n\n.review-finding {\n  border: 1px solid var(--border);\n  border-radius: 6px;\n}\n")
 		files["server/web/templates/components.html"] = []byte("<article class=\"comment\">\n  <header class=\"comment-head\">\n    <span class=\"comment-author\">{{.Author}}</span>\n    <span class=\"comment-time\">{{since .Created.Unix}}</span>\n  </header>\n  <div class=\"comment-body\">{{.Body}}</div>\n</article>\n")
 		files["docs/review.md"] = []byte("# Reviewing changes\n\nUse review threads for actionable findings and comments for discussion.\n\nUnresolved findings stay visible on the conversation and Files tabs.\n")
 		return nil
-	}, "Polish review cards and thread context", "mira")
-	if err != nil {
+	}, "Polish review cards and thread context", "mira"); err != nil {
 		return err
 	}
-	head, err = git.CommitFiles(repoGitAt(m, "2026-01-03T04:06:07Z"), "refs/heads/feature", func(files map[string][]byte) error {
+	head, err := git.CommitFiles(repoGitAt(m, "2026-01-03T04:06:07Z"), "refs/heads/feature", func(files map[string][]byte) error {
 		files["docs/review.md"] = []byte("# Reviewing changes\n\nUse review threads for actionable findings and comments for discussion.\n\nUnresolved findings stay visible on the conversation and Files tabs.\n\nResolved findings remain in the review history.\n")
 		return nil
 	}, "Document resolved review history", "mira")
