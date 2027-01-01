@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ui-review:
-    uses: lemming/.vole/jobs/ui-review.yaml@0a5f703996b89ac4a9e5cb04746c1ea96f76045f
+    uses: lemming/.vole/jobs/ui-review.yaml@f6f86e11f085f954d28f9d28c8637f920480d90e
     acts-as: rodent-coder
     with:
       model: openrouter/qwen/qwen3-vl-235b-a22b-instruct
