@@ -10,8 +10,8 @@ closes:
   - 01MB99HF3CTCJCPZCT8YXQPWN0
 created: 2027-01-01T18:29:20Z
 ---
-The macOS guest agent environment does not include `/usr/local/bin` in PATH. The Go install step in `.vole/images/macos-base.yaml` creates `/usr/local/bin/go` and then runs `go version`, which exited 127 during the image build for run 01MB9749V8YNDFCTGYSF5JE4HZ.
+The macOS guest agent environment does not include `/usr/local/bin` in PATH. The Go install step in `.vole/images/macos-base.yaml` creates `/usr/local/bin/go` and then runs `go version`, which exited 127 during the image build for run 01MB9749V8YNDFCTGYSF5JE4HZ. Prepend `/usr/local/bin` to PATH within that build step.
 
-Prepend `/usr/local/bin` to PATH within that build step. Job steps already set PATH to include `/usr/local/bin`, so the built image exposes Go to them as intended.
+The same change also restores `-parallel 8` for the macOS verify job (Linux remains at 16): the server package integration tests time out waiting for runs at 16 on the macOS guest.
 
-Verified with `vole workflow check`; the change request branch CI will build the new macOS image and run the native macOS tests.
+Verified with `vole workflow check`; all three workflow checks for head d126473f pass, including the native macOS suite.
