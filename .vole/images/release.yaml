@@ -1,8 +1,8 @@
 # The image a release build runs in. Every input is in this PacaFile: it starts
-# from the catalog's Ubuntu 24.04 rootfs and installs the Go toolchain, the
-# tools the release-path tests and packaging need, and the Go toolchain. Vole
-# stores no images, so each runner builds this definition locally and reuses it
-# by definition digest.
+# from the catalog's Ubuntu 24.04 rootfs and installs the Go toolchain and the
+# pinned release tools (nfpm, cyclonedx-gomod, govulncheck), so jobs do not
+# rebuild them with `go run ...@version`. Vole stores no images, so each runner
+# builds this definition locally and reuses it by definition digest.
 
 name: release
 bootstrap: ubuntu-24.04.5-amd64
@@ -19,16 +19,27 @@ build:
         apt-get install -y --no-install-recommends build-essential git git-lfs openssh-client python3 python3-venv python3-yaml gnupg ca-certificates curl xz-utils dpkg-dev createrepo-c pacman-package-manager makepkg libarchive-tools zstd rpm-common rpm wixl msitools
         rm -rf /var/lib/apt/lists/*
         cd /tmp
-        curl -fsSLO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+        curl -fsSLO https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
         expected=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' |
-          python3 -c 'import json,sys; print(next(f["sha256"] for r in json.load(sys.stdin) if r["version"] == "go1.27.4" for f in r["files"] if f["filename"] == "go1.27.4.linux-amd64.tar.gz"))')
-        echo "$expected  go1.27.4.linux-amd64.tar.gz" | sha256sum -c -
+          python3 -c 'import json,sys; print(next(f["sha256"] for r in json.load(sys.stdin) if r["version"] == "go1.27.5" for f in r["files"] if f["filename"] == "go1.27.5.linux-amd64.tar.gz"))')
+        echo "$expected  go1.27.5.linux-amd64.tar.gz" | sha256sum -c -
         rm -rf /usr/local/go
-        tar --no-same-owner -C /usr/local -xzf go1.27.4.linux-amd64.tar.gz
-        rm -f go1.27.4.linux-amd64.tar.gz
+        tar --no-same-owner -C /usr/local -xzf go1.27.5.linux-amd64.tar.gz
+        rm -f go1.27.5.linux-amd64.tar.gz
         ln -sf /usr/local/go/bin/go /usr/local/bin/go
         ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
         go version
+    - run: |
+        set -eu
+        export GOTOOLCHAIN=local
+        export GOMODCACHE=/tmp/go-mod
+        export GOCACHE=/tmp/go-build
+        export GOBIN=/usr/local/bin
+        go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+        go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0
+        go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+        rm -rf /tmp/go-mod /tmp/go-build
+        ls -l /usr/local/bin/nfpm /usr/local/bin/cyclonedx-gomod /usr/local/bin/govulncheck
     - run: useradd --uid 1000 --create-home --shell /bin/sh ci
 image:
   env:

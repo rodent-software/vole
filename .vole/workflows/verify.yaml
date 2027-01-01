@@ -36,6 +36,8 @@ jobs:
     runs-on: linux-kvm
     image-file: verify
     network: bridge
+    env:
+      PIP_CACHE_DIR: /cache/pip
     steps:
       - name: format
         run: |
@@ -46,7 +48,7 @@ jobs:
             exit 1
           fi
       - name: lint
-        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
+        run: golangci-lint run ./...
         timeout: 15m
       - name: vet
         run: go vet ./...
@@ -104,8 +106,8 @@ jobs:
       - name: licenses
         run: |
           set -eu
-          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0 \
-            app -json -noserial -std -licenses -main cmd/vole -output "${TMPDIR:-/tmp}/vole-licenses.json" .
+          cyclonedx-gomod app -json -noserial -std -licenses -main cmd/vole \
+            -output "${TMPDIR:-/tmp}/vole-licenses.json" .
           python3 scripts/check-licenses.py "${TMPDIR:-/tmp}/vole-licenses.json"
         timeout: 15m
       # A new reachable standard-library or dependency vulnerability fails the
@@ -115,7 +117,7 @@ jobs:
       # describes. A vulnerability the code cannot reach is reported and does not
       # fail the build; only a reachable one is a finding.
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        run: govulncheck ./...
         timeout: 15m
       - name: install script
         run: scripts/check-install.sh
@@ -160,12 +162,12 @@ jobs:
       # from lowering the tested statement total without noticing.
       # Integration tests spend most of their time waiting on child processes,
       # so they benefit from a higher parallel limit even on a small VM. Go's
-      # defaults follow GOMAXPROCS, which left only two of them running on the
-      # 2-vCPU macOS guest and made the server package take over five minutes.
+      # defaults follow GOMAXPROCS; the suite is written for sixteen concurrent
+      # tests, which keeps the server package from stretching the job.
       - name: test
         run: |
           set -eu
-          CGO_ENABLED=1 go test -race -count=1 -parallel 8 -covermode=atomic \
+          CGO_ENABLED=1 go test -race -count=1 -parallel 16 -covermode=atomic \
             -coverprofile="${TMPDIR:-/tmp}/vole-coverage.out" ./...
         timeout: 30m
       - name: coverage
@@ -175,7 +177,8 @@ jobs:
   # Native macOS tests. Vole ships a macOS binary, and the unix tests that run on
   # Linux are not the whole story: path handling, sockets, exec and the service
   # helpers differ on Darwin. macos-base is shared byte-for-byte with Paca's
-  # smoke workflow, so the cached image is reused on the same runner.
+  # smoke workflow, so the cached image is reused on the same runner; it already
+  # carries the Go toolchain.
   macos:
     name: macOS arm64 tests
     guest: macos-arm64
@@ -188,22 +191,11 @@ jobs:
       GOCACHE: /cache/go-build
       GOMODCACHE: /cache/go-mod
     steps:
-      - name: Go toolchain
-        run: |
-          set -eu
-          curl -fsSL -o /tmp/go.tar.gz https://go.dev/dl/go1.27.4.darwin-arm64.tar.gz
-          sudo rm -rf /usr/local/go
-          sudo tar -C /usr/local -xzf /tmp/go.tar.gz
-          rm -f /tmp/go.tar.gz
-          sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
-          sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
-          go version
-        timeout: 10m
       - name: vet
         run: go vet ./...
         timeout: 10m
       - name: test
-        run: go test -count=1 -parallel 8 ./...
+        run: go test -count=1 -parallel 16 ./...
         timeout: 35m
 
   # Native Windows tests. The Windows-specific platform files and tests are
