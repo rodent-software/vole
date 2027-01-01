@@ -1,6 +1,6 @@
 ---
 title: "Polish inline review comment UX on the Changes tab"
-state: open
+state: closed
 author: keenan
 created: 2027-01-01T02:27:14Z
 assignees:
