@@ -1162,7 +1162,7 @@ const fitTextarea = (area) => {
   const draftStore = new Map();
   let pendingThreadSwap = false;
   let submitting = null;
-  let openReplyThreads = new Set();
+  let replyThreads = new Map();
   let openFolds = new Map();
 
   const threadRootOf = (el) => (el && el.closest ? el.closest('[data-comment-thread]') : null);
@@ -1177,15 +1177,16 @@ const fitTextarea = (area) => {
     }
   };
   const captureOpenReplies = () => {
-    openReplyThreads = new Set(Array.from(document.querySelectorAll('details.thread-replies[open][data-replies-for]'))
-      .map((details) => details.getAttribute('data-replies-for'))
-      .filter(Boolean));
+    replyThreads = new Map(Array.from(document.querySelectorAll('details.thread-replies[data-replies-for]'))
+      .map((details) => [details.getAttribute('data-replies-for'), details.open])
+      .filter(([id]) => id));
     openFolds = new Map(Array.from(document.querySelectorAll('details.review-card[id], details.review-finding[id]'))
       .map((details) => [details.id, details.open]));
   };
   const restoreOpenReplies = (root) => {
     root.querySelectorAll('details.thread-replies[data-replies-for]').forEach((details) => {
-      if (openReplyThreads.has(details.getAttribute('data-replies-for'))) details.open = true;
+      const id = details.getAttribute('data-replies-for');
+      if (replyThreads.has(id)) details.open = replyThreads.get(id);
     });
     root.querySelectorAll('details.review-card[id], details.review-finding[id]').forEach((details) => {
       if (openFolds.has(details.id)) details.open = openFolds.get(details.id);
@@ -1383,7 +1384,7 @@ const fitTextarea = (area) => {
       }
     });
     submitting = null;
-    openReplyThreads = new Set();
+    replyThreads = new Map();
     openFolds = new Map();
     revealHashTarget();
   });
