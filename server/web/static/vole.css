@@ -3200,7 +3200,7 @@ details.review-card:not([open]) .review-summary-excerpt { display: block; }
 .review-count-resolved { color: var(--good); }
 .review-card-summary > .comment-time { margin-left: 0; }
 .review-card > .review-card-summary > .comment-menu { margin-left: auto; }
-.review-card-summary > .review-chevron { margin-left: 0; }
+.review-card-summary > .comment-menu + .review-chevron { margin-left: 0; }
 .review-card-body { min-width: 0; }
 .review-summary-body { padding-top: 10px; }
 .review-threads {
@@ -4580,7 +4580,7 @@ button.link, .link { min-height: 0; }
   .comment-replies { padding-left: 8px; }
   .review-threads { margin-left: 8px; padding-left: 10px; }
   .review-card-summary, .review-finding-summary { padding-left: 10px; padding-right: 10px; }
-  .finding-anchor { flex-basis: 100%; order: 5; max-width: 100%; padding-left: 28px; }
+  .finding-anchor { flex-basis: 100%; order: 5; max-width: 100%; }
   .review-finding-body > .comment-body { padding: 8px 10px 8px; }
   .review-finding-body > .attachments { padding: 0 10px 10px; }
   .review-finding-body > .comment-snippet { margin: 0 10px 12px; }
