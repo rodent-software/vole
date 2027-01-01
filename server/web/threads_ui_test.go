@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
 	"rodent.software/vole/metadata"
 )
 
@@ -174,6 +175,85 @@ func TestReviewCardsAreFlatAndCollapsible(t *testing.T) {
 	if strings.Contains(body, `id="c-`+resolvedID+`" open>`) {
 		t.Fatalf("resolved finding should default collapsed:\n%s", body)
 	}
+
+	// Each comment is its own card: findings are not inside the review card,
+	// and replies are not inside their finding card.
+	doc, err := html.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewCard := htmlNodeByID(doc, "review-"+res.Review.ID)
+	if reviewCard == nil {
+		t.Fatalf("review card missing:\n%s", body)
+	}
+	if htmlHasClass(reviewCard, "review-finding") || htmlDescendantHasClass(reviewCard, "review-finding") {
+		t.Fatalf("findings are nested inside the review card:\n%s", body)
+	}
+	findingCard := htmlNodeByID(doc, "c-"+openID)
+	if findingCard == nil || !htmlHasClass(findingCard, "review-finding") {
+		t.Fatalf("finding card missing:\n%s", body)
+	}
+	if htmlHasAncestorClass(findingCard, "review-card") {
+		t.Fatalf("finding card is nested inside the review card:\n%s", body)
+	}
+	replyCard := htmlNodeByID(doc, "c-"+reply.ID)
+	if replyCard == nil || !htmlHasClass(replyCard, "comment") {
+		t.Fatalf("reply card missing:\n%s", body)
+	}
+	if htmlHasAncestorClass(replyCard, "review-card") || htmlHasAncestorClass(replyCard, "review-finding") {
+		t.Fatalf("reply card is nested inside another card:\n%s", body)
+	}
+}
+
+func htmlNodeByID(n *html.Node, id string) *html.Node {
+	if n.Type == html.ElementNode {
+		for _, attr := range n.Attr {
+			if attr.Key == "id" && attr.Val == id {
+				return n
+			}
+		}
+	}
+	for child := n.FirstChild; child != nil; child = child.NextSibling {
+		if found := htmlNodeByID(child, id); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func htmlHasClass(n *html.Node, class string) bool {
+	for _, attr := range n.Attr {
+		if attr.Key != "class" {
+			continue
+		}
+		for _, got := range strings.Fields(attr.Val) {
+			if got == class {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func htmlDescendantHasClass(n *html.Node, class string) bool {
+	for child := n.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode && htmlHasClass(child, class) {
+			return true
+		}
+		if htmlDescendantHasClass(child, class) {
+			return true
+		}
+	}
+	return false
+}
+
+func htmlHasAncestorClass(n *html.Node, class string) bool {
+	for parent := n.Parent; parent != nil; parent = parent.Parent {
+		if parent.Type == html.ElementNode && htmlHasClass(parent, class) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestDeletedReviewFindingKeepsReplies(t *testing.T) {
