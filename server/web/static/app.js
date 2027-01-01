@@ -1584,6 +1584,7 @@ const fitTextarea = (area) => {
 
     const item = event.target.closest('[data-comment-menu-list] button, [data-comment-menu-list] a');
     if (item) {
+      if (item.type !== 'submit') event.preventDefault();
       if (item.hasAttribute('data-comment-edit')) {
         const article = item.closest('.comment');
         const form = article && article.querySelector('[data-comment-edit-form]');

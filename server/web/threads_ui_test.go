@@ -164,6 +164,7 @@ func TestReviewCardsAreFlatAndCollapsible(t *testing.T) {
 	for _, want := range []string{
 		`<section class="comment review-card" id="review-` + res.Review.ID + `">`,
 		`<header class="comment-head review-card-summary">`,
+		`<span class="review-meta-item">head <code>`,
 		`<span class="review-summary-excerpt muted">Review summary.</span>`,
 		`<section class="comment review-finding unresolved" id="c-` + openID + `">`,
 		`<section class="comment review-finding resolved" id="c-` + resolvedID + `">`,
@@ -179,6 +180,12 @@ func TestReviewCardsAreFlatAndCollapsible(t *testing.T) {
 	}
 	if strings.Contains(body, `article class="comment finding`) {
 		t.Fatalf("review findings still render as nested cards:\n%s", body)
+	}
+	if strings.Contains(body, "finding-state") {
+		t.Fatalf("finding header still renders the duplicate state icon:\n%s", body)
+	}
+	if strings.Contains(body, `class="review-meta"`) {
+		t.Fatalf("review card still renders a separate meta row:\n%s", body)
 	}
 	// Current-head findings are sections, not disclosures, resolved or not.
 	if strings.Contains(body, `<details class="comment review-finding unresolved"`) ||

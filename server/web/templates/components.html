@@ -191,12 +191,6 @@
   {{template "attachment_list" .Attachments}}
   {{if and .Snippet (not .Inline)}}
   <div class="comment-snippet">
-    <div class="snippet-head">
-      <code>{{.Snippet.Path}}:{{.Snippet.Line}}</code>
-      <span class="muted">({{.Snippet.Side}} side)</span>
-      {{if not .Current}}<span class="conflict">original line</span>{{end}}
-      <a class="snippet-files-link" href="{{.Snippet.FilesURL}}">View in Files</a>
-    </div>
     <div class="snippet-code">{{range .Snippet.Preview}}<div class="snippet-line{{if .Anchor}} anchor{{end}}"><span class="snippet-no">{{.No}}</span><span class="snippet-text">{{.Text}}</span></div>{{end}}</div>
     {{if .Snippet.HasMore}}
     <details class="snippet-more">
@@ -251,7 +245,10 @@
     {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved review thread"{{end}}{{else}} title="Unresolved review thread"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
     {{if and .OlderRevision .HeadShort}}<span class="sr-only">older revision {{.HeadShort}} (written against head {{.HeadShort}})</span>{{end}}
     {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="sr-only">head {{.HeadShort}}</span>{{end}}
-    {{if and .Anchor (not .Snippet) (not .Inline)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
+    {{if and .Anchor (not .Inline)}}
+    <span class="muted comment-anchor">on {{if .Snippet}}<a href="{{.Snippet.FilesURL}}" title="View in Files"><code>{{.Anchor.Path}}:{{.Anchor.Line}}</code></a>{{else}}<code>{{.Anchor.Path}}:{{.Anchor.Line}}</code>{{end}} ({{.Anchor.Side}} side)</span>
+    {{if not .Current}}<span class="conflict">original line</span>{{end}}
+    {{end}}
     {{template "comment_tools" .}}
   </header>
   {{template "comment_body_block" .}}
@@ -301,10 +298,9 @@
 <section class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}}" id="c-{{.ID}}">
   <header class="review-finding-summary">
 {{end}}
-    <span class="finding-state" aria-hidden="true">{{if .Resolved}}{{icon "check"}}{{else}}{{icon "message-square"}}{{end}}</span>
     <span class="comment-author">{{template "userlink" (user .Author)}}</span>
     {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved review thread"{{end}}{{else}} title="Unresolved review thread"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
-    {{if .Snippet}}<code class="finding-anchor">{{.Snippet.Path}}:{{.Snippet.Line}}</code>{{else if .Anchor}}<span class="muted finding-anchor">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
+    {{if .Snippet}}<a class="finding-anchor" href="{{.Snippet.FilesURL}}" title="View in Files"><code>{{.Snippet.Path}}:{{.Snippet.Line}}</code></a> <span class="muted finding-side">({{.Snippet.Side}} side)</span>{{if not .Current}} <span class="conflict">original line</span>{{end}}{{else if .Anchor}}<span class="muted finding-anchor">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
     {{if .Replies}}<span class="finding-replies muted">{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</span>{{end}}
     <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
     {{if .Source}}<span class="finding-excerpt muted">{{excerpt .Source 180}}</span>{{end}}
@@ -388,37 +384,35 @@
           <span class="comment-author">{{template "userlink" $u}}</span>
           <span class="chip chip-review">{{.StateLabel}}</span>
           {{if or .Open .Resolved}}<span class="review-counts muted">{{.Open}} open · {{.Resolved}} resolved</span>{{end}}
-          {{if .Source}}<span class="review-summary-excerpt muted">{{excerpt .Source 220}}</span>{{end}}
+          {{if .HeadShort}}<span class="review-meta-item">head <code>{{.HeadShort}}</code></span>{{end}}
+          {{if and .HeadCurrent (not .BaseCurrent) .Base}}<span class="review-meta-item">base <code>{{.Base}}</code></span>{{end}}
+          {{if .Current}}<span class="chip chip-current">current head</span>{{else if .HeadCurrent}}<span class="chip chip-older">older base</span>{{else}}<span class="chip chip-older">older head</span>{{end}}
+          <a class="comment-time review-card-time" href="#review-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
+          {{if or .Source .CanEdit}}
+          <span class="comment-menu" data-comment-menu>
+            <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Review actions">&#8943;</button>
+            <span class="comment-menu-list" data-comment-menu-list role="menu" hidden>
+              {{if .Source}}<button type="button" role="menuitem" data-copy-query="{{urlquery .Source}}">Copy text</button>{{end}}
+              {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
+            </span>
+          </span>
+          {{end}}
           {{if $reviewCollapsible}}<span class="review-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>{{end}}
+          {{if .Source}}<span class="review-summary-excerpt muted">{{excerpt .Source 220}}</span>{{end}}
+          {{if ne .State "commented"}}
+            {{if .Current}}
+              {{if .Superseded}}<span class="muted review-decision">superseded by a later review on the current head</span>{{else}}<span class="muted review-decision">decision applies to the current head</span>{{end}}
+            {{else if .HeadCurrent}}<span class="muted review-decision">decision does not apply to the current base</span>
+            {{else}}<span class="muted review-decision">decision does not apply to the current head</span>{{end}}
+          {{else if not .Current}}
+            {{if .HeadCurrent}}<span class="muted review-decision">commented on an older base</span>{{else}}<span class="muted review-decision">commented on an older head</span>{{end}}
+          {{end}}
       {{if $reviewCollapsible}}
         </summary>
       {{else}}
         </header>
       {{end}}
         <div class="review-card-body">
-          <div class="review-meta">
-            {{if .HeadShort}}<span class="review-meta-item">reviewed head <code>{{.HeadShort}}</code></span>{{end}}
-            {{if and .HeadCurrent (not .BaseCurrent) .Base}}<span class="review-meta-item">reviewed base <code>{{.Base}}</code></span>{{end}}
-            {{if .Current}}<span class="chip chip-current">current head</span>{{else if .HeadCurrent}}<span class="chip chip-older">older base</span>{{else}}<span class="chip chip-older">older head</span>{{end}}
-            <a class="comment-time review-meta-time" href="#review-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
-            {{if or .Source .CanEdit}}
-            <div class="comment-menu" data-comment-menu>
-              <button type="button" class="comment-menu-toggle" data-comment-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Review actions">&#8943;</button>
-              <div class="comment-menu-list" data-comment-menu-list role="menu" hidden>
-                {{if .Source}}<button type="button" role="menuitem" data-copy-query="{{urlquery .Source}}">Copy text</button>{{end}}
-                {{if .CanEdit}}<button type="button" role="menuitem" data-comment-edit>Edit</button>{{end}}
-              </div>
-            </div>
-            {{end}}
-            {{if ne .State "commented"}}
-              {{if .Current}}
-                {{if .Superseded}}<span class="muted review-decision">superseded by a later review on the current head</span>{{else}}<span class="muted review-decision">decision applies to the current head</span>{{end}}
-              {{else if .HeadCurrent}}<span class="muted review-decision">decision does not apply to the current base</span>
-              {{else}}<span class="muted review-decision">decision does not apply to the current head</span>{{end}}
-            {{else if not .Current}}
-              {{if .HeadCurrent}}<span class="muted review-decision">commented on an older base</span>{{else}}<span class="muted review-decision">commented on an older head</span>{{end}}
-            {{end}}
-          </div>
           {{if .Body}}<div class="comment-body md review-summary-body">{{.Body}}</div>{{end}}
           {{if .CanEdit}}
           <form class="comment-edit-form" data-comment-edit-form method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="#request-discussion" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']"{{if not .Editing}} hidden{{end}}>

@@ -478,7 +478,7 @@ func TestReviewBaseRetargetLabelsRanksAndCountsAsOlderRevision(t *testing.T) {
 		`<section class="comment review-card" id="review-` + current.Review.ID + `">`,
 		`<details class="comment review-finding unresolved older-revision" id="c-` + staleFinding.ID + `">`,
 		`<span class="finding-excerpt muted">Finding on the old base.</span>`,
-		"older base", "current head", "reviewed base <code>main</code>",
+		"older base", "current head", "base <code>main</code>",
 		"decision does not apply to the current base",
 		"decision applies to the current head",
 		">2 open review threads</a>",

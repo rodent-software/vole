@@ -159,8 +159,8 @@ func TestConversationShowsCompactSnippetAndExpandedReplies(t *testing.T) {
 	page := rw.Body.String()
 	for _, want := range []string{
 		`<div class="comment-snippet">`,
-		`<div class="snippet-head">`,
 		`<code>README.md:3</code>`,
+		`title="View in Files"`,
 		`<div class="snippet-line anchor">`,
 		`<details class="snippet-more">`,
 		`Show full context (6 lines)`,
@@ -172,8 +172,12 @@ func TestConversationShowsCompactSnippetAndExpandedReplies(t *testing.T) {
 			t.Fatalf("conversation page missing %q:\n%s", want, page)
 		}
 	}
+	if strings.Count(page, "README.md:3") != 1 {
+		t.Fatalf("conversation page repeated the anchor outside the comment header:\n%s", page)
+	}
 	for _, unwanted := range []string{
 		`<details class="comment-snippet"`,
+		`class="snippet-head"`,
 		`class="thread-replies-more"`,
 	} {
 		if strings.Contains(page, unwanted) {
