@@ -621,7 +621,7 @@
   </div>
   <div class="form-actions">
     <button type="submit" form="review-draft-form" class="secondary" data-review-save>{{icon "check"}}<span>Save draft</span></button>
-    <button type="submit" form="review-draft-form" data-review-submit{{if .Draft.Stale}} disabled{{end}}>{{icon "git-pull-request"}}<span>Submit review</span></button>
+    <button type="submit" form="review-draft-form" formaction="/{{.Name}}/changes/{{.Request.ID}}/review" formmethod="post" data-review-submit{{if .Draft.Stale}} disabled{{end}}>{{icon "git-pull-request"}}<span>Submit review</span></button>
     {{if .Draft.Exists}}
     <button type="submit" form="review-draft-form" class="link" formaction="/{{.Name}}/changes/{{.Request.ID}}/draft/discard" formmethod="post" formnovalidate data-review-discard>Discard draft</button>
     {{end}}

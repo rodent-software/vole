@@ -90,6 +90,7 @@ func TestReviewDraftPersistsStagesAttachmentsAndSubmits(t *testing.T) {
 			"Please cover this line.", "preview.png",
 			"/demo/changes/" + req.ID + "/draft/comments/" + commentID + "/attachments/preview.png",
 			"Edit comment", "Remove", "Save draft", "Submit review",
+			`formaction="/demo/changes/` + req.ID + `/review"`,
 		} {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s page missing %q:\n%s", page.name, want, body)
