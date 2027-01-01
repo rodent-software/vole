@@ -93,10 +93,9 @@ func TestRequestFilesRendersThreadRootRepliesOutdatedAndPermissions(t *testing.T
 	page := rw.Body.String()
 	for _, want := range []string{
 		`id="inline-c-` + x.rootID + `"`,
-		`id="outdated-c-` + x.staleID + `"`,
 		`id="c-` + x.rootID + `"`,
 		`id="c-` + x.replyID + `"`,
-		`class="thread-replies" data-replies-for="` + x.rootID + `" open`,
+		`class="thread-replies" data-replies-for="` + x.rootID + `"`,
 		"Root thread body.",
 		"Reply thread body.",
 		`action="/demo/changes/` + x.req.ID + `/comments/` + x.rootID + `/resolve"`,
@@ -107,18 +106,24 @@ func TestRequestFilesRendersThreadRootRepliesOutdatedAndPermissions(t *testing.T
 		`name="surface" value="files"`,
 		`name="file" value="README.md"`,
 		`href="/demo/changes/` + x.req.ID + `#c-` + x.rootID + `"`,
-		"Stale thread body.",
-		"no longer attached to a current line",
-		`class="comment-snippet" open`,
-		"# Demo",
-		`Originally on <code>README.md:1</code> (new side)`,
+		`1 outdated comment`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("files page missing %q:\n%s", want, page)
 		}
 	}
-	if strings.Contains(page, `id="inline-c-`+x.staleID+`"`) {
-		t.Fatalf("outdated thread was attached as a current inline note:\n%s", page)
+	for _, unwanted := range []string{
+		`class="thread-replies" data-replies-for="` + x.rootID + `" open`,
+		`class="comment-snippet"`,
+		`<span class="muted">on <code>README.md:3</code>`,
+		`id="outdated-c-` + x.staleID + `"`,
+		`id="inline-c-` + x.staleID + `"`,
+		"Stale thread body.",
+		"Originally on <code>README.md:1</code>",
+	} {
+		if strings.Contains(page, unwanted) {
+			t.Fatalf("files page unexpectedly rendered outdated or repeated inline context %q:\n%s", unwanted, page)
+		}
 	}
 	// Anonymous readers can see the thread and its snippet, but no write controls.
 	rw = x.f.do(t, "", x.f.web.RequestFiles, "GET", filesURL, nil,
@@ -127,14 +132,14 @@ func TestRequestFilesRendersThreadRootRepliesOutdatedAndPermissions(t *testing.T
 		t.Fatalf("anonymous RequestFiles = %d: %s", rw.Code, rw.Body)
 	}
 	anon := rw.Body.String()
-	for _, want := range []string{"Root thread body.", "Reply thread body.", "Stale thread body.", "# Demo"} {
+	for _, want := range []string{"Root thread body.", "Reply thread body."} {
 		if !strings.Contains(anon, want) {
 			t.Fatalf("anonymous files page missing %q:\n%s", want, anon)
 		}
 	}
 	for _, forbidden := range []string{
 		`data-reply-to=`, `comment-reply-form`, `/resolve"`, `/unresolve"`,
-		`/edit"`, `/delete"`, `data-comment-edit`,
+		`/edit"`, `/delete"`, `data-comment-edit`, "Stale thread body.",
 	} {
 		if strings.Contains(anon, forbidden) {
 			t.Fatalf("anonymous files page exposed %q:\n%s", forbidden, anon)

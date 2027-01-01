@@ -367,16 +367,10 @@
       <input type="hidden" name="line" value="{{.Target.Line}}">
       <input type="hidden" name="side" value="{{.Target.Side}}">
       <input type="hidden" name="next" value="/{{.Name}}/changes/{{.Request.ID}}/files/{{pathurl .Target.Path}}">
-      <div class="inline-comment-card">
-        <div class="inline-comment-head">
-          <span>Review comment on <code>{{.Target.Path}}:{{.Target.Line}}</code> <span class="muted">({{.Target.Side}} side)</span></span>
-          <button class="link" type="button" data-inline-comment-cancel>Cancel</button>
-        </div>
-        {{template "markdown_editor" (mdEditor .Name "inline-comment-body" "body" "" "Leave a review comment. Markdown is welcome." "" "Review comment" "" true true true true)}}
-      </div>
-      <p class="muted small inline-comment-hint">This stages the comment in your review draft; submit the draft from the Submit review dialog when ready.</p>
+      {{template "markdown_editor" (mdEditor .Name "inline-comment-body" "body" "" "Leave a review comment. Markdown is welcome." "" "Review comment" "" true true true true)}}
       <p class="error form-error" role="alert" data-inline-error hidden></p>
       <div class="form-actions">
+        <button class="secondary" type="button" data-inline-comment-cancel>Cancel</button>
         <button type="submit" class="warn" data-stage-review>{{icon "git-pull-request"}}<span>Add to review</span></button>
       </div>
     </form>

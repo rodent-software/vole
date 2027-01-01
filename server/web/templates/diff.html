@@ -19,24 +19,12 @@
       <h3>
         <span class="diff-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
         <span class="path">{{if and .OldPath .NewPath (ne .OldPath .NewPath)}}{{.OldPath}} → {{end}}{{.Label}}</span>{{if .Binary}}<span class="label">binary</span>{{end}}
-        {{if .OutdatedComments}}<span class="conflict" title="The file has changed since these comments were written">{{len .OutdatedComments}} outdated comment{{if ne (len .OutdatedComments) 1}}s{{end}}</span>{{end}}
+        {{if .OutdatedCount}}<span class="conflict" title="The file has changed since these comments were written">{{.OutdatedCount}} outdated comment{{if ne .OutdatedCount 1}}s{{end}}</span>{{end}}
         {{if .CommentCount}}<span class="diff-comments" title="{{.CommentCount}} inline comment{{if ne .CommentCount 1}}s{{end}}">{{icon "message-square"}}<span>{{.CommentCount}}</span></span>{{end}}
         <span class="diffstat">{{if .Added}}<span class="adds">+{{.Added}}</span>{{end}}{{if .Removed}}<span class="dels">−{{.Removed}}</span>{{end}}</span>
       </h3>
     </summary>
     <div class="diff-file-body">
-      {{if .OutdatedComments}}
-      <div class="outdated-comments">
-        <p class="outdated-title muted">{{len .OutdatedComments}} outdated thread{{if ne (len .OutdatedComments) 1}}s{{end}} on this file: written against an earlier version, so {{if eq (len .OutdatedComments) 1}}it is{{else}}they are{{end}} no longer attached to a current line.</p>
-        {{range .OutdatedComments}}
-        {{$thread := .}}
-        <div class="outdated-thread">
-          {{with .Anchor}}<p class="outdated-anchor muted">Originally on <code>{{.Path}}:{{.Line}}</code> ({{.Side}} side){{if $thread.OlderRevision}} · older revision {{$thread.HeadShort}}{{end}}</p>{{end}}
-          {{template "diff_thread" .}}
-        </div>
-        {{end}}
-      </div>
-      {{end}}
       {{/* A picture or a model has no lines to read, so git calls it binary. The
            two sides are still in the repository, and the raw route can show both
            of them; the line diff stays below for an SVG, an OBJ or a glTF, which

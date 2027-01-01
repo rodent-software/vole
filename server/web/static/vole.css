@@ -1692,24 +1692,6 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; }
   gap: var(--space-2);
   max-width: 52rem;
 }
-.inline-comment-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2) 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-raised);
-}
-.inline-comment-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  color: var(--fg-muted);
-  font-size: var(--text-md);
-}
-.inline-comment-head code { color: var(--fg); }
 .inline-comment-form textarea { min-height: 5.5rem; max-width: none; }
 .inline-comment-form .form-actions { margin-top: 0; }
 .diff .binary { padding: 10px 12px; color: var(--fg-muted); font-size: var(--text-md); margin: 0; }
@@ -4518,7 +4500,7 @@ button.link, .link { min-height: 0; }
 .discussion-composer .md-editor { margin: 0; }
 .comment-edit-form .md-editor,
 .details-edit-form .md-editor { margin: 0 0 8px; }
-.inline-comment-card .md-editor { margin: 0; }
+.inline-comment-form .md-editor { margin: 0; }
 @media (max-width: 720px) {
   .md-editor-bar { flex-wrap: wrap; }
   .md-editor-bar-end { order: 1; margin-left: auto; }
@@ -5269,21 +5251,7 @@ textarea:focus-visible {
   background: var(--bg-raised);
   font-size: var(--text-md);
 }
-.outdated-comments {
-  margin: 8px 0;
-  padding: 8px 10px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-raised);
-  font-size: var(--text-sm);
-}
-.outdated-comments ul { margin: 0; padding-left: 18px; }
 .diff h3 .conflict { flex: 0 0 auto; font-size: var(--text-sm); font-weight: 500; }
-.outdated-comments li { margin: 2px 0; }
-.outdated-title { margin: 0 0 8px; }
-.outdated-thread + .outdated-thread { margin-top: 12px; }
-.outdated-anchor { margin: 0 0 5px; font-size: var(--text-sm); }
-.outdated-thread .inline-thread { max-width: min(52rem, calc(100vw - 2 * var(--page-gutter) - 2rem)); }
 .inline-note-links { margin-top: 5px; font-size: var(--text-sm); }
 
 /* The submit review form is a modal opened from the change's top actions. It
@@ -5311,7 +5279,6 @@ textarea:focus-visible {
 .review-draft .staged-review-edit summary { cursor: pointer; font-size: var(--text-sm); }
 .review-draft .staged-attachment-remove { margin-left: auto; }
 .review-draft .attachments li { align-items: center; }
-.inline-comment-hint { margin: 6px 0 0; }
 .review-dialog {
   width: min(36rem, calc(100vw - 24px));
   max-height: min(88vh, 44rem);

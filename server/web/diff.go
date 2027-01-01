@@ -21,11 +21,10 @@ type diffFile struct {
 	Hunks    []diffHunk
 	Added    int
 	Removed  int
-	// OutdatedComments are anchored threads on this file whose blob has moved on
-	// since they were written. They cannot be attached to a current line without
-	// lying about where the code is, so the file header shows their original
-	// snippet and anchor context instead.
-	OutdatedComments []commentView
+	// OutdatedCount is how many anchored threads on this file whose blob has moved
+	// on since they were written. They are not rendered in the diff, but the file
+	// header flags them so the reviewer knows discussion exists in Conversation.
+	OutdatedCount int
 
 	// Repo, OldRef and NewRef locate each side of the file in the raw route,
 	// which is what lets an image be shown instead of a "binary file" note. A

@@ -1130,9 +1130,9 @@ func (w *Web) reviewPathFor(m *repo.Meta, req *metadata.Request, path string) st
 }
 
 // attachRequestComments puts each current anchored thread beneath the line it
-// names, with its replies together on that line. A comment on a deleted line
-// belongs to the file as it stood at the merge base; stale threads move to the
-// file's outdated section while keeping their original snippet and actions.
+// names, with its replies together on that line. A comment on a deleted line or
+// one whose blob has moved on belongs to the conversation, not the diff; stale
+// threads only increment the file's outdated count for the header.
 func attachRequestComments(files []diffFile, comments []commentView) {
 	for _, rc := range comments {
 		if rc.Anchor == nil || rc.Deleted {
@@ -1142,7 +1142,7 @@ func attachRequestComments(files []diffFile, comments []commentView) {
 			for i := range files {
 				f := &files[i]
 				if f.OldPath == rc.Anchor.Path || f.NewPath == rc.Anchor.Path {
-					f.OutdatedComments = append(f.OutdatedComments, rc)
+					f.OutdatedCount++
 					break
 				}
 			}

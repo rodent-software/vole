@@ -189,8 +189,8 @@
 {{define "comment_body_block"}}
   <div class="comment-body md">{{.Body}}</div>
   {{template "attachment_list" .Attachments}}
-  {{if .Snippet}}
-  <details class="comment-snippet"{{if .SnippetOpen}} open{{end}}>
+  {{if and .Snippet (not .Inline)}}
+  <details class="comment-snippet">
     <summary>
       <span class="snippet-chevron">{{icon "chevron-right"}}</span>
       <code>{{.Snippet.Path}}:{{.Snippet.Line}}</code>
@@ -246,7 +246,7 @@
     {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved review thread"{{end}}{{else}} title="Unresolved review thread"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
     {{if and .OlderRevision .HeadShort}}<span class="sr-only">older revision {{.HeadShort}} (written against head {{.HeadShort}})</span>{{end}}
     {{if and .Finding (not .OlderRevision) .HeadShort}}<span class="sr-only">head {{.HeadShort}}</span>{{end}}
-    {{if and .Anchor (not .Snippet)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
+    {{if and .Anchor (not .Snippet) (not .Inline)}}<span class="muted">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
     {{template "comment_tools" .}}
   </header>
   {{template "comment_body_block" .}}
@@ -286,7 +286,7 @@
 </details>
 {{end}}
 {{if .Replies}}
-<details class="thread-replies" data-replies-for="{{.ID}}"{{if .ThreadOpen}} open{{end}}>
+<details class="thread-replies" data-replies-for="{{.ID}}">
   <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
   <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
 </details>
@@ -302,7 +302,7 @@
 <div class="comment-thread-item">
 {{template "comment_card" .}}
 {{if .Replies}}
-<details class="thread-replies" data-replies-for="{{.ID}}"{{if .ThreadOpen}} open{{end}}>
+<details class="thread-replies" data-replies-for="{{.ID}}">
   <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
   <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
 </details>

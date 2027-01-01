@@ -121,11 +121,10 @@ type commentView struct {
 	// DiscussionURL is the conversation anchor for this comment. On the Files tab
 	// a card still links back to the discussion without leaving its thread actions.
 	DiscussionURL string
-	// ThreadOpen shows a diff thread's replies with the root instead of folding
-	// them behind the conversation disclosure; SnippetOpen shows an outdated
-	// thread's original lines immediately so the stale context is inspectable.
-	ThreadOpen  bool
-	SnippetOpen bool
+	// Inline marks a thread rendered directly beneath its diff line. The diff
+	// already shows the code and the anchor, so the card drops the repeated
+	// snippet and location label.
+	Inline bool
 	// DOMID names the inline thread wrapper on the Files tab. Current threads use
 	// inline-c-<root>, while outdated threads use a separate anchor so they are
 	// never mistaken for notes attached to a current line.
@@ -326,10 +325,9 @@ func (w *Web) reviewFileThreads(r *http.Request, m *repo.Meta, req *metadata.Req
 	base := "/" + m.Name + "/changes/" + req.ID + "/comments"
 	for i := range threaded {
 		root := &threaded[i]
-		root.ThreadOpen = true
 		root.DOMID = reviewThreadDOMID(root)
-		if !root.Current {
-			root.SnippetOpen = true
+		if root.Current {
+			markInlineThread(root)
 		}
 		tmp := []commentView{*root}
 		w.markCommentActions(r, m, discussion{
@@ -338,6 +336,19 @@ func (w *Web) reviewFileThreads(r *http.Request, m *repo.Meta, req *metadata.Req
 		threaded[i] = tmp[0]
 	}
 	return threaded
+}
+
+// markInlineThread marks a current Files-tab thread and its replies as rendered
+// beneath their diff line, where the surrounding code already supplies the
+// comment's context.
+func markInlineThread(c *commentView) {
+	if c == nil {
+		return
+	}
+	c.Inline = true
+	for i := range c.Replies {
+		markInlineThread(&c.Replies[i])
+	}
 }
 
 // reviewThreadDOMID names a thread root's wrapper on the Files tab. Current

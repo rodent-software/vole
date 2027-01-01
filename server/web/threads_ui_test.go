@@ -483,9 +483,17 @@ func TestInlineReviewComposerAndReplyDraft(t *testing.T) {
 		t.Fatalf("inline form = %d: %s", rw.Code, rw.Body)
 	}
 	inline := rw.Body.String()
-	for _, want := range []string{`data-review-inline`, `Add to review`, `name="path"`, `name="body"`} {
+	for _, want := range []string{`data-review-inline`, `Add to review`, `data-inline-comment-cancel`, `name="path"`, `name="body"`} {
 		if !strings.Contains(inline, want) {
 			t.Fatalf("inline form missing %q:\n%s", want, inline)
+		}
+	}
+	for _, unwanted := range []string{
+		`class="inline-comment-card"`, `class="inline-comment-head"`,
+		"Review comment on", "This stages the comment", "README.md:1",
+	} {
+		if strings.Contains(inline, unwanted) {
+			t.Fatalf("inline form still renders %q:\n%s", unwanted, inline)
 		}
 	}
 
