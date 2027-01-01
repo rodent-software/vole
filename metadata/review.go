@@ -180,17 +180,27 @@ func (r *Request) ActiveChangesRequested() []Review {
 	return out
 }
 
-// OpenReviewThreads returns the ids of top-level review comments that are still
-// open. Deleted comments and resolved threads are excluded.
+// ReviewCommentIsFinding reports whether a review comment opens an actionable
+// review thread: a top-level, non-deleted comment submitted with a
+// changes_requested review. Comments on commented or approved reviews are
+// informational notes and do not become review debt.
+func ReviewCommentIsFinding(reviewState string, c *Comment) bool {
+	return reviewState == ReviewStateChangesRequested && c != nil && !c.Deleted && c.ReplyTo == ""
+}
+
+// OpenReviewThreads returns the ids of top-level review comments from
+// changes_requested reviews that are still open. Deleted comments, resolved
+// threads, and informational comments from other review states are excluded.
 func (r *Request) OpenReviewThreads() []string {
 	if r == nil {
 		return nil
 	}
 	var open []string
 	for ri := range r.Reviews {
-		for ci := range r.Reviews[ri].Comments {
-			c := &r.Reviews[ri].Comments[ci]
-			if c.Deleted || c.ReplyTo != "" {
+		rv := &r.Reviews[ri]
+		for ci := range rv.Comments {
+			c := &rv.Comments[ci]
+			if !ReviewCommentIsFinding(rv.State, c) {
 				continue
 			}
 			if ts, ok := r.Threads[c.ID]; ok && ts.State == ThreadResolved {
@@ -562,12 +572,13 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 		}
 		type loc struct {
 			reviewID string
+			state    string
 			comment  Comment
 		}
 		locs := map[string]loc{}
 		for _, rv := range r.Reviews {
 			for _, c := range rv.Comments {
-				locs[c.ID] = loc{reviewID: rv.ID, comment: c}
+				locs[c.ID] = loc{reviewID: rv.ID, state: rv.State, comment: c}
 			}
 		}
 		var rv *Review
@@ -597,7 +608,7 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 				return err
 			}
 		}
-		addComment := func(c *Comment, reviewID string, reply bool) error {
+		addComment := func(c *Comment, reviewID, reviewState string, reply bool) error {
 			if strings.TrimSpace(c.Author) == "" {
 				return fmt.Errorf("requests: a review comment needs an author")
 			}
@@ -645,7 +656,7 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 			if err := writeAttachmentPointers(files, reviewCommentAttachmentPrefix(requestID, reviewID, c.ID), "comment", c.Attachments); err != nil {
 				return fmt.Errorf("requests: %w", err)
 			}
-			locs[c.ID] = loc{reviewID: reviewID, comment: *c}
+			locs[c.ID] = loc{reviewID: reviewID, state: reviewState, comment: *c}
 			return nil
 		}
 		if rv != nil {
@@ -654,7 +665,7 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 				if c.Head == "" {
 					c.Head = rv.Head
 				}
-				if err := addComment(&c, rv.ID, false); err != nil {
+				if err := addComment(&c, rv.ID, rv.State, false); err != nil {
 					return err
 				}
 				res.Comments = append(res.Comments, &c)
@@ -675,7 +686,7 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 					c.Head = r.Head
 				}
 			}
-			if err := addComment(&c, parent.reviewID, true); err != nil {
+			if err := addComment(&c, parent.reviewID, parent.state, true); err != nil {
 				return err
 			}
 			res.Replies = append(res.Replies, &c)
@@ -691,6 +702,9 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 			}
 			if loc.comment.Deleted {
 				return fmt.Errorf("requests: review comment %s is deleted", resolution.CommentID)
+			}
+			if !ReviewCommentIsFinding(loc.state, &loc.comment) {
+				return fmt.Errorf("requests: review comment %s is not from a changes_requested review", resolution.CommentID)
 			}
 			if existing, ok := r.Threads[resolution.CommentID]; ok && existing.State == resolution.State {
 				continue

@@ -77,6 +77,49 @@ func TestRequestThreadValidationAndState(t *testing.T) {
 	}
 }
 
+func TestOnlyChangesRequestedReviewCommentsAreFindings(t *testing.T) {
+	g := newRequestRepo(t)
+	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	req, _ := NewRequest("Findings", "body\n", "keenan", "main", headSHA, now)
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review:   &Review{State: ReviewStateCommented, Body: "A note"},
+		Comments: []*Comment{{Body: "Looks good to me"}},
+	}, "rodent-reviewer", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commentID := res.Comments[0].ID
+	loaded, err := GetRequest(g, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if open := loaded.OpenReviewThreads(); len(open) != 0 {
+		t.Fatalf("commented review comment became an open finding: %v", open)
+	}
+	if _, err := SetRequestThreadState(g, req.ID, commentID, ThreadResolved, "rodent-reviewer", now.Add(time.Minute)); err == nil ||
+		!strings.Contains(err.Error(), "changes_requested") {
+		t.Fatalf("resolving a commented review note = %v, want changes_requested refusal", err)
+	}
+
+	// Requesting changes on the same comment's review is what opens a finding;
+	// a later decision does not erase the thread, so old findings still need
+	// explicit resolution.
+	_, err = WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review:   &Review{State: ReviewStateChangesRequested, Body: "Please revise"},
+		Comments: []*Comment{{Body: "Fix this line"}},
+	}, "rodent-reviewer", now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, _ = GetRequest(g, req.ID)
+	if open := loaded.OpenReviewThreads(); len(open) != 1 {
+		t.Fatalf("changes_requested comment did not open a finding: %v", open)
+	}
+}
+
 func TestRequestPathHelpersForDiscussionAndReviewComments(t *testing.T) {
 	if _, _, _, ok := RequestCommentIDs(RequestCommentPath(reqIDA, threadRootID)); !ok {
 		t.Fatal("discussion comment path not recognised")

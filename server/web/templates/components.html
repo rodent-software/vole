@@ -126,8 +126,8 @@
       {{if $.Review}}
       {{if .ReviewComments}}
       <span class="review-badges" title="{{.ReviewComments}} anchored comment{{if ne .ReviewComments 1}}s{{end}}">
-        {{if .ReviewOpen}}<span class="review-badge review-badge-open" data-open-findings="{{.ReviewOpen}}" title="{{.ReviewOpen}} open finding{{if ne .ReviewOpen 1}}s{{end}}" aria-label="{{.ReviewOpen}} open finding{{if ne .ReviewOpen 1}}s{{end}}">{{icon "message-square"}}<span>{{.ReviewOpen}}</span></span>{{end}}
-        {{if .ReviewResolved}}<span class="review-badge review-badge-resolved" data-resolved-findings="{{.ReviewResolved}}" title="{{.ReviewResolved}} resolved finding{{if ne .ReviewResolved 1}}s{{end}}" aria-label="{{.ReviewResolved}} resolved finding{{if ne .ReviewResolved 1}}s{{end}}">{{icon "check"}}<span>{{.ReviewResolved}}</span></span>{{end}}
+        {{if .ReviewOpen}}<span class="review-badge review-badge-open" data-open-findings="{{.ReviewOpen}}" title="{{.ReviewOpen}} open review thread{{if ne .ReviewOpen 1}}s{{end}}" aria-label="{{.ReviewOpen}} open review thread{{if ne .ReviewOpen 1}}s{{end}}">{{icon "message-square"}}<span>{{.ReviewOpen}}</span></span>{{end}}
+        {{if .ReviewResolved}}<span class="review-badge review-badge-resolved" data-resolved-findings="{{.ReviewResolved}}" title="{{.ReviewResolved}} resolved review thread{{if ne .ReviewResolved 1}}s{{end}}" aria-label="{{.ReviewResolved}} resolved review thread{{if ne .ReviewResolved 1}}s{{end}}">{{icon "check"}}<span>{{.ReviewResolved}}</span></span>{{end}}
         {{if .ReviewOutdated}}<span class="review-badge review-badge-outdated" data-outdated-comments="{{.ReviewOutdated}}" title="{{.ReviewOutdated}} outdated anchored comment{{if ne .ReviewOutdated 1}}s{{end}}" aria-label="{{.ReviewOutdated}} outdated anchored comment{{if ne .ReviewOutdated 1}}s{{end}}">{{icon "history"}}<span>{{.ReviewOutdated}}</span></span>{{end}}
         {{if and (not .ReviewOpen) (not .ReviewResolved)}}<span class="review-badge review-badge-comment" data-anchored-comments="{{.ReviewComments}}" title="{{.ReviewComments}} anchored comment{{if ne .ReviewComments 1}}s{{end}}" aria-label="{{.ReviewComments}} anchored comment{{if ne .ReviewComments 1}}s{{end}}">{{icon "message-square"}}<span>{{.ReviewComments}}</span></span>{{end}}
       </span>
@@ -317,7 +317,7 @@
     {{end}}
   </div>
   {{else if and .Review (ne .Filter "all")}}
-  <div class="empty-state"><p>No review findings match this filter.</p></div>
+  <div class="empty-state"><p>No review threads match this filter.</p></div>
   {{end}}
   {{if .Comments}}
     {{range .Comments}}{{template "comment_thread_root" .}}{{end}}
@@ -394,30 +394,30 @@
 {{/* The review submission form is a modal opened from the Submit review action
      in the change's top actions. Save draft posts the summary/decision, Submit
      review posts the whole draft, and inline comments are staged on the server
-     from the Files tab. Without JavaScript noscript.css renders it in the page
-     flow and the top action links to it; app.js enhances it with the modal,
+     from the Changes tab. Without JavaScript noscript.css renders it in the
+     page flow and the top action links to it; app.js enhances it with the modal,
      autosave, and in-place refreshes. */}}
 <dialog id="review-dialog" class="review-dialog" data-review-draft data-review-dialog
-        data-review-panel-url="/{{.Name}}/changes/{{.Request.ID}}/draft"{{if .Draft.Stale}} data-review-stale="true"{{end}}
+        data-review-panel-url="/{{.Name}}/changes/{{.Request.ID}}/draft"
         aria-labelledby="review-dialog-title">
   <div class="review-dialog-head">
-    <h2 id="review-dialog-title">{{icon "git-pull-request"}}Submit review</h2>
+    <h2 id="review-dialog-title">{{icon "git-pull-request"}}Submit review
+      <span class="chip-count" data-review-count>{{.Draft.Count}}</span>
+    </h2>
+    <span class="muted small review-dialog-saved" data-review-saved>{{if .Draft.Exists}}saved {{since .Draft.Updated.Unix}}{{end}}</span>
     <button type="button" class="ghost compact review-dialog-close" data-review-dialog-close aria-label="Close dialog">{{icon "x"}}</button>
   </div>
   <div class="review-dialog-body">
   <section id="review-draft" class="review-draft" aria-label="Review draft">
-  <div class="review-draft-head">
-    <h2>{{icon "git-pull-request"}}Review draft
-      <span class="chip-count" data-review-count>{{.Draft.Count}}</span>
-      <span class="muted" data-review-count-label>{{.Draft.Count}} inline comment{{if ne .Draft.Count 1}}s{{end}} staged</span>
-    </h2>
-    {{if .Draft.Exists}}<span class="muted small" data-review-saved>saved {{since .Draft.Updated.Unix}}</span>{{else}}<span class="muted small" data-review-saved></span>{{end}}
-  </div>
+  <p class="review-draft-meta muted small">
+    <span data-review-count-label>{{.Draft.Count}} inline comment{{if ne .Draft.Count 1}}s{{end}} staged</span>
+    · Reviewing <code>{{.Draft.Base}}</code> at <code>{{.Draft.HeadShort}}</code>
+  </p>
   {{if .Draft.Stale}}
   <div class="review-draft-stale" role="alert" data-review-stale-warning>
-    <p><strong>This draft targets an older head.</strong>
+    <p><strong>This draft targets an older base or head.</strong>
       Draft head <code>{{.Draft.HeadShort}}</code>, current head <code>{{short .Request.Head}}</code>{{if ne .Draft.Base .Request.Base}} (base is now <code>{{.Request.Base}}</code>){{end}}.
-      Move the draft to the current head before submitting, or discard it explicitly.</p>
+      Move the draft to the current target before submitting, or discard it explicitly.</p>
     <div class="form-actions">
       <form method="post" action="/{{.Name}}/changes/{{.Request.ID}}/draft/retarget">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -433,14 +433,12 @@
   </div>
   {{end}}
   <form id="review-draft-form" method="post" action="/{{.Name}}/changes/{{.Request.ID}}/draft" class="form-block review-submit-form"
-        data-review-form data-review-key="vole-review:{{.Name}}:{{.Request.ID}}:{{.AccountName}}:{{.Request.Head}}"
-        data-review-panel-url="/{{.Name}}/changes/{{.Request.ID}}/draft">
+        data-review-form>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="draft" value="1">
     <input type="hidden" name="base" value="{{.Draft.Base}}">
     <input type="hidden" name="head" value="{{.Draft.Head}}">
     <input type="hidden" name="next" value="{{.Next}}">
-    <input type="hidden" name="comments" value="" data-review-comments>
     <div class="review-fields">
       <label>Decision
         <select name="state">
@@ -449,6 +447,7 @@
           {{if .CanApprove}}<option value="approved"{{if eq .Draft.State "approved"}} selected{{end}}>Approved</option>{{end}}
         </select>
       </label>
+      <p class="muted small review-decision-hint">Approval counts for this exact base and head. Request changes blocks landing until addressed or the target moves.</p>
       <div class="review-summary-label">
         {{template "markdown_editor" (mdEditor .Name "review-summary" "summary" .Draft.Summary "Summarize the review. Markdown is welcome." "Summary" "Summary" "" false false false false)}}
       </div>
@@ -497,12 +496,12 @@
       </article>
       {{end}}
       {{else}}
-      <p class="muted">No inline review comments staged. Add them from the Changes tab.</p>
+      <p class="muted">No inline comments staged. Use <strong>+</strong> on a line in Changes to add one.</p>
       {{end}}
   </div>
   <div class="form-actions">
     <button type="submit" form="review-draft-form" class="secondary" data-review-save>{{icon "check"}}<span>Save draft</span></button>
-    <button type="submit" form="review-draft-form" class="warn" formaction="/{{.Name}}/changes/{{.Request.ID}}/review" data-review-submit>{{icon "git-pull-request"}}<span>Submit review</span></button>
+    <button type="submit" form="review-draft-form" data-review-submit{{if .Draft.Stale}} disabled{{end}}>{{icon "git-pull-request"}}<span>Submit review</span></button>
     {{if .Draft.Exists}}
     <button type="submit" form="review-draft-form" class="link" formaction="/{{.Name}}/changes/{{.Request.ID}}/draft/discard" formmethod="post" formnovalidate data-review-discard>Discard draft</button>
     {{end}}

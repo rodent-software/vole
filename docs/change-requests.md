@@ -425,7 +425,9 @@ neutral. An active `changes_requested` decision blocks landing on that target
 independently of the review-thread setting. Unlike approvals, it does not depend
 on an approval count: any reviewer who may discuss the repository can request
 changes and must later approve, dismiss, or leave the target behind for the
-block to clear.
+block to clear. Top-level review comments from a `changes_requested` review are
+actionable review threads; comments from `commented` or `approved` reviews are
+informational and do not become review debt.
 
 ### Approvals and combined results
 
@@ -498,25 +500,29 @@ In the web interface, review work is kept in a server-side draft for the account
 on the request, so it survives reloads, tab changes, and another browser session.
 The **Submit review** form is a modal opened from the change's top actions on
 Conversation, Files, Commits, and Runs; without JavaScript it falls back to an
-inline panel linked from that action. It shows the staged comment count, the
-saved summary and decision, and attachment previews. Staging an inline comment
-or uploading an attachment on the Files tab adds it to the draft even without
-JavaScript; **Save draft** persists the summary and decision, and **Submit
-review** writes the whole draft as one review. If the head moves while a draft
-is open, the modal warns that the draft targets an older head and offers an
-explicit move to the current head or discard before submission. A submitted
-review removes the draft in the same metadata commit. Conversation shows each
-submitted review as one card with its inline threads grouped underneath; the
-Files tab renders the same comments beneath their diff lines. A comment is
-marked as an older revision or outdated anchor when the request head or file
-moved on.
+inline panel linked from that action. It shows the base and head being reviewed,
+the staged comment count, the saved summary and decision, and attachment
+previews. Staging an inline comment or uploading an attachment on the Files tab
+adds it to the draft even without JavaScript; **Save draft** persists the
+summary and decision, and **Submit review** writes the whole draft as one review.
+If the base or head moves while a draft is open, the modal warns that the draft
+targets an older target, disables submission, and offers an explicit move to the
+current target or discard. A submitted review removes the draft in the same
+metadata commit. Conversation shows each submitted review as one card with its
+inline threads grouped underneath; the Files tab renders the same comments
+beneath their diff lines. A comment is marked as an older revision or outdated
+anchor when the request head or file moved on.
 
-Each top-level review comment is a review thread and has a resolution record in
+A top-level comment submitted with a `changes_requested` review is an
+actionable review thread and has a resolution record in
 `threads/<root-comment-ulid>.md` with the state (`open` or `resolved`), account,
-head, and time. Any account that may discuss may resolve or reopen a review
-thread. When `require-review-threads` is enabled (the default), every open review
-thread blocks a merge under the repository gate; disabling it stops thread state
-from blocking, but an active `changes_requested` review decision still blocks.
+head, and time. Comments submitted with `commented` or `approved` reviews remain
+informational threads without resolution state, so reviewers can leave notes
+without opening blocking findings. Any account that may discuss may resolve or
+reopen a review thread. When `require-review-threads` is enabled (the default),
+every open review thread blocks a merge under the repository gate; disabling it
+stops thread state from blocking, but an active `changes_requested` review
+decision still blocks.
 
 Review threads remain resolvable after a request is merged or closed so old
 review debt can be cleaned up against the frozen head. Review comments use
@@ -539,8 +545,8 @@ rather than stored without effect.
 `checks enable` additionally requires passing trusted CI results. An active
 `changes_requested` review blocks landing regardless of the approval count or
 thread setting. `require-review-threads disable` turns off the default merge gate
-that refuses a landing while any review thread is open; `require-review-threads
-enable` restores it. Admins can push protected branches directly. Merges through
+that refuses a landing while any review thread from a `changes_requested` review
+is open; `require-review-threads enable` restores it. Admins can push protected branches directly. Merges through
 review and privileged overrides are recorded in `data/audit.log`.
 
 ## Next

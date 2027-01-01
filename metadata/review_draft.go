@@ -421,6 +421,27 @@ func deleteReviewDraftFiles(files map[string][]byte, requestID, author string) {
 	}
 }
 
+// loadDraftForWrite validates the request exists and reads the writer's draft.
+// Every draft mutation needs the same pair, so the commit callback uses this
+// rather than repeating the two reads and their error checks.
+func loadDraftForWrite(files map[string][]byte, requestID, author string) (*ReviewDraft, bool, error) {
+	if _, err := loadFrom(files, requestID); err != nil {
+		return nil, false, err
+	}
+	return loadReviewDraftFromFiles(files, requestID, author)
+}
+
+// writeDraftRecord renders one draft record into files. It is the one place that
+// knows the draft record's path and rendering, so mutations only change fields.
+func writeDraftRecord(files map[string][]byte, draft ReviewDraft) error {
+	raw, err := renderReviewDraftRecord(draft)
+	if err != nil {
+		return err
+	}
+	files[ReviewDraftPath(draft.RequestID, draft.Author)] = raw
+	return nil
+}
+
 // SaveReviewDraft saves the summary and decision of a draft. When a draft
 // already exists its target base/head are kept, so autosaving on a stale draft
 // does not silently retarget it; use RetargetReviewDraft for that explicit act.
@@ -440,12 +461,8 @@ func SaveReviewDraft(g *git.Repo, requestID, author, base, head, state, summary,
 		return fmt.Errorf("requests: %s", problems[0])
 	}
 	now = now.UTC()
-	draftPath := ReviewDraftPath(requestID, author)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, err := loadFrom(files, requestID); err != nil {
-			return err
-		}
-		existing, found, err := loadReviewDraftFromFiles(files, requestID, author)
+		existing, found, err := loadDraftForWrite(files, requestID, author)
 		if err != nil {
 			return err
 		}
@@ -472,12 +489,7 @@ func SaveReviewDraft(g *git.Repo, requestID, author, base, head, state, summary,
 				State: state, Summary: summary, Created: now, Updated: now,
 			}
 		}
-		raw, err := renderReviewDraftRecord(draft)
-		if err != nil {
-			return err
-		}
-		files[draftPath] = raw
-		return nil
+		return writeDraftRecord(files, draft)
 	}, fmt.Sprintf("request: review draft %s", requestID), actorOr(actor, author))
 	if errors.Is(err, ErrNoChange) {
 		return nil
@@ -496,12 +508,8 @@ func RetargetReviewDraft(g *git.Repo, requestID, author, base, head, actor strin
 		return fmt.Errorf("requests: draft head must be a full commit id")
 	}
 	now = now.UTC()
-	draftPath := ReviewDraftPath(requestID, author)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, err := loadFrom(files, requestID); err != nil {
-			return err
-		}
-		draft, found, err := loadReviewDraftFromFiles(files, requestID, author)
+		draft, found, err := loadDraftForWrite(files, requestID, author)
 		if err != nil {
 			return err
 		}
@@ -514,12 +522,7 @@ func RetargetReviewDraft(g *git.Repo, requestID, author, base, head, actor strin
 		draft.Base = base
 		draft.Head = head
 		draft.Updated = now
-		raw, err := renderReviewDraftRecord(*draft)
-		if err != nil {
-			return err
-		}
-		files[draftPath] = raw
-		return nil
+		return writeDraftRecord(files, *draft)
 	}, fmt.Sprintf("request: review draft retarget %s", requestID), actorOr(actor, author))
 	if errors.Is(err, ErrNoChange) {
 		return nil
@@ -574,13 +577,9 @@ func StageReviewDraftComment(g *git.Repo, requestID, author, base, head string, 
 		return fmt.Errorf("requests: %w", err)
 	}
 	comment.Attachments = normAtts
-	draftPath := ReviewDraftPath(requestID, author)
 	commentPath := ReviewDraftCommentPath(requestID, author, comment.ID)
 	_, err = git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, err := loadFrom(files, requestID); err != nil {
-			return err
-		}
-		draft, found, err := loadReviewDraftFromFiles(files, requestID, author)
+		draft, found, err := loadDraftForWrite(files, requestID, author)
 		if err != nil {
 			return err
 		}
@@ -602,11 +601,9 @@ func StageReviewDraftComment(g *git.Repo, requestID, author, base, head string, 
 			return fmt.Errorf("requests: staged review comment %s already exists", comment.ID)
 		}
 		draft.Updated = now
-		draftRaw, err := renderReviewDraftRecord(*draft)
-		if err != nil {
+		if err := writeDraftRecord(files, *draft); err != nil {
 			return err
 		}
-		files[draftPath] = draftRaw
 		raw, err := renderReviewDraftComment(*comment)
 		if err != nil {
 			return err
@@ -637,10 +634,7 @@ func UpdateReviewDraftComment(g *git.Repo, requestID, author, commentID, body st
 	now = now.UTC()
 	commentPath := ReviewDraftCommentPath(requestID, author, commentID)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, err := loadFrom(files, requestID); err != nil {
-			return err
-		}
-		draft, found, err := loadReviewDraftFromFiles(files, requestID, author)
+		draft, found, err := loadDraftForWrite(files, requestID, author)
 		if err != nil {
 			return err
 		}
@@ -692,12 +686,7 @@ func UpdateReviewDraftComment(g *git.Repo, requestID, author, commentID, body st
 			return fmt.Errorf("requests: %w", err)
 		}
 		draft.Updated = now
-		draftRaw, err := renderReviewDraftRecord(*draft)
-		if err != nil {
-			return err
-		}
-		files[ReviewDraftPath(requestID, author)] = draftRaw
-		return nil
+		return writeDraftRecord(files, *draft)
 	}, fmt.Sprintf("request: update staged review comment on %s", requestID), actorOr(actor, author))
 	if errors.Is(err, ErrNoChange) {
 		return nil
@@ -711,10 +700,7 @@ func DeleteReviewDraftComment(g *git.Repo, requestID, author, commentID, actor s
 	now = now.UTC()
 	commentPath := ReviewDraftCommentPath(requestID, author, commentID)
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, err := loadFrom(files, requestID); err != nil {
-			return err
-		}
-		draft, found, err := loadReviewDraftFromFiles(files, requestID, author)
+		draft, found, err := loadDraftForWrite(files, requestID, author)
 		if err != nil {
 			return err
 		}
@@ -734,12 +720,7 @@ func DeleteReviewDraftComment(g *git.Repo, requestID, author, commentID, actor s
 		delete(files, commentPath)
 		deleteAttachmentPointers(files, reviewDraftCommentAttachmentPrefix(requestID, author, commentID))
 		draft.Updated = now
-		raw, err := renderReviewDraftRecord(*draft)
-		if err != nil {
-			return err
-		}
-		files[ReviewDraftPath(requestID, author)] = raw
-		return nil
+		return writeDraftRecord(files, *draft)
 	}, fmt.Sprintf("request: remove staged review comment on %s", requestID), actorOr(actor, author))
 	return err
 }
@@ -753,10 +734,7 @@ func RemoveReviewDraftAttachment(g *git.Repo, requestID, author, commentID, name
 	path := reviewDraftCommentAttachmentPrefix(requestID, author, commentID) + name
 	now = now.UTC()
 	_, err := git.CommitFiles(g, Ref, func(files map[string][]byte) error {
-		if _, err := loadFrom(files, requestID); err != nil {
-			return err
-		}
-		draft, found, err := loadReviewDraftFromFiles(files, requestID, author)
+		draft, found, err := loadDraftForWrite(files, requestID, author)
 		if err != nil {
 			return err
 		}
@@ -768,12 +746,7 @@ func RemoveReviewDraftAttachment(g *git.Repo, requestID, author, commentID, name
 		}
 		delete(files, path)
 		draft.Updated = now
-		raw, err := renderReviewDraftRecord(*draft)
-		if err != nil {
-			return err
-		}
-		files[ReviewDraftPath(requestID, author)] = raw
-		return nil
+		return writeDraftRecord(files, *draft)
 	}, fmt.Sprintf("request: remove staged attachment on %s", requestID), actorOr(actor, author))
 	return err
 }

@@ -1172,12 +1172,18 @@ func TestLineAnchoredReviewCommentFromTheWeb(t *testing.T) {
 		t.Fatalf("inline composer = %d:\n%s", resp.StatusCode, form)
 	}
 
-	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/review", cookie, url.Values{
-		"csrf": {sess.CSRF}, "state": {"commented"}, "body": {"This line needs a second look."},
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/draft/comments", cookie, url.Values{
+		"csrf": {sess.CSRF}, "body": {"This line needs a second look."},
 		"path": {"readme.md"}, "line": {"2"}, "side": {"new"},
 	})
 	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("inline review post = %d:\n%s", resp.StatusCode, body)
+		t.Fatalf("stage inline comment = %d:\n%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+id+"/review", cookie, url.Values{
+		"csrf": {sess.CSRF}, "draft": {"1"}, "state": {"commented"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("submit inline review = %d:\n%s", resp.StatusCode, body)
 	}
 	req, err := metadata.GetRequest(mustRepo(t, f).Git(), id)
 	if err != nil {

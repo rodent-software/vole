@@ -123,7 +123,7 @@ func SetRequestThreadState(g *git.Repo, requestID, commentID, state, actor strin
 		if err != nil {
 			return err
 		}
-		c, _, ok := reviewCommentOf(r, commentID)
+		c, rv, ok := reviewCommentOf(r, commentID)
 		if !ok {
 			return fmt.Errorf("requests: no review comment %s on %s", commentID, requestID)
 		}
@@ -132,6 +132,9 @@ func SetRequestThreadState(g *git.Repo, requestID, commentID, state, actor strin
 		}
 		if c.Deleted {
 			return fmt.Errorf("requests: comment %s is deleted", commentID)
+		}
+		if !ReviewCommentIsFinding(rv.State, c) {
+			return fmt.Errorf("requests: review comment %s is not from a changes_requested review", commentID)
 		}
 		if r.Head == "" || !shaRE.MatchString(r.Head) {
 			return fmt.Errorf("requests: %s has no head commit to record with the resolution", requestID)
