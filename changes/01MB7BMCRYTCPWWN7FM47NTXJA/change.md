@@ -1,6 +1,6 @@
 ---
 title: "Allow editing review summaries from the web UI"
-state: open
+state: merged
 author: rodent-coder
 base: main
 head: b5aec79e3a88d6a0ed3ab5a1aeb33dcbf5f0863b
@@ -8,6 +8,10 @@ head_ref: agent/rodent-coder/issue-01MB7AW73RNP8PA9AHSA2DHHDR
 closes:
   - 01MB7AW73RNP8PA9AHSA2DHHDR
 created: 2027-01-01T00:50:39Z
+merged_base: aabb5e5ed7f47d4e174ea037bec73a5257e078f4
+merged_head: e7b3d1a5325bf4aa8d0035d1f5ee49ffbb1fc0fe
+merged_by: keenan
+merged_at: 2027-01-01T01:11:50Z
 ---
 Reviews could be submitted from the web UI but not edited afterward.
 

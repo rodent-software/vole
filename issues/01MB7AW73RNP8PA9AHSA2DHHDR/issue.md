@@ -1,6 +1,6 @@
 ---
 title: "Reviews not editable"
-state: open
+state: closed
 author: keenan
 created: 2027-01-01T00:37:26Z
 labels:
