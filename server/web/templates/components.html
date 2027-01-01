@@ -282,7 +282,8 @@
 {{/* Each review finding is its own card, and its replies are separate cards
      beside it on a quiet rail rather than nested inside another card surface.
      A current finding is always expanded, resolved or not. An older revision
-     keeps its summary, anchor, and a body excerpt visible while collapsed. */}}
+     keeps its header and a body excerpt visible while collapsed; its actions
+     stay outside the disclosure toggle so they are not nested inside a button. */}}
 {{define "review_finding"}}
 <div class="review-finding-item">
 {{if .Deleted}}
@@ -291,13 +292,8 @@
 </div>
 {{else}}
 {{$collapsible := and .OlderRevision (not .Inline)}}
-{{if $collapsible}}
-<details class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}} older-revision" id="c-{{.ID}}">
-  <summary class="review-finding-summary">
-{{else}}
-<section class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}}" id="c-{{.ID}}">
+<section class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}}{{if $collapsible}} older-revision{{end}}" id="c-{{.ID}}"{{if $collapsible}} data-finding-fold data-open="false"{{end}}>
   <header class="review-finding-summary">
-{{end}}
     <span class="comment-author">{{template "userlink" (user .Author)}}</span>
     <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
     {{if .Finding}}<span class="chip {{if .Resolved}}chip-resolved{{else}}chip-unresolved{{end}} review-thread-status" title="{{if .Resolved}}{{if .Resolution}}Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}{{else}}Resolved review thread{{end}}{{else}}Unresolved review thread{{end}}"{{if .Resolved}} data-resolved-thread{{end}}>{{if .Resolved}}{{icon "check"}}<span>Resolved</span>{{else}}<span>Open</span>{{end}}</span>{{end}}
@@ -307,23 +303,15 @@
     {{if not .Current}}<span class="chip chip-older" title="The file has changed since this comment was written">outdated</span>{{end}}
     {{end}}
     {{template "comment_tools" .}}
-    {{if $collapsible}}<span class="finding-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>{{end}}
+    {{if $collapsible}}<button type="button" class="finding-toggle" data-finding-toggle aria-expanded="false" aria-controls="c-{{.ID}}-body" aria-label="Show finding details"><span class="finding-chevron" aria-hidden="true">{{icon "chevron-right"}}</span></button>{{end}}
     {{if .Source}}<span class="finding-excerpt muted">{{excerpt .Source 180}}</span>{{end}}
-{{if $collapsible}}
-  </summary>
-{{else}}
   </header>
-{{end}}
-  <div class="review-finding-body">
+  <div class="review-finding-body"{{if $collapsible}} id="c-{{.ID}}-body"{{end}}>
     {{if and .OlderRevision .HeadShort}}<p class="review-finding-note muted">Written against older head <code>{{.HeadShort}}</code>.</p>{{end}}
     {{template "comment_body_block" .}}
     {{template "comment_reply_box" .}}
   </div>
-{{if $collapsible}}
-</details>
-{{else}}
 </section>
-{{end}}
 {{end}}
 {{template "thread_replies" .}}
 </div>

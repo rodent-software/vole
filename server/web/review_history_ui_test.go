@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/forge/access"
 	"rodent.software/vole/metadata"
@@ -477,7 +478,8 @@ func TestReviewBaseRetargetLabelsRanksAndCountsAsOlderRevision(t *testing.T) {
 	for _, want := range []string{
 		`<details class="comment review-card older-base" id="review-` + stale.Review.ID + `">`,
 		`<section class="comment review-card" id="review-` + current.Review.ID + `">`,
-		`<details class="comment review-finding unresolved older-revision" id="c-` + staleFinding.ID + `">`,
+		`<section class="comment review-finding unresolved older-revision" id="c-` + staleFinding.ID + `" data-finding-fold data-open="false">`,
+		`<button type="button" class="finding-toggle" data-finding-toggle aria-expanded="false" aria-controls="c-` + staleFinding.ID + `-body" aria-label="Show finding details">`,
 		`<span class="finding-excerpt muted">Finding on the old base.</span>`,
 		"Older base", "Current", "against base main",
 		"does not apply to the current base",
@@ -494,5 +496,27 @@ func TestReviewBaseRetargetLabelsRanksAndCountsAsOlderRevision(t *testing.T) {
 	}
 	if strings.Index(body, `id="review-`+current.Review.ID+`"`) >= strings.Index(body, `id="review-`+stale.Review.ID+`"`) {
 		t.Fatalf("current-base review card did not sort before the stale-base card:\n%s", body)
+	}
+
+	// The older finding collapses with a header button, so its actions stay
+	// outside any disclosure summary.
+	doc, err := html.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleCard := htmlNodeByID(doc, "c-"+staleFinding.ID)
+	if staleCard == nil {
+		t.Fatalf("stale finding card missing:\n%s", body)
+	}
+	if htmlDescendantHasTag(staleCard, "summary") {
+		t.Fatalf("collapsible finding wraps its header in a summary:\n%s", body)
+	}
+	staleHeader := htmlChildByClass(staleCard, "review-finding-summary")
+	if staleHeader == nil || !htmlDescendantHasClass(staleHeader, "comment-tools") {
+		t.Fatalf("collapsible finding header lacks its actions:\n%s", body)
+	}
+	staleBody := htmlChildByClass(staleCard, "review-finding-body")
+	if staleBody == nil || htmlDescendantHasClass(staleBody, "comment-tools") {
+		t.Fatalf("collapsible finding body carries header actions:\n%s", body)
 	}
 }

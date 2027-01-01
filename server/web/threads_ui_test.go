@@ -277,6 +277,18 @@ func htmlHasClass(n *html.Node, class string) bool {
 	return false
 }
 
+func htmlDescendantHasTag(n *html.Node, tag string) bool {
+	for child := n.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode && child.Data == tag {
+			return true
+		}
+		if htmlDescendantHasTag(child, tag) {
+			return true
+		}
+	}
+	return false
+}
+
 func htmlDescendantHasClass(n *html.Node, class string) bool {
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		if child.Type == html.ElementNode && htmlHasClass(child, class) {
