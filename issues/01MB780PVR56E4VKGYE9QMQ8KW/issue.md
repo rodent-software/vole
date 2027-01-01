@@ -1,6 +1,6 @@
 ---
 title: "Improve review card UI"
-state: open
+state: closed
 author: keenan
 created: 2026-12-31T23:47:28Z
 labels:
