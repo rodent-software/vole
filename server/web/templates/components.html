@@ -306,8 +306,9 @@
     {{if ne .Anchor.Side "new"}}<span class="chip chip-side" title="Comment is on the old side of the diff">old side</span>{{end}}
     {{if not .Current}}<span class="chip chip-older" title="The file has changed since this comment was written">outdated</span>{{end}}
     {{end}}
-    {{if .Source}}<span class="finding-excerpt muted">{{excerpt .Source 180}}</span>{{end}}
+    {{template "comment_tools" .}}
     {{if $collapsible}}<span class="finding-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>{{end}}
+    {{if .Source}}<span class="finding-excerpt muted">{{excerpt .Source 180}}</span>{{end}}
 {{if $collapsible}}
   </summary>
 {{else}}
@@ -316,7 +317,6 @@
   <div class="review-finding-body">
     {{if and .OlderRevision .HeadShort}}<p class="review-finding-note muted">Written against older head <code>{{.HeadShort}}</code>.</p>{{end}}
     {{template "comment_body_block" .}}
-    <div class="review-finding-actions">{{template "comment_tools" .}}</div>
     {{template "comment_reply_box" .}}
   </div>
 {{if $collapsible}}

@@ -3292,6 +3292,7 @@ details.review-finding:not([open]) + .thread-replies { display: none; }
 }
 details.review-finding:not([open]) .finding-excerpt { display: block; }
 .review-finding[open] > .review-finding-summary .finding-chevron { transform: rotate(90deg); }
+.review-finding-summary > .comment-tools + .finding-chevron { margin-left: 0; }
 .review-finding-body { min-width: 0; }
 .review-finding-note { margin: 0; padding: 8px 14px 0; font-size: var(--text-sm); }
 .review-finding-body > .comment-body { padding: 10px 14px 8px; }
@@ -3299,8 +3300,6 @@ details.review-finding:not([open]) .finding-excerpt { display: block; }
 .review-finding-body > .comment-snippet { margin: 0 14px 10px; }
 .review-finding-body > .comment-reply { padding: 0 14px 12px; }
 .review-finding-body > .comment-edit-form { padding: 8px 14px 12px; }
-.review-finding-actions { display: flex; justify-content: flex-end; padding: 0 10px 8px; }
-.review-finding-actions .comment-tools { margin-left: 0; }
 .review-finding-item > .thread-replies { margin: 8px 0 0 22px; }
 
 /* Scope the card to the article that renders it. Prism calls a syntax token
@@ -3515,12 +3514,12 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
 .review-card.editing > .review-card-body > .review-summary-body { display: none; }
 .review-card.editing > .review-card-summary .comment-menu { visibility: hidden; }
 .review-entry:has(> .review-card.editing) > .review-threads { display: none; }
+.review-finding.editing > .review-finding-summary .comment-tools { visibility: hidden; }
 .review-finding.editing > .review-finding-body > .comment-body,
 .review-finding.editing > .review-finding-body > .comment-snippet,
 .review-finding.editing > .review-finding-body > .comment-reply,
 .review-finding.editing > .review-finding-body > .attachments,
-.review-finding.editing > .review-finding-body > .review-finding-note,
-.review-finding.editing > .review-finding-body > .review-finding-actions { display: none; }
+.review-finding.editing > .review-finding-body > .review-finding-note { display: none; }
 
 /* Inline reply composer: opens directly under the comment it answers with the
    same markdown editor as the page. */

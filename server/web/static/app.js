@@ -1294,6 +1294,7 @@ const fitTextarea = (area) => {
       event.preventDefault();
       const box = replyBoxFor(pick);
       if (!box) return;
+      revealInReplies(box);
       document.querySelectorAll('[data-comment-reply]').forEach((other) => {
         if (other !== box) other.hidden = true;
       });
@@ -1591,6 +1592,8 @@ const fitTextarea = (area) => {
         if (article && form) {
           article.classList.add('editing');
           form.hidden = false;
+          const details = article.closest('details');
+          if (details) details.open = true;
           const textarea = form.querySelector('textarea');
           if (textarea) {
             textarea.dataset.originalValue = textarea.value;

@@ -216,6 +216,19 @@ func TestReviewCardsAreFlatAndCollapsible(t *testing.T) {
 	if htmlHasAncestorClass(findingCard, "review-card") {
 		t.Fatalf("finding card is nested inside the review card:\n%s", body)
 	}
+	findingHeader := htmlChildByClass(findingCard, "review-finding-summary")
+	findingBody := htmlChildByClass(findingCard, "review-finding-body")
+	if findingHeader == nil || findingBody == nil {
+		t.Fatalf("finding card lacks a header or body:\n%s", body)
+	}
+	for _, class := range []string{"comment-tools", "comment-reply-button", "thread-state-form"} {
+		if !htmlDescendantHasClass(findingHeader, class) {
+			t.Fatalf("finding header lacks %q actions:\n%s", class, body)
+		}
+		if htmlDescendantHasClass(findingBody, class) {
+			t.Fatalf("finding body still carries %q actions:\n%s", class, body)
+		}
+	}
 	replyCard := htmlNodeByID(doc, "c-"+reply.ID)
 	if replyCard == nil || !htmlHasClass(replyCard, "comment") {
 		t.Fatalf("reply card missing:\n%s", body)
@@ -236,6 +249,15 @@ func htmlNodeByID(n *html.Node, id string) *html.Node {
 	for child := n.FirstChild; child != nil; child = child.NextSibling {
 		if found := htmlNodeByID(child, id); found != nil {
 			return found
+		}
+	}
+	return nil
+}
+
+func htmlChildByClass(n *html.Node, class string) *html.Node {
+	for child := n.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode && htmlHasClass(child, class) {
+			return child
 		}
 	}
 	return nil
