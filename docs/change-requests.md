@@ -427,6 +427,12 @@ on an approval count: any reviewer who may discuss the repository can request
 changes and must later approve, dismiss, or leave the target behind for the
 block to clear.
 
+A `changes_requested` review with no inline comments carries its summary as an
+unanchored review thread, so it is visible as an unresolved thread and can be
+resolved or reopened like any other review comment. A later approval or
+dismissal from the same reviewer on the same target resolves that synthetic
+thread; explicit resolutions still take precedence.
+
 ### Approvals and combined results
 
 A protected branch accepts the reviewed head directly when it can fast-forward.

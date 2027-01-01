@@ -98,6 +98,87 @@ func TestWriteRequestReviewAppliesWholeBatchInOneCommit(t *testing.T) {
 	}
 }
 
+func TestChangesRequestedSummaryOnlyCreatesResolvableThread(t *testing.T) {
+	g := newRequestRepo(t)
+	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	req, err := NewRequest("Summary finding", "body\n", "keenan", "main", headSHA, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateRequest(g, req, "keenan"); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review: &Review{State: ReviewStateChangesRequested, Body: "Please rework the retry path."},
+	}, "wilbur", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Comments) != 1 || !res.Comments[0].Synthetic ||
+		strings.TrimSpace(res.Comments[0].Body) != "Please rework the retry path." {
+		t.Fatalf("synthetic comment = %+v", res.Comments)
+	}
+	threadID := res.Comments[0].ID
+	stored, err := GetRequest(g, req.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Reviews) != 1 || len(stored.Reviews[0].Comments) != 1 ||
+		!stored.Reviews[0].Comments[0].Synthetic {
+		t.Fatalf("stored review = %+v", stored.Reviews)
+	}
+	if open := stored.OpenReviewThreads(); len(open) != 1 || open[0] != threadID {
+		t.Fatalf("open review threads = %v, want [%s]", open, threadID)
+	}
+	if _, err := SetRequestThreadState(g, req.ID, threadID, ThreadResolved, "wilbur", now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ = GetRequest(g, req.ID)
+	if open := stored.OpenReviewThreads(); len(open) != 0 {
+		t.Fatalf("open review threads after resolve = %v", open)
+	}
+
+	// Reopen the synthetic thread; a later approval from the same reviewer on the
+	// same target supersedes the decision and resolves the synthetic thread.
+	if _, err := SetRequestThreadState(g, req.ID, threadID, ThreadOpen, "wilbur", now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review: &Review{State: ReviewStateApproved, Body: "Looks good now."},
+	}, "wilbur", now.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ = GetRequest(g, req.ID)
+	if ts := stored.Threads[threadID]; ts.State != ThreadResolved {
+		t.Fatalf("synthetic thread after approval = %+v", ts)
+	}
+
+	// A changes_requested review with inline comments does not add another one.
+	res2, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review:   &Review{State: ReviewStateChangesRequested, Body: "One line below."},
+		Comments: []*Comment{{Body: "Fix this line."}},
+	}, "wilbur", now.Add(4*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res2.Comments) != 1 || res2.Comments[0].Synthetic ||
+		strings.TrimSpace(res2.Comments[0].Body) != "Fix this line." {
+		t.Fatalf("review with inline comment = %+v", res2.Comments)
+	}
+
+	// An empty summary still produces a non-empty synthetic thread.
+	res3, err := WriteRequestReview(g, req.ID, RequestReviewBatch{
+		Review: &Review{State: ReviewStateChangesRequested},
+	}, "wilbur", now.Add(5*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res3.Comments) != 1 || strings.TrimSpace(res3.Comments[0].Body) == "" {
+		t.Fatalf("empty-summary synthetic comment = %+v", res3.Comments)
+	}
+}
+
 func TestWriteRequestReviewRejectsWholeBatchWithoutCommit(t *testing.T) {
 	g := newRequestRepo(t)
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)

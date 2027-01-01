@@ -277,15 +277,16 @@ func ParseReviewComment(id, raw, path string) (Comment, string) {
 		return c, fmt.Sprintf("%s: %v (a review comment is frontmatter with author and created)", path, err)
 	}
 	var m struct {
-		Author  string `yaml:"author"`
-		Created string `yaml:"created"`
-		ReplyTo string `yaml:"reply_to"`
-		Deleted bool   `yaml:"deleted"`
-		Head    string `yaml:"head"`
-		Path    string `yaml:"path"`
-		Side    string `yaml:"side"`
-		Line    int    `yaml:"line"`
-		Blob    string `yaml:"blob"`
+		Author    string `yaml:"author"`
+		Created   string `yaml:"created"`
+		ReplyTo   string `yaml:"reply_to"`
+		Deleted   bool   `yaml:"deleted"`
+		Synthetic bool   `yaml:"synthetic"`
+		Head      string `yaml:"head"`
+		Path      string `yaml:"path"`
+		Side      string `yaml:"side"`
+		Line      int    `yaml:"line"`
+		Blob      string `yaml:"blob"`
 	}
 	if err := Decode(head, &m); err != nil {
 		return c, fmt.Sprintf("%s: cannot parse frontmatter: %v", path, err)
@@ -307,6 +308,7 @@ func ParseReviewComment(id, raw, path string) (Comment, string) {
 		return c, fmt.Sprintf("%s: reply_to must be the id of the comment being answered", path)
 	}
 	c.Deleted = m.Deleted
+	c.Synthetic = m.Synthetic
 	c.Body = strings.TrimLeft(body, "\n")
 	if problems := bodyProblems(path, c.Body); len(problems) > 0 {
 		return c, problems[0]
@@ -331,6 +333,9 @@ func RenderReviewComment(c *Comment) ([]byte, error) {
 	d.Word("reply_to", c.ReplyTo)
 	if c.Deleted {
 		d.Word("deleted", "true")
+	}
+	if c.Synthetic {
+		d.Word("synthetic", "true")
 	}
 	d.Word("head", c.Head)
 	if c.Anchor != nil {
@@ -515,6 +520,22 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 		}
 		comments = append(comments, c)
 	}
+	// A changes_requested review with no inline comments still needs a thread
+	// that can be resolved. Carry the summary as an unanchored review comment so
+	// the review debt, resolve controls, and merge gate all see it.
+	if review != nil && review.State == ReviewStateChangesRequested && len(comments) == 0 {
+		body := review.Body
+		if strings.TrimSpace(body) == "" {
+			body = "Changes requested."
+		}
+		c, err := prepareReviewComment(&Comment{
+			Body: body, Author: review.Author, Synthetic: true,
+		}, "comment", actor, nextTime(), newID)
+		if err != nil {
+			return nil, err
+		}
+		comments = append(comments, c)
+	}
 	replies := make([]*Comment, 0, len(batch.Replies))
 	for _, in := range batch.Replies {
 		c, err := prepareReviewComment(in, "reply", actor, nextTime(), newID)
@@ -680,8 +701,38 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 			}
 			res.Replies = append(res.Replies, &c)
 		}
+		// A later approval or dismissal from the same reviewer supersedes their
+		// requested-changes decision, so their synthetic summary thread resolves
+		// with it. Explicit resolutions in this batch still win.
+		allResolutions := append([]ReviewThreadResolution(nil), resolutions...)
+		if rv != nil && (rv.State == ReviewStateApproved || rv.State == ReviewStateDismissed) {
+			seen := map[string]bool{}
+			for _, resolution := range allResolutions {
+				seen[resolution.CommentID] = true
+			}
+			for _, prior := range r.Reviews {
+				if prior.Author != rv.Author || prior.State != ReviewStateChangesRequested {
+					continue
+				}
+				if prior.Head != rv.Head || (prior.Base != "" && prior.Base != rv.Base) {
+					continue
+				}
+				for _, pc := range prior.Comments {
+					if !pc.Synthetic || pc.ReplyTo != "" || pc.Deleted || seen[pc.ID] {
+						continue
+					}
+					if existing, ok := r.Threads[pc.ID]; ok && existing.State == ThreadResolved {
+						continue
+					}
+					allResolutions = append(allResolutions, ReviewThreadResolution{
+						CommentID: pc.ID, State: ThreadResolved,
+					})
+					seen[pc.ID] = true
+				}
+			}
+		}
 		threadChanged := false
-		for _, resolution := range resolutions {
+		for _, resolution := range allResolutions {
 			loc, ok := locs[resolution.CommentID]
 			if !ok {
 				return fmt.Errorf("requests: no review comment %s on %s", resolution.CommentID, requestID)

@@ -791,7 +791,11 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 			}
 		}
 		var mine []commentView
+		syntheticSummary := false
 		for _, rc := range rv.Comments {
+			if rc.Synthetic && rc.ReplyTo == "" && strings.TrimSpace(rc.Body) == strings.TrimSpace(rv.Body) {
+				syntheticSummary = true
+			}
 			if c, ok := byID[rc.ID]; ok {
 				if c.Head == "" {
 					c.Head = rv.Head
@@ -802,6 +806,11 @@ func (w *Web) requestReviews(r *http.Request, m *repo.Meta, req *metadata.Reques
 				}
 				mine = append(mine, c)
 			}
+		}
+		if syntheticSummary {
+			// The synthetic thread already renders the summary; do not repeat it
+			// directly above the thread inside the same review card.
+			view.Body = ""
 		}
 		threaded := threadComments(mine)
 		sort.SliceStable(threaded, func(i, j int) bool {

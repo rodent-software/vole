@@ -96,6 +96,9 @@ type Comment struct {
 	// Deleted marks a tombstone left in place when a comment is removed, so its
 	// replies keep their thread and can still say what they were answering.
 	Deleted bool
+	// Synthetic marks a review thread Vole created for a summary-only
+	// changes_requested review, so it can be resolved like any other finding.
+	Synthetic bool
 	// Anchor, when set, says which line of which file the comment is about. It is
 	// only meaningful on a review thread — the issue page ignores it — but it is
 	// part of the comment's file so that a comment and its subject travel together
