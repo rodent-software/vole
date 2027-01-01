@@ -525,9 +525,12 @@ conversation excerpt reads the exact blob named by the comment, so later edits
 do not change the reviewed context.
 
 Comments and review threads support replies, one-level display nesting, editing,
-and deletion. Only the author can edit or delete a comment; an admin override is
-audited. Deletion leaves a tombstone for replies and does not erase Git history;
-deleting a review comment also removes its resolution record and attachments.
+and deletion. A submitted review's summary can be edited in place from its card
+on the Conversation tab, without changing its decision or reviewed target. Only
+the author can edit or delete a comment or edit a review summary; an admin
+override is audited. Deletion leaves a tombstone for replies and does not erase
+Git history; deleting a review comment also removes its resolution record and
+attachments.
 
 ### Protected branches
 

@@ -646,8 +646,10 @@ func commentOwnership(g *git.Repo, c change, actor string, role access.Role, aud
 	var problems []string
 	for path, st := range status {
 		// An issue comment and a review comment on a change request are the same
-		// file shape, so one rule covers both.
-		if !metadata.IsIssueCommentPath(path) && !metadata.IsRequestCommentPath(path) {
+		// file shape, so one rule covers both. A submitted review's summary is
+		// likewise the reviewer's own words, so it follows the same ownership rule.
+		isReview := metadata.IsRequestReviewPath(path)
+		if !metadata.IsIssueCommentPath(path) && !metadata.IsRequestCommentPath(path) && !isReview {
 			continue
 		}
 		// A rename has no blob at the destination, so its author cannot be
@@ -655,16 +657,20 @@ func commentOwnership(g *git.Repo, c change, actor string, role access.Role, aud
 		if st != "M" && st != "D" && st != "R" {
 			continue
 		}
+		item := "comment"
+		if isReview {
+			item = "review"
+		}
 		raw, err := g.BlobAt(c.old, path)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf(
-				"issues: %s: cannot establish whose comment this is, refusing the push: %v", path, err))
+				"issues: %s: cannot establish whose %s this is, refusing the push: %v", path, item, err))
 			continue
 		}
 		author, err := metadata.AuthorOf(raw)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf(
-				"issues: %s: cannot establish whose comment this is, refusing the push: %v", path, err))
+				"issues: %s: cannot establish whose %s this is, refusing the push: %v", path, item, err))
 			continue
 		}
 		if author == actor {
@@ -678,9 +684,9 @@ func commentOwnership(g *git.Repo, c change, actor string, role access.Role, aud
 		// cannot be fixed by them — but never silently: the override is audited,
 		// like a force-push and a release rewrite.
 		if role.AtLeast(access.Admin) {
-			action := "comment.change"
+			action := item + ".change"
 			if st == "D" {
-				action = "comment.delete"
+				action = item + ".delete"
 			}
 			if err := auditLine(auditPath, audit.Record{
 				Action:  action,
@@ -692,12 +698,12 @@ func commentOwnership(g *git.Repo, c change, actor string, role access.Role, aud
 					"issues: %s: cannot record the override, refusing the push: %v", path, err))
 				continue
 			}
-			reject(out, "admin override, audited: %s %s %s's comment", actor, verb, author)
+			reject(out, "admin override, audited: %s %s %s's %s", actor, verb, author, item)
 			continue
 		}
 		problems = append(problems, fmt.Sprintf(
-			"issues: %s: only %s can %s this comment; %s is not that account",
-			path, author, verb, actor))
+			"issues: %s: only %s can %s this %s; %s is not that account",
+			path, author, verb, item, actor))
 	}
 	return problems
 }

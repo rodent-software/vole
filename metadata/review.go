@@ -731,6 +731,48 @@ func WriteRequestReview(g *git.Repo, requestID string, batch RequestReviewBatch,
 	return result, nil
 }
 
+// EditRequestReview replaces one submitted review's summary in place. The
+// review's identity, decision, author, and reviewed base and head stay as they
+// were, so correcting prose cannot move an approval or start a new review. The
+// file path stays too: git history is the record of what the summary said.
+func EditRequestReview(g *git.Repo, requestID, reviewID, body, actor string) (*Review, error) {
+	reviewID = strings.ToUpper(strings.TrimSpace(reviewID))
+	body = strings.TrimRight(body, "\n")
+	if problems := bodyProblems("review summary", body); len(problems) > 0 {
+		return nil, fmt.Errorf("requests: %s", problems[0])
+	}
+	var out *Review
+	_, err := git.CommitFilesBy(g, Ref, func(files map[string][]byte) (string, error) {
+		r, err := loadFrom(files, requestID)
+		if err != nil {
+			return "", err
+		}
+		rv := r.Review(reviewID)
+		if rv == nil {
+			return "", fmt.Errorf("requests: no review %s on %s", reviewID, requestID)
+		}
+		if strings.TrimRight(rv.Body, "\n") == body {
+			out = rv
+			return actorOr(actor, rv.Author), ErrNoChange
+		}
+		rv.Body = body
+		raw, err := renderReviewRecord(*rv)
+		if err != nil {
+			return "", err
+		}
+		files[RequestReviewPath(requestID, rv.ID)] = raw
+		out = rv
+		return actorOr(actor, rv.Author), nil
+	}, fmt.Sprintf("request: edit review %s on %s", reviewID, requestID))
+	if errors.Is(err, ErrNoChange) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func commentBatchAuthor(review *Review, comments, replies []*Comment) string {
 	if review != nil && review.Author != "" {
 		return review.Author

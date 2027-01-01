@@ -1526,7 +1526,7 @@ const fitTextarea = (area) => {
     if (!article || !form) return;
     article.classList.remove('editing');
     form.hidden = true;
-    const textarea = form.querySelector('textarea[name="body"]');
+    const textarea = form.querySelector('textarea');
     const previous = textarea ? textarea.dataset.originalValue : undefined;
     form.reset();
     if (textarea && previous !== undefined) {
@@ -1564,7 +1564,7 @@ const fitTextarea = (area) => {
         if (article && form) {
           article.classList.add('editing');
           form.hidden = false;
-          const textarea = form.querySelector('textarea[name="body"]');
+          const textarea = form.querySelector('textarea');
           if (textarea) {
             textarea.dataset.originalValue = textarea.value;
             fitTextarea(textarea);

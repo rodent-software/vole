@@ -476,6 +476,8 @@ type threadView struct {
 	// and scroll to it after the swap.
 	Draft         commentDraft
 	PostedComment string
+	// ReviewDraft restores a refused review-summary edit into its card.
+	ReviewDraft reviewEditDraft
 }
 
 // commentDraft is the unsent text and choice of a comment form. It exists so a
@@ -484,6 +486,14 @@ type threadView struct {
 type commentDraft struct {
 	Body    string
 	ReplyTo string
+}
+
+// reviewEditDraft is the unsent summary and error for one review card. It exists
+// so a refused edit re-renders with the card's form open and the reader's text.
+type reviewEditDraft struct {
+	ReviewID string
+	Body     string
+	Error    string
 }
 
 type threadFilter struct {
@@ -526,4 +536,21 @@ func applyCommentDraft(v *threadView) {
 		}
 	}
 	walk(v.Comments)
+}
+
+// applyReviewDraft restores a refused review-summary edit into its card so the
+// form stays open with the attempted text and the reason it was refused.
+func applyReviewDraft(v *threadView) {
+	if v == nil || v.ReviewDraft.ReviewID == "" {
+		return
+	}
+	for i := range v.Reviews {
+		rv := &v.Reviews[i]
+		if rv.ID != v.ReviewDraft.ReviewID {
+			continue
+		}
+		rv.Editing = true
+		rv.EditValue = v.ReviewDraft.Body
+		rv.EditError = v.ReviewDraft.Error
+	}
 }
