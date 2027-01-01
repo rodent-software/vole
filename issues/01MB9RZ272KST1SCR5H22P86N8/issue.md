@@ -1,6 +1,6 @@
 ---
 title: "Add browser and visual tests and UI review workflow"
-state: open
+state: closed
 author: keenan
 created: 2027-01-01T23:22:08Z
 labels:
