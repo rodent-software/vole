@@ -65,7 +65,7 @@ func TestSubmittedReviewRendersAndResolvesThreads(t *testing.T) {
 	body := rw.Body.String()
 	for _, want := range []string{
 		`review-card`, `id="review-` + review.ID + `"`, "Review summary",
-		"Please fix this.", "Just a note.", "changes requested",
+		"Please fix this.", "Just a note.", "Changes requested",
 		`data-review-form`, `name="state"`, "Submit review",
 		"Open <span class=\"chip-count\">1</span>", "Resolved <span class=\"chip-count\">0</span>",
 		"/comments/" + findingID + "/resolve",
@@ -77,7 +77,7 @@ func TestSubmittedReviewRendersAndResolvesThreads(t *testing.T) {
 	if strings.Contains(body, "/comments/"+discussionID+"/resolve") {
 		t.Fatalf("discussion comment has a resolve form:\n%s", body)
 	}
-	if !strings.Contains(body, ">Unresolved</span>") || strings.Contains(body, ">Changes requested</span>") {
+	if !strings.Contains(body, ">Open</span>") || strings.Contains(body, ">Unresolved</span>") {
 		t.Fatalf("review thread chip does not describe the thread state:\n%s", body)
 	}
 	if strings.Contains(body, `data-comment-kind-input`) || strings.Contains(body, "value=\"finding\"") {
@@ -164,15 +164,15 @@ func TestReviewCardsAreFlatAndCollapsible(t *testing.T) {
 	for _, want := range []string{
 		`<section class="comment review-card" id="review-` + res.Review.ID + `">`,
 		`<header class="comment-head review-card-summary">`,
-		`<span class="review-meta-item">head <code>`,
-		`<span class="review-summary-excerpt muted">Review summary.</span>`,
+		`class="chip review-target chip-current"`,
+		`class="review-counts"`,
+		`title="1 open review thread"`,
+		`title="1 resolved review thread"`,
 		`<section class="comment review-finding unresolved" id="c-` + openID + `">`,
 		`<section class="comment review-finding resolved" id="c-` + resolvedID + `">`,
 		`<header class="review-finding-summary">`,
-		`<span class="review-counts muted">1 open · 1 resolved</span>`,
 		`<div class="thread-replies" data-replies-for="` + openID + `">`,
 		`<span class="finding-excerpt muted">Already addressed.</span>`,
-		`1 reply`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("request page missing expanded review markup %q:\n%s", want, body)
@@ -184,8 +184,11 @@ func TestReviewCardsAreFlatAndCollapsible(t *testing.T) {
 	if strings.Contains(body, "finding-state") {
 		t.Fatalf("finding header still renders the duplicate state icon:\n%s", body)
 	}
-	if strings.Contains(body, `class="review-meta"`) {
+	if strings.Contains(body, `class="review-meta"`) || strings.Contains(body, `class="review-meta-item"`) {
 		t.Fatalf("review card still renders a separate meta row:\n%s", body)
+	}
+	if strings.Contains(body, `<span class="review-summary-excerpt muted">Review summary.</span>`) {
+		t.Fatalf("expanded review card repeats its summary in a collapsed excerpt:\n%s", body)
 	}
 	// Current-head findings are sections, not disclosures, resolved or not.
 	if strings.Contains(body, `<details class="comment review-finding unresolved"`) ||

@@ -2047,7 +2047,7 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 		t.Fatalf("the diff has no inline note for the comment:\n%s", body)
 	}
 	_, body = f.get("/" + f.repo + "/changes/" + reqID)
-	if !strings.Contains(body, "code.txt:2") || !strings.Contains(body, "(new side)") ||
+	if !strings.Contains(body, "code.txt:2") ||
 		!strings.Contains(body, `class="comment-snippet"`) || !strings.Contains(body, `class="snippet-line anchor"`) ||
 		!strings.Contains(body, "View in Files") {
 		t.Fatalf("the comment card does not show its code:\n%s", body)
@@ -2106,7 +2106,7 @@ func TestReviewCommentAnchorsALine(t *testing.T) {
 		t.Fatalf("request update: %v\n%s", err, errs)
 	}
 	_, body = f.get("/" + f.repo + "/changes/" + reqID)
-	if !strings.Contains(body, `class="snippet-line anchor"`) || !strings.Contains(body, "original line") {
+	if !strings.Contains(body, `class="snippet-line anchor"`) || !strings.Contains(body, `class="chip chip-older" title="The file has changed since this comment was written">outdated</span>`) {
 		t.Fatalf("a moved file did not keep the original snippet for the stale comment:\n%s", body)
 	}
 	if strings.Contains(body, "the file has changed since this comment") {
