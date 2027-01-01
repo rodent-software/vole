@@ -1,6 +1,6 @@
 ---
 title: "macOS base image build fails: go command not found after Go install"
-state: open
+state: closed
 author: keenan
 created: 2027-01-01T18:28:52Z
 labels:

@@ -1,6 +1,6 @@
 ---
 title: "macOS verify tests time out with -parallel 16"
-state: open
+state: closed
 author: keenan
 created: 2027-01-01T18:52:34Z
 labels:
