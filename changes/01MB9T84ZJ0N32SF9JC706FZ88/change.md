@@ -1,6 +1,6 @@
 ---
 title: "Pin UI review job to worker image with Vole artifact CLI"
-state: open
+state: closed
 author: keenan
 base: main
 head: 084b5b84051fcef7054e2dba845d5109e750cae4
