@@ -2238,7 +2238,15 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 			onTimeout()
 		}
 		if cmd.Process != nil {
-			_ = killProcessGroup(cmd)
+			if err := terminateProcessGroup(cmd); err != nil {
+				_ = killProcessGroup(cmd)
+			} else {
+				select {
+				case <-done:
+				case <-time.After(10 * time.Second):
+					_ = killProcessGroup(cmd)
+				}
+			}
 		}
 		// Wait for the copy goroutines before the caller closes the log.
 		<-done
