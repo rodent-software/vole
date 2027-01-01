@@ -1,5 +1,5 @@
 ---
-title: "Fix macOS base image Go step PATH"
+title: "Fix macOS image build PATH and verify test parallelism"
 state: open
 author: keenan
 base: main
