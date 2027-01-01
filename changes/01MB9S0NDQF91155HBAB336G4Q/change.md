@@ -3,7 +3,7 @@ title: "Add browser/visual tests and UI review workflow"
 state: open
 author: keenan
 base: main
-head: 06b5ebf0df416e8fe249dd6aae60403fe49bc0ea
+head: c62ffc001b0122c1c37abbf5900a82fdd11e6573
 head_ref: web-ui-review
 closes:
   - 01MB9RZ272KST1SCR5H22P86N8
