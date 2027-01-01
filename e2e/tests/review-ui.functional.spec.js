@@ -13,14 +13,15 @@ test.describe('change-request review UI', () => {
 
     const review = page.locator(`#review-${fixture.reviewID}`);
     await expect(review).toContainText('The new review card hierarchy reads much better.');
-    await expect(review).toContainText('current head');
+    await expect(review.locator('.review-target')).toHaveText('Current');
+    await expect(review.locator('.review-count-open')).toContainText('1');
+    await expect(review.locator('.review-count-resolved')).toContainText('1');
 
     const openFinding = page.locator(`#c-${fixture.openFindingID}`);
     await expect(openFinding).toContainText('The reply rail margin collapses below 420px');
-    await expect(openFinding).toContainText('Unresolved');
-    await expect(openFinding).toContainText('README.md:5');
-    await expect(openFinding).toContainText('(new side)');
-    await expect(openFinding.locator('.snippet-files-link')).toHaveText('View in Files');
+    await expect(openFinding.locator('.chip-unresolved')).toContainText('Open');
+    await expect(openFinding.locator('.finding-anchor')).toContainText('README.md:5');
+    await expect(openFinding.locator('.finding-anchor')).toHaveAttribute('title', 'View in Files');
     await expect(openFinding.locator('.comment-reply')).toBeHidden();
 
     const resolvedFinding = page.locator(`#c-${fixture.resolvedFindingID}`);
@@ -28,7 +29,7 @@ test.describe('change-request review UI', () => {
 
     // Resolved findings are still visible, with the resolved state.
     const resolution = resolvedFinding.locator('.chip-resolved');
-    await expect(resolution).toHaveText('Resolved');
+    await expect(resolution).toContainText('Resolved');
 
     // The reply is its own card on the reply rail, not nested inside the finding.
     const reply = page.locator(`#c-${fixture.replyID}`);
@@ -37,7 +38,6 @@ test.describe('change-request review UI', () => {
     expect(nested).toBe(false);
 
     await expect(page.locator(`#c-${fixture.discussionCommentID}`)).toContainText('The desktop hierarchy is much clearer now.');
-    await expect(review.locator('.review-counts')).toContainText('1 open · 1 resolved');
   });
 
   test('resolves and reopens an open finding through the conversation HTMX swap', async ({ page }) => {
@@ -48,13 +48,15 @@ test.describe('change-request review UI', () => {
     await openFinding.getByRole('button', { name: 'Resolve' }).click();
 
     // The conversation fragment swaps in place.
-    await expect(page.locator(`#c-${fixture.openFindingID} .chip-resolved`)).toHaveText('Resolved');
+    await expect(page.locator(`#c-${fixture.openFindingID} .chip-resolved`)).toContainText('Resolved');
     await expect(page.locator(`#c-${fixture.openFindingID} .chip-resolved`)).toHaveAttribute('title', /Resolved by dev/);
-    await expect(page.locator(`#review-${fixture.reviewID} .review-counts`)).toHaveText('0 open · 2 resolved');
+    await expect(page.locator(`#review-${fixture.reviewID} .review-count-open`)).toHaveCount(0);
+    await expect(page.locator(`#review-${fixture.reviewID} .review-count-resolved`)).toContainText('2');
 
     await page.locator(`#c-${fixture.openFindingID}`).getByRole('button', { name: 'Reopen' }).click();
-    await expect(page.locator(`#c-${fixture.openFindingID} .chip-unresolved`)).toHaveText('Unresolved');
-    await expect(page.locator(`#review-${fixture.reviewID} .review-counts`)).toHaveText('1 open · 1 resolved');
+    await expect(page.locator(`#c-${fixture.openFindingID} .chip-unresolved`)).toContainText('Open');
+    await expect(page.locator(`#review-${fixture.reviewID} .review-count-open`)).toContainText('1');
+    await expect(page.locator(`#review-${fixture.reviewID} .review-count-resolved`)).toContainText('1');
   });
 
   test('replies to an inline finding from the Files tab', async ({ page }) => {
