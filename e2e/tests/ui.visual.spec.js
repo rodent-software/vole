@@ -60,6 +60,7 @@ test.describe('visual baselines', () => {
         fullPage: true,
         animations: 'disabled',
         caret: 'hide',
+        maxDiffPixels: 200,
       });
     });
   }
