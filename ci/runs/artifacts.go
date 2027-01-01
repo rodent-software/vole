@@ -177,3 +177,42 @@ func (s *Store) MarkDispatched(runID string, now time.Time) error {
 	_, err := s.db.Exec(`UPDATE run_dispatch SET done = 1 WHERE run_id = ? AND done = 0`, runID)
 	return err
 }
+
+// ArtifactSets lists the named artifact sets published by the newest attempt of
+// runID that has any, ordered by name. The caller must already have checked that
+// runID belongs to repo.
+func (s *Store) ArtifactSets(repo, runID string) ([]ResolvedArtifactSet, error) {
+	rows, err := s.db.Query(`SELECT s.name, s.digest, r.job, r.workflow, r.ref, r.repo, r.sha, r.attempts
+		FROM run_artifact_sets s JOIN runs r ON r.id = s.run_id
+		WHERE s.run_id = ? AND s.attempt = r.attempts AND r.repo = ?
+		ORDER BY s.name`, runID, repo)
+	if err != nil {
+		return nil, fmt.Errorf("runs: read artifact sets: %w", err)
+	}
+	var sets []ResolvedArtifactSet
+	for rows.Next() {
+		var set ResolvedArtifactSet
+		var attempts int64
+		if err := rows.Scan(&set.Name, &set.Digest, &set.Job, &set.Workflow, &set.Ref, &set.Repo, &set.SHA, &attempts); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("runs: read artifact set: %w", err)
+		}
+		set.RunID = runID
+		set.Attempt = int(attempts)
+		sets = append(sets, set)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range sets {
+		files, err := s.artifactSetFiles(repo, runID, sets[i].Attempt, sets[i].Name)
+		if err != nil {
+			return nil, err
+		}
+		sets[i].Files = files
+	}
+	return sets, nil
+}

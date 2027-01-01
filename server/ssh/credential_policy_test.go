@@ -11,6 +11,8 @@ func TestRunCredentialAllowedVerbs(t *testing.T) {
 		{"git-receive-pack", "demo.git"},
 		{"git-lfs-transfer", "demo.git", "upload"},
 		{"vole-run-log", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG", "0", "0"},
+		{"vole-run-artifacts", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG"},
+		{"vole-run-artifact", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG", "ui-screenshots"},
 	} {
 		if !runCredentialAllows(argv) {
 			t.Errorf("runCredentialAllows(%v) = false, want true", argv)
@@ -27,6 +29,10 @@ func TestRunCredentialAllowedVerbs(t *testing.T) {
 		{"vole-admin", "list"},
 		{"vole-run-log", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG", "0"},
 		{"vole-run-log", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG", "0", "0", "extra"},
+		{"vole-run-artifacts", "demo.git"},
+		{"vole-run-artifacts", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG", "extra"},
+		{"vole-run-artifact", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG"},
+		{"vole-run-artifact", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG", "ui-screenshots", "extra"},
 		{"vole-run-show", "demo.git", "01M6FFY0BARR9YDQ3KK64VQ0MG"},
 		{"vole-runner"},
 		{"vole-library-consumers", "demo.git"},

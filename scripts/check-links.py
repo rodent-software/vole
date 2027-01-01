@@ -10,7 +10,7 @@ import os
 import re
 import sys
 
-SKIP_DIRS = {".git", "data", "dist"}
+SKIP_DIRS = {".git", "data", "dist", "node_modules"}
 
 
 def main() -> int:

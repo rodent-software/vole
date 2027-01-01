@@ -736,6 +736,8 @@ See [CI runners](deploy/linux.md#set-up-a-runner-on-linux), [Runners](runner.md)
 vole run list [--state <state>] [--branch <branch>] [--commit <sha>] [--limit <n>] [--format <fmt>] [--remote <name|url>]
 vole run show <id> [--remote <name|url>]
 vole run logs <id> [--attempt <n>] [--step <n>] [--remote <name|url>]
+vole run artifacts <id> [--format json] [--remote <name|url>]
+vole run artifact <id> <artifact> --output <dir> [--remote <name|url>]
 vole run cancel <id> [--remote <name|url>]
 vole run rerun <id> [--remote <name|url>]
 ```
@@ -754,6 +756,10 @@ there is one, so a reviewer can copy a failing id without opening the browser.
 
 `logs` — Writes the bytes the runner wrote, with nothing added, so it can be redirected or piped. It opens the attempt the run is on, or the newest logged attempt once the run has finished.
 
+`artifacts` — Lists the named artifact sets and unnamed outputs a run published. `--format json` writes the metadata as a JSON array with each artifact's id, name, size and files.
+
+`artifact` — Downloads one artifact by id or name and extracts its regular files into <dir>. Existing regular files are replaced; symlinks, special files, and paths outside <dir> are refused.
+
 `cancel` — A queued run is canceled outright; a running one is asked to stop, and its runner stops at the next heartbeat. Only a maintainer or instance admin may cancel, and `data/audit.log` records the account, the repository and the run.
 
 `rerun` — Queues a finished run again with the same pinned job. Only a maintainer or instance admin may rerun, and the audit log records it.
@@ -765,9 +771,10 @@ there is one, so a reviewer can copy a failing id without opening the browser.
 | `--branch <branch>` | list | only runs on this branch |
 | `--commit <sha>` | list | only runs for this commit id or prefix |
 | `--limit <n>` | list | how many runs to show (default 20) |
-| `--format <fmt>` | list | a template such as '%(id) %(status)' |
+| `--format <fmt>` | list, artifacts | a template such as '%(id) %(status)' |
 | `--attempt <n>` | logs | which attempt's log; default is the current or newest one |
 | `--step <n>` | logs | only this step's range of the log |
+| `-o, --output <dir>` | artifact | write downloaded artifact files here |
 
 See [Workflows](workflows.md), [Runners](runner.md).
 

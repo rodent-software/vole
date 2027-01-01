@@ -597,7 +597,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		s.cfg.Log.Warn("ssh: cannot read a run credential", "fingerprint", fp, "err", credErr)
 	}
 	if cred != nil && !runCredentialAllows(argv) {
-		refuse("a job credential may only push, fetch, read its triggering run's log, and ask who it is")
+		refuse("a job credential may only push, fetch, read its triggering run's log and artifacts, and ask who it is")
 		return
 	}
 	// The CI runner is the one non-git verb. It reuses the same key identity rather
@@ -654,6 +654,16 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 	if len(argv) >= 1 && argv[0] == "vole-run-log" {
 		s.acceptSession(ch, user)
 		ch.Exit(s.serveRunLog(ch, argv, user, cred))
+		return
+	}
+	if len(argv) >= 1 && argv[0] == "vole-run-artifacts" {
+		s.acceptSession(ch, user)
+		ch.Exit(s.serveRunArtifacts(ch, argv, user, cred))
+		return
+	}
+	if len(argv) >= 1 && argv[0] == "vole-run-artifact" {
+		s.acceptSession(ch, user)
+		ch.Exit(s.serveRunArtifact(ch, argv, user, cred))
 		return
 	}
 	// Canceling and rerunning a run are writes to the repository's CI queue, not to a
@@ -783,7 +793,7 @@ func (s *Server) exec(ch Session, command, user, fp, remote string) {
 		return
 	}
 	if len(argv) != 2 {
-		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch, vole-workflow-image, vole-workflow-image-pinned, vole-job-definition-library, vole-workflow-library, vole-workflow-library-pinned and vole-channel are available")
+		refuse("only git-upload-pack, git-receive-pack, vole-admin, vole-roster, vole-whoami, vole-passkey-enroll, vole-runner, vole-change-merge, vole-change-status, vole-run-list, vole-run-show, vole-run-log, vole-run-artifacts, vole-run-artifact, vole-run-cancel, vole-run-rerun, vole-workflow-dispatch, vole-workflow-image, vole-workflow-image-pinned, vole-job-definition-library, vole-workflow-library, vole-workflow-library-pinned and vole-channel are available")
 		return
 	}
 	verb := argv[0]
@@ -1048,6 +1058,12 @@ func runCredentialAllows(argv []string) bool {
 		return true
 	case len(argv) == 5 && argv[0] == "vole-run-log":
 		// Scoped by serveRunLog to the log of the run that triggered this job.
+		return true
+	case len(argv) == 3 && argv[0] == "vole-run-artifacts":
+		// Scoped by serveRunArtifacts to the triggering/related run.
+		return true
+	case len(argv) == 4 && argv[0] == "vole-run-artifact":
+		// Scoped by serveRunArtifact to the triggering/related run.
 		return true
 	default:
 		return false

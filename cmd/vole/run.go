@@ -12,7 +12,7 @@ import (
 
 var runGroup = &group{
 	Name:    "run",
-	Summary: "list runs, read a log, cancel one, or queue it again",
+	Summary: "list runs, read logs or artifacts, cancel one, or queue it again",
 	Flags: []flagSpec{
 		{long: "remote", arg: "<name|url>", desc: "the remote naming the instance (default origin)"},
 		{long: "state", arg: "<state>", desc: "queued, running, success, failed, canceled, error, or all"},
@@ -22,11 +22,14 @@ var runGroup = &group{
 		{long: "format", arg: "<fmt>", desc: "a template such as '%(id) %(status)'"},
 		{long: "attempt", arg: "<n>", desc: "which attempt's log; default is the current or newest one"},
 		{long: "step", arg: "<n>", desc: "only this step's range of the log"},
+		{long: "output", short: "o", arg: "<dir>", desc: "write downloaded artifact files here"},
 	},
 	Subs: []subcommand{
 		{Name: "list", Synopsis: "run list [--state <state>] [--branch <branch>] [--commit <sha>] [--limit <n>] [--format <fmt>] [--remote <name|url>]", Flags: []string{"remote", "state", "branch", "commit", "limit", "format"}, Notes: []string{"`--format` understands `%(id)`, `%(shortid)`, `%(status)`, `%(workflow)`, `%(job)`, `%(branch)`, `%(sha)`, `%(trigger)`, `%(trigger_title)`, `%(exit)`, `%(attempts)`, `%(log)` and `%(created)`."}},
 		{Name: "show", Synopsis: "run show <id> [--remote <name|url>]", Flags: []string{"remote"}, Notes: []string{"Prints the status, commit, trigger, steps with their exit codes and durations, each attempt's log size, the published artifacts, the coverage summary, and whether the result counts as a check."}},
 		{Name: "logs", Synopsis: "run logs <id> [--attempt <n>] [--step <n>] [--remote <name|url>]", Flags: []string{"remote", "attempt", "step"}, Notes: []string{"Writes the bytes the runner wrote, with nothing added, so it can be redirected or piped. It opens the attempt the run is on, or the newest logged attempt once the run has finished."}},
+		{Name: "artifacts", Synopsis: "run artifacts <id> [--format json] [--remote <name|url>]", Flags: []string{"format", "remote"}, Notes: []string{"Lists the named artifact sets and unnamed outputs a run published. `--format json` writes the metadata as a JSON array with each artifact's id, name, size and files."}},
+		{Name: "artifact", Synopsis: "run artifact <id> <artifact> --output <dir> [--remote <name|url>]", Flags: []string{"output", "remote"}, Notes: []string{"Downloads one artifact by id or name and extracts its regular files into <dir>. Existing regular files are replaced; symlinks, special files, and paths outside <dir> are refused."}},
 		{Name: "cancel", Synopsis: "run cancel <id> [--remote <name|url>]", Flags: []string{"remote"}, Notes: []string{"A queued run is canceled outright; a running one is asked to stop, and its runner stops at the next heartbeat. Only a maintainer or instance admin may cancel, and `data/audit.log` records the account, the repository and the run."}},
 		{Name: "rerun", Synopsis: "run rerun <id> [--remote <name|url>]", Flags: []string{"remote"}, Notes: []string{"Queues a finished run again with the same pinned job. Only a maintainer or instance admin may rerun, and the audit log records it."}},
 	},
@@ -70,6 +73,10 @@ func cmdRun(args []string) error {
 		return runShow(f)
 	case "logs":
 		return runLogs(f)
+	case "artifacts":
+		return runArtifacts(f)
+	case "artifact":
+		return runArtifact(f)
 	case "cancel", "rerun":
 		return runAction(sub, f)
 	default:
@@ -154,6 +161,58 @@ func runLogs(f *flags) error {
 		return err
 	}
 	return client.StreamRunLog("", runRemote(f), f.rest[0], attempt, step, os.Stdout)
+}
+
+func runArtifacts(f *flags) error {
+	if err := f.checkAllowed("vole run artifacts"); err != nil {
+		return err
+	}
+	if len(f.rest) != 1 {
+		return usagef("usage: vole run artifacts <id> [--format json] [--remote <name|url>]")
+	}
+	format := strings.TrimSpace(f.one("format"))
+	if format != "" && format != "json" {
+		return usagef("--format for run artifacts must be json")
+	}
+	raw, err := client.RunArtifactsJSON("", runRemote(f), f.rest[0])
+	if err != nil {
+		return err
+	}
+	if format == "json" {
+		if _, err := os.Stdout.Write(raw); err != nil {
+			return err
+		}
+		if len(raw) == 0 || raw[len(raw)-1] != '\n' {
+			fmt.Println()
+		}
+		return nil
+	}
+	list, err := client.ParseRunArtifacts(raw)
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(os.Stderr, "no artifacts")
+		return nil
+	}
+	for _, art := range list {
+		fmt.Printf("%s\t%s\t%d bytes\t%d files\n", art.ID, art.Name, art.Size, len(art.Files))
+	}
+	return nil
+}
+
+func runArtifact(f *flags) error {
+	if err := f.checkAllowed("vole run artifact"); err != nil {
+		return err
+	}
+	if len(f.rest) != 2 {
+		return usagef("usage: vole run artifact <id> <artifact> --output <dir> [--remote <name|url>]")
+	}
+	out := strings.TrimSpace(f.one("output"))
+	if out == "" {
+		return usagef("--output <dir> is required")
+	}
+	return client.DownloadRunArtifact("", runRemote(f), f.rest[0], f.rest[1], out)
 }
 
 func runAction(sub string, f *flags) error {

@@ -582,6 +582,13 @@ artifacts. The runner that builds the job needs the `runner` role; `reader` alon
 cannot lease a job or upload an artifact. See
 [`artifacts`](#artifacts).
 
+From a clone, `vole run artifacts <run-id> [--format json]` lists the named
+artifact sets and unnamed outputs a run published, and
+`vole run artifact <run-id> <artifact> --output <dir>` downloads one artifact
+into a directory. A workflow-run consumer's job credential may read the
+triggering run's artifacts, and other jobs may read artifacts for the commit or
+change request they are processing.
+
 ## Pass artifacts between jobs
 
 Give an artifact declaration a `name`, and another job can receive that exact set
