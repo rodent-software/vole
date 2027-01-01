@@ -13,16 +13,13 @@ Closes #739.
 
 ## Summary
 
-- Made review cards collapsible `<details>` surfaces with a concise summary row (author, decision, thread counts) and head/base/decision context moved into the expanded body.
-- Removed nested card styling: review findings inside a review card are flat collapsible rows, and reply threads render as flat rows on a quiet rail instead of additional nested cards.
-- Added independent collapsible levels for reviews, findings, and replies; current unresolved findings and active reviews open by default, while resolved and older findings start folded.
-- Tightened review metadata so heads, bases, decision applicability, and timestamps are scannable without crowding the card.
-- Improved narrow-screen layout: summaries fit one line, finding anchors wrap cleanly, touch actions remain usable, and there is no horizontal overflow at 390px.
-- Added regression coverage for the flat/collapsible review markup and preserved existing resolve/reply behavior.
+- Kept review summaries as collapsible cards and rendered review findings as their own sibling cards on a group rail, rather than rows nested inside the review card.
+- Rendered each finding as its own collapsible card with independent open state for current unresolved findings.
+- Restored individual card styling for replies: every reply is its own `article.comment` card on the thread rail, and replies are siblings of the finding card rather than nested inside it.
+- Preserved review metadata tightening, narrow-screen layouts, reply composer scoping, deleted-finding replies, fold-state persistence across HTMX swaps, and deep-link expansion.
+- Added regression coverage for the non-nested card structure.
 
 ## Verification
 
-- `CGO_ENABLED=0 go test ./server/web`
-- `CGO_ENABLED=0 go test ./server`
-- `go vet ./server/web`
-- Rendered the change conversation in Chromium at desktop and 390px mobile widths; desktop, collapsed, and mobile screenshots are attached to this change request.
+- `CGO_ENABLED=0 go test ./server/web ./server`
+- `go vet ./server/web ./server`
