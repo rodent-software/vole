@@ -1163,27 +1163,32 @@ const fitTextarea = (area) => {
   let pendingThreadSwap = false;
   let submitting = null;
   let openReplyThreads = new Set();
-  let openFolds = new Set();
+  let openFolds = new Map();
 
   const threadRootOf = (el) => (el && el.closest ? el.closest('[data-comment-thread]') : null);
+  const foldSelector = 'details.review-card, details.review-finding, details.thread-replies';
   const revealInReplies = (element) => {
-    const details = element && element.closest ? element.closest('details.thread-replies') : null;
-    if (details) details.open = true;
+    if (!element || !element.closest) return;
+    let details = element.closest(foldSelector);
+    while (details) {
+      details.open = true;
+      const parent = details.parentElement;
+      details = parent && parent.closest ? parent.closest(foldSelector) : null;
+    }
   };
   const captureOpenReplies = () => {
     openReplyThreads = new Set(Array.from(document.querySelectorAll('details.thread-replies[open][data-replies-for]'))
       .map((details) => details.getAttribute('data-replies-for'))
       .filter(Boolean));
-    openFolds = new Set(Array.from(document.querySelectorAll('details.review-card[open][id], details.review-finding[open][id]'))
-      .map((details) => details.id)
-      .filter(Boolean));
+    openFolds = new Map(Array.from(document.querySelectorAll('details.review-card[id], details.review-finding[id]'))
+      .map((details) => [details.id, details.open]));
   };
   const restoreOpenReplies = (root) => {
     root.querySelectorAll('details.thread-replies[data-replies-for]').forEach((details) => {
       if (openReplyThreads.has(details.getAttribute('data-replies-for'))) details.open = true;
     });
     root.querySelectorAll('details.review-card[id], details.review-finding[id]').forEach((details) => {
-      if (openFolds.has(details.id)) details.open = true;
+      if (openFolds.has(details.id)) details.open = openFolds.get(details.id);
     });
   };
   const revealHashTarget = () => {
@@ -1267,17 +1272,30 @@ const fitTextarea = (area) => {
     return true;
   };
 
+  const replyBoxFor = (pick) => {
+    const article = pick && pick.closest ? pick.closest('.comment') : null;
+    if (!article) return null;
+    const id = pick.getAttribute('data-reply-to');
+    return Array.from(article.querySelectorAll('[data-comment-reply]'))
+      .find((box) => box.getAttribute('data-reply-for') === id) || null;
+  };
+  const replyButtonFor = (box) => {
+    const article = box && box.closest ? box.closest('.comment') : null;
+    if (!article) return null;
+    const id = box.getAttribute('data-reply-for');
+    return Array.from(article.querySelectorAll('[data-reply-to]'))
+      .find((button) => button.getAttribute('data-reply-to') === id) || null;
+  };
+
   document.addEventListener('click', (event) => {
     const pick = event.target.closest('[data-reply-to]');
     if (pick) {
       event.preventDefault();
-      const article = pick.closest('.comment');
-      if (!article) return;
-      document.querySelectorAll('[data-comment-reply]').forEach((box) => {
-        if (box !== article.querySelector('[data-comment-reply]')) box.hidden = true;
-      });
-      const box = article.querySelector('[data-comment-reply]');
+      const box = replyBoxFor(pick);
       if (!box) return;
+      document.querySelectorAll('[data-comment-reply]').forEach((other) => {
+        if (other !== box) other.hidden = true;
+      });
       box.hidden = false;
       box.scrollIntoView({ block: 'nearest' });
       const area = box.querySelector('textarea[name="body"]');
@@ -1289,7 +1307,6 @@ const fitTextarea = (area) => {
     event.preventDefault();
     const box = cancel.closest('[data-comment-reply]');
     const form = box && box.querySelector('[data-comment-form]');
-    const article = box && box.closest('.comment');
     if (!box) return;
     if (form) {
       form.reset();
@@ -1302,7 +1319,7 @@ const fitTextarea = (area) => {
       if (root) draftStore.delete(formKey(form, root));
     }
     box.hidden = true;
-    const button = article && article.querySelector('[data-reply-to]');
+    const button = replyButtonFor(box);
     if (button) button.focus({ preventScroll: true });
   });
 
@@ -1311,7 +1328,7 @@ const fitTextarea = (area) => {
     if (event.key === 'Escape') {
       const box = event.target.closest && event.target.closest('[data-comment-reply]');
       if (box && !box.hidden) {
-        const button = box.closest('.comment').querySelector('[data-reply-to]');
+        const button = replyButtonFor(box);
         const cancel = box.querySelector('[data-reply-cancel]');
         if (cancel) cancel.click();
         else box.hidden = true;
@@ -1367,7 +1384,7 @@ const fitTextarea = (area) => {
     });
     submitting = null;
     openReplyThreads = new Set();
-    openFolds = new Set();
+    openFolds = new Map();
     revealHashTarget();
   });
   window.addEventListener('hashchange', revealHashTarget);

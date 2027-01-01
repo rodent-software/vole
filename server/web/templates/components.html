@@ -262,6 +262,12 @@
 {{if .Deleted}}
 <div class="comment review-finding deleted" id="c-{{.ID}}">
   <div class="comment-deleted">{{icon "circle-x"}}Comment deleted</div>
+  {{if .Replies}}
+  <details class="thread-replies" data-replies-for="{{.ID}}"{{if .ThreadOpen}} open{{end}}>
+    <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
+    <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
+  </details>
+  {{end}}
 </div>
 {{else}}
 {{$open := and .Finding (not .Resolved) (not .OlderRevision)}}

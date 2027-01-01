@@ -3257,7 +3257,8 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .review-finding-body > .comment-snippet { margin: 0 14px 12px; }
 .review-finding-body > .comment-reply { padding: 0 14px 12px; }
 .review-finding-body > .comment-edit-form { padding: 8px 14px 12px; }
-.review-finding-body > .thread-replies { margin: 0 14px 8px 22px; }
+.review-finding-body > .thread-replies,
+.review-finding.deleted > .thread-replies { margin: 0 14px 8px 22px; }
 
 /* Scope the card to the article that renders it. Prism calls a syntax token
    "comment" too, and an unscoped .comment rule put a rounded panel behind every
@@ -4549,7 +4550,8 @@ button.link, .link { min-height: 0; }
   .review-finding-body > .comment-snippet { margin: 0 10px 12px; }
   .review-finding-body > .comment-reply { padding: 0 10px 12px; }
   .review-finding-body > .comment-edit-form { padding: 8px 10px 12px; }
-  .review-finding-body > .thread-replies { margin: 0 10px 8px 12px; }
+  .review-finding-body > .thread-replies,
+  .review-finding.deleted > .thread-replies { margin: 0 10px 8px 12px; }
   .thread-replies { margin: 8px 0 0 12px; }
   .comment-menu-toggle { width: 36px; height: 36px; }
   .attachment-image .attachment-link { width: 100%; max-width: 100%; }

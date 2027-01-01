@@ -176,6 +176,51 @@ func TestReviewCardsAreFlatAndCollapsible(t *testing.T) {
 	}
 }
 
+func TestDeletedReviewFindingKeepsReplies(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, head)
+	now := time.Now().UTC()
+
+	finding := reviewCommentForTest(t, "Please tighten this.", "alice", now)
+	res, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
+		Comments: []*metadata.Comment{finding},
+	}, "alice", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	findingID := reviewCommentID(t, res.Comments, "Please tighten this.")
+	reply := reviewCommentForTest(t, "Still following up.", "dev", now.Add(time.Second))
+	if err := metadata.AddReviewReply(m.Git(), req.ID, findingID, reply, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := metadata.DeleteRequestComment(m.Git(), req.ID, findingID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	rw := f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil,
+		map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
+	}
+	body := rw.Body.String()
+	for _, want := range []string{
+		`id="c-` + findingID + `"`, `Comment deleted`,
+		`<details class="thread-replies" data-replies-for="` + findingID + `">`,
+		`id="c-` + reply.ID + `"`, "Still following up.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("deleted finding page missing %q:\n%s", want, body)
+		}
+	}
+}
+
 func TestReviewOnlyConversationHasNoEmptyState(t *testing.T) {
 	t.Parallel()
 	f := adminWebFixture(t)
