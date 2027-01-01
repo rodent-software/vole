@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
 	"rodent.software/vole/core/git"
 	"rodent.software/vole/metadata"
 )
@@ -33,7 +34,7 @@ func seedFilesThreadFixture(t *testing.T) filesThreadFixture {
 		t.Fatal(err)
 	}
 	head, err := git.CommitFiles(m.Git(), "refs/heads/feature", func(files map[string][]byte) error {
-		files["README.md"] = []byte("# Changed\n\nUpdated line.\n")
+		files["README.md"] = []byte("# Changed\n\nUpdated line.\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\n")
 		return nil
 	}, "update readme", "alice")
 	if err != nil {
@@ -113,7 +114,7 @@ func TestRequestFilesRendersThreadRootRepliesOutdatedAndPermissions(t *testing.T
 		}
 	}
 	for _, unwanted := range []string{
-		`class="thread-replies" data-replies-for="` + x.rootID + `" open`,
+		`<details class="thread-replies-more"`,
 		`class="comment-snippet"`,
 		`<span class="muted">on <code>README.md:3</code>`,
 		`id="outdated-c-` + x.staleID + `"`,
@@ -144,6 +145,97 @@ func TestRequestFilesRendersThreadRootRepliesOutdatedAndPermissions(t *testing.T
 		if strings.Contains(anon, forbidden) {
 			t.Fatalf("anonymous files page exposed %q:\n%s", forbidden, anon)
 		}
+	}
+}
+
+func TestConversationShowsCompactSnippetAndExpandedReplies(t *testing.T) {
+	t.Parallel()
+	x := seedFilesThreadFixture(t)
+	rw := x.f.do(t, "alice", x.f.web.RequestView, "GET", "/demo/changes/"+x.req.ID, nil,
+		map[string]string{"name": "demo", "id": x.req.ID})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("RequestView = %d: %s", rw.Code, rw.Body)
+	}
+	page := rw.Body.String()
+	for _, want := range []string{
+		`<div class="comment-snippet">`,
+		`<div class="snippet-head">`,
+		`<code>README.md:3</code>`,
+		`<div class="snippet-line anchor">`,
+		`<details class="snippet-more">`,
+		`Show full context (6 lines)`,
+		`<div class="thread-replies" data-replies-for="` + x.rootID + `">`,
+		`id="c-` + x.replyID + `"`,
+		"Reply thread body.",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("conversation page missing %q:\n%s", want, page)
+		}
+	}
+	for _, unwanted := range []string{
+		`<details class="comment-snippet"`,
+		`class="thread-replies-more"`,
+	} {
+		if strings.Contains(page, unwanted) {
+			t.Fatalf("conversation page unexpectedly rendered %q:\n%s", unwanted, page)
+		}
+	}
+}
+
+func TestRequestFilesLongInlineThreadShowsLatestAndFoldsEarlier(t *testing.T) {
+	t.Parallel()
+	x := seedFilesThreadFixture(t)
+	m, err := x.f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	var extraIDs []string
+	var bodies []string
+	for i := 0; i < 3; i++ {
+		body := "Additional reply " + string(rune('A'+i)) + "."
+		reply, err := metadata.NewRequestComment(body, "bob", now.Add(time.Duration(i+3)*time.Millisecond))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := metadata.AddReviewReply(m.Git(), x.req.ID, x.rootID, reply, "bob"); err != nil {
+			t.Fatal(err)
+		}
+		extraIDs = append(extraIDs, reply.ID)
+		bodies = append(bodies, body)
+	}
+	latestID := extraIDs[len(extraIDs)-1]
+	latestBody := bodies[len(bodies)-1]
+	filesURL := "/demo/changes/" + x.req.ID + "/files/README.md"
+	rw := x.f.do(t, "alice", x.f.web.RequestFiles, "GET", filesURL, nil,
+		map[string]string{"name": "demo", "id": x.req.ID, "path": "README.md"})
+	if rw.Code != http.StatusOK {
+		t.Fatalf("RequestFiles = %d: %s", rw.Code, rw.Body)
+	}
+	page := rw.Body.String()
+	for _, want := range []string{
+		`<details class="thread-replies-more" data-replies-for="` + x.rootID + `">`,
+		`Show 3 earlier replies`,
+		latestBody,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("long inline thread missing %q:\n%s", want, page)
+		}
+	}
+	doc, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := htmlNodeByID(doc, "c-"+latestID)
+	if latest == nil {
+		t.Fatalf("latest reply card missing:\n%s", page)
+	}
+	if htmlHasAncestorClass(latest, "thread-replies-more") {
+		t.Fatalf("latest reply was folded with the earlier replies:\n%s", page)
+	}
+	first := htmlNodeByID(doc, "c-"+x.replyID)
+	if first == nil || !htmlHasAncestorClass(first, "thread-replies-more") {
+		t.Fatalf("earlier reply was not folded behind the disclosure:\n%s", page)
 	}
 }
 

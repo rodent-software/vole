@@ -305,9 +305,10 @@ func TestReviewHistoryMarksStaleAndCurrentDecisions(t *testing.T) {
 	}
 	body := page.Body.String()
 	for _, want := range []string{
-		`class="comment review-card older-head" id="review-` + oldReview.Review.ID + `"`,
-		`class="comment review-card" id="review-` + firstCurrent.Review.ID + `"`,
-		`class="comment review-card" id="review-` + latestCurrent.Review.ID + `"`,
+		`<details class="comment review-card older-head" id="review-` + oldReview.Review.ID + `">`,
+		`<details class="comment review-card" id="review-` + firstCurrent.Review.ID + `">`,
+		`<section class="comment review-card" id="review-` + latestCurrent.Review.ID + `">`,
+		`<span class="review-summary-excerpt muted">Old head decision.</span>`,
 		"older head", "current head",
 		"decision does not apply to the current head",
 		"superseded by a later review on the current head",
@@ -473,8 +474,10 @@ func TestReviewBaseRetargetLabelsRanksAndCountsAsOlderRevision(t *testing.T) {
 	}
 	body := page.Body.String()
 	for _, want := range []string{
-		`class="comment review-card older-base" id="review-` + stale.Review.ID + `"`,
-		`class="comment review-card" id="review-` + current.Review.ID + `"`,
+		`<details class="comment review-card older-base" id="review-` + stale.Review.ID + `">`,
+		`<section class="comment review-card" id="review-` + current.Review.ID + `">`,
+		`<details class="comment review-finding unresolved older-revision" id="c-` + staleFinding.ID + `">`,
+		`<span class="finding-excerpt muted">Finding on the old base.</span>`,
 		"older base", "current head", "reviewed base <code>main</code>",
 		"decision does not apply to the current base",
 		"decision applies to the current head",

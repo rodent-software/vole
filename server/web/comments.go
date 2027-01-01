@@ -34,10 +34,15 @@ func shortCommit(sha string) string {
 // from the blob the comment names, not the current file, so a stale comment
 // still shows the code the reviewer actually saw.
 type commentSnippet struct {
-	Path     string
-	Line     int
-	Side     string
-	Lines    []commentSnippetLine
+	Path  string
+	Line  int
+	Side  string
+	Lines []commentSnippetLine
+	// Preview is the compact excerpt shown inline: the anchored line and up to
+	// one line of context on each side. A long snippet can reveal all Lines on
+	// demand, but the comment never hides its code behind a closed disclosure.
+	Preview  []commentSnippetLine
+	HasMore  bool
 	FilesURL string
 }
 
@@ -132,6 +137,30 @@ type commentView struct {
 	// Posted is the comment just written, carried on an HTMX Files thread swap so
 	// the browser moves focus to the new card.
 	Posted string
+}
+
+// inlineReplyFoldThreshold is how many replies an inline Files thread shows in
+// full before folding the earlier part behind a disclosure. Conversation threads
+// show every reply directly.
+const inlineReplyFoldThreshold = 2
+
+// FoldedReplies returns the earlier inline replies that a long Files thread
+// keeps behind a "Show N earlier replies" control, or nil when all replies
+// should render directly.
+func (c commentView) FoldedReplies() []commentView {
+	if !c.Inline || len(c.Replies) <= inlineReplyFoldThreshold {
+		return nil
+	}
+	return c.Replies[:len(c.Replies)-1]
+}
+
+// LatestReply is the newest reply, always kept visible beside the folded
+// earlier replies in a long inline thread.
+func (c commentView) LatestReply() commentView {
+	if len(c.Replies) == 0 {
+		return commentView{}
+	}
+	return c.Replies[len(c.Replies)-1]
 }
 
 // commentViews renders every comment's body through the markdown boundary. It
@@ -439,6 +468,26 @@ func buildCommentSnippet(g *git.Repo, a *metadata.Anchor, cache map[string][]str
 			No: no, Text: lines[no-1], Anchor: no == a.Line,
 		})
 	}
+	// Keep the default excerpt to three lines: one before, the anchor, and one
+	// after whenever the file has them. Anything longer stays one click away.
+	const previewLines = 3
+	anchor := a.Line - start
+	previewStart := anchor - 1
+	if previewStart < 0 {
+		previewStart = 0
+	}
+	if previewStart+previewLines > len(out.Lines) {
+		previewStart = len(out.Lines) - previewLines
+	}
+	if previewStart < 0 {
+		previewStart = 0
+	}
+	previewEnd := previewStart + previewLines
+	if previewEnd > len(out.Lines) {
+		previewEnd = len(out.Lines)
+	}
+	out.Preview = out.Lines[previewStart:previewEnd]
+	out.HasMore = len(out.Lines) > len(out.Preview)
 	return out
 }
 

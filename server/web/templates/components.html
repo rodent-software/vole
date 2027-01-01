@@ -190,16 +190,21 @@
   <div class="comment-body md">{{.Body}}</div>
   {{template "attachment_list" .Attachments}}
   {{if and .Snippet (not .Inline)}}
-  <details class="comment-snippet">
-    <summary>
-      <span class="snippet-chevron">{{icon "chevron-right"}}</span>
+  <div class="comment-snippet">
+    <div class="snippet-head">
       <code>{{.Snippet.Path}}:{{.Snippet.Line}}</code>
       <span class="muted">({{.Snippet.Side}} side)</span>
       {{if not .Current}}<span class="conflict">original line</span>{{end}}
-    </summary>
-    <div class="snippet-code">{{range .Snippet.Lines}}<div class="snippet-line{{if .Anchor}} anchor{{end}}"><span class="snippet-no">{{.No}}</span><span class="snippet-text">{{.Text}}</span></div>{{end}}</div>
-    <div class="snippet-actions"><a href="{{.Snippet.FilesURL}}">View in Files</a></div>
-  </details>
+      <a class="snippet-files-link" href="{{.Snippet.FilesURL}}">View in Files</a>
+    </div>
+    <div class="snippet-code">{{range .Snippet.Preview}}<div class="snippet-line{{if .Anchor}} anchor{{end}}"><span class="snippet-no">{{.No}}</span><span class="snippet-text">{{.Text}}</span></div>{{end}}</div>
+    {{if .Snippet.HasMore}}
+    <details class="snippet-more">
+      <summary><span class="snippet-chevron">{{icon "chevron-right"}}</span>Show full context ({{len .Snippet.Lines}} lines)</summary>
+      <div class="snippet-code">{{range .Snippet.Lines}}<div class="snippet-line{{if .Anchor}} anchor{{end}}"><span class="snippet-no">{{.No}}</span><span class="snippet-text">{{.Text}}</span></div>{{end}}</div>
+    </details>
+    {{end}}
+  </div>
   {{end}}
   {{if .CanEdit}}
   <form class="comment-edit-form" data-comment-edit-form hidden method="post" action="{{.EditURL}}" hx-post="{{.EditURL}}" hx-target="{{.Target}}" hx-swap="outerHTML" hx-disabled-elt="find button[type='submit']" enctype="multipart/form-data" hx-encoding="multipart/form-data">
@@ -255,10 +260,32 @@
 </article>
 {{end}}
 
+{{/* One reply rail for a thread root. Conversation threads show every reply
+     directly. An inline Files thread shows its replies directly while there are
+     at most two, then folds the earlier ones and keeps the latest visible. */}}
+{{define "thread_replies"}}
+{{if .Replies}}
+{{$folded := .FoldedReplies}}
+<div class="thread-replies" data-replies-for="{{.ID}}">
+  <div class="comment-replies">
+    {{if $folded}}
+    <details class="thread-replies-more" data-replies-for="{{.ID}}">
+      <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>Show {{len $folded}} earlier {{if eq (len $folded) 1}}reply{{else}}replies{{end}}</summary>
+      <div class="thread-replies-earlier">{{range $folded}}{{template "comment_card" .}}{{end}}</div>
+    </details>
+    {{template "comment_card" .LatestReply}}
+    {{else}}
+    {{range .Replies}}{{template "comment_card" .}}{{end}}
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{end}}
+
 {{/* Each review finding is its own card, and its replies are separate cards
      beside it on a quiet rail rather than nested inside another card surface.
-     The finding summary carries the state and anchor; the expanded body
-     carries the prose, snippet and actions. */}}
+     A current finding is always expanded, resolved or not. An older revision
+     keeps its summary, anchor, and a body excerpt visible while collapsed. */}}
 {{define "review_finding"}}
 <div class="review-finding-item">
 {{if .Deleted}}
@@ -266,31 +293,40 @@
   <div class="comment-deleted">{{icon "circle-x"}}Comment deleted</div>
 </div>
 {{else}}
-{{$open := and .Finding (not .Resolved) (not .OlderRevision)}}
-<details class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}}{{if .OlderRevision}} older-revision{{end}}" id="c-{{.ID}}"{{if $open}} open{{end}}>
+{{$collapsible := .OlderRevision}}
+{{if $collapsible}}
+<details class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}} older-revision" id="c-{{.ID}}">
   <summary class="review-finding-summary">
+{{else}}
+<section class="comment review-finding{{if .Resolved}} resolved{{else if .Finding}} unresolved{{end}}" id="c-{{.ID}}">
+  <header class="review-finding-summary">
+{{end}}
     <span class="finding-state" aria-hidden="true">{{if .Resolved}}{{icon "check"}}{{else}}{{icon "message-square"}}{{end}}</span>
     <span class="comment-author">{{template "userlink" (user .Author)}}</span>
     {{if .Finding}}<span class="chip{{if .Resolved}} chip-resolved{{else}} chip-unresolved{{end}}"{{if .Resolved}}{{if .Resolution}} title="Resolved by {{who .Resolution.By}} {{since .Resolution.Created.Unix}}{{if .Resolution.Head}} on head {{.Resolution.Head}}{{end}}"{{else}} title="Resolved review thread"{{end}}{{else}} title="Unresolved review thread"{{end}}>{{if .Resolved}}{{icon "check"}}Resolved{{else}}Unresolved{{end}}</span>{{end}}
     {{if .Snippet}}<code class="finding-anchor">{{.Snippet.Path}}:{{.Snippet.Line}}</code>{{else if .Anchor}}<span class="muted finding-anchor">on <code>{{.Anchor.Path}}:{{.Anchor.Line}}</code> ({{.Anchor.Side}} side)</span>{{end}}
     {{if .Replies}}<span class="finding-replies muted">{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</span>{{end}}
     <a class="comment-time" href="#c-{{.ID}}" title="{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}"><time datetime="{{.Created.UTC.Format "2006-01-02T15:04:05Z"}}">{{since .Created.Unix}}</time><span class="comment-hash" aria-hidden="true">#</span></a>
-    <span class="finding-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
+    {{if .Source}}<span class="finding-excerpt muted">{{excerpt .Source 180}}</span>{{end}}
+    {{if $collapsible}}<span class="finding-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>{{end}}
+{{if $collapsible}}
   </summary>
+{{else}}
+  </header>
+{{end}}
   <div class="review-finding-body">
     {{if and .OlderRevision .HeadShort}}<p class="review-finding-note muted">Written against older head <code>{{.HeadShort}}</code>.</p>{{end}}
     <div class="review-finding-toolbar">{{template "comment_tools" .}}</div>
     {{template "comment_body_block" .}}
     {{template "comment_reply_box" .}}
   </div>
+{{if $collapsible}}
 </details>
+{{else}}
+</section>
 {{end}}
-{{if .Replies}}
-<details class="thread-replies" data-replies-for="{{.ID}}">
-  <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
-  <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
-</details>
 {{end}}
+{{template "thread_replies" .}}
 </div>
 {{end}}
 
@@ -301,12 +337,7 @@
 {{define "comment_thread_root"}}
 <div class="comment-thread-item">
 {{template "comment_card" .}}
-{{if .Replies}}
-<details class="thread-replies" data-replies-for="{{.ID}}">
-  <summary><span class="thread-chevron">{{icon "chevron-right"}}</span>{{len .Replies}} {{if eq (len .Replies) 1}}reply{{else}}replies{{end}}</summary>
-  <div class="comment-replies">{{range .Replies}}{{template "comment_card" .}}{{end}}</div>
-</details>
-{{end}}
+{{template "thread_replies" .}}
 </div>
 {{end}}
 
@@ -343,16 +374,27 @@
   {{if .Reviews}}
   <div class="review-list">
     {{range .Reviews}}
-    {{$reviewOpen := or .Open (and .Current (not .Superseded)) .Editing}}
+    {{$reviewOpen := or (and .Current (not .Superseded)) .Editing}}
+    {{$reviewCollapsible := or (not .Current) .Superseded}}
     <div class="review-entry">
+      {{if $reviewCollapsible}}
       <details class="comment review-card{{if not .HeadCurrent}} older-head{{else if not .BaseCurrent}} older-base{{end}}{{if .Editing}} editing{{end}}" id="review-{{.ID}}"{{if $reviewOpen}} open{{end}}>
         <summary class="comment-head review-card-summary">
+      {{else}}
+      <section class="comment review-card{{if .Editing}} editing{{end}}" id="review-{{.ID}}">
+        <header class="comment-head review-card-summary">
+      {{end}}
           {{$u := user .Author}}
           <span class="comment-author">{{template "userlink" $u}}</span>
           <span class="chip chip-review">{{.StateLabel}}</span>
           {{if or .Open .Resolved}}<span class="review-counts muted">{{.Open}} open · {{.Resolved}} resolved</span>{{end}}
-          <span class="review-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>
+          {{if .Source}}<span class="review-summary-excerpt muted">{{excerpt .Source 220}}</span>{{end}}
+          {{if $reviewCollapsible}}<span class="review-chevron" aria-hidden="true">{{icon "chevron-right"}}</span>{{end}}
+      {{if $reviewCollapsible}}
         </summary>
+      {{else}}
+        </header>
+      {{end}}
         <div class="review-card-body">
           <div class="review-meta">
             {{if .HeadShort}}<span class="review-meta-item">reviewed head <code>{{.HeadShort}}</code></span>{{end}}
@@ -391,7 +433,11 @@
           </form>
           {{end}}
         </div>
+      {{if $reviewCollapsible}}
       </details>
+      {{else}}
+      </section>
+      {{end}}
       {{if .Threads}}<div class="review-threads">{{range .Threads}}{{template "review_finding" .}}{{end}}</div>{{end}}
     </div>
     {{end}}

@@ -162,25 +162,28 @@ func TestReviewCardsAreFlatAndCollapsible(t *testing.T) {
 	}
 	body := rw.Body.String()
 	for _, want := range []string{
-		`<details class="comment review-card" id="review-` + res.Review.ID + `" open>`,
-		`<summary class="comment-head review-card-summary">`,
-		`<details class="comment review-finding unresolved" id="c-` + openID + `" open>`,
-		`<details class="comment review-finding resolved" id="c-` + resolvedID + `">`,
-		`<summary class="review-finding-summary">`,
+		`<section class="comment review-card" id="review-` + res.Review.ID + `">`,
+		`<header class="comment-head review-card-summary">`,
+		`<span class="review-summary-excerpt muted">Review summary.</span>`,
+		`<section class="comment review-finding unresolved" id="c-` + openID + `">`,
+		`<section class="comment review-finding resolved" id="c-` + resolvedID + `">`,
+		`<header class="review-finding-summary">`,
 		`<span class="review-counts muted">1 open · 1 resolved</span>`,
-		`<details class="thread-replies" data-replies-for="` + openID + `">`,
+		`<div class="thread-replies" data-replies-for="` + openID + `">`,
+		`<span class="finding-excerpt muted">Already addressed.</span>`,
 		`1 reply`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("request page missing collapsible review markup %q:\n%s", want, body)
+			t.Fatalf("request page missing expanded review markup %q:\n%s", want, body)
 		}
 	}
 	if strings.Contains(body, `article class="comment finding`) {
 		t.Fatalf("review findings still render as nested cards:\n%s", body)
 	}
-	// A resolved finding starts folded; the unresolved one stays visible.
-	if strings.Contains(body, `id="c-`+resolvedID+`" open>`) {
-		t.Fatalf("resolved finding should default collapsed:\n%s", body)
+	// Current-head findings are sections, not disclosures, resolved or not.
+	if strings.Contains(body, `<details class="comment review-finding unresolved"`) ||
+		strings.Contains(body, `<details class="comment review-finding resolved"`) {
+		t.Fatalf("current-head findings should not be collapsible:\n%s", body)
 	}
 
 	// Each comment is its own card: findings are not inside the review card,
@@ -299,7 +302,7 @@ func TestDeletedReviewFindingKeepsReplies(t *testing.T) {
 	body := rw.Body.String()
 	for _, want := range []string{
 		`id="c-` + findingID + `"`, `Comment deleted`,
-		`<details class="thread-replies" data-replies-for="` + findingID + `">`,
+		`<div class="thread-replies" data-replies-for="` + findingID + `">`,
 		`id="c-` + reply.ID + `"`, "Still following up.",
 	} {
 		if !strings.Contains(body, want) {

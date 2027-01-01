@@ -3133,18 +3133,32 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 .review-card:target { border-color: var(--accent); box-shadow: 0 0 0 var(--focus-ring-width) var(--accent-soft); }
 .review-card.older-head, .review-card.older-base { border-style: dashed; }
 .review-card.older-head > .comment-head, .review-card.older-base > .comment-head { background: color-mix(in srgb, var(--fg-muted) 4%, transparent); }
-.review-card > .review-card-summary {
+details.review-card > .review-card-summary {
   cursor: pointer;
   list-style: none;
   user-select: none;
 }
-.review-card > .review-card-summary::-webkit-details-marker { display: none; }
-.review-card > .review-card-summary:hover { background: var(--bg-hover); }
-.review-card > .review-card-summary:focus-visible {
+details.review-card > .review-card-summary::-webkit-details-marker { display: none; }
+details.review-card > .review-card-summary:hover { background: var(--bg-hover); }
+details.review-card > .review-card-summary:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: -2px;
 }
-.review-card:not([open]) > .review-card-summary { border-bottom: 0; }
+details.review-card:not([open]) > .review-card-summary { border-bottom: 0; }
+details.review-card:not([open]) + .review-threads { display: none; }
+.review-summary-excerpt {
+  display: none;
+  flex: 1 0 100%;
+  order: 10;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+details.review-card:not([open]) .review-summary-excerpt { display: block; }
 .review-chevron {
   display: inline-flex;
   align-items: center;
@@ -3204,20 +3218,24 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
   padding: 9px 14px;
   background: var(--bg-raised);
   border-radius: calc(var(--radius-lg) - 1px);
-  cursor: pointer;
-  list-style: none;
   font-size: var(--text-md);
 }
-.review-finding-summary::-webkit-details-marker { display: none; }
-.review-finding-summary:hover { background: var(--bg-hover); }
-.review-finding-summary:focus-visible {
+details.review-finding > .review-finding-summary {
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+details.review-finding > .review-finding-summary::-webkit-details-marker { display: none; }
+details.review-finding > .review-finding-summary:hover { background: var(--bg-hover); }
+details.review-finding > .review-finding-summary:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: -2px;
 }
-.review-finding[open] > .review-finding-summary {
+details.review-finding[open] > .review-finding-summary {
   border-bottom: 1px solid var(--border);
   border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
 }
+details.review-finding:not([open]) + .thread-replies { display: none; }
 .finding-state {
   display: inline-flex;
   align-items: center;
@@ -3244,6 +3262,19 @@ details[open] > summary .tree-chevron { transform: rotate(90deg); }
 }
 .finding-anchor code { font-family: inherit; }
 .finding-replies { font-size: var(--text-xs); white-space: nowrap; }
+.finding-excerpt {
+  display: none;
+  flex: 1 0 100%;
+  order: 10;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+details.review-finding:not([open]) .finding-excerpt { display: block; }
 .finding-chevron {
   display: inline-flex;
   align-items: center;
@@ -3535,15 +3566,18 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
   letter-spacing: -0.005em;
 }
 
-/* A thread keeps its root card visible and folds its replies away by default.
-   The toggle is a quiet disclosure row like the other collapses in the forge. */
+/* Replies live on a quiet rail. Conversation and short inline threads show
+   every reply directly; a long inline thread folds only its earlier replies
+   and keeps the latest visible beneath the disclosure row. */
 .thread-replies { margin: 6px 0 0 22px; }
-.thread-replies > summary {
+.thread-replies .comment-replies { margin: 0; }
+.thread-replies-more { margin: 0 0 var(--space-2); }
+.thread-replies-more > summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   width: max-content;
-  padding: 5px 8px;
+  padding: 4px 8px;
   margin-left: -8px;
   border-radius: var(--radius);
   color: var(--fg-muted);
@@ -3552,17 +3586,17 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
   cursor: pointer;
   list-style: none;
 }
-.thread-replies > summary::-webkit-details-marker { display: none; }
-.thread-replies > summary:hover { background: var(--bg-hover); color: var(--fg); }
-.thread-replies > summary:focus-visible {
+.thread-replies-more > summary::-webkit-details-marker { display: none; }
+.thread-replies-more > summary:hover { background: var(--bg-hover); color: var(--fg); }
+.thread-replies-more > summary:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: 1px;
 }
-.thread-replies[open] > summary { margin-bottom: 6px; }
+.thread-replies-more[open] > summary { margin-bottom: 6px; }
 .thread-chevron { display: inline-flex; color: var(--fg-faint); transition: transform var(--motion-fast) var(--ease-standard); }
 .thread-chevron .icon { width: 12px; height: 12px; }
-.thread-replies[open] .thread-chevron { transform: rotate(90deg); }
-.thread-replies .comment-replies { margin: 0; }
+.thread-replies-more[open] .thread-chevron { transform: rotate(90deg); }
+.thread-replies-earlier { display: flex; flex-direction: column; gap: var(--space-2); }
 
 .form-block.discussion-composer { margin: var(--space-4) 0 0; padding: 0; }
 .discussion-composer textarea {
@@ -3592,8 +3626,9 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
 .reply-target[hidden] { display: none; }
 .reply-target strong { color: var(--fg); }
 
-/* An anchored comment can show the lines it was written about. The details
-   element keeps the conversation compact. */
+/* An anchored comment shows a compact code excerpt inline: the anchored line
+   and up to one line of context on each side. Longer context sits behind a
+   disclosure, never the code itself. */
 .comment-snippet {
   margin: 0 14px var(--space-3);
   border: 1px solid var(--border);
@@ -3601,7 +3636,7 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
   background: var(--bg-raised);
   overflow: hidden;
 }
-.comment-snippet > summary {
+.snippet-head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -3609,16 +3644,31 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
   padding: 7px 10px;
   color: var(--fg-muted);
   font-size: var(--text-sm);
+  border-bottom: 1px solid var(--border);
+}
+.snippet-head code { color: var(--fg); font-family: var(--mono); }
+.snippet-files-link { margin-left: auto; font-size: var(--text-sm); }
+.snippet-more { border-top: 1px solid var(--border); }
+.snippet-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
   cursor: pointer;
   list-style: none;
 }
-.comment-snippet > summary::-webkit-details-marker { display: none; }
-.comment-snippet > summary:hover { background: var(--bg-hover); }
-.comment-snippet code { color: var(--fg); font-family: var(--mono); }
-.comment-snippet[open] > summary { border-bottom: 1px solid var(--border); }
+.snippet-more > summary::-webkit-details-marker { display: none; }
+.snippet-more > summary:hover { background: var(--bg-hover); color: var(--fg); }
+.snippet-more > summary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+.snippet-more[open] > summary { border-bottom: 1px solid var(--border); }
 .snippet-chevron { display: inline-flex; color: var(--fg-faint); transition: transform var(--motion-fast) var(--ease-standard); }
 .snippet-chevron .icon { width: 12px; height: 12px; }
-.comment-snippet[open] .snippet-chevron { transform: rotate(90deg); }
+.snippet-more[open] .snippet-chevron { transform: rotate(90deg); }
 .snippet-code {
   overflow-x: auto;
   background: var(--bg-panel);
@@ -3637,11 +3687,6 @@ article.comment.editing > .comment-head > .comment-menu { visibility: hidden; }
   border-right: 1px solid var(--border);
 }
 .snippet-text { padding: 0 10px; white-space: pre; color: var(--fg); }
-.snippet-actions {
-  padding: 6px 10px;
-  border-top: 1px solid var(--border);
-  font-size: var(--text-sm);
-}
 
 .meta-list {
   display: grid;

@@ -1166,7 +1166,7 @@ const fitTextarea = (area) => {
   let openFolds = new Map();
 
   const threadRootOf = (el) => (el && el.closest ? el.closest('[data-comment-thread]') : null);
-  const foldSelector = 'details.review-card, details.review-finding, details.thread-replies';
+  const foldSelector = 'details.review-card, details.review-finding, details.thread-replies-more';
   const revealInReplies = (element) => {
     if (!element || !element.closest) return;
     let details = element.closest(foldSelector);
@@ -1177,14 +1177,14 @@ const fitTextarea = (area) => {
     }
   };
   const captureOpenReplies = () => {
-    replyThreads = new Map(Array.from(document.querySelectorAll('details.thread-replies[data-replies-for]'))
+    replyThreads = new Map(Array.from(document.querySelectorAll('details.thread-replies-more[data-replies-for]'))
       .map((details) => [details.getAttribute('data-replies-for'), details.open])
       .filter(([id]) => id));
     openFolds = new Map(Array.from(document.querySelectorAll('details.review-card[id], details.review-finding[id]'))
       .map((details) => [details.id, details.open]));
   };
   const restoreOpenReplies = (root) => {
-    root.querySelectorAll('details.thread-replies[data-replies-for]').forEach((details) => {
+    root.querySelectorAll('details.thread-replies-more[data-replies-for]').forEach((details) => {
       const id = details.getAttribute('data-replies-for');
       if (replyThreads.has(id)) details.open = replyThreads.get(id);
     });
