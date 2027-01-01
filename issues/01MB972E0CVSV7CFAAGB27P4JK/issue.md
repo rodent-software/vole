@@ -1,6 +1,6 @@
 ---
 title: "Compact review comment headers and remove duplicate context"
-state: open
+state: closed
 author: keenan
 created: 2027-01-01T18:09:25Z
 labels:
