@@ -1,6 +1,6 @@
 ---
 title: "Put review line context in the code sample and remove duplicate revision labels"
-state: open
+state: closed
 author: keenan
 created: 2027-01-01T18:15:22Z
 labels:
