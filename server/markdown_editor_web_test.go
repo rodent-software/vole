@@ -180,11 +180,17 @@ func TestInlineReviewCommentCarriesAnAttachment(t *testing.T) {
 	}
 	changeID := strings.TrimPrefix(resp.Header.Get("Location"), "/"+f.repo+"/changes/")
 
-	resp, body = uploadIssueForm(t, f, "/"+f.repo+"/changes/"+changeID+"/review", cookie, sess.CSRF, map[string]string{
-		"body": "See this line", "path": "readme.md", "line": "2", "side": "new", "state": "commented",
+	resp, body = uploadIssueForm(t, f, "/"+f.repo+"/changes/"+changeID+"/draft/comments", cookie, sess.CSRF, map[string]string{
+		"body": "See this line", "path": "readme.md", "line": "2", "side": "new",
 	}, map[string]string{"inline.txt": "the inline evidence\n"})
 	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("inline comment = %d:\n%s", resp.StatusCode, body)
+		t.Fatalf("stage inline comment = %d:\n%s", resp.StatusCode, body)
+	}
+	resp, body = f.browserPost(t, "/"+f.repo+"/changes/"+changeID+"/review", cookie, url.Values{
+		"csrf": {sess.CSRF}, "draft": {"1"}, "state": {"commented"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("submit inline review = %d:\n%s", resp.StatusCode, body)
 	}
 	loc := resp.Header.Get("Location")
 	pageURL := strings.SplitN(loc, "#", 2)[0]

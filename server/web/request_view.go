@@ -683,7 +683,7 @@ func reviewDebt(req *metadata.Request) (open, openCurrent, resolved int) {
 		rv := &req.Reviews[ri]
 		for ci := range rv.Comments {
 			c := &rv.Comments[ci]
-			if c.Deleted || c.ReplyTo != "" {
+			if !metadata.ReviewCommentIsFinding(rv.State, c) {
 				continue
 			}
 			if ts, ok := req.Threads[c.ID]; ok && ts.State == metadata.ThreadResolved {

@@ -357,19 +357,18 @@ func (w *Web) requestReviewComments(m *repo.Meta, req *metadata.Request) []comme
 		blobs[key] = blob
 		return blob
 	}
-	type reviewTarget struct{ head, base string }
+	type reviewTarget struct{ head, base, state string }
 	reviewTargets := map[string]reviewTarget{}
 	for ri := range req.Reviews {
 		rv := &req.Reviews[ri]
 		for ci := range rv.Comments {
-			reviewTargets[rv.Comments[ci].ID] = reviewTarget{head: rv.Head, base: rv.Base}
+			reviewTargets[rv.Comments[ci].ID] = reviewTarget{head: rv.Head, base: rv.Base, state: rv.State}
 		}
 	}
 	snippetBlobs := map[string][]string{}
 	all := w.commentViews(m, "request", req.ID, req.AllReviewComments())
 	for i := range all {
 		c := &all[i]
-		c.Finding = c.ReplyTo == "" && !c.Deleted
 		target := reviewTargets[c.ID]
 		if c.Head == "" {
 			c.Head = target.head
@@ -380,6 +379,7 @@ func (w *Web) requestReviewComments(m *repo.Meta, req *metadata.Request) []comme
 		if req.Head != "" && !reviewMatchesCurrentTarget(req, c.Head, target.base) {
 			c.OlderRevision = true
 		}
+		c.Finding = metadata.ReviewCommentIsFinding(target.state, &c.Comment)
 		if c.Finding {
 			c.Resolvable = !c.Deleted
 			if ts, ok := req.Threads[c.ID]; ok {

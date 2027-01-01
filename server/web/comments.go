@@ -67,15 +67,16 @@ type commentView struct {
 	// written about. It is only meaningful on an anchored comment: a stale comment
 	// keeps its place in the thread and loses its marker on the diff.
 	Current bool
-	// FoundFinding separates actionable findings from ordinary comments. Only
-	// top-level findings carry open/resolved state and count as review debt.
+	// Finding marks a top-level comment from a changes_requested review: the
+	// actionable review threads that carry open/resolved state and count as debt.
+	// Informational comments on commented or approved reviews stay plain comments.
 	Finding bool
 	// HeadShort is the reviewed head abbreviated for the card, and OlderRevision
 	// says the comment was written against a head other than the current one.
 	HeadShort     string
 	OlderRevision bool
-	// Resolved and Resolution are the latest finding state. Plain comments leave
-	// both zero.
+	// Resolved and Resolution are the latest review-thread state. Non-findings
+	// leave both zero.
 	Resolved   bool
 	Resolution *metadata.ThreadState
 	// Resolvable is set by the change view for a live finding, including on a

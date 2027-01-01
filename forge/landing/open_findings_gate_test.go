@@ -18,10 +18,16 @@ func addOpenFinding(t *testing.T, f *fixture, id, head string) string {
 	}
 	c.Head = head
 	res, err := metadata.WriteRequestReview(f.g, id, metadata.RequestReviewBatch{
-		Review:   &metadata.Review{State: metadata.ReviewStateCommented, Head: head},
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
 		Comments: []*metadata.Comment{c},
 	}, "reviewer", now)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// Supersede the decision so the open thread alone holds the landing.
+	if _, err := metadata.WriteRequestReview(f.g, id, metadata.RequestReviewBatch{
+		Review: &metadata.Review{State: metadata.ReviewStateApproved, Head: head, Body: "Approved after review."},
+	}, "reviewer", now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	return res.Comments[0].ID

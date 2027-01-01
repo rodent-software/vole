@@ -219,7 +219,7 @@ func TestReviewDraftStaleHeadWarningRetargetAndDiscard(t *testing.T) {
 		t.Fatalf("request page = %d: %s", rw.Code, rw.Body)
 	}
 	page := rw.Body.String()
-	for _, want := range []string{"This draft targets an older head.", "Move draft to current head", "Discard draft", `data-review-stale="true"`} {
+	for _, want := range []string{"This draft targets an older base or head.", "Move draft to current head", "Discard draft", `data-review-submit disabled`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("stale page missing %q:\n%s", want, page)
 		}
@@ -256,7 +256,7 @@ func TestReviewDraftStaleHeadWarningRetargetAndDiscard(t *testing.T) {
 		t.Fatalf("retargeted draft = %+v, found=%v", draft, found)
 	}
 	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
-	if strings.Contains(rw.Body.String(), "This draft targets an older head.") {
+	if strings.Contains(rw.Body.String(), "This draft targets an older base or head.") {
 		t.Fatalf("retargeted page still shows stale warning:\n%s", rw.Body)
 	}
 
@@ -281,7 +281,7 @@ func TestReviewDraftStaleHeadWarningRetargetAndDiscard(t *testing.T) {
 		t.Fatalf("draft survived discard: found=%v err=%v", found, err)
 	}
 	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
-	if strings.Contains(rw.Body.String(), "This draft targets an older head.") {
+	if strings.Contains(rw.Body.String(), "This draft targets an older base or head.") {
 		t.Fatalf("discarded page still shows stale warning:\n%s", rw.Body)
 	}
 }
@@ -295,29 +295,32 @@ func TestReviewDraftValidationErrorKeepsSummary(t *testing.T) {
 	}
 	head := seedCommit(t, f, m)
 	req := seedRequest(t, f, m, head)
+	if _, err := metadata.SetRequestState(m.Git(), req.ID, "closed", "alice"); err != nil {
+		t.Fatal(err)
+	}
 
-	// The comments field is malformed JSON, so the submission fails after the
-	// draft summary has been saved.
-	rw := f.do(t, "alice", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{
-		"csrf": {f.session.CSRF}, "draft": {"1"}, "state": {"changes_requested"},
-		"summary": {"Summary survives a validation failure."}, "comments": {"not json"},
-		"base": {"main"}, "head": {head},
+	// Approving a closed request fails after the draft summary has been saved,
+	// so the reviewer keeps what they typed.
+	rw := f.do(t, "root", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{
+		"csrf": {f.session.CSRF}, "draft": {"1"}, "state": {"approved"},
+		"summary": {"Summary survives a validation failure."},
+		"base":    {"main"}, "head": {head},
 	}, map[string]string{"name": "demo", "id": req.ID})
 	if rw.Code != http.StatusBadRequest {
 		t.Fatalf("invalid review submit = %d: %s", rw.Code, rw.Body)
 	}
-	draft, found, err := metadata.LoadReviewDraft(m.Git(), req.ID, "alice")
+	draft, found, err := metadata.LoadReviewDraft(m.Git(), req.ID, "root")
 	if err != nil || !found || draft.Summary != "Summary survives a validation failure." ||
-		draft.State != metadata.ReviewStateChangesRequested {
+		draft.State != metadata.ReviewStateApproved {
 		t.Fatalf("draft after validation failure = %+v, found=%v err=%v", draft, found, err)
 	}
-	rw = f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
+	rw = f.do(t, "root", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil, map[string]string{"name": "demo", "id": req.ID})
 	if rw.Code != http.StatusOK || !strings.Contains(rw.Body.String(), "Summary survives a validation failure.") {
 		t.Fatalf("page after validation failure = %d:\n%s", rw.Code, rw.Body)
 	}
 }
 
-func TestReviewDraftLegacySubmissionKeepsStagedComments(t *testing.T) {
+func TestSubmitReviewUsesOnlyServerDraftComments(t *testing.T) {
 	t.Parallel()
 	f := adminWebFixture(t)
 	m, err := f.web.Repos.Open("demo")
@@ -327,46 +330,22 @@ func TestReviewDraftLegacySubmissionKeepsStagedComments(t *testing.T) {
 	head := seedCommit(t, f, m)
 	req := seedRequest(t, f, m, head)
 
-	rw := f.do(t, "alice", f.web.SaveReviewDraft, "POST", "/demo/changes/"+req.ID+"/draft", url.Values{
-		"csrf": {f.session.CSRF}, "draft": {"1"}, "state": {"commented"},
-		"summary": {"Combined summary."}, "base": {"main"}, "head": {head},
-	}, map[string]string{"name": "demo", "id": req.ID})
-	if rw.Code != http.StatusSeeOther {
-		t.Fatalf("save draft = %d: %s", rw.Code, rw.Body)
-	}
-	rw = f.do(t, "alice", f.web.StageRequestReviewComment, "POST", "/demo/changes/"+req.ID+"/draft/comments", url.Values{
-		"csrf": {f.session.CSRF}, "path": {"README.md"}, "line": {"1"}, "side": {"new"}, "body": {"Staged draft comment."},
-	}, map[string]string{"name": "demo", "id": req.ID})
-	if rw.Code != http.StatusSeeOther {
-		t.Fatalf("stage comment = %d: %s", rw.Code, rw.Body)
-	}
-
-	// A legacy caller that posts comments JSON alongside an existing draft must
-	// not lose the staged draft comments when the drop happens.
-	rw = f.do(t, "alice", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{
-		"csrf": {f.session.CSRF}, "state": {"commented"}, "summary": {"Combined summary."},
+	// The old browser-only comments JSON is no longer a submission path: a
+	// review must stage comments in the account's draft first.
+	rw := f.do(t, "alice", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{
+		"csrf": {f.session.CSRF}, "state": {"commented"},
 		"base": {"main"}, "head": {head},
-		"comments": {`[{"body":"Legacy comment.","path":"README.md","line":1,"side":"new"}]`},
+		"comments": {`[{"body":"Browser-only comment.","path":"README.md","line":1,"side":"new"}]`},
 	}, map[string]string{"name": "demo", "id": req.ID})
-	if rw.Code != http.StatusSeeOther {
+	if rw.Code != http.StatusBadRequest {
 		t.Fatalf("legacy submit = %d: %s", rw.Code, rw.Body)
 	}
 	loaded, err := metadata.GetRequest(m.Git(), req.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(loaded.Reviews) != 1 || len(loaded.Reviews[0].Comments) != 2 {
-		t.Fatalf("legacy review comments = %+v", loaded.Reviews)
-	}
-	bodies := map[string]bool{}
-	for _, c := range loaded.Reviews[0].Comments {
-		bodies[strings.TrimSpace(c.Body)] = true
-	}
-	if !bodies["Staged draft comment."] || !bodies["Legacy comment."] {
-		t.Fatalf("legacy review bodies = %v", bodies)
-	}
-	if _, found, err := metadata.LoadReviewDraft(m.Git(), req.ID, "alice"); err != nil || found {
-		t.Fatalf("draft survived legacy submission: found=%v err=%v", found, err)
+	if len(loaded.Reviews) != 0 {
+		t.Fatalf("legacy submission wrote reviews: %+v", loaded.Reviews)
 	}
 }
 

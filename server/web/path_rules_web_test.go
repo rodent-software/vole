@@ -220,14 +220,21 @@ func TestChangeListShowsOpenReviewThreadsBlock(t *testing.T) {
 	if _, err := metadata.ApproveRequest(m.Git(), req.ID, "root", req.Base, req.Head, time.Now().UTC(), "root"); err != nil {
 		t.Fatal(err)
 	}
-	finding, err := metadata.NewReviewComment("Fix this.", "root", time.Now().UTC())
+	now := time.Now().UTC()
+	finding, err := metadata.NewReviewComment("Fix this.", "root", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
-		Review:   &metadata.Review{State: metadata.ReviewStateCommented, Head: head},
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
 		Comments: []*metadata.Comment{finding},
-	}, "root", time.Now().UTC()); err != nil {
+	}, "root", now); err != nil {
+		t.Fatal(err)
+	}
+	// Supersede the decision so the open thread alone holds the landing.
+	if _, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review: &metadata.Review{State: metadata.ReviewStateApproved, Head: head, Body: "Approved after review."},
+	}, "root", now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.web.Index.IndexRepo(m); err != nil {
@@ -255,7 +262,7 @@ func TestChangeListShowsOpenReviewThreadsBlock(t *testing.T) {
 	}
 	if _, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
 		Review: &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
-	}, "root", time.Now().UTC()); err != nil {
+	}, "root", now.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.web.Index.IndexRepo(m); err != nil {

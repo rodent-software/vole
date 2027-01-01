@@ -20,9 +20,16 @@ func TestSubmittedReviewRendersAndResolvesThreads(t *testing.T) {
 	head := seedCommit(t, f, m)
 	req := seedRequest(t, f, m, head)
 
-	comments := `[{"body":"Please fix this.","path":"README.md","line":1,"side":"new"}]`
-	rw := f.do(t, "alice", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{
-		"state": {"changes_requested"}, "summary": {"Review summary"}, "comments": {comments},
+	rw := f.do(t, "alice", f.web.StageRequestReviewComment, "POST", "/demo/changes/"+req.ID+"/draft/comments", url.Values{
+		"state": {"changes_requested"}, "path": {"README.md"}, "line": {"1"}, "side": {"new"},
+		"body": {"Please fix this."},
+	}, map[string]string{"name": "demo", "id": req.ID})
+	if rw.Code != http.StatusSeeOther {
+		t.Fatalf("stage review comment = %d: %s", rw.Code, rw.Body)
+	}
+	rw = f.do(t, "alice", f.web.SubmitRequestReview, "POST", "/demo/changes/"+req.ID+"/review", url.Values{
+		"draft": {"1"}, "state": {"changes_requested"}, "summary": {"Review summary"},
+		"base": {"main"}, "head": {head},
 	}, map[string]string{"name": "demo", "id": req.ID})
 	if rw.Code != http.StatusSeeOther {
 		t.Fatalf("submit review = %d: %s", rw.Code, rw.Body)
@@ -58,7 +65,7 @@ func TestSubmittedReviewRendersAndResolvesThreads(t *testing.T) {
 	for _, want := range []string{
 		`review-card`, `id="review-` + review.ID + `"`, "Review summary",
 		"Please fix this.", "Just a note.", "changes requested",
-		`data-review-form`, `data-review-comments`, "Submit review",
+		`data-review-form`, `name="state"`, "Submit review",
 		"Open <span class=\"chip-count\">1</span>", "Resolved <span class=\"chip-count\">0</span>",
 		"/comments/" + findingID + "/resolve",
 	} {
@@ -203,6 +210,46 @@ func TestResolvedReviewThreadPage(t *testing.T) {
 	}
 }
 
+func TestCommentedReviewNoteIsNotAReviewThread(t *testing.T) {
+	t.Parallel()
+	f := adminWebFixture(t)
+	m, err := f.web.Repos.Open("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := seedCommit(t, f, m)
+	req := seedRequest(t, f, m, head)
+
+	note, err := metadata.NewReviewComment("Small optional suggestion.", "alice", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review:   &metadata.Review{State: metadata.ReviewStateCommented, Head: head},
+		Comments: []*metadata.Comment{note},
+	}, "alice", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	noteID := res.Comments[0].ID
+
+	page := f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID, nil,
+		map[string]string{"name": "demo", "id": req.ID})
+	if page.Code != http.StatusOK {
+		t.Fatalf("request page = %d: %s", page.Code, page.Body)
+	}
+	body := page.Body.String()
+	if !strings.Contains(body, "Small optional suggestion.") {
+		t.Fatalf("commented review note is not rendered:\n%s", body)
+	}
+	if strings.Contains(body, "/comments/"+noteID+"/resolve") {
+		t.Fatalf("commented review note rendered a resolve action:\n%s", body)
+	}
+	if strings.Contains(body, ">Unresolved</span>") || strings.Contains(body, "1 open review thread") {
+		t.Fatalf("commented review note counted as an open finding:\n%s", body)
+	}
+}
+
 func TestInlineReviewComposerAndReplyDraft(t *testing.T) {
 	t.Parallel()
 	f := adminWebFixture(t)
@@ -231,7 +278,7 @@ func TestInlineReviewComposerAndReplyDraft(t *testing.T) {
 	}
 	page := rw.Body.String()
 	for _, want := range []string{
-		`data-review-form`, `data-review-comments`, `Submit review`,
+		`data-review-form`, `name="state"`, `Submit review`,
 		`data-comment-reply data-reply-for="` + rootID + `" hidden`,
 		`name="reply_to" value="` + rootID + `" data-reply-input`,
 		`Cancel reply`, `Root comment.`, `Post comment`,

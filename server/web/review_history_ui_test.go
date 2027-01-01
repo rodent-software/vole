@@ -69,7 +69,7 @@ func TestReviewHistoryFiltersAndCountsMatchVisibleThreads(t *testing.T) {
 
 	resolvedOnly := reviewCommentForTest(t, "Resolved only finding.", "alice", now.Add(3*time.Second))
 	res2, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
-		Review:   &metadata.Review{State: metadata.ReviewStateCommented, Head: head},
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
 		Comments: []*metadata.Comment{resolvedOnly},
 	}, "alice", now.Add(3*time.Second))
 	if err != nil {
@@ -159,7 +159,7 @@ func TestReviewHistoryFiltersAndCountsMatchVisibleThreads(t *testing.T) {
 	}
 	emptyPage := f.do(t, "alice", f.web.RequestView, "GET", "/demo/changes/"+req.ID+"?threads=open", nil,
 		map[string]string{"name": "demo", "id": req.ID})
-	if emptyPage.Code != http.StatusOK || !strings.Contains(emptyPage.Body.String(), "No review findings match this filter.") ||
+	if emptyPage.Code != http.StatusOK || !strings.Contains(emptyPage.Body.String(), "No review threads match this filter.") ||
 		!strings.Contains(emptyPage.Body.String(), "Discussion stays visible.") {
 		t.Fatalf("empty open filter = %d:\n%s", emptyPage.Code, emptyPage.Body)
 	}
@@ -354,10 +354,16 @@ func TestReviewDebtSummaryAndBlockedReasonRenderInBrowserAndLiveFragment(t *test
 	}
 	finding := reviewCommentForTest(t, "Please resolve this finding.", "alice", time.Now().UTC())
 	res, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
-		Review:   &metadata.Review{State: metadata.ReviewStateCommented, Head: head},
+		Review:   &metadata.Review{State: metadata.ReviewStateChangesRequested, Head: head},
 		Comments: []*metadata.Comment{finding},
 	}, "alice", time.Now().UTC())
 	if err != nil {
+		t.Fatal(err)
+	}
+	// Supersede the changes_requested decision so only the open thread blocks.
+	if _, err := metadata.WriteRequestReview(m.Git(), req.ID, metadata.RequestReviewBatch{
+		Review: &metadata.Review{State: metadata.ReviewStateApproved, Head: head, Body: "Approved after review."},
+	}, "alice", time.Now().UTC().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.web.Index.IndexRepo(m); err != nil {

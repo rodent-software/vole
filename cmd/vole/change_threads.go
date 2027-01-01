@@ -129,10 +129,16 @@ func buildThreads(r *metadata.Request) ([]threadRootPair, map[string][]*metadata
 	var all []*metadata.Comment
 	reviewOf := map[string]string{}
 	for ri := range r.Reviews {
-		for ci := range r.Reviews[ri].Comments {
-			c := &r.Reviews[ri].Comments[ci]
+		rv := &r.Reviews[ri]
+		// Only comments from a changes_requested review are actionable findings;
+		// commented and approved review notes have no open/resolved thread state.
+		if rv.State != metadata.ReviewStateChangesRequested {
+			continue
+		}
+		for ci := range rv.Comments {
+			c := &rv.Comments[ci]
 			all = append(all, c)
-			reviewOf[c.ID] = r.Reviews[ri].ID
+			reviewOf[c.ID] = rv.ID
 		}
 	}
 	byID := map[string]*metadata.Comment{}
