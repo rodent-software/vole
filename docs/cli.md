@@ -384,7 +384,7 @@ that exits after one job would restart in a loop.
 | `--container-memory <size>` | install | deprecated alias for --memory |
 | `--container-cpus <n>` | install | deprecated alias for --cpus |
 | `--disk-reserve <size>` | install | free space kept under --dir (default 2G; 0 disables the check) |
-| `--cache-size <size>` | install | cap for the job cache (default 5G) |
+| `--cache-size <size>` | install | cap for the job cache (default 20G) |
 | `--git-cache-size <size>` | install | cap for the saved checkouts (default 10G; 0 keeps every one) |
 | `--image-max-age <duration>` | install | prune unused images older than this age (default 168h; 0 keeps every image) |
 | `--no-cache` | install | mount the cache but empty it after every job |
@@ -721,7 +721,7 @@ is what a service uses instead of a console. See `vole service -h`.
 | `--container-memory <size>` | — | deprecated alias for --memory |
 | `--container-cpus <n>` | — | deprecated alias for --cpus |
 | `--disk-reserve <size>` | — | free space kept under --dir (default 2G; 0 disables the check) |
-| `--cache-size <size>` | — | cap for the job cache (default 5G) |
+| `--cache-size <size>` | — | cap for the job cache (default 20G) |
 | `--git-cache-size <size>` | — | cap for the saved checkouts (default 10G; 0 keeps every one) |
 | `--image-max-age <duration>` | — | prune unused images older than this age (default 168h; 0 keeps every image) |
 | `--no-cache` | — | mount the cache but empty it after every job |
@@ -819,7 +819,7 @@ a tool at /cache; --no-cache mounts it and empties it after every job.
 | `--container-network <mode>` | run | deprecated alias for --network |
 | `--container-memory <size>` | run | deprecated alias for --memory |
 | `--container-cpus <n>` | run | deprecated alias for --cpus |
-| `--cache-size <size>` | run | cap for the reused job cache (default 5G) |
+| `--cache-size <size>` | run | cap for the reused job cache (default 20G) |
 | `--no-cache` | run | run with an empty cache |
 
 See [Workflows](workflows.md), [Workflow reference](workflows.md#workflow-reference).

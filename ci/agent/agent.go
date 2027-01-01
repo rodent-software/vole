@@ -2145,6 +2145,23 @@ func (s *runnerSession) execStep(runID string, sandbox execute.Sandbox, step run
 	return code, lost, false
 }
 
+// heartbeatInterval is how often a running command checks the lease and asks
+// whether it should stop. The interval is a third of the lease so a live job
+// renews before expiry, capped so a long lease (used for slow steps) does not
+// delay cancellation or lease-loss detection by minutes.
+const maxHeartbeatInterval = 10 * time.Second
+
+func heartbeatInterval(lease time.Duration) time.Duration {
+	interval := lease / 3
+	if interval > maxHeartbeatInterval {
+		interval = maxHeartbeatInterval
+	}
+	if interval < time.Second {
+		interval = time.Second
+	}
+	return interval
+}
+
 // jobRunner is the lease, as an executor sees it.
 //
 // An executor performs operations the runner cannot measure: a build, a pull of a
@@ -2166,11 +2183,7 @@ func (r jobRunner) Run(ctx context.Context, cmd *exec.Cmd, out io.Writer) (int, 
 // the waiter's version of the ticker inside runCommand: a backend waiting on
 // another slot's build has no command of its own to run.
 func (r jobRunner) Beat(out io.Writer) (bool, bool) {
-	interval := r.lease / 3
-	if interval < time.Second {
-		interval = time.Second
-	}
-	time.Sleep(interval)
+	time.Sleep(heartbeatInterval(r.lease))
 	rep, err := r.s.call(runnerRequest{Op: "heartbeat", Run: r.runID})
 	if err != nil || !rep.OK {
 		return false, false
@@ -2213,11 +2226,7 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 		close(done)
 	}()
 
-	interval := lease / 3
-	if interval < time.Second {
-		interval = time.Second
-	}
-	tick := time.NewTicker(interval)
+	tick := time.NewTicker(heartbeatInterval(lease))
 	defer tick.Stop()
 	// The disk is checked on its own beat, not the heartbeat's: a build that writes
 	// gigabytes a second must not get a whole lease interval to do it.
@@ -2270,6 +2279,7 @@ func (s *runnerSession) runCommand(ctx context.Context, cmd *exec.Cmd, runID str
 		case <-tick.C:
 			rep, err := s.call(runnerRequest{Op: "heartbeat", Run: runID})
 			if err != nil || !rep.OK {
+				stop()
 				return 1, true, false
 			}
 			if rep.Cancel != "" {

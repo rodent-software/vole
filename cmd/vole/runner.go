@@ -39,7 +39,7 @@ var runnerGroup = &group{
 		{long: "container-memory", arg: "<size>", desc: "deprecated alias for --memory"},
 		{long: "container-cpus", arg: "<n>", desc: "deprecated alias for --cpus"},
 		{long: "disk-reserve", arg: "<size>", desc: "free space kept under --dir (default 2G; 0 disables the check)"},
-		{long: "cache-size", arg: "<size>", desc: "cap for the job cache (default 5G)"},
+		{long: "cache-size", arg: "<size>", desc: "cap for the job cache (default 20G)"},
 		{long: "git-cache-size", arg: "<size>", desc: "cap for the saved checkouts (default 10G; 0 keeps every one)"},
 		{long: "image-max-age", arg: "<duration>", desc: "prune unused images older than this age (default 168h; 0 keeps every image)"},
 		{long: "no-cache", boolean: true, desc: "mount the cache but empty it after every job"},

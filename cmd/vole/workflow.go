@@ -30,7 +30,7 @@ var workflowGroup = &group{
 		{long: "container-network", arg: "<mode>", desc: "deprecated alias for --network"},
 		{long: "container-memory", arg: "<size>", desc: "deprecated alias for --memory"},
 		{long: "container-cpus", arg: "<n>", desc: "deprecated alias for --cpus"},
-		{long: "cache-size", arg: "<size>", desc: "cap for the reused job cache (default 5G)"},
+		{long: "cache-size", arg: "<size>", desc: "cap for the reused job cache (default 20G)"},
 		{long: "no-cache", boolean: true, desc: "run with an empty cache"},
 	},
 	Subs: []subcommand{
