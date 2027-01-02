@@ -3,7 +3,7 @@ title: "Tighten page top padding"
 state: open
 author: keenan
 base: main
-head: 42c16a0082c202ea14547550aec3260c5a8fa106
+head: 5513b473281b70959983cb7a4d1afe3128deea5d
 head_ref: agent/rodent-coder/ui-padding-smoke
 created: 2027-01-02T01:08:30Z
 ---
