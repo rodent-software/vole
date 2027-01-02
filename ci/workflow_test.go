@@ -1024,6 +1024,71 @@ on:
 	}
 }
 
+func TestWorkflowRunBranchFilter(t *testing.T) {
+	t.Parallel()
+	parse := func(trigger string) (*Workflow, []string) {
+		t.Helper()
+		src := `version: 1
+on:
+  workflow-run:
+` + trigger + `jobs:
+  build:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo hi
+`
+		return Parse(".vole/workflows/handoff.yaml", src)
+	}
+	wf, problems := parse("    workflows: [build]\n    jobs: [test]\n    branches: [\"*\", \"!main\"]\n")
+	if len(problems) > 0 {
+		t.Fatalf("valid branch filter rejected: %v", problems)
+	}
+	base := EventContext{Kind: "workflow_run", Action: "succeeded",
+		Workflow: ".vole/workflows/build.yaml", WorkflowName: "build", Job: "test"}
+	feature := base
+	feature.Branch = "contrib/alice/fix"
+	if !wf.AppliesToEvent(feature) {
+		t.Fatal("branch filter did not match a non-main branch")
+	}
+	main := base
+	main.Branch = "main"
+	if wf.AppliesToEvent(main) {
+		t.Fatal("branch filter matched excluded main")
+	}
+	tag := base
+	tag.Branch = ""
+	if wf.AppliesToEvent(tag) {
+		t.Fatal("branch filter matched a tag producer with no branch")
+	}
+
+	unrestricted, problems := parse("    workflows: [build]\n    jobs: [test]\n")
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	if !unrestricted.AppliesToEvent(main) || !unrestricted.AppliesToEvent(tag) {
+		t.Fatal("omitted branches did not match every producer")
+	}
+
+	empty, problems := parse("    workflows: [build]\n    jobs: [test]\n    branches: []\n")
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	if empty.AppliesToEvent(feature) || empty.WorkflowsDone == nil || empty.WorkflowsDone.Branches == nil {
+		t.Fatal("an explicit empty branches list did not match no branch")
+	}
+
+	for _, invalid := range []string{
+		"    branches: [\"!\"]\n",
+		"    branches: [\"main..x\"]\n",
+		"    branches: [\"has space\"]\n",
+	} {
+		if _, problems := parse(invalid); len(problems) == 0 {
+			t.Fatalf("invalid branch filter accepted: %s", invalid)
+		}
+	}
+}
+
 func TestArtifactHandoffValidation(t *testing.T) {
 	t.Parallel()
 	base := `version: 1

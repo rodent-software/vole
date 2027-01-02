@@ -285,3 +285,78 @@ jobs:
 		}
 	}
 }
+
+// A workflow-run consumer can exclude the producer branch with the same branch
+// patterns as a push workflow. The producer branch is pinned in the queued event
+// and matched before the consumer is queued.
+func TestWorkflowRunTriggerFiltersProducerBranch(t *testing.T) {
+	t.Parallel()
+	f := newFixtureWith(t, func(c *config.Config) { c.LeaseSeconds = 2 })
+	f.publish(f.repo)
+
+	work := workRepo(t, map[string]string{
+		".vole/workflows/build.yaml": `version: 1
+name: build
+on:
+  push:
+    branches: [main, feature]
+jobs:
+  test:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo ok
+`,
+		".vole/workflows/handoff.yaml": `version: 1
+name: handoff
+on:
+  workflow-run:
+    workflows: [build]
+    jobs: [test]
+    branches: ["*", "!main"]
+jobs:
+  handoff:
+    image-file: verify
+    guest: linux-amd64
+    steps:
+      - run: echo handoff
+`,
+	})
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/main"); err != nil {
+		t.Fatalf("push main: %s", errs)
+	}
+	mainBuild := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Workflow == ".vole/workflows/build.yaml" && r.Branch == "main"
+	})
+	runUntil(t, f, func() bool {
+		got, err := f.srv.Runs.Get(mainBuild.ID)
+		return err == nil && got != nil && got.Status == runs.StatusSuccess
+	})
+	time.Sleep(100 * time.Millisecond)
+	list, err := f.srv.Runs.Recent(f.repo, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range list {
+		if r.Trigger == "workflow_run" && r.Workflow == ".vole/workflows/handoff.yaml" {
+			t.Fatalf("main push queued the excluded workflow-run consumer: %+v", r)
+		}
+	}
+
+	if _, errs, err := f.git(work, "push", f.sshURL(f.repo), "HEAD:refs/heads/feature"); err != nil {
+		t.Fatalf("push feature: %s", errs)
+	}
+	featureBuild := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Workflow == ".vole/workflows/build.yaml" && r.Branch == "feature"
+	})
+	runUntil(t, f, func() bool {
+		got, err := f.srv.Runs.Get(featureBuild.ID)
+		return err == nil && got != nil && got.Status == runs.StatusSuccess
+	})
+	handoff := f.waitForRun(t, 10*time.Second, func(r *runs.Run) bool {
+		return r.Trigger == "workflow_run" && r.Workflow == ".vole/workflows/handoff.yaml"
+	})
+	if handoff.Branch != "feature" {
+		t.Fatalf("handoff branch = %q, want feature", handoff.Branch)
+	}
+}

@@ -461,10 +461,12 @@ type EventContext struct {
 	ReplyToAuthor  string
 	ReviewState    string
 	AssigneesAdded []string
-	// Workflow, WorkflowName and Job describe the producer run for workflow_run.
+	// Workflow, WorkflowName, Job, and Branch describe the producer run for
+	// workflow_run. Branch is empty for tag-triggered runs.
 	Workflow     string
 	WorkflowName string
 	Job          string
+	Branch       string
 	// Combined marks a workflow_run event whose producer is a combined-result
 	// check on a candidate ref. A default succeeded trigger does not fire for
 	// these runs; a trigger has to ask for succeeded explicitly.
@@ -501,6 +503,11 @@ type WorkflowRunTrigger struct {
 	Types     []string
 	Workflows []string
 	Jobs      []string
+	// Branches filters the producer run by branch. The same glob and leading !
+	// negation rules as on.push.branches apply, so ["*", "!main"] runs for every
+	// branch except main. A nil slice means no branch filter; an explicit empty
+	// list matches no branch. Tag-triggered producers have no branch.
+	Branches []string
 	// SucceededByDefault records that `types` was omitted or empty, so succeeded
 	// is only the inherited default. Combined-result success is opt-in so a
 	// default artifact handoff does not also run for a candidate merge.
@@ -611,6 +618,9 @@ func (t *WorkflowRunTrigger) matches(ev EventContext) bool {
 		return false
 	}
 	if len(t.Jobs) > 0 && !containsString(t.Jobs, ev.Job) {
+		return false
+	}
+	if t.Branches != nil && (ev.Branch == "" || !matchRefPatterns(t.Branches, ev.Branch, true)) {
 		return false
 	}
 	if len(t.Workflows) == 0 {
@@ -1049,13 +1059,14 @@ func decodeDispatchInput(node *yaml.Node) (rawDispatchInput, error) {
 }
 
 // rawWorkflowRun accepts `workflow-run:` as an empty value or a mapping with
-// types, workflows and jobs. A custom unmarshaler keeps unknown keys refused, the
-// same rule the other event triggers follow.
+// types, workflows, jobs and branches. A custom unmarshaler keeps unknown keys
+// refused, the same rule the other event triggers follow.
 type rawWorkflowRun struct {
 	Set       bool
 	Types     *[]string
 	Workflows *[]string
 	Jobs      *[]string
+	Branches  *[]string
 }
 
 func (t *rawWorkflowRun) UnmarshalYAML(node *yaml.Node) error {
@@ -1088,6 +1099,12 @@ func (t *rawWorkflowRun) UnmarshalYAML(node *yaml.Node) error {
 				return err
 			}
 			t.Jobs = &v
+		case "branches":
+			var v []string
+			if err := value.Decode(&v); err != nil {
+				return err
+			}
+			t.Branches = &v
 		default:
 			return fmt.Errorf("field %s is not a known key here", key)
 		}
@@ -1660,9 +1677,8 @@ func Parse(file string, content string) (*Workflow, []string) {
 	}
 
 	for _, b := range wf.Branches {
-		pattern := strings.TrimPrefix(strings.TrimSpace(b), "!")
-		if pattern == "" || !branchGlob.MatchString(b) || strings.Contains(b, "..") {
-			bad("on.push.branches: %q is not a branch pattern", b)
+		if err := validateBranchPattern(b); err != nil {
+			bad("on.push.branches: %v", err)
 		}
 	}
 
@@ -2159,6 +2175,17 @@ func Parse(file string, content string) (*Workflow, []string) {
 	return wf, nil
 }
 
+// validateBranchPattern applies the branch-pattern rules shared by on.push and
+// on.workflow-run: one leading ! excludes a pattern, the rest is a path.Match
+// glob, and names may not traverse with ...
+func validateBranchPattern(raw string) error {
+	pattern := strings.TrimPrefix(strings.TrimSpace(raw), "!")
+	if pattern == "" || !branchGlob.MatchString(raw) || strings.Contains(raw, "..") {
+		return fmt.Errorf("%q is not a branch pattern", raw)
+	}
+	return nil
+}
+
 // parseWorkflowRun validates the workflow-run trigger's actions and filters.
 func parseWorkflowRun(raw rawWorkflowRun) (*WorkflowRunTrigger, []string) {
 	var problems []string
@@ -2189,7 +2216,7 @@ func parseWorkflowRun(raw rawWorkflowRun) (*WorkflowRunTrigger, []string) {
 			problems = append(problems, fmt.Sprintf("on.workflow-run.%s: %d entries, limit %d", field, len(*raw), MaxWorkflowTriggerItems))
 		}
 		seen := map[string]bool{}
-		var out []string
+		out := make([]string, 0, len(*raw))
 		for _, value := range *raw {
 			text := strings.TrimSpace(value)
 			if err := check(text); err != nil {
@@ -2210,6 +2237,7 @@ func parseWorkflowRun(raw rawWorkflowRun) (*WorkflowRunTrigger, []string) {
 		return nil
 	})
 	t.Jobs = appendItems(raw.Jobs, "jobs", ValidateJobID)
+	t.Branches = appendItems(raw.Branches, "branches", validateBranchPattern)
 	if len(problems) > 0 {
 		return nil, problems
 	}

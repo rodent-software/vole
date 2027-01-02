@@ -982,6 +982,7 @@ Unknown keys are rejected. A workflow is validated when it is pushed and again b
 | `on.workflow-run.types` | list of strings | no | `[succeeded]` | `succeeded`, `failed`, or `canceled`. |
 | `on.workflow-run.workflows` | list of strings | no | any | Workflow path, file name, stem, or display name. |
 | `on.workflow-run.jobs` | list of strings | no | any | Producer job IDs. |
+| `on.workflow-run.branches` | list of strings | no | any | Producer branch patterns; supports leading `!` exclusion and the same glob rules as `on.push.branches`. |
 | `on.schedule` | list of mappings | no | none | Cron schedules, in UTC. |
 | `on.workflow-dispatch` | mapping or empty | no | none | A manual run, optionally with typed inputs. |
 | `concurrency` | mapping | no | implicit per trigger | Default concurrency group for every job in the workflow. An explicit block overrides the implicit event and push defaults described in [Serialize or supersede runs](#serialize-or-supersede-runs). |
@@ -1283,12 +1284,20 @@ on:
     workflows: [build]
     jobs: [build]
     types: [succeeded]
+    branches: ["*", "!main"]
 ```
 
 `workflows` accepts a workflow path, base file name, stem, or display name;
-`jobs` selects producer job IDs. `types` accepts `succeeded` (the default),
-`failed`, and `canceled`. A consumer with an input from `run` needs a
-`succeeded` producer or setup fails because there is no artifact to pin. The
+`jobs` selects producer job IDs. `branches` matches the producer run's branch
+using the same glob and leading `!` exclusion rules as
+[`on.push.branches`](#on-push-branches); `["*", "!main"]` matches every branch
+except `main`. The last matching pattern wins, a positive include pattern is
+required (`["!main"]` alone matches nothing), an omitted `branches` filter
+matches every producer, and an explicit empty list matches no branch.
+Tag-triggered producers have no branch and do not match a `branches` filter.
+`types` accepts `succeeded` (the default), `failed`, and `canceled`. A consumer
+with an input from `run` needs a `succeeded` producer or setup fails because
+there is no artifact to pin. The
 trigger payload includes `run_id`, `workflow`, `workflow_name`, `job`, and
 `run_status` alongside the usual repository/ref/commit fields, plus `run_url`
 and `log_url` for the producer's page and log, `run_attempt`, `run_exit_code`,
@@ -1299,7 +1308,8 @@ with `acts-as:` can download the producer's full log with
 to that triggering run.
 
 Combined-result runs on a candidate ref also fire workflow-run triggers, with the
-same `types`, `workflows`, and `jobs` filters. A failed or canceled combined
+same `types`, `workflows`, `jobs`, and `branches` filters; their branch is the
+base branch. A failed or canceled combined
 result wakes a trigger that asks for that result. A successful combined result
 fires only when `types` explicitly lists `succeeded`; omitting `types` or writing
 an empty list still defaults ordinary runs to `succeeded`, but does not opt in to

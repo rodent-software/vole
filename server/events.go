@@ -1082,7 +1082,7 @@ func (s *Server) dispatchRunTriggers(runID, status string) {
 		event := ci.EventContext{
 			Kind: "workflow_run", Action: action,
 			Workflow: run.Workflow, WorkflowName: run.WorkflowName, Job: run.Job,
-			Combined: combined,
+			Branch: run.Branch, Combined: combined,
 		}
 		if !wf.AppliesToEvent(event) {
 			continue
