@@ -3,7 +3,7 @@ title: "Publish visual diff report and review history for UI review"
 state: open
 author: keenan
 base: main
-head: 055b8f399581442c96dcb06c06b190c488fda8ab
+head: 049dbb97145a0bc2051709cc7138f48672ca7490
 head_ref: feat/ui-review-loop-evidence
 created: 2027-01-02T00:25:17Z
 ---
