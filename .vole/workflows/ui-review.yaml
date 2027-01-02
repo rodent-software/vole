@@ -2,7 +2,8 @@
 # publishes its `ui-screenshots` artifact. The reviewer reads the producer run's
 # artifacts through its workflow-run credential and returns bounded visual
 # findings on the matching open change request without editing files or
-# approving work.
+# approving work. Main pushes have no open change request to review, so they are
+# excluded at the trigger instead of consuming a runner slot only to skip.
 #
 # Runs as the existing rodent-coder bot account and uses OPENROUTER_API_KEY
 # with the open-weight Qwen3-VL vision model (present in Pi's OpenRouter catalog).
@@ -15,6 +16,7 @@ on:
     workflows: [web-ui]
     jobs: [browser]
     types: [succeeded]
+    branches: ["*", "!main"]
 concurrency:
   group: [workflow, literal:ui-review]
   policy: latest
