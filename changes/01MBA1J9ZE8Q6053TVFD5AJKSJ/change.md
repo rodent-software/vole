@@ -1,11 +1,15 @@
 ---
 title: "Harden runner operation timeouts, cleanup, and retries"
-state: open
+state: merged
 author: keenan
 base: main
 head: 95435603143781f083da6ed42ebbc96e1440eae5
 head_ref: fix/harden-runner-operations
 created: 2027-01-02T01:52:28Z
+merged_base: d58d050a340b64e60bb2d42e1ccac211bb9c813a
+merged_head: 95435603143781f083da6ed42ebbc96e1440eae5
+merged_by: keenan
+merged_at: 2027-01-02T01:58:03Z
 ---
 Hardening pass for the runner failures seen during CI:
 
