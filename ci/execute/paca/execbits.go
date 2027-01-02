@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"rodent.software/vole/ci/execute"
 )
 
 // shouldRestoreExecutableBits reports whether a job needs the git-index mode
@@ -114,13 +116,24 @@ func (e *Executor) restoreExecutableBits(ctx context.Context, sb *sandbox, workH
 	if err != nil {
 		return err
 	}
+	run := sb.runner
+	if run == nil {
+		run = execute.Direct{}
+	}
 	for _, script := range chmodScripts(paths) {
-		cmd := sb.Exec(ctx, script)
+		timeoutCtx, cancel := context.WithTimeout(ctx, copyTimeout)
+		cmd := sb.Exec(timeoutCtx, script)
 		var output bytes.Buffer
-		cmd.Stdout = &output
-		cmd.Stderr = &output
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("restore executable bits: %w: %s", err, strings.TrimSpace(output.String()))
+		code, lost, canceled := run.Run(timeoutCtx, cmd, &output)
+		cancel()
+		if lost {
+			return fmt.Errorf("restore executable bits: %w", execute.ErrLeaseLost)
+		}
+		if canceled {
+			return fmt.Errorf("restore executable bits: %w", execute.ErrCanceled)
+		}
+		if code != 0 {
+			return fmt.Errorf("restore executable bits failed with exit status %d: %s", code, strings.TrimSpace(output.String()))
 		}
 	}
 	return nil

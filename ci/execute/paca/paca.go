@@ -30,6 +30,14 @@ import (
 
 const (
 	defaultBootTimeout = "180"
+	// Per-operation ceilings keep a wedged Paca child from holding a job slot or a
+	// lease forever. The runner still cancels these commands on a heartbeat; the
+	// timeout is the last-resort bound when Paca or a helper process stops answering.
+	imageBuildTimeout = 20 * time.Minute
+	createTimeout     = 6 * time.Minute
+	copyTimeout       = 10 * time.Minute
+	maxCreateAttempts = 2
+	createRetryDelay  = 2 * time.Second
 	// secretsMountID names the one secret mount Vole passes to Paca. The source is
 	// a host file Vole renders; the target is the guest path every step sources.
 	secretsMountID = "vole-secrets"
@@ -43,6 +51,10 @@ type Executor struct {
 	// name the same definition must not build it twice into the same directory.
 	locksMu sync.Mutex
 	locks   map[string]*sync.Mutex
+	// active names the environments this runner currently owns so periodic
+	// reconciliation removes only leftovers from crashed or expired jobs.
+	activeMu sync.Mutex
+	active   map[string]bool
 }
 
 // New returns an executor using binary (empty means PACA_BIN or "paca") and the
@@ -65,7 +77,8 @@ func New(binary string) (*Executor, error) {
 	}
 	return &Executor{
 		binary: path, home: home,
-		locks: map[string]*sync.Mutex{},
+		locks:  map[string]*sync.Mutex{},
+		active: map[string]bool{},
 	}, nil
 }
 
@@ -284,9 +297,14 @@ func (e *Executor) prepareDefinition(
 	if err := os.WriteFile(path, []byte(in.Definition), 0o644); err != nil {
 		return "", nil, fmt.Errorf("paca executor: write Pacafile: %w", err)
 	}
-	if code, lost, canceled := run.Run(ctx, exec.CommandContext(ctx, e.binary,
+	buildCtx, cancel := context.WithTimeout(ctx, imageBuildTimeout)
+	defer cancel()
+	if code, lost, canceled := run.Run(buildCtx, exec.CommandContext(buildCtx, e.binary,
 		"build", "-f", path, "-t", name), out); code != 0 {
 		_ = os.RemoveAll(filepath.Join(e.home, "vms", name))
+		if errors.Is(buildCtx.Err(), context.DeadlineExceeded) {
+			return "", nil, fmt.Errorf("paca executor: image build %s timed out after %s", name, imageBuildTimeout)
+		}
 		return "", nil, prepareError("image build "+name, code, lost, canceled)
 	}
 	if !prepared(e.home, name) {
@@ -469,6 +487,10 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 		return nil, err
 	}
 	defer cleanupPolicies()
+	run := spec.Runner
+	if run == nil {
+		run = execute.Direct{}
+	}
 	if facts.OS == "linux" {
 		if err := e.checkLinuxAssets(); err != nil {
 			return nil, err
@@ -520,15 +542,12 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 		}
 		args = append(args, "--share", shareArg)
 	}
-	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, e.binary, args...)
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	if err := e.create(ctx, args, spec.Image, spec.Name, run); err != nil {
 		e.remove(spec.Name)
-		return nil, fmt.Errorf("paca create %s: %w: %s", spec.Image, err, strings.TrimSpace(stderr.String()))
+		return nil, err
 	}
 	if facts.OS == "linux" {
-		if err := e.hardenLinuxGuest(ctx, spec.Name, spec.SecretsFile); err != nil {
+		if err := e.hardenLinuxGuest(ctx, run, spec.Name, spec.SecretsFile); err != nil {
 			e.remove(spec.Name)
 			return nil, err
 		}
@@ -547,10 +566,10 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	sb := &sandbox{
 		executor: e, name: spec.Name, env: spec.Env, secrets: spec.SecretsFile,
 		workHost: spec.Work.Host, workPath: workPath,
-		guestOS: facts.OS, execUser: execUser, imageEnv: facts.Env,
+		guestOS: facts.OS, execUser: execUser, imageEnv: facts.Env, runner: run,
 	}
 	if spec.Work.Host != "" {
-		if err := e.copyIn(ctx, spec.Work.Host, spec.Name+":"+workPath); err != nil {
+		if err := sb.copyIn(ctx, spec.Work.Host, spec.Name+":"+workPath); err != nil {
 			e.remove(spec.Name)
 			return nil, fmt.Errorf("paca cp %s -> %s: %w", spec.Work.Host, workPath, err)
 		}
@@ -564,12 +583,102 @@ func (e *Executor) Start(ctx context.Context, spec execute.Spec) (execute.Sandbo
 	return sb, nil
 }
 
-func (e *Executor) copyIn(ctx context.Context, source, destination string) error {
-	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, e.binary, "cp", source, destination)
-	cmd.Stdout, cmd.Stderr = io.Discard, &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+// create runs `paca create` with the job's lease heartbeat and operation
+// deadline, retrying a known transient guest-boot failure once after cleaning up.
+func (e *Executor) create(ctx context.Context, args []string, image, name string, run execute.Runner) error {
+	var lastErr error
+	for attempt := 1; attempt <= maxCreateAttempts; attempt++ {
+		e.markActive(name, true)
+		createCtx, cancel := context.WithTimeout(ctx, createTimeout)
+		var out bytes.Buffer
+		cmd := exec.CommandContext(createCtx, e.binary, args...)
+		code, lost, canceled := run.Run(createCtx, cmd, &out)
+		timedOut := errors.Is(createCtx.Err(), context.DeadlineExceeded)
+		cancel()
+		if lost {
+			return fmt.Errorf("paca create %s: %w", image, execute.ErrLeaseLost)
+		}
+		if canceled {
+			return fmt.Errorf("paca create %s: %w", image, execute.ErrCanceled)
+		}
+		if code == 0 {
+			return nil
+		}
+		msg := strings.TrimSpace(out.String())
+		if timedOut {
+			lastErr = fmt.Errorf("paca create %s timed out after %s: %s", image, createTimeout, msg)
+		} else {
+			lastErr = fmt.Errorf("paca create %s: exit status %d: %s", image, code, msg)
+		}
+		if attempt == maxCreateAttempts || ctx.Err() != nil || (!timedOut && !transientCreateFailure(msg)) {
+			return lastErr
+		}
+		e.remove(name)
+		if !sleepContext(ctx, createRetryDelay) {
+			return lastErr
+		}
+	}
+	return lastErr
+}
+
+// transientCreateFailure matches the Paca boot failures that leave no usable VM
+// behind and are safe to retry once after `paca rm --force`. Deterministic errors
+// such as a bad image definition or a refused secret mount do not match and fail
+// immediately.
+func transientCreateFailure(stderr string) bool {
+	text := strings.ToLower(stderr)
+	for _, marker := range []string{
+		"vm host exited during boot",
+		"did not become ready",
+		"waiting for the guest agent",
+		"i/o timeout",
+		"connection reset by peer",
+		"resource temporarily unavailable",
+		"cannot allocate memory",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func sleepContext(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func (s *sandbox) copyIn(ctx context.Context, source, destination string) error {
+	return s.runCopy(ctx, "in", source, destination)
+}
+
+func (s *sandbox) runCopy(ctx context.Context, direction, source, destination string) error {
+	copyCtx, cancel := context.WithTimeout(ctx, copyTimeout)
+	defer cancel()
+	run := s.runner
+	if run == nil {
+		run = execute.Direct{}
+	}
+	var out bytes.Buffer
+	cmd := exec.CommandContext(copyCtx, s.executor.binary, "cp", source, destination)
+	code, lost, canceled := run.Run(copyCtx, cmd, &out)
+	if lost {
+		return fmt.Errorf("paca cp %s -> %s: %w", source, destination, execute.ErrLeaseLost)
+	}
+	if canceled {
+		return fmt.Errorf("paca cp %s -> %s: %w", source, destination, execute.ErrCanceled)
+	}
+	if code != 0 {
+		if errors.Is(copyCtx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("paca cp %s -> %s timed out after %s: %s", source, destination, copyTimeout, strings.TrimSpace(out.String()))
+		}
+		return fmt.Errorf("paca cp %s -> %s: exit status %d: %s", source, destination, code, strings.TrimSpace(out.String()))
 	}
 	return nil
 }
@@ -685,6 +794,7 @@ type sandbox struct {
 	guestOS  string
 	execUser string
 	imageEnv map[string]string
+	runner   execute.Runner
 }
 
 func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
@@ -749,20 +859,9 @@ func (s *sandbox) Exec(ctx context.Context, script string) *exec.Cmd {
 // run directories are live shares, so they are already visible on the host.
 func (s *sandbox) CopyOut(ctx context.Context) error {
 	if s.workHost != "" {
-		if err := s.copyOut(ctx, s.name+":"+s.workPath, s.workHost); err != nil {
+		if err := s.runCopy(ctx, "out", s.name+":"+s.workPath, s.workHost); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func (s *sandbox) copyOut(ctx context.Context, source, destination string) error {
-	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, s.executor.binary, "cp", source, destination)
-	cmd.Stdout, cmd.Stderr = io.Discard, &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("paca cp %s -> %s: %w: %s",
-			source, destination, err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
 }
@@ -776,7 +875,30 @@ func (e *Executor) stop(name string) error {
 	return exec.CommandContext(ctx, e.binary, "stop", name).Run()
 }
 
+func (e *Executor) markActive(name string, active bool) {
+	if name == "" {
+		return
+	}
+	e.activeMu.Lock()
+	if e.active == nil {
+		e.active = map[string]bool{}
+	}
+	if active {
+		e.active[name] = true
+	} else {
+		delete(e.active, name)
+	}
+	e.activeMu.Unlock()
+}
+
+func (e *Executor) isActive(name string) bool {
+	e.activeMu.Lock()
+	defer e.activeMu.Unlock()
+	return e.active[name]
+}
+
 func (e *Executor) remove(name string) {
+	defer e.markActive(name, false)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	_ = exec.CommandContext(ctx, e.binary, "rm", "--force", name).Run()
@@ -785,7 +907,9 @@ func (e *Executor) remove(name string) {
 // Reconcile removes runs left by a killed runner. They are identified by the
 // vole- prefix the runner puts on every attempt name.
 func (e *Executor) Reconcile(ctx context.Context) error {
-	out, err := e.output(ctx, "ps", "--format", "json")
+	listCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := e.output(listCtx, "ps", "--format", "json")
 	if err != nil {
 		return nil //nolint:nilerr // a backend that cannot list must not block startup
 	}
@@ -794,7 +918,7 @@ func (e *Executor) Reconcile(ctx context.Context) error {
 			continue
 		}
 		id := between(line, `"id":"`, `"`)
-		if id != "" {
+		if id != "" && !e.isActive(id) {
 			e.remove(id)
 		}
 	}

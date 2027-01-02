@@ -310,6 +310,14 @@ a workflow that declares `services:` fails validation before an image is prepare
 or a guest is created. Start the server in a step and wait for it, or build it into
 the job's image.
 
+Every image build, VM create, workspace copy, and step runs under a bounded
+operation deadline and keeps the job lease alive while it runs. The runner kills
+the whole Paca process tree on timeout, cancellation, or lease loss, removes the
+failed VM, and retries a transient guest-boot failure once after cleanup. Periodic
+reconciliation removes `vole-*` guests that are not owned by an active slot, so a
+crashed runner or a wedged cleanup does not leave a VM behind until restart.
+`verify` and `web-ui` jobs also declare a bounded job retry for setup failures.
+
 ## macOS jobs with Paca {: #macos-jobs-with-paca }
 
 A macOS job names an `image-file:` PacaFile that builds the guest from scratch on
@@ -338,9 +346,9 @@ through Paca's read-only secret mount.
 
 Each step runs as the guest's `admin` user through `paca exec`. Use `--jobs 2` to
 match the tested two-concurrent-VM budget; the runner removes stale `vole-*` runs
-on startup. The image must provide `/bin/sh` and the toolchain the steps need; for
-Xcode, build and prepare an image that has Xcode, not just the Command Line
-Tools.
+on startup and reconciles them periodically while it runs. The image must provide
+`/bin/sh` and the toolchain the steps need; for Xcode, build and prepare an image
+that has Xcode, not just the Command Line Tools.
 
 ## Windows jobs with Paca {: #windows-jobs-with-paca }
 

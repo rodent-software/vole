@@ -36,6 +36,9 @@ jobs:
     runs-on: linux-kvm
     image-file: verify
     network: bridge
+    retry:
+      max-attempts: 2
+      backoff: 30s
     steps:
       - name: format
         run: |
@@ -183,6 +186,9 @@ jobs:
     image-file: macos-base
     network: bridge
     timeout: 50m
+    retry:
+      max-attempts: 2
+      backoff: 30s
     env:
       PATH: /usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
       CGO_ENABLED: "0"
@@ -207,6 +213,9 @@ jobs:
     image-file: windows-verify
     network: bridge
     timeout: 60m
+    retry:
+      max-attempts: 2
+      backoff: 30s
     env:
       PATH: 'C:\Go\bin;C:\Git\mingit\cmd;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0'
       GOTOOLCHAIN: local

@@ -252,6 +252,9 @@ type Spec struct {
 	// Network is the network mode this job gets, already resolved against the
 	// executor's own default: ci.NetworkNone or ci.NetworkBridge.
 	Network string
+	// Runner keeps the job's lease alive while Start creates the environment and
+	// copies the job tree in or out. Nil means a local run with no lease to keep.
+	Runner Runner
 	// Policies are the ordered host-enforced egress policy layers for this job,
 	// from lowest to highest as Paca records them (the merge itself is monotonic:
 	// explicit deny wins and every layer must allow). Empty keeps an unrestricted

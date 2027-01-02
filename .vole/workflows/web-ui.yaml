@@ -24,6 +24,9 @@ jobs:
     runs-on: linux-kvm
     network: bridge
     timeout: 20m
+    retry:
+      max-attempts: 2
+      backoff: 30s
     steps:
       - name: functional browser tests
         run: |
@@ -51,6 +54,9 @@ jobs:
     runs-on: linux-kvm
     network: bridge
     timeout: 20m
+    retry:
+      max-attempts: 2
+      backoff: 30s
     steps:
       - name: visual baseline comparison
         run: |

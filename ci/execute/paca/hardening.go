@@ -31,6 +31,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"rodent.software/vole/ci/execute"
 )
 
 // hardeningMarker identifies the setup script in fake Paca test runtimes. Real
@@ -118,18 +120,31 @@ fi
 // hardenLinuxGuest executes the Linux guest contract setup as root before any
 // workflow step runs. If it fails, the caller removes the guest and the job
 // fails rather than starting steps without the contract in place.
-func (e *Executor) hardenLinuxGuest(ctx context.Context, name, secretsFile string) error {
+func (e *Executor) hardenLinuxGuest(ctx context.Context, run execute.Runner, name, secretsFile string) error {
 	script := linuxGuestHardeningScript("", secretsFile)
+	if run == nil {
+		run = execute.Direct{}
+	}
 	timeoutCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(timeoutCtx, e.binary,
 		"exec", name, "--cwd", "/", "--timeout", "0", "--user", "root", "--",
 		"/bin/sh", "-c", script)
 	var output bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &output, &output
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("paca executor: harden Linux guest %s: %w: %s",
-			name, err, strings.TrimSpace(output.String()))
+	code, lost, canceled := run.Run(timeoutCtx, cmd, &output)
+	if lost {
+		return fmt.Errorf("paca executor: harden Linux guest %s: %w", name, execute.ErrLeaseLost)
+	}
+	if canceled {
+		return fmt.Errorf("paca executor: harden Linux guest %s: %w", name, execute.ErrCanceled)
+	}
+	if code != 0 {
+		if timeoutCtx.Err() == context.DeadlineExceeded {
+			return fmt.Errorf("paca executor: harden Linux guest %s timed out after 60s: %s",
+				name, strings.TrimSpace(output.String()))
+		}
+		return fmt.Errorf("paca executor: harden Linux guest %s failed with exit status %d: %s",
+			name, code, strings.TrimSpace(output.String()))
 	}
 	return nil
 }

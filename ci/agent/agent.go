@@ -50,6 +50,11 @@ const leaseWait = 25 * time.Second
 // a later pass, so a longer gap costs disk, not correctness.
 const cacheTrimInterval = 5 * time.Minute
 
+// reconcileInterval is how often a running runner looks for guests and build
+// leftovers that no active slot owns, so a hung cleanup or a killed predecessor
+// does not leave a VM consuming host memory until the next service restart.
+const reconcileInterval = time.Minute
+
 // How long a slot waits before dialling again after its session failed, and the cap
 // that keeps a revoked key from filling the journal while still picking a long
 // outage up promptly.
@@ -435,6 +440,20 @@ func Run(ctx context.Context, opts Options) error {
 	if err := box.exec.Reconcile(ctx); err != nil {
 		return err
 	}
+	go func() {
+		ticker := time.NewTicker(reconcileInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := box.exec.Reconcile(ctx); err != nil {
+					fmt.Fprintf(os.Stderr, "vole runner: reconciling stale guests: %v\n", err)
+				}
+			}
+		}
+	}()
 	// Bound the saved checkouts before work starts, the same way the job cache is
 	// bound below: a runner whose disk filled up while it was not watching should
 	// not start by failing a job.
@@ -1386,6 +1405,7 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		Memory:        box.cfg.Memory,
 		CPUs:          box.cfg.CPUs,
 		Labels:        box.labels(job),
+		Runner:        jobRunner{s: s, runID: job.ID, lease: lease},
 	})
 	if secretsDir != "" {
 		// Paca has staged its own copy once Start returns; the host source is no
@@ -1397,6 +1417,15 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		jobBox = started
 	}
 	if err != nil {
+		if errors.Is(err, execute.ErrLeaseLost) {
+			fmt.Fprintf(os.Stderr, "vole runner: lease lost while starting %s; stopping\n", job.Image)
+			return
+		}
+		if errors.Is(err, execute.ErrCanceled) {
+			endSetup(runs.StatusCanceled, 1)
+			report(attemptOutcome{Exit: 1})
+			return
+		}
 		fail("%s", err)
 		return
 	}
@@ -1482,6 +1511,15 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 	// The steps are done. A guest that copied the tree in has to return it before
 	// the runner reads artifacts; a bind-mounted container has nothing to do.
 	if err := jobBox.CopyOut(ctx); err != nil {
+		if errors.Is(err, execute.ErrLeaseLost) {
+			fmt.Fprintf(os.Stderr, "vole runner: lease lost while copying the job tree back; stopping\n")
+			return
+		}
+		if errors.Is(err, execute.ErrCanceled) {
+			stopSandbox(jobBox)
+			report(attemptOutcome{Exit: 1, Steps: steps})
+			return
+		}
 		fail("could not copy the job tree back: %v", err)
 		return
 	}

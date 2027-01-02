@@ -2,8 +2,10 @@ package paca
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -130,6 +132,11 @@ case "$1" in
     if [ -n "$PACA_TEST_EXEC_EXIT" ] && [ "$PACA_TEST_EXEC_EXIT" != "0" ]; then exit "$PACA_TEST_EXEC_EXIT"; fi
     ;;
   create)
+    if [ "$PACA_TEST_CREATE_FLAKY" = "1" ] && [ ! -f "$PACA_TEST_LOG.flaky" ]; then
+      : > "$PACA_TEST_LOG.flaky"
+      echo "paca: VM host exited during boot" >&2
+      exit 1
+    fi
     if [ -n "$PACA_TEST_CREATE_STDERR" ]; then printf '%s\n' "$PACA_TEST_CREATE_STDERR" >&2; fi
     if [ -n "$PACA_TEST_CREATE_EXIT" ] && [ "$PACA_TEST_CREATE_EXIT" != "0" ]; then exit "$PACA_TEST_CREATE_EXIT"; fi
     shift
@@ -525,6 +532,9 @@ func TestStartExecAndCleanup(t *testing.T) {
 			t.Fatalf("calls:\n%s\nunexpected %q", calls, unwanted)
 		}
 	}
+	if strings.Contains(string(calls), "rm --force vole-job-1") {
+		t.Fatalf("reconcile removed an active job's VM:\n%s", calls)
+	}
 	sandbox.Stop()
 }
 
@@ -634,6 +644,9 @@ func TestStartSecretCreateFailureDoesNotLeakValue(t *testing.T) {
 		t.Fatalf("create error leaked the secret value: %v", err)
 	}
 	calls := readCalls(t, log)
+	if got := strings.Count(calls, "create tahoe --name vole-secret-fail"); got != 1 {
+		t.Fatalf("a deterministic create failure was retried %d times:\n%s", got, calls)
+	}
 	if !strings.Contains(calls, "rm --force vole-secret-fail") {
 		t.Fatalf("a failed secret create left the VM behind:\n%s", calls)
 	}
@@ -850,5 +863,64 @@ func TestStartWindowsGuestValidatesSecretsPath(t *testing.T) {
 		if calls := readCalls(t, log); strings.Contains(calls, "create ") {
 			t.Fatalf("invalid Windows secrets path started a VM:\n%s", calls)
 		}
+	}
+}
+
+func TestStartRetriesTransientCreateFailureOnce(t *testing.T) {
+	exec, log := fakePaca(t)
+	t.Setenv("PACA_TEST_CREATE_FLAKY", "1")
+	sb, err := exec.Start(context.Background(), execute.Spec{
+		Name: "vole-retry", Image: "tahoe", Network: "none",
+	})
+	if err != nil {
+		t.Fatalf("transient create failure was not retried: %v", err)
+	}
+	calls := readCalls(t, log)
+	if got := strings.Count(calls, "create tahoe --name vole-retry"); got != 2 {
+		t.Fatalf("create attempts = %d, want 2:\n%s", got, calls)
+	}
+	if !strings.Contains(calls, "rm --force vole-retry") {
+		t.Fatalf("failed create was not cleaned up before retry:\n%s", calls)
+	}
+	sb.Stop()
+}
+
+type cancelCopyRunner struct{}
+
+func (cancelCopyRunner) Run(ctx context.Context, cmd *exec.Cmd, out io.Writer) (int, bool, bool) {
+	if len(cmd.Args) > 1 && cmd.Args[1] == "cp" {
+		return 1, false, true
+	}
+	return execute.Direct{}.Run(ctx, cmd, out)
+}
+
+func (cancelCopyRunner) Beat(io.Writer) (bool, bool) { return true, false }
+
+func TestStartReportsCanceledCopyAndCleansUp(t *testing.T) {
+	exec, log := fakePaca(t)
+	_, err := exec.Start(context.Background(), execute.Spec{
+		Name:   "vole-cancel-copy",
+		Image:  "tahoe",
+		Work:   execute.Share{Host: "/tmp/work", Path: "/workspace"},
+		Runner: cancelCopyRunner{},
+	})
+	if !errors.Is(err, execute.ErrCanceled) {
+		t.Fatalf("Start error = %v, want ErrCanceled", err)
+	}
+	calls := readCalls(t, log)
+	if !strings.Contains(calls, "rm --force vole-cancel-copy") {
+		t.Fatalf("canceled copy left the VM behind:\n%s", calls)
+	}
+}
+
+func TestCopyOutReportsCanceled(t *testing.T) {
+	exec, _ := fakePaca(t)
+	sb := &sandbox{
+		executor: exec, name: "vole-copy-out",
+		workHost: "/tmp/work", workPath: "/workspace",
+		runner: cancelCopyRunner{},
+	}
+	if err := sb.CopyOut(context.Background()); !errors.Is(err, execute.ErrCanceled) {
+		t.Fatalf("CopyOut error = %v, want ErrCanceled", err)
 	}
 }
