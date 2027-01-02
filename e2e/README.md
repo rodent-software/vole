@@ -40,11 +40,14 @@ Capture the curated UI screenshots for visual review:
 npm run capture
 ```
 
-Screenshots and `manifest.md` are written under `e2e/artifacts/ui-screenshots/`;
-that directory is generated and ignored by git. In CI, `.vole/workflows/web-ui.yaml`
-publishes it as the named `ui-screenshots` artifact, and the separate `visual`
-job checks the committed baselines. `.vole/workflows/ui-review.yaml` sends the
-successful browser run's artifact to lemming's dedicated UI reviewer.
+Screenshots, `manifest.md`, and `visual-report.md` are written under
+`e2e/artifacts/ui-screenshots/`; that directory is generated and ignored by
+git. `visual-report.md` compares each capture with its committed baseline with
+the same tolerance as the visual test and records diff images for mismatches.
+In CI, `.vole/workflows/web-ui.yaml` publishes the directory as the named
+`ui-screenshots` artifact, and the separate `visual` job checks the committed
+baselines. `.vole/workflows/ui-review.yaml` sends the successful browser run's
+artifact to lemming's dedicated UI reviewer, including the generated report.
 
 ## How it works
 

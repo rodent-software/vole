@@ -8,9 +8,12 @@
     "test:visual": "playwright test --project=visual",
     "test:all": "playwright test --project=functional --project=visual",
     "update-snapshots": "playwright test --project=visual --update-snapshots",
-    "capture": "playwright test --project=capture"
+    "capture": "playwright test --project=capture && node scripts/visual-report.mjs",
+    "visual-report": "node scripts/visual-report.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.62.1"
+    "@playwright/test": "1.62.1",
+    "pixelmatch": "8.0.0",
+    "pngjs": "7.0.0"
   }
 }
