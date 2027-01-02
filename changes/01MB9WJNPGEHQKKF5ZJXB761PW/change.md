@@ -1,11 +1,15 @@
 ---
 title: "Publish visual diff report and review history for UI review"
-state: open
+state: merged
 author: keenan
 base: main
 head: 049dbb97145a0bc2051709cc7138f48672ca7490
 head_ref: feat/ui-review-loop-evidence
 created: 2027-01-02T00:25:17Z
+merged_base: 133cffc16d9acdc9be529c6dfa23eb1a3b72c707
+merged_head: 049dbb97145a0bc2051709cc7138f48672ca7490
+merged_by: keenan
+merged_at: 2027-01-02T00:43:53Z
 ---
 Two pieces of UI-review loop evidence:
 
