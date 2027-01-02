@@ -1,6 +1,6 @@
 ---
 title: "Tighten page top padding"
-state: open
+state: closed
 author: keenan
 base: main
 head: e2a9a34ab6088673fc2f64c1c8f747efbebb92ef
