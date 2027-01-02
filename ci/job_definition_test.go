@@ -276,6 +276,7 @@ func TestJobDefinitionSyntaxValidation(t *testing.T) {
 		{"nested with", "version: 1\njob:\n  with:\n    model: x\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "only a job using uses"},
 		{"undeclared job secret", "version: 1\nsecrets:\n  DECLARED:\n    required: false\njob:\n  image-file: agent\n  guest: linux-amd64\n  secrets: [UNDECLARED]\n  steps:\n    - run: true\n", "not declared under secrets"},
 		{"reserved env", "version: 1\njob:\n  image-file: agent\n  guest: linux-amd64\n  env:\n    VOLE_LIBRARY_ROOT: /tmp/x\n  steps:\n    - run: true\n", "cannot be replaced"},
+		{"reserved library commit", "version: 1\njob:\n  image-file: agent\n  guest: linux-amd64\n  env:\n    VOLE_LIBRARY_COMMIT: main\n  steps:\n    - run: true\n", "cannot be replaced"},
 		{"bad definition secret name", "version: 1\nsecrets:\n  lower:\n    required: true\njob:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "secret name"},
 		{"unknown secret field", "version: 1\nsecrets:\n  KEY:\n    foo: bar\njob:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "not a known key"},
 		{"missing version", "job:\n  image-file: agent\n  guest: linux-amd64\n  steps:\n    - run: true\n", "version is required"},

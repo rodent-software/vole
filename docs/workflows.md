@@ -383,11 +383,12 @@ shared policy references are out of scope for v1.
 
 The server materializes the library commit's whole `.vole/` tree read-only for
 the job and exposes its absolute path as `$VOLE_LIBRARY_ROOT` (`/opt/vole-library`
-on POSIX guests, `C:\vole-library` on Windows guests). The caller repository
-stays the normal working directory (`/workspace` or `C:\workspace`). Executable
-bits are preserved; the tree has no git metadata or credentials, and the runner
-mounts it read-only. `VOLE_LIBRARY_ROOT` is reserved and cannot be overridden by
-a workflow's `env:` or `secrets:`. The library tree is capped at 256 files and
+on POSIX guests, `C:\vole-library` on Windows guests) and the pinned full commit
+SHA as `$VOLE_LIBRARY_COMMIT`. The caller repository stays the normal working
+directory (`/workspace` or `C:\workspace`). Executable bits are preserved; the
+tree has no git metadata or credentials, and the runner mounts it read-only.
+`VOLE_LIBRARY_ROOT` and `VOLE_LIBRARY_COMMIT` are reserved and cannot be
+overridden by a workflow's `env:` or `secrets:`. The library tree is capped at 256 files and
 1 MiB total, with traversal, control characters, Windows-reserved characters and
 device names, trailing dots or spaces, case-variant `.git` metadata, overlong
 paths, and paths that collide under ASCII case-insensitive comparison (including

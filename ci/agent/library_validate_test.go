@@ -63,6 +63,9 @@ func TestLeasedLibraryIsRevalidated(t *testing.T) {
 		{"reserved library root", func(j *runnerJob) {
 			j.Env = map[string]string{"VOLE_LIBRARY_ROOT": "/tmp/fake"}
 		}, "set by the runner"},
+		{"reserved library commit", func(j *runnerJob) {
+			j.Env = map[string]string{"VOLE_LIBRARY_COMMIT": strings.Repeat("b", 40)}
+		}, "set by the runner"},
 		{"bad secret source", func(j *runnerJob) {
 			j.Secrets = map[string]runnerSecret{"KEY": {Version: 1, Value: "v", Source: "lower"}}
 		}, "source"},

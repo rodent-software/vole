@@ -131,6 +131,7 @@ var (
 		"VOLE_EVENT_ACTION":   true,
 		"VOLE_EVENT_PATH":     true,
 		"VOLE_LIBRARY_ROOT":   true,
+		"VOLE_LIBRARY_COMMIT": true,
 		"GIT_TERMINAL_PROMPT": true,
 		"HOME":                true,
 		"TMPDIR":              true,

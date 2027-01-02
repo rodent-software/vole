@@ -1294,11 +1294,12 @@ func (s *runnerSession) run(ctx context.Context, remote, cache string, job *runn
 		env["VOLE_EVENT_PATH"] = paths.Event
 	}
 	if job.LibraryRepo != "" {
-		copied := make(map[string]string, len(env)+1)
+		copied := make(map[string]string, len(env)+2)
 		for name, value := range env {
 			copied[name] = value
 		}
 		copied["VOLE_LIBRARY_ROOT"] = paths.Library
+		copied["VOLE_LIBRARY_COMMIT"] = job.LibraryRef
 		env = copied
 		shares = append(shares, execute.Share{Host: libraryDir, Path: paths.Library, ReadOnly: true})
 	}

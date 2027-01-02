@@ -4014,8 +4014,10 @@ job:
   steps:
     - run: |
         test -n "$VOLE_LIBRARY_ROOT"
+        test -n "$VOLE_LIBRARY_COMMIT"
         test "$API_KEY" = "s3cret"
         echo "library root $VOLE_LIBRARY_ROOT"
+        echo "library commit $VOLE_LIBRARY_COMMIT"
         /opt/vole-library/.vole/agents/review.sh
         grep -q '"model":"deepseek/deepseek-flash"' /run/vole/event.json
         grep -q '"dry-run":"false"' /run/vole/event.json
@@ -4145,8 +4147,9 @@ jobs:
 		t.Fatalf("setup log lacks call provenance: %d\n%s", code, log)
 	}
 	if code, log := f.get("/" + f.repo + "/runs/" + done.ID + "/log?attempt=1"); code != 200 ||
-		!strings.Contains(log, "library-script-ran") || !strings.Contains(log, "library root /opt/vole-library") {
-		t.Fatalf("call step log lacks library execution/root: %d\n%s", code, log)
+		!strings.Contains(log, "library-script-ran") || !strings.Contains(log, "library root /opt/vole-library") ||
+		!strings.Contains(log, "library commit "+commit) {
+		t.Fatalf("call step log lacks library execution/root/commit: %d\n%s", code, log)
 	}
 	if out, errs, err := f.cli(clone, "run", "show", done.ID); err != nil {
 		t.Fatalf("run show: %v\n%s\n%s", err, out, errs)
