@@ -45,6 +45,10 @@ func TestChangeReviewThreadLifecycleAndJSON(t *testing.T) {
 	if doc.ChangeRequest != requestID || doc.Head != repo.featureSHA {
 		t.Fatalf("thread document = %+v", doc)
 	}
+	if len(doc.Reviews) != 1 || doc.Reviews[0].ID != review.ReviewID || doc.Reviews[0].State != "changes_requested" ||
+		doc.Reviews[0].Head != repo.featureSHA || !strings.Contains(doc.Reviews[0].Summary, "Review") {
+		t.Fatalf("review document = %+v", doc.Reviews)
+	}
 	byID := map[string]threadJSON{}
 	for _, th := range doc.Threads {
 		byID[th.ID] = th

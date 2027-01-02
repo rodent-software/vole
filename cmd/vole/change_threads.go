@@ -48,15 +48,31 @@ type threadReplyJSON struct {
 	Head    string `json:"head,omitempty"`
 }
 
+type reviewJSON struct {
+	ID      string `json:"id"`
+	Author  string `json:"author,omitempty"`
+	Created string `json:"created,omitempty"`
+	State   string `json:"state,omitempty"`
+	Head    string `json:"head,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
 type threadsDocument struct {
 	ChangeRequest string       `json:"change_request"`
 	Head          string       `json:"head"`
 	HeadRef       string       `json:"head_ref,omitempty"`
 	Threads       []threadJSON `json:"threads"`
+	Reviews       []reviewJSON `json:"reviews,omitempty"`
 }
 
 func printRequestThreads(c *client.Branch, r *metadata.Request, formatName string) error {
 	doc := threadsDocument{ChangeRequest: r.ID, Head: r.Head, HeadRef: r.HeadRef}
+	for _, rv := range r.Reviews {
+		doc.Reviews = append(doc.Reviews, reviewJSON{
+			ID: rv.ID, Author: rv.Author, Created: rv.Created.UTC().Format(time.RFC3339),
+			State: rv.State, Head: rv.Head, Summary: rv.Body,
+		})
+	}
 	roots, replies := buildThreads(r)
 	for _, pair := range roots {
 		root, reviewID := pair.comment, pair.reviewID

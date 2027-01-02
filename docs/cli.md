@@ -522,7 +522,7 @@ delete; an admin may repair somebody else's, audited.
 
 `unresolve` — Reopens a resolved review thread.
 
-`threads` — `--format json` prints review threads with review id, anchors, heads, replies, and resolution state.
+`threads` — `--format json` prints review threads with review id, anchors, heads, replies, and resolution state, plus the submitted reviews with their states, heads, and summaries.
 
 `update` — `--base` retargets an open request, which is how a stacked request moves onto `main` after the branch below it lands; approvals named the old base and stop counting. `--closes` replaces the list, and `--no-closes` clears it. `--title` and `-m`/`-F` correct the prose: an approval names the base and head, so the edit leaves both and any approval alone, including on a closed or merged request.
 
